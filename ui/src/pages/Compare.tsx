@@ -7,12 +7,9 @@ import { useNow } from "../live";
 import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
-  GO_ACTIVE,
   OUTCOMES,
   addressOf,
-  choiceCounts,
   comparedLines,
-  diffCounts,
   filterOf,
   firstWords,
   hdrWords,
@@ -24,17 +21,16 @@ import {
   sinceDay,
   sinceInput,
   theirHead,
-  theirNothingCounts,
   theirSides,
   theirWhy,
-  verdictCounts,
   type CompareFilter,
   type LinePair,
 } from "../compare";
 import { Comparisons, HeldFacts } from "../comparison";
+import { GoActive } from "../go-active";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
-import { Link, navigate, redirect, useLocation } from "../router";
+import { Link, redirect, useLocation } from "../router";
 import { TrackerName } from "../tracker-names";
 import type {
   BowerbirdLine,
@@ -51,10 +47,9 @@ import type {
 import {
   BOWERBIRD,
   BOWERBIRD_NOTHING_WORDS,
-  CHOICE_KIND_WORDS,
   CHOSE,
-  COMPARE_DIFF_WORDS,
   COMPARE_OUTCOME_WORDS,
+  GO_ACTIVE_WORDS,
   NOTHING,
   RECORD_KIND_WORDS,
   THEIR_NOTHING_WORDS,
@@ -71,14 +66,14 @@ const PAGE = 100;
 export function Compare() {
   const { query } = useLocation();
   const filter = filterOf(query);
+  const [going, setGoing] = useState(false);
   const list = usePagedList<CompareRow, CompareListOutput>({
-    key: `compare_list:${filter.since ?? ""}:${filter.outcome ?? ""}:${filter.differs ?? ""}`,
+    key: `compare_list:${filter.since ?? ""}:${filter.outcome ?? ""}`,
     page: PAGE,
     read: (offset, limit) =>
       call<CompareListOutput>("compare_list", {
         since: sinceInput(filter.since),
         outcome: filter.outcome,
-        differs: filter.differs,
         offset,
         limit,
       }),
@@ -102,12 +97,13 @@ export function Compare() {
                 onChange={(event) => set({ since: event.target.value || null })}
               />
             </label>
-            <button type="button" className="primary" onClick={() => navigate(GO_ACTIVE)}>
-              Go Active
+            <button type="button" className="primary" onClick={() => setGoing(true)}>
+              {GO_ACTIVE_WORDS.title}…
             </button>
           </>
         }
       />
+      {going && <GoActive onClose={() => setGoing(false)} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.last && list.loading && <Loading />}
       {list.last && list.items && (
@@ -133,8 +129,6 @@ function Listed(props: {
     { outcome: null, label: "All", count: counts.matched + counts.differed },
     ...OUTCOMES.map((outcome) => ({ outcome, label: COMPARE_OUTCOME_WORDS[outcome], count: counts[outcome] })),
   ];
-  const nothing = counts.bowerbird_nothing_by;
-  const causes = (Object.keys(BOWERBIRD_NOTHING_WORDS) as BowerbirdNothing["cause"][]).filter((cause) => nothing[cause] > 0);
   return (
     <>
       <div className="compare-read">
@@ -148,7 +142,7 @@ function Listed(props: {
       <div className="compare-counts">
         <Segmented label="Outcome">
           {outcomes.map(({ outcome, label, count }) => (
-            <Segment key={label} on={filter.outcome === outcome && filter.differs == null} count={count} onClick={() => onFilter({ outcome, differs: null })}>
+            <Segment key={label} on={filter.outcome === outcome} count={count} onClick={() => onFilter({ outcome })}>
               {label}
             </Segment>
           ))}
@@ -157,47 +151,8 @@ function Listed(props: {
           Warnings <span className="figure">{list.warnings}</span>
         </Link>
       </div>
-      {counts.differed > 0 && (
-        <Segmented label="Differs" className="compare-diffs">
-          {diffCounts(counts).map(({ differs, label, count }) => {
-            const on = filter.differs === differs;
-            return (
-              <Segment key={differs} on={on} count={count} onClick={() => onFilter({ outcome: null, differs: on ? null : differs })}>
-                {label}
-              </Segment>
-            );
-          })}
-        </Segmented>
-      )}
-      {counts.differed_by.their_nothing > 0 && (
-        <div className="compare-why" aria-label={COMPARE_DIFF_WORDS.their_nothing}>
-          <span className="muted">{COMPARE_DIFF_WORDS.their_nothing}</span>
-          {[...theirNothingCounts(counts.their_nothing_by), ...choiceCounts(counts.choice_by)].map(({ label, count }) => (
-            <span key={label}>
-              {label} <span className="figure">{count}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      {causes.length > 0 && (
-        <div className="compare-why" aria-label={COMPARE_DIFF_WORDS.bowerbird_nothing}>
-          <span className="muted">{COMPARE_DIFF_WORDS.bowerbird_nothing}</span>
-          {causes.map((cause) => (
-            <span key={cause}>
-              {BOWERBIRD_NOTHING_WORDS[cause]} <span className="figure">{nothing[cause]}</span>
-            </span>
-          ))}
-          {nothing.not_seen > 0 &&
-            verdictCounts(nothing.not_seen_by).map(({ word, count, help }) => (
-              <span key={word} className="compare-verdict">
-                {word} <span className="figure">{count}</span>
-                {help && <Help text={help} about={word} />}
-              </span>
-            ))}
-        </div>
-      )}
       {list.total === 0 ? (
-        filter.outcome || filter.differs ? <NoMatches clear={() => onFilter({ outcome: null, differs: null })} /> : <Empty title="No Compare rows" />
+        filter.outcome ? <NoMatches clear={() => onFilter({ outcome: null })} /> : <Empty title="No Compare rows" />
       ) : (
         <div className="compare-rows">
           <div className="compare-row compare-heads" aria-hidden="true">
@@ -370,7 +325,6 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
       <span className="muted compare-detail">
         <Dots
           items={[
-            line.kind && <span className="compare-kind">{CHOICE_KIND_WORDS[line.kind]}</span>,
             line.level,
             <Part on={differs.has("quality")}>{line.quality}</Part>,
             hdrPart(line.hdr, differs),

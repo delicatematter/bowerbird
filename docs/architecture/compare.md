@@ -98,10 +98,10 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Over:** a read of Compare's own; the file they held at Bowerbird's choice.
 **Because:** the Import already reads every film and episode file each hour. A second read doubles the calls to Sonarr, two per show. Their history keeps no cutoff, so the word at the choice is not there to read. The cost: the word is up to an hour old. `qualityCutoffNotMet` covers quality only, so Cutoff met can still mean they would upgrade for a custom format score. It already follows the profile's upgrade switch: with upgrades off, `qualityCutoffNotMet` is judged against the profile's first allowed quality, not its cutoff.
 
-### Each Release's bytes count once
-**Chose:** `choice_by.bytes` sums each (Job, Release) chosen inside the window on a row they chose nothing on.
-**Over:** summing per row.
-**Because:** a pack over held and missing episodes is two rows, and it is one fetch.
+### Go Active's plan counts each choice once
+**Chose:** `shadow_plan` puts each waiting choice under the kind most of its Parts get, its whole size there, and counts each held file it replaces once.
+**Over:** a line per Part, the size split between kinds.
+**Because:** a pack over held and missing episodes is one download. Splitting its bytes would show sizes no Tracker gave.
 
 ### A name differs only by season and episode
 **Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an Absolute number or an air date never differs.

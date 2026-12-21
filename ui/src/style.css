@@ -368,7 +368,6 @@ h3,
 .kind-slot label,
 .kind-slot p,
 .compare-read,
-.compare-why,
 .compare-detail,
 .compare-reason,
 .compare-first,
@@ -2535,6 +2534,7 @@ td .field-error {
 }
 
 .season > summary::before,
+.action-group > summary::before,
 .placement .caret,
 .fold .caret {
   content: "";
@@ -2548,6 +2548,7 @@ td .field-error {
 }
 
 .season[open] > summary::before,
+.action-group[open] > summary::before,
 .placement[aria-expanded="true"] .caret,
 .fold[aria-expanded="true"] .caret {
   transform: rotate(90deg);
@@ -5655,20 +5656,6 @@ tr:hover > td.row-actions > .confirm {
   max-width: 100%;
 }
 
-.compare-diffs {
-  flex-wrap: wrap;
-  max-width: 100%;
-  margin: -6px 0 var(--space-7);
-}
-
-.compare-why {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-7);
-  margin: -6px 0 var(--space-6);
-}
-
 .compare-verdict {
   margin-left: var(--space-3);
   padding-left: var(--space-3);
@@ -5835,6 +5822,7 @@ tr:hover > td.row-actions > .confirm {
 /* #2488: a comparison's line; opened, held against the Release with the deciding row marked. */
 .comparisons {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 
@@ -5858,7 +5846,7 @@ tr:hover > td.row-actions > .confirm {
 }
 
 .comparison-table .side {
-  min-width: 11rem;
+  min-width: 9rem;
 }
 
 .comparison-table td {
@@ -5868,6 +5856,85 @@ tr:hover > td.row-actions > .confirm {
 .comparison-table tr.decided th[scope="row"],
 .comparison-table tr.decided td {
   color: var(--result);
+}
+
+/* What an action will do (`ActionList`): a row per group, its figures at the right; an open one lists eight lines, then scrolls. */
+.action-list {
+  display: grid;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.action-group + .action-group {
+  border-top: 1px solid var(--line-faint);
+}
+
+.action-group > summary,
+.action-plain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+}
+
+.action-plain {
+  padding-left: calc(var(--space-6) + 5px + var(--space-4));
+}
+
+.action-group > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.action-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.action-group > summary:hover {
+  background: var(--row-hover);
+}
+
+.action-figures {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.action-lines {
+  max-height: calc(8 * (1lh + 2 * var(--space-1)));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--line-faint);
+}
+
+.action-lines li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-1) var(--space-6) var(--space-1) calc(var(--space-6) + 5px + var(--space-4));
+  background: var(--row);
+}
+
+.action-lines li:nth-child(even) {
+  background: var(--row-alt);
+}
+
+.action-lines li > :first-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+.action-lines li > :last-child:not(:first-child) {
+  margin-left: auto;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.dialog.go-active {
+  width: min(56rem, 100%);
 }
 
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */

@@ -11,7 +11,6 @@ import type {
   BestMissed,
   ChosenWhy,
   Comparison,
-  ComparisonReason,
   Fact,
   Facts,
   Point,
@@ -153,7 +152,7 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 export const REMOVED_LABEL = "Removed";
 
 /** What a Save or Add button says once its save worked. */
-export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
+export const DONE_LABEL = { Save: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
 
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
@@ -594,7 +593,7 @@ export const FACT_LABEL: Record<Fact, string> = {
 };
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
-export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded" } as const;
+export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";
@@ -652,28 +651,38 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
   }
 }
 
-/** Each comparison reason's one fixed line (#2999): the line reads the constant, the table the values. */
-export const COMPARISON_REASON_LINE: Record<ComparisonReason, string> = {
-  held_pre_release: "Existing file pre-release",
-  held_no_level: "Existing file meets no Level of the Profile",
-  held_incomplete: "Existing file incomplete",
-  level_up: "Higher Profile Level than the existing file",
-  level_down: "Lower Profile Level than the existing file",
-  language_unlisted: "Release language not listed",
-  language_up: "Release language ranks higher",
-  language_down: "Release language ranks lower",
-  score_up: "Score beats the existing file's by the minimum increase",
-  score_short: "Score not above the existing file's by the minimum increase",
-  done: "Want done",
-  file_shared: "Existing file also holds another Part",
-  picked: "Existing file picked",
-  locked: "Title Locked",
-};
+/** A comparison's line, as `words::comparison_line` writes it: `score_up · 541 → 712 · S05E03`. */
+export function reasonLine(comparison: Comparison): string {
+  const { decided, held, release } = comparison;
+  return dotJoined([comparison.reason, decided && `${factCell(decided, held)} → ${factCell(decided, release)}`, comparison.parts]);
+}
 
-/** A comparison's line: "held_incomplete · Existing file incomplete", and its Parts when it has them. */
-// A retired reason from a stored record has no line and reads alone.
-export const reasonLine = (comparison: Comparison): string =>
-  dotJoined([comparison.reason, COMPARISON_REASON_LINE[comparison.reason], comparison.parts]);
+const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
+
+/** "+1.2GB": a signed size. */
+export const signedSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${sizeLabel(Math.abs(bytes))}`;
+
+/** A fact's Release minus held, where it is a number: `+171 · needs +100`, `+1.2GB/h`, `1 higher`. */
+export function differenceCell(fact: Fact, comparison: Comparison): string | undefined {
+  const { held, release } = comparison;
+  switch (fact) {
+    case "score": {
+      if (!held.score || !release.score) return undefined;
+      const min = comparison.min_increase;
+      return dotJoined([signed(release.score.total - held.score.total), min != null && `needs ${signed(min)}`]);
+    }
+    case "size":
+      if (held.bytes_per_hour == null || release.bytes_per_hour == null || held.bytes_per_hour_up_to != null) return undefined;
+      return `${signedSize(release.bytes_per_hour - held.bytes_per_hour)}/h`;
+    case "level": {
+      if (held.level == null || release.level == null || held.level === release.level) return undefined;
+      const by = Math.abs(held.level - release.level);
+      return `${by} ${release.level < held.level ? "higher" : "lower"}`;
+    }
+    default:
+      return undefined;
+  }
+}
 
 /** Each score point in words, as the Tuner names it. */
 export const POINT_WORDS: Record<Point, string> = {
@@ -2220,11 +2229,20 @@ export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
   their_nothing: "Only Bowerbird",
 };
 
-/** What a Shadow choice does for its film or episode. */
+/** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
+export const GO_ACTIVE_WORDS = {
+  title: "Go Active",
+  storage: "Storage change",
+  trackers: "By Tracker",
+  unknownSize: "size unknown",
+  then: ["Bowerbird restarts in Active", "Compare page removed", "Each choice searched again before download"],
+} as const;
+
+/** Go Active's groups: what a Shadow choice does for its films and episodes. */
 export const CHOICE_KIND_WORDS: Record<ChoiceKind, string> = {
-  missing: "Missing",
-  higher_level: "Higher Level",
-  same_level: "Same Level",
+  missing: "Fill missing",
+  higher_level: "Upgrade to a higher Level",
+  same_level: "Upgrade at the same Level",
 };
 
 /** Why their side chose nothing. */

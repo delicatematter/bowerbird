@@ -420,8 +420,6 @@ async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file
             ("Quiet Field".to_owned(), "not_met".to_owned()),
         ]
     );
-    let by = &list["counts"]["their_nothing_by"];
-    assert_eq!([&by["met"], &by["not_met"], &by["no_file"]], [1, 1, 1]);
 
     stand_in.set(4);
     poller.round(bowerbird_compare::IMPORT_EVERY).await;
@@ -541,7 +539,7 @@ async fn a_first_read_judges_their_grabs_with_no_tracker() {
     stand_in.set(1);
     world.poller(None, radarr.clone()).round(1).await;
 
-    let input = json!({"since": "2026-12-01T00:00:00Z", "differs": "bowerbird_nothing"});
+    let input = json!({"since": "2026-12-01T00:00:00Z", "outcome": "differed"});
     let list = world.compare_list_with(None, radarr, input).await;
     let row = &list["items"][0];
     assert_eq!(row["name"], "Paper Lanterns", "{list}");

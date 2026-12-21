@@ -506,19 +506,6 @@ export type BowerbirdNothing = {
   verdict: CompareVerdict | null;
 };
 
-export type BowerbirdNothingCounts = {
-  choosing: number;
-  not_listed: number;
-  not_matched: number;
-  not_seen: number;
-  /** `not_seen` by verdict. */
-  not_seen_by: CompareVerdictCounts;
-  not_wanted: number;
-  refused: number;
-  ruled_out: number;
-  same_as_their_file: number;
-};
-
 /**
  * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
  * for it step by step, as Move to's By rules reads it.
@@ -595,17 +582,6 @@ export type ChangedValue = {
 /** What a Shadow choice does for one Part: fill it, or replace the file it held. */
 export type ChoiceKind = "missing" | "higher_level" | "same_level";
 
-export type ChoiceKindCounts = {
-  /**
-   * The bytes of each Release chosen in the window, each once; a Release of unknown
-   * size adds none.
-   */
-  bytes: number;
-  higher_level: number;
-  missing: number;
-  same_level: number;
-};
-
 /** A Job choosing for some of a Want's Parts: what it has seen and when it chooses. */
 export type Choosing = {
   /** The best of them now. */
@@ -677,32 +653,14 @@ export type CompareConnected = {
   sonarr: boolean;
 };
 
-/** Every row in the window counted, before `outcome` and `differs` leave rows out. */
+/** Every row in the window counted, before `outcome` leaves rows out. */
 export type CompareCounts = {
-  /** `bowerbird_nothing` rows by cause. */
-  bowerbird_nothing_by: BowerbirdNothingCounts;
-  /** `their_nothing` rows by what Bowerbird's latest choice does, and its bytes. */
-  choice_by: ChoiceKindCounts;
   differed: number;
-  /** Differed rows by each thing that differs; a row can count under several. */
-  differed_by: CompareDiffCounts;
   matched: number;
-  /** `their_nothing` rows by their word. */
-  their_nothing_by: TheirNothingCounts;
 };
 
 /** What differs between the two sides' latest choices on a Differed row. */
 export type CompareDiff = "size" | "release" | "quality" | "hdr" | "tracker" | "bowerbird_nothing" | "their_nothing";
-
-export type CompareDiffCounts = {
-  bowerbird_nothing: number;
-  hdr: number;
-  quality: number;
-  release: number;
-  size: number;
-  their_nothing: number;
-  tracker: number;
-};
 
 export type CompareFirst = {
   /** How long before the other side's first choice. */
@@ -783,16 +741,6 @@ export type CompareVerdict = {
   verdict: "size_unknown";
 };
 
-export type CompareVerdictCounts = {
-  other_part: number;
-  other_title: number;
-  size_unknown: number;
-  takes: number;
-  turned_down: number;
-  /** `turned_down` by what turned it down, most first. */
-  turned_down_by: TurnedDownCount[];
-};
-
 /** The ids both sides hold for a film or an episode. */
 export type ComparedPart = {
   kind: "film";
@@ -810,6 +758,11 @@ export type Comparison = {
   /** The row that decided; absent for `file_shared`, `picked` and `locked`. */
   decided: Fact | null;
   held: Facts;
+  /**
+   * The score increase `score_up` and `score_short` were judged by; absent on other
+   * reasons and on one an older build stored.
+   */
+  min_increase?: number | null;
   /** The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
   parts: string | null;
   /** Set through `new` or `with_reason` only, which keep `better` and `decided` in step. */
@@ -2907,6 +2860,31 @@ export type PlacementStep = {
 
 export type PlacementVerdict = "takes" | "lacks" | "not_reached";
 
+export type PlanTotal = {
+  /** A Release of unknown size adds none. */
+  bytes: number;
+  count: number;
+  replaced_bytes: number;
+};
+
+/** One waiting choice: a download Active would start. */
+export type PlannedChoice = {
+  /** Absent when the Tracker did not say. */
+  bytes: number | null;
+  indexer_id: IndexerId;
+  job_id: JobId;
+  /** What most of its Parts get; a held file with no comparison reads `same_level`. */
+  kind: ChoiceKind;
+  name: string;
+  /** `S02E01–E03`; absent for a film. */
+  parts: string | null;
+  release: string;
+  /** The held files it would replace, each counted once in the whole plan. */
+  replaced_bytes: number;
+  title_id: TitleId;
+  year: number | null;
+};
+
 /** One row of a score. */
 export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "tracker" | "capped";
 
@@ -4123,14 +4101,6 @@ export type TheirLine = {
  */
 export type TheirNothing = "met" | "not_met" | "no_file" | "not_read" | "not_connected";
 
-export type TheirNothingCounts = {
-  met: number;
-  no_file: number;
-  not_connected: number;
-  not_met: number;
-  not_read: number;
-};
-
 export type Title = {
   /**
    * Other names the metadata source knows it by: the original title and alternative
@@ -4461,6 +4431,12 @@ export type TrackerPoints = {
   show_points?: number;
 };
 
+export type TrackerTotal = {
+  bytes: number;
+  count: number;
+  indexer_id: IndexerId;
+};
+
 /**
  * What a file's headers state of its tracks. Every fact is `None` when they do not state
  * it; nothing comes from the file's name.
@@ -4470,14 +4446,6 @@ export type Tracks = {
   subtitles?: SubtitleTrack[];
   /** The first video track, the one `picture` and `color` describe. */
   video?: VideoTrack | null;
-};
-
-export type TurnedDownCount = {
-  /** As the verdict's `by` names it. */
-  by: string;
-  count: number;
-  /** `RuledOut::short`'s words: `Hardcoded subs`. */
-  words: string;
 };
 
 /**
@@ -5467,6 +5435,16 @@ export type SettingsSaveOutput = {
   settings: string[];
 };
 
+export type ShadowPlanOutput = {
+  /** Newest first. */
+  choices: PlannedChoice[];
+  higher_level: PlanTotal;
+  missing: PlanTotal;
+  same_level: PlanTotal;
+  /** Most bytes first. */
+  trackers: TrackerTotal[];
+};
+
 export type SignInHoldClearOutput = {
   /** The error each Feed poll and search fails with meanwhile. */
   message: string;
@@ -6212,8 +6190,6 @@ export type CacheClearInput = {
 export type CacheStatsInput = Record<string, never>;
 
 export type CompareListInput = {
-  /** Only rows that differ in this. */
-  differs?: CompareDiff | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Skip this many. A page's `next_offset` reads the next. */
@@ -6640,6 +6616,8 @@ export type SettingsSaveInput = {
    */
   values?: Record<string, unknown>;
 };
+
+export type ShadowPlanInput = Record<string, never>;
 
 export type SignInHoldClearInput = {
   indexer_id: IndexerId;
@@ -7200,6 +7178,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "schedule_list",
   "secret_list",
   "settings_get",
+  "shadow_plan",
   "sink_list",
   "system_info",
   "tag_list",

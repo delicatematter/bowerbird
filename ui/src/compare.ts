@@ -2,30 +2,25 @@
 import type {
   BowerbirdLine,
   ChoiceKind,
-  ChoiceKindCounts,
   CompareConnected,
-  CompareCounts,
-  CompareDiff,
   CompareFirst,
   CompareOutcome,
   CompareReads,
   CompareRow,
   CompareSide,
-  CompareVerdictCounts,
   Hdr,
   ImportSource,
+  PlannedChoice,
+  ShadowPlanOutput,
   TheirLine,
-  TheirNothing,
 } from "./types";
 import {
   CHOICE_KIND_WORDS,
-  COMPARE_DIFF_WORDS,
-  COMPARE_VERDICT_WORDS,
   GRABBED_FROM_WORDS,
   hdrLabel,
   SDR_WORD,
-  THEIR_NOTHING_WORDS,
   clockLabel,
+  countOf,
   momentLabel,
   sizeLabel,
   spanLabel,
@@ -39,23 +34,10 @@ export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
 
 export const COMPARE_PATH = "/compare";
 
-/** Go Active lands on the field that switches the mode. */
-export const GO_ACTIVE = "/settings/advanced?key=serve.mode";
-
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 
-export const DIFFS: CompareDiff[] = [
-  "release",
-  "quality",
-  "hdr",
-  "tracker",
-  "size",
-  "bowerbird_nothing",
-  "their_nothing",
-];
-
 /** `since` is a local day, `YYYY-MM-DD`; none is compare_list's default, a week back. */
-export type CompareFilter = { since: string | null; outcome: CompareOutcome | null; differs: CompareDiff | null };
+export type CompareFilter = { since: string | null; outcome: CompareOutcome | null };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,7 +46,6 @@ export function filterOf(query: URLSearchParams): CompareFilter {
   return {
     since: since && DAY.test(since) && !Number.isNaN(new Date(`${since}T00:00:00`).getTime()) ? since : null,
     outcome: OUTCOMES.find((outcome) => outcome === query.get("outcome")) ?? null,
-    differs: DIFFS.find((diff) => diff === query.get("differs")) ?? null,
   };
 }
 
@@ -73,7 +54,6 @@ export function addressOf(filter: CompareFilter): string {
   const query = new URLSearchParams();
   if (filter.since) query.set("since", filter.since);
   if (filter.outcome) query.set("outcome", filter.outcome);
-  if (filter.differs) query.set("differs", filter.differs);
   const search = query.toString();
   return search ? `${COMPARE_PATH}?${search}` : COMPARE_PATH;
 }
@@ -168,18 +148,6 @@ export function theirSides(row: CompareRow): string {
     .join(" · ");
 }
 
-/** The Not seen rows by verdict; Turned down's question mark counts what turned them down. */
-export function verdictCounts(counts: CompareVerdictCounts): { word: string; count: number; help?: string }[] {
-  const by = counts.turned_down_by.map(({ words, count }) => `${words} ${count}`).join(" · ");
-  return [
-    { word: COMPARE_VERDICT_WORDS.takes, count: counts.takes },
-    { word: COMPARE_VERDICT_WORDS.turned_down, count: counts.turned_down, help: by || undefined },
-    { word: COMPARE_VERDICT_WORDS.other_title, count: counts.other_title },
-    { word: COMPARE_VERDICT_WORDS.other_part, count: counts.other_part },
-    { word: COMPARE_VERDICT_WORDS.size_unknown, count: counts.size_unknown },
-  ];
-}
-
 /** "named S03E01": a line's name gives another episode than the row's. */
 export const namedWords = (line: TheirLine) =>
   line.named_differs && line.named ? `named ${line.named}` : undefined;
@@ -188,24 +156,29 @@ export const namedWords = (line: TheirLine) =>
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
   hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
 
-/** Each thing that differs and its count, none left out: each is a filter. */
-export function diffCounts(counts: CompareCounts): { differs: CompareDiff; label: string; count: number }[] {
-  return DIFFS.map((differs) => ({ differs, label: COMPARE_DIFF_WORDS[differs], count: counts.differed_by[differs] }));
+const KINDS: ChoiceKind[] = ["missing", "higher_level", "same_level"];
+
+/** One group of Go Active's list: its head, its figures, and a line per choice. */
+export type PlanGroup = { kind: ChoiceKind; head: string; figures: string[]; choices: PlannedChoice[] };
+
+/** Go Active's groups by kind, each with its count, the bytes it adds and those it replaces; an empty kind left out. */
+export function planGroups(plan: ShadowPlanOutput): PlanGroup[] {
+  return KINDS.filter((kind) => plan[kind].count > 0).map((kind) => {
+    const { count, bytes, replaced_bytes } = plan[kind];
+    return {
+      kind,
+      head: CHOICE_KIND_WORDS[kind],
+      figures: [countOf(count, "download"), sizeLabel(bytes), ...(replaced_bytes > 0 ? [`${REPLACES} ${sizeLabel(replaced_bytes)}`] : [])],
+      choices: plan.choices.filter((choice) => choice.kind === kind),
+    };
+  });
 }
 
-/** The counts of why they chose nothing, each word with none left out. */
-export function theirNothingCounts(by: Record<TheirNothing, number>): { label: string; count: string }[] {
-  return (Object.keys(THEIR_NOTHING_WORDS) as TheirNothing[])
-    .filter((word) => by[word] > 0)
-    .map((word) => ({ label: THEIR_NOTHING_WORDS[word], count: String(by[word]) }));
-}
+export const REPLACES = "replaces";
 
-/** What Bowerbird's choices do where they chose nothing, each kind with none left out, and the bytes. */
-export function choiceCounts(by: ChoiceKindCounts): { label: string; count: string }[] {
-  return (Object.keys(CHOICE_KIND_WORDS) as ChoiceKind[])
-    .filter((kind) => by[kind] > 0)
-    .map((kind) => ({ label: CHOICE_KIND_WORDS[kind], count: String(by[kind]) }))
-    .concat(by.bytes > 0 ? [{ label: "Size", count: sizeLabel(by.bytes) }] : []);
+/** Every download's bytes less every replaced file's: what the library grows by. */
+export function storageChange(plan: ShadowPlanOutput): number {
+  return KINDS.reduce((sum, kind) => sum + plan[kind].bytes - plan[kind].replaced_bytes, 0);
 }
 
 /** "Bowerbird 38 min": who chose first, and by how much. */

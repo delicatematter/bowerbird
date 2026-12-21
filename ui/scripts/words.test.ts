@@ -7,7 +7,8 @@ import {
   shownError,
   holdWords,
   trackersOnWords,
-  COMPARISON_REASON_LINE,
+  differenceCell,
+  reasonLine,
   factCell,
   scoreParts,
   sizeTextLabel,
@@ -742,6 +743,8 @@ test("#2488: a comparison's cells read as the server writes them", () => {
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
   for (const c of cases) {
+    // #3080: the line is the server's, with no sentence.
+    assert.equal(reasonLine(c.comparison), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
       assert.equal(factCell(fact, c.comparison.held), held, `${c.line} ${fact}`);
       assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
@@ -749,13 +752,24 @@ test("#2488: a comparison's cells read as the server writes them", () => {
   }
 });
 
-// #2999, mutation: a reason the server can send left out of COMPARISON_REASON_LINE: its line would read the constant alone.
-test("every comparison reason the server sends has its one fixed line", () => {
-  const types = readFileSync(new URL("../src/types.ts", import.meta.url), "utf8");
-  const union = /export type ComparisonReason = ([^;]+);/.exec(types)?.[1] ?? "";
-  const reasons = [...union.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
-  assert.ok(reasons.length > 10, union);
-  for (const reason of reasons) assert.ok((COMPARISON_REASON_LINE as Record<string, string>)[reason], `${reason} has no line`);
+// #3080, mutation: the score's difference written held minus Release: it reads −171.
+test("a comparison's Difference is Release minus held, the score with the minimum it had to pass", () => {
+  const side = { beside_another: false, bytes_per_hour: 2_000_000_000, hdr: "sdr", language: "original", level: 2, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
+  const comparison: Comparison = {
+    better: true,
+    decided: "score",
+    parts: null,
+    reason: "score_up",
+    min_increase: 100,
+    held: { ...side, score: { total: 541, parts: [] } },
+    release: { ...side, level: 1, bytes_per_hour: 3_200_000_000, score: { total: 712, parts: [] } },
+  };
+  assert.equal(differenceCell("score", comparison), "+171 · needs +100");
+  assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171", "stored before the minimum was kept");
+  assert.equal(differenceCell("size", comparison), "+1.2GB/h");
+  assert.equal(differenceCell("level", comparison), "1 higher");
+  assert.equal(differenceCell("source", comparison), undefined);
+  assert.equal(reasonLine(comparison), "score_up · 541 → 712");
 });
 
 // #2657, mutation: `scoreParts` leaving out the point's words: the line reads numbers alone.

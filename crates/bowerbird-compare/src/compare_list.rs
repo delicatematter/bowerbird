@@ -14,7 +14,7 @@ use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit,
-    Offset, Operation, OperationError, Page, Part, PartState, Quality, RuledOut, Span, Title, date,
+    Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
@@ -52,9 +52,6 @@ pub struct CompareListInput {
     /// Only rows with this outcome.
     #[serde(default)]
     pub outcome: Option<CompareOutcome>,
-    /// Only rows that differ in this.
-    #[serde(default)]
-    pub differs: Option<CompareDiff>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -190,49 +187,11 @@ pub enum RuledOutBy {
     Search,
 }
 
-/// Every row in the window counted, before `outcome` and `differs` leave rows out.
+/// Every row in the window counted, before `outcome` leaves rows out.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct CompareCounts {
     pub matched: u32,
     pub differed: u32,
-    /// Differed rows by each thing that differs; a row can count under several.
-    pub differed_by: CompareDiffCounts,
-    /// `bowerbird_nothing` rows by cause.
-    pub bowerbird_nothing_by: BowerbirdNothingCounts,
-    /// `their_nothing` rows by their word.
-    pub their_nothing_by: TheirNothingCounts,
-    /// `their_nothing` rows by what Bowerbird's latest choice does, and its bytes.
-    pub choice_by: ChoiceKindCounts,
-}
-
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct CompareDiffCounts {
-    pub release: u32,
-    pub quality: u32,
-    pub hdr: u32,
-    pub tracker: u32,
-    pub size: u32,
-    pub bowerbird_nothing: u32,
-    pub their_nothing: u32,
-}
-
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct TheirNothingCounts {
-    pub met: u32,
-    pub not_met: u32,
-    pub no_file: u32,
-    pub not_read: u32,
-    pub not_connected: u32,
-}
-
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct ChoiceKindCounts {
-    pub missing: u32,
-    pub higher_level: u32,
-    pub same_level: u32,
-    /// The bytes of each Release chosen in the window, each once; a Release of unknown
-    /// size adds none.
-    pub bytes: u64,
 }
 
 bowerbird_core::text_enum! {
@@ -247,53 +206,10 @@ bowerbird_core::text_enum! {
     }
 }
 
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct BowerbirdNothingCounts {
-    pub not_wanted: u32,
-    pub not_matched: u32,
-    pub not_listed: u32,
-    pub refused: u32,
-    pub ruled_out: u32,
-    pub choosing: u32,
-    pub same_as_their_file: u32,
-    pub not_seen: u32,
-    /// `not_seen` by verdict.
-    pub not_seen_by: CompareVerdictCounts,
-}
-
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct CompareVerdictCounts {
-    pub takes: u32,
-    pub turned_down: u32,
-    pub other_title: u32,
-    pub other_part: u32,
-    pub size_unknown: u32,
-    /// `turned_down` by what turned it down, most first.
-    pub turned_down_by: Vec<TurnedDownCount>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TurnedDownCount {
-    /// As the verdict's `by` names it.
-    pub by: String,
-    /// `RuledOut::short`'s words: `Hardcoded subs`.
-    pub words: String,
-    pub count: u32,
-}
-
 /// The verdict's `by` for a name that meets no Level.
 const LEVEL: &str = "level";
 /// The verdict's `by` for a name not better than the file held.
 const UPGRADE: &str = "upgrade";
-
-/// `by` in words, from the one place a ruled-out reason is worded.
-fn turned_down_words(by: &str) -> &'static str {
-    match by {
-        LEVEL => RuledOut::NoLevel.short(None),
-        UPGRADE => RuledOut::NotUpgrade.short(None),
-        rule => RuledOut::Rules.short(Some(rule)),
-    }
-}
 
 /// Each source, true when its connection is stored.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -583,22 +499,21 @@ impl Operation for CompareList {
                 Ok((found, warnings, reads))
             })
             .await?;
-        // Parses and judges every Not seen row, for the counts: CPU work, off the store.
+        // Parses and judges every Not seen row: CPU work, off the store.
         let profiles = profiles.clone();
         let found = tokio::task::spawn_blocking(move || judge_unseen(&profiles, &chain, found))
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
-            counts.count(row);
+            *match row.outcome {
+                CompareOutcome::Matched => &mut counts.matched,
+                CompareOutcome::Differed => &mut counts.differed,
+            } += 1;
         }
-        let turned_down = &mut counts.bowerbird_nothing_by.not_seen_by.turned_down_by;
-        turned_down.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.by.cmp(&b.by)));
-        counts.choice_by = choice_counts(found.iter().map(|(row, _)| row), since);
         let rows: Vec<_> = found
             .into_iter()
             .filter(|(row, _)| input.outcome.is_none_or(|outcome| row.outcome == outcome))
-            .filter(|(row, _)| input.differs.is_none_or(|diff| row.differs.contains(&diff)))
             .collect();
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let start = usize::try_from(input.offset.get()).unwrap_or(usize::MAX);
@@ -620,99 +535,6 @@ impl Operation for CompareList {
             page: Page::new(items, total, input.offset),
         })
     }
-}
-
-impl CompareCounts {
-    /// Counts `row` under its outcome, what differs and each side's why.
-    fn count(&mut self, row: &CompareRow) {
-        *match row.outcome {
-            CompareOutcome::Matched => &mut self.matched,
-            CompareOutcome::Differed => &mut self.differed,
-        } += 1;
-        for diff in &row.differs {
-            let by = &mut self.differed_by;
-            *match diff {
-                CompareDiff::Release => &mut by.release,
-                CompareDiff::Quality => &mut by.quality,
-                CompareDiff::Hdr => &mut by.hdr,
-                CompareDiff::Tracker => &mut by.tracker,
-                CompareDiff::Size => &mut by.size,
-                CompareDiff::BowerbirdNothing => &mut by.bowerbird_nothing,
-                CompareDiff::TheirNothing => &mut by.their_nothing,
-            } += 1;
-        }
-        if let Some(nothing) = row.theirs.nothing {
-            let by = &mut self.their_nothing_by;
-            *match nothing {
-                TheirNothing::Met => &mut by.met,
-                TheirNothing::NotMet => &mut by.not_met,
-                TheirNothing::NoFile => &mut by.no_file,
-                TheirNothing::NotRead => &mut by.not_read,
-                TheirNothing::NotConnected => &mut by.not_connected,
-            } += 1;
-        }
-        let Some(nothing) = &row.bowerbird.nothing else {
-            return;
-        };
-        let by = &mut self.bowerbird_nothing_by;
-        *match nothing {
-            BowerbirdNothing::NotWanted => &mut by.not_wanted,
-            BowerbirdNothing::NotMatched => &mut by.not_matched,
-            BowerbirdNothing::NotListed => &mut by.not_listed,
-            BowerbirdNothing::Refused => &mut by.refused,
-            BowerbirdNothing::RuledOut { .. } => &mut by.ruled_out,
-            BowerbirdNothing::Choosing { .. } => &mut by.choosing,
-            BowerbirdNothing::SameAsTheirFile { .. } => &mut by.same_as_their_file,
-            BowerbirdNothing::NotSeen { .. } => &mut by.not_seen,
-        } += 1;
-        if let BowerbirdNothing::NotSeen {
-            verdict: Some(verdict),
-        } = nothing
-        {
-            let by = &mut by.not_seen_by;
-            *match &**verdict {
-                CompareVerdict::Takes { .. } => &mut by.takes,
-                CompareVerdict::TurnedDown { by: rule, .. } => {
-                    let counts = &mut by.turned_down_by;
-                    match counts.iter_mut().find(|count| count.by == *rule) {
-                        Some(count) => count.count += 1,
-                        None => counts.push(TurnedDownCount {
-                            by: rule.clone(),
-                            words: turned_down_words(rule).to_owned(),
-                            count: 1,
-                        }),
-                    }
-                    &mut by.turned_down
-                }
-                CompareVerdict::OtherTitle { .. } => &mut by.other_title,
-                CompareVerdict::OtherPart { .. } => &mut by.other_part,
-                CompareVerdict::SizeUnknown => &mut by.size_unknown,
-            } += 1;
-        }
-    }
-}
-
-/// [`ChoiceKindCounts`] of the `rows` they chose nothing on, the bytes of choices made
-/// since `since`.
-fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> ChoiceKindCounts {
-    let mut counts = ChoiceKindCounts::default();
-    let mut fetched: HashSet<(&Option<JobId>, &str)> = HashSet::new();
-    for row in rows.filter(|row| row.theirs.nothing.is_some()) {
-        if let Some(kind) = row.bowerbird.lines.last().and_then(|latest| latest.kind) {
-            *match kind {
-                ChoiceKind::Missing => &mut counts.missing,
-                ChoiceKind::HigherLevel => &mut counts.higher_level,
-                ChoiceKind::SameLevel => &mut counts.same_level,
-            } += 1;
-        }
-        for line in &row.bowerbird.lines {
-            let chosen = date::seconds(&line.at).is_some_and(|at| at >= since);
-            if chosen && fetched.insert((&line.job_id, &line.release)) {
-                counts.bytes = counts.bytes.saturating_add(line.bytes.unwrap_or(0));
-            }
-        }
-    }
-    counts
 }
 
 impl CompareList {
@@ -1423,7 +1245,7 @@ fn episodes(first: &Key, last: &Key) -> Option<String> {
 
 /// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's
 /// comparisons: the kind and the comparison are one judging (#2609).
-fn replacing(
+pub(crate) fn replacing(
     connection: &Connection,
     part: &Part,
     at: i64,
@@ -1445,13 +1267,13 @@ fn replacing(
 }
 
 /// What a Job's latest accepted `rule chain` step says of a Release it chose.
-struct ChosenStep {
+pub(crate) struct ChosenStep {
     level_name: Option<String>,
-    compared: Vec<Comparison>,
+    pub(crate) compared: Vec<Comparison>,
 }
 
 /// Each (Job, Release name)'s latest accepted `rule chain` step, for the Jobs in `job_ids`.
-fn chosen_steps(
+pub(crate) fn chosen_steps(
     connection: &Connection,
     job_ids: &str,
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
@@ -1495,7 +1317,7 @@ fn chosen_steps(
 
 /// The (Job, Release name) of each choice in `job_ids` that, judged again, was no longer taken.
 /// The key holds because a withdrawn Job is canceled and never chooses that Release again.
-fn withdrawn(
+pub(crate) fn withdrawn(
     connection: &Connection,
     job_ids: &str,
 ) -> Result<HashSet<(JobId, String)>, StoreError> {
@@ -1511,7 +1333,7 @@ fn withdrawn(
 }
 
 /// The Parts each Job in `job_ids` holds now: a choice judged again or a pick lets go of some.
-fn held_parts(
+pub(crate) fn held_parts(
     connection: &Connection,
     job_ids: &str,
 ) -> Result<HashMap<JobId, HashSet<PartId>>, StoreError> {
@@ -2136,19 +1958,4 @@ fn judged(
         );
     }
     Ok(judged)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Mutation: `reject_3d` dropped from `rule_words` (the 3D Rule reads the fallback).
-    #[test]
-    fn every_turned_down_reason_has_its_own_words() {
-        let fallback = RuledOut::Rules.short(None);
-        let rules = bowerbird_rules::RULE_CHAIN.iter().map(|(rule, _)| *rule);
-        for by in [LEVEL, UPGRADE].into_iter().chain(rules) {
-            assert_ne!(turned_down_words(by), fallback, "{by}");
-        }
-    }
 }

@@ -16,6 +16,7 @@ use bowerbird_core::store::Store;
 
 use crate::CompareSettings;
 use crate::compare_list::CompareList;
+use crate::shadow_plan::ShadowPlan;
 
 pub fn register(
     registry: &mut Registry,
@@ -43,6 +44,9 @@ pub fn register(
         ),
         engine_settings,
         order_of,
+    })?;
+    registry.register(ShadowPlan {
+        store: store.clone(),
     })?;
     registry.register(CompareTest(Arc::new(Shared {
         settings,

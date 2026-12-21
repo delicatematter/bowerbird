@@ -5,9 +5,12 @@ import { Banner } from "../banner";
 import { BinButton } from "../bin";
 import { ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { Check } from "../check";
+import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
+import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
 import { FieldError, UnitInput } from "../fields";
+import { GoActiveDialog } from "../go-active";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead, SettingsGroup } from "../page-head";
@@ -17,8 +20,8 @@ import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
-import type { LevelSummary, TitleSummary } from "../types";
-import { GB, HOURS } from "../units";
+import type { Comparison, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
+import { GB as GB_UNIT, HOURS } from "../units";
 import { sizeLabel } from "../words";
 import sample from "./sample.json";
 
@@ -68,12 +71,56 @@ const RELEASES: ReleaseRowView[] = [
   { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, selected: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
 ];
 
+
+const GB = 1_000_000_000;
+
+const SIDE = { beside_another: false, bytes_per_hour: 2 * GB, hdr: "sdr", language: "original", level: 1, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
+
+const COMPARED: Comparison[] = [
+  {
+    better: true,
+    decided: "score",
+    parts: "S05E03",
+    reason: "score_up",
+    min_increase: 100,
+    held: { ...SIDE, score: { total: 541, parts: [] } },
+    release: { ...SIDE, source: "blu_ray", bytes_per_hour: 3_200_000_000, score: { total: 712, parts: [] } },
+  },
+];
+
+const PLANNED = (kind: PlannedChoice["kind"], name: string, parts: string | null, bytes: number, replaced: number): PlannedChoice => ({
+  kind,
+  job_id: `job_${name}`,
+  title_id: `title_${name}`,
+  name,
+  year: 2018,
+  parts,
+  release: `${name.replaceAll(" ", ".")}.2018.1080p.WEB-DL-GRP`,
+  bytes,
+  indexer_id: "example",
+  replaced_bytes: replaced,
+});
+
+const PLAN: ShadowPlanOutput = {
+  choices: [
+    PLANNED("missing", "Glass Harbour", "S02E01–E08", 24 * GB, 0),
+    PLANNED("missing", "Paper Lanterns", null, 9 * GB, 0),
+    PLANNED("higher_level", "Ember Road", null, 18 * GB, 8 * GB),
+    PLANNED("same_level", "Quiet Meadow", null, 7 * GB, 6 * GB),
+  ],
+  missing: { count: 2, bytes: 33 * GB, replaced_bytes: 0 },
+  higher_level: { count: 1, bytes: 18 * GB, replaced_bytes: 8 * GB },
+  same_level: { count: 1, bytes: 7 * GB, replaced_bytes: 6 * GB },
+  trackers: [{ indexer_id: "example", count: 4, bytes: 58 * GB }],
+};
+
 export function Components() {
   const [tab, setTab] = useState("all");
   const [on, setOn] = useState(true);
   const [checked, setChecked] = useState(false);
   const [name, setName] = useState("");
   const [sort, setSort] = useState("added");
+  const [going, setGoing] = useState(false);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
     <section className="components-page">
@@ -144,7 +191,7 @@ export function Components() {
         </Part>
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">
-            <UnitInput label="Size" stored="8GB" unit={GB} digits={4} onChange={() => {}} />
+            <UnitInput label="Size" stored="8GB" unit={GB_UNIT} digits={4} onChange={() => {}} />
             <UnitInput label="Wait" stored="2d" unit={HOURS} digits={4} onChange={() => {}} />
           </div>
         </Part>
@@ -285,6 +332,26 @@ export function Components() {
         </Part>
         <Part name="ReleaseTable" from="release-table.tsx">
           <ReleaseTable rows={RELEASES} quality={false} score={true} />
+        </Part>
+        <Part name="Comparisons" from="comparison.tsx">
+          <Comparisons compared={COMPARED} />
+        </Part>
+        <Part name="ActionList" from="action-list.tsx">
+          <ActionList
+            groups={[
+              { key: "fill", head: "Fill missing", figures: ["2 downloads", "33GB"], lines: [{ key: "a", name: "Glass Harbour (2018) · S02E01–E08", detail: "24GB" }] },
+              { key: "storage", head: "Storage change", figures: ["+44GB"] },
+            ]}
+          />
+        </Part>
+      </Section>
+
+      <Section title="Dialogs">
+        <Part name="GoActiveDialog" from="go-active.tsx">
+          <button type="button" className="primary" onClick={() => setGoing(true)}>
+            Go Active…
+          </button>
+          {going && <GoActiveDialog plan={PLAN} onClose={() => setGoing(false)} onSwitch={async () => false} />}
         </Part>
       </Section>
 

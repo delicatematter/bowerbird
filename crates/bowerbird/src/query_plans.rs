@@ -264,7 +264,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         },
         Screen {
             name: "Compare",
-            run: Run::Operation("compare_list", json!({"differs": "bowerbird_nothing"})),
+            run: Run::Operation("compare_list", json!({})),
             walks: COMPARE,
         },
         Screen {

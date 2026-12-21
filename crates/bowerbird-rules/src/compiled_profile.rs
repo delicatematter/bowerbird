@@ -503,7 +503,11 @@ impl CompiledProfile {
         } else {
             ComparisonReason::HeldNoLevel
         };
-        Comparison::new(reason, held_facts, candidate_facts)
+        Comparison {
+            min_increase: Some(self.min_increase.of(kind)),
+            ..Comparison::new(reason, held_facts, candidate_facts)
+        }
+        .with_reason(reason)
     }
 
     /// The Level's target and the band around it; none with no target there.
@@ -1580,6 +1584,8 @@ mod tests {
         };
         assert_eq!(judged(0).reason, ComparisonReason::ScoreShort);
         assert_eq!(judged(100).reason, ComparisonReason::ScoreUp);
+        // #3080: the table shows the minimum it was judged by.
+        assert_eq!(judged(100).min_increase, Some(MinIncrease::DEFAULT));
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4

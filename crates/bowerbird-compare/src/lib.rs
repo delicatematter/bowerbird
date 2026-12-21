@@ -8,14 +8,13 @@ mod compare_settings;
 pub mod import;
 mod operations;
 mod poller;
+mod shadow_plan;
 mod their_nothing;
 
 pub use compare_list::{
-    BowerbirdCell, BowerbirdLine, BowerbirdNothing, BowerbirdNothingCounts, ChoiceKind,
-    ChoiceKindCounts, CompareConnected, CompareCounts, CompareDiff, CompareDiffCounts,
-    CompareFirst, CompareListInput, CompareListOutput, CompareOutcome, CompareRead, CompareReads,
-    CompareRow, CompareSide, CompareVerdict, CompareVerdictCounts, RuledOutBy, TheirCell,
-    TheirLine, TheirNothingCounts, TurnedDownCount,
+    BowerbirdCell, BowerbirdLine, BowerbirdNothing, ChoiceKind, CompareConnected, CompareCounts,
+    CompareDiff, CompareFirst, CompareListInput, CompareListOutput, CompareOutcome, CompareRead,
+    CompareReads, CompareRow, CompareSide, CompareVerdict, RuledOutBy, TheirCell, TheirLine,
 };
 pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind, list};
 pub use compare_search::{CompareSearch, searches};

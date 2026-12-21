@@ -190,6 +190,10 @@ pub struct Comparison {
     /// The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
     #[serde(default)]
     pub parts: Option<String>,
+    /// The score increase `score_up` and `score_short` were judged by; absent on other
+    /// reasons and on one an older build stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_increase: Option<i64>,
 }
 
 impl Comparison {
@@ -201,6 +205,7 @@ impl Comparison {
             held,
             release,
             parts: None,
+            min_increase: None,
         }
         .with_reason(reason)
     }
@@ -211,6 +216,12 @@ impl Comparison {
             reason: Word::Known(reason),
             better: reason.better(),
             decided: reason.decided(),
+            min_increase: (self.min_increase).filter(|_| {
+                matches!(
+                    reason,
+                    ComparisonReason::ScoreUp | ComparisonReason::ScoreShort
+                )
+            }),
             ..self
         }
     }
@@ -251,6 +262,8 @@ struct Stored {
     target: Option<Target>,
     #[serde(default)]
     parts: Option<String>,
+    #[serde(default)]
+    min_increase: Option<i64>,
 }
 
 impl<'de> Deserialize<'de> for Comparison {
@@ -263,6 +276,7 @@ impl<'de> Deserialize<'de> for Comparison {
             release,
             target,
             parts,
+            min_increase,
         } = Stored::deserialize(deserializer)?;
         held.target = held.target.or(target);
         Ok(Self {
@@ -272,6 +286,7 @@ impl<'de> Deserialize<'de> for Comparison {
             held,
             release,
             parts,
+            min_increase,
         })
     }
 }

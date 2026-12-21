@@ -75,9 +75,10 @@ Paths are under `ui/src/`.
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
 | Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | as Table |
-| Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | as Table; `--dim` cells, the deciding row `--result` |
+| Held against chosen | A decision's reason line (`score_up · 541 → 712`) over its table, open: only the facts that differ, never the Tracker, a Difference column where a fact is a number; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | as Table; `--dim` cells, the deciding row `--result` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height` |
+| What an action will do | Groups, each with its figures, opening to its lines; plain rows for totals | `ActionList` from `action-list.tsx` | `--line-strong` `--line-faint` `--row` `--row-alt` |
 
 ## Titles and names
 
@@ -96,6 +97,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` | `--panel` `--radius` `--line-strong` `--shadow-dialog` `--scrim` `--layer-dialog` |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
+| Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |
 
 ## Duplicates to fold
 

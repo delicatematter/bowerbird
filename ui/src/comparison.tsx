@@ -5,6 +5,7 @@ import { bySeason, shownFacts } from "./comparison-season.ts";
 import type { Comparison, Fact, Facts, FileComparison } from "./types";
 import {
   COMPARISON_COLUMN_LABEL,
+  differenceCell,
   FACT_LABEL,
   FACTS,
   FILE_FACT_LABEL,
@@ -20,25 +21,39 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
   if (compared.length === 0) return null;
   return (
     <div className="comparisons">
-      {bySeason(compared).map((comparison, index) => (
-        <details key={index} className="comparison" open>
-          <summary>
-            <code>{reasonLine(comparison)}</code>
-          </summary>
-          <FactTable
-            columns={[COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release]}
-            rows={shownFacts(comparison).map((fact) => {
-              const target = fact === "size" ? sharedTarget(comparison.held, comparison.release) : undefined;
-              return {
-                label: FACT_LABEL[fact],
-                note: target,
-                cells: [comparison.held, comparison.release].map((side, at) => <Cell key={at} fact={fact} side={side} target={!target} />),
-                decided: comparison.decided === fact,
-              };
-            })}
-          />
-        </details>
-      ))}
+      {bySeason(compared).map((comparison, index) => {
+        const facts = shownFacts(comparison);
+        const differences = facts.map((fact) => differenceCell(fact, comparison));
+        const differ = differences.some((difference) => difference != null);
+        const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
+        return (
+          <details key={index} className="comparison" open>
+            <summary>
+              <code>{reasonLine(comparison)}</code>
+            </summary>
+            <FactTable
+              columns={differ ? [...columns, COMPARISON_COLUMN_LABEL.difference] : columns}
+              rows={facts.map((fact, at) => {
+                const target = fact === "size" ? sharedTarget(comparison.held, comparison.release) : undefined;
+                const cells = [comparison.held, comparison.release].map((side, n) => <Cell key={n} fact={fact} side={side} target={!target} />);
+                return {
+                  label: FACT_LABEL[fact],
+                  note: target,
+                  cells: differ
+                    ? [
+                        ...cells,
+                        <td key="difference" className="side">
+                          {differences[at]}
+                        </td>,
+                      ]
+                    : cells,
+                  decided: comparison.decided === fact,
+                };
+              })}
+            />
+          </details>
+        );
+      })}
     </div>
   );
 }
@@ -83,7 +98,7 @@ function sharedTarget(held: Facts, release: Facts): string | undefined {
 type Row = { label: string; note?: string; cells: ReactNode[]; decided?: boolean };
 
 /** The one held-against table (docs/components.md): a row per fact, a column per side, the deciding row lit. */
-function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
+export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
   return (
     <div className="table-scroll">
       <table className="comparison-table">

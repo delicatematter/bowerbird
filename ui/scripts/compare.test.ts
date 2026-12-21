@@ -1,28 +1,24 @@
 // pnpm check
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  GO_ACTIVE,
   NOT_CONNECTED,
   LATE,
   addressOf,
-  choiceCounts,
   comparedLines,
-  diffCounts,
   filterOf,
   namedWords,
   openedJob,
   pairLines,
+  planGroups,
   readLines,
+  storageChange,
   theirHead,
-  theirNothingCounts,
   theirSides,
   theirWhy,
-  verdictCounts,
 } from "../src/compare.ts";
 import { showsCompare } from "../src/nav.ts";
-import type { BowerbirdLine, BowerbirdNothing, CompareCounts, CompareRow, CompareVerdict, TheirLine } from "../src/types.ts";
+import type { BowerbirdLine, BowerbirdNothing, CompareRow, CompareVerdict, ShadowPlanOutput, TheirLine } from "../src/types.ts";
 import { BOWERBIRD_NOTHING_WORDS, compareVerdictWords } from "../src/words.ts";
 import { HINTS } from "../src/hints.ts";
 
@@ -119,10 +115,11 @@ test("every question mark says it in at most 60 characters", () => {
 
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
-  assert.deepEqual(read("/compare?outcome=differed"), { since: null, outcome: "differed", differs: null });
-  assert.deepEqual(read("/compare?outcome=missed&differs=ours"), { since: null, outcome: null, differs: null }, "no old word");
+  assert.deepEqual(read("/compare?outcome=differed"), { since: null, outcome: "differed" });
+  assert.deepEqual(read("/compare?outcome=missed"), { since: null, outcome: null }, "no old word");
+  assert.equal(addressOf(read("/compare?differs=their_nothing")), "/compare", "#3080: an old differs filter shows All");
   assert.equal(addressOf({ ...read("/compare?outcome=matched&since=2026-12-07"), outcome: null }), "/compare?since=2026-12-07");
-  for (const address of ["/compare", "/compare?differs=their_nothing", "/compare?since=2026-12-07&outcome=matched"]) {
+  for (const address of ["/compare", "/compare?since=2026-12-07&outcome=matched"]) {
     assert.equal(addressOf(read(address)), address);
   }
   assert.equal(read("/compare?since=7%20Dec").since, null, "only a day is a since");
@@ -228,22 +225,6 @@ test("a Not seen verdict is a word, with the Level, the reason or the episode na
   );
 });
 
-test("the Not seen counts name what turned each down", () => {
-  const turned_down_by = [
-    { by: "level", words: "Outside the Profile", count: 2 },
-    { by: "upgrade", words: "Not better", count: 1 },
-  ];
-  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, size_unknown: 2, turned_down_by };
-  assert.deepEqual(verdictCounts(counts), [
-    { word: "Takes", count: 4 },
-    { word: "Turned down", count: 3, help: "Outside the Profile 2 · Not better 1" },
-    { word: "Other Title", count: 1 },
-    { word: "Other episode", count: 0 },
-    { word: "Size unknown", count: 2 },
-  ]);
-  assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: [] })[1].help, undefined);
-});
-
 test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {
   assert.equal(openedJob(ROWS.bowerbirdNothing), "job_07");
   assert.equal(openedJob(ROWS.release), "job_06");
@@ -268,36 +249,7 @@ test("opening a row shows the Job behind Bowerbird's nothing, else behind its la
   assert.equal(openedJob(row("differed", { bowerbird: both })), "job_06");
 });
 
-test("Go Active lands on serve.mode, on the Settings page that holds it", () => {
-  const url = new URL(GO_ACTIVE, "http://x");
-  assert.equal(url.searchParams.get("key"), "serve.mode");
-  const page = url.pathname.replace("/settings/", "");
-  const homes = JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url), "utf8"));
-  assert.ok(homes[page].settings.includes("serve"), page);
-});
-
-test("#1772: the counts of Bowerbird's lone choices leave out each kind and word with none, and sum the bytes", () => {
-  const by = { missing: 3, higher_level: 2, same_level: 0, bytes: 38_000_000_000 };
-  assert.deepEqual(
-    choiceCounts(by).map(({ label, count }) => `${label} ${count}`),
-    ["Missing 3", "Higher Level 2", "Size 38GB"],
-  );
-  assert.deepEqual(choiceCounts({ ...by, missing: 0, higher_level: 0, bytes: 0 }), []);
-  const words = { met: 1, not_met: 2, no_file: 4, not_read: 0, not_connected: 0 };
-  assert.deepEqual(
-    theirNothingCounts(words).map(({ label, count }) => `${label} ${count}`),
-    ["Cutoff met 1", "Cutoff not met 2", "No file 4"],
-  );
-});
-
-test("#1778: what differs is a filter each, none left out, and only the compared lines carry it", () => {
-  const counts = {
-    differed_by: { release: 2, quality: 1, hdr: 0, tracker: 0, size: 0, bowerbird_nothing: 1, their_nothing: 1 },
-  } as CompareCounts;
-  assert.deepEqual(
-    diffCounts(counts).map(({ label, count }) => `${label} ${count}`),
-    ["Release 2", "Quality 1", "HDR 0", "Tracker 0", "Size 0", "Only theirs 1", "Only Bowerbird 1"],
-  );
+test("#1778: only the compared lines carry what differs", () => {
   const compared = comparedLines(ROWS.release);
   assert.equal(compared.bowerbird?.release, "Quiet.Harbor.S02.2160p-GRP", "the latest choice, not the replaced one");
   assert.equal(compared.theirs?.event, "grabbed");
@@ -320,4 +272,36 @@ test("a read line writes how far the history is read as a clock time", () => {
   assert.equal(readLines({ sonarr: today, radarr: null }, now)[0].words, "read to 06:30, 4 mins ago");
   const earlier = { ...today, read_to: at(12, 6, 30) };
   assert.equal(readLines({ sonarr: earlier, radarr: null }, now)[0].words, "read to 12 Dec 2026, 06:30, 4 mins ago");
+});
+
+// #3080. Mutation: `storageChange` leaving out the replaced bytes: the change reads +36GB.
+test("Go Active groups each kind with its count and sizes, and the storage change nets out what is replaced", () => {
+  const GB = 1_000_000_000;
+  const choice = (kind: "missing" | "higher_level" | "same_level", name: string) => ({
+    kind,
+    job_id: `job_${name}`,
+    title_id: `title_${name}`,
+    name,
+    year: 2024,
+    parts: null,
+    release: `${name}.2024.1080p-GRP`,
+    bytes: 9 * GB,
+    indexer_id: "tracker",
+    replaced_bytes: 0,
+  });
+  const plan: ShadowPlanOutput = {
+    choices: [choice("missing", "Open Field"), choice("higher_level", "Low Tide")],
+    missing: { count: 2, bytes: 17 * GB, replaced_bytes: 0 },
+    higher_level: { count: 1, bytes: 19 * GB, replaced_bytes: 4 * GB },
+    same_level: { count: 0, bytes: 0, replaced_bytes: 0 },
+    trackers: [],
+  };
+  assert.deepEqual(
+    planGroups(plan).map(({ head, figures, choices }) => [head, figures.join(" · "), choices.map((c) => c.name)]),
+    [
+      ["Fill missing", "2 downloads · 17GB", ["Open Field"]],
+      ["Upgrade to a higher Level", "1 download · 19GB · replaces 4GB", ["Low Tide"]],
+    ],
+  );
+  assert.equal(storageChange(plan), 32 * GB);
 });
