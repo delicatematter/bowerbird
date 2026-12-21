@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
-import { PageHead } from "../page-head";
+import { ListHead, PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, When } from "../common";
 import { FieldError, UnitInput, useDraft, useShown } from "../fields";
@@ -49,6 +49,7 @@ export function Schedules() {
   return (
     <section>
       <PageHead title="Schedules" />
+      <ListHead title="Schedules" />
       <div className="table-scroll">
         <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
           <thead>

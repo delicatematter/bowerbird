@@ -113,6 +113,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     The Styles block of style.css; `pnpm library` draws each. Checked: `design-check` fails on a face, size or tracking outside the Styles block, on a weight other than 400, 500 or 600, and on a text color that is not a tone.
 55. Every page shares one column, `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width; inside the column every box shares its edges. A product decision.
     `--max` (style.css) on `.site-header`, `.task-bar` and `main`.
+56. A Settings page is its title, then sections. Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. A product decision.
+    `ListHead`, and `SettingsGroup` which draws it (ui/src/page-head.tsx): one size, one gap above and below, with or without an `Add`.
 
 ## Tokens
 

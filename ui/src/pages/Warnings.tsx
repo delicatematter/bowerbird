@@ -1,7 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
-import { PageHead } from "../page-head";
+import { ListHead, PageHead } from "../page-head";
 import {
   When,
   Empty,
@@ -134,14 +134,6 @@ export function Warnings() {
     <section>
       <PageHead
         title="Warnings"
-        actions={
-          !dismissed &&
-          shown.length > 0 && (
-            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
-              Dismiss all
-            </button>
-          )
-        }
         tabs={
           <Segmented label="Show">
             {filters.map(({ on, label, count, to }) => (
@@ -150,6 +142,17 @@ export function Warnings() {
               </Segment>
             ))}
           </Segmented>
+        }
+      />
+      <ListHead
+        title="Warnings"
+        add={
+          !dismissed &&
+          shown.length > 0 && (
+            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
+              Dismiss all
+            </button>
+          )
         }
       />
       {failed && <ErrorBox error={failed} />}

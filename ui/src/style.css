@@ -231,6 +231,7 @@ button.remove,
 .type-name,
 .compare-heads,
 .card-name,
+.warning h2,
 th,
 .organizer-row.organizer-head,
 .compare-heads,
@@ -973,6 +974,8 @@ main {
   display: flex;
   align-items: baseline;
   gap: var(--space-6);
+  /* As tall without a button, so what follows starts at one y on every page. */
+  min-height: var(--control);
   margin-bottom: var(--space-7);
 }
 
@@ -1027,12 +1030,13 @@ main {
   margin-left: 0;
 }
 
-/* A list's heading and its Add share one line: the margin is the line's, so Add centers on the heading. */
+/* A section's heading and its Add share one line, as tall without an Add, so every heading keeps one gap. */
 .list-head {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  margin: var(--space-10) 0 var(--space-5);
+  min-height: var(--control);
+  margin: var(--space-9) 0 var(--space-3);
 }
 
 .list-head > .section-title {
@@ -1068,9 +1072,16 @@ main {
   justify-content: flex-end;
 }
 
-.page-head + .section-title,
-.page-head + .list-head {
+.page-head + .section-title {
   margin-top: var(--space-4);
+}
+
+.page-head + .list-head {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.head-tabs + .list-head {
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .trackers {

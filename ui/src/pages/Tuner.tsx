@@ -332,10 +332,13 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
   ] as const;
   return (
     <div className="tuner-group">
-      <h2 className="section-title">
-        Tracker Priority
-        <Help about="Tracker Priority" tip="tuner.trackers" />
-      </h2>
+      <ListHead
+        title={
+          <>
+            Tracker Priority <Help about="Tracker Priority" tip="tuner.trackers" />
+          </>
+        }
+      />
       <div className="panel tuner-table">
         <table className="tuner-trackers">
           <thead>
@@ -757,7 +760,7 @@ function Fitting({ draft, saved, onRanked }: { draft: Draft; saved: Saved; onRan
   };
   return (
     <>
-      <h2 className="section-title">Fitting</h2>
+      <ListHead title="Fitting" />
       <div className="toolbar add-item">
         <TitleSearch onPick={add} />
       </div>

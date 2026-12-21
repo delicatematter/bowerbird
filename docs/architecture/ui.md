@@ -169,7 +169,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a Library holds so many Media paths per Kind that a column scrolls past a screen.
 
 ### Every page's head is one layout
-**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: one summary beside the heading (a count, the client's state, a filter), tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included.
+**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: one summary beside the heading (a count, the client's state, a filter), tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a section's heading with its `Add` ending the line; every block of a Settings page has one. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included.
 **Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
 **Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
 
