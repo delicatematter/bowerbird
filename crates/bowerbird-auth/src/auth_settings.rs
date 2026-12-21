@@ -97,6 +97,7 @@ impl SettingsSection for AuthSettings {
             .chain(public)
             .chain(issuer)
             .chain(needs_url)
+            .chain(self.public_url_needed())
             .chain(needs_oidc)
             .chain(self.lets_encrypt_refused())
             .collect()
@@ -115,12 +116,28 @@ impl AuthSettings {
         dns_name(self.public_url.as_deref()?)
     }
 
+    /// Why `public_url` cannot be unset: what is on and needs it.
+    fn public_url_needed(&self) -> Option<ValidationError> {
+        if self.public_url.is_some() {
+            return None;
+        }
+        let needed_by = match (self.oidc_on(), self.lets_encrypt.is_some()) {
+            (true, true) => "auth.oidc and auth.lets_encrypt are",
+            (true, false) => "auth.oidc is",
+            (false, true) => "auth.lets_encrypt is",
+            (false, false) => return None,
+        };
+        Some(ValidationError::new(
+            "auth.public_url",
+            format!("cannot be empty while {needed_by} on"),
+        ))
+    }
+
     fn lets_encrypt_refused(&self) -> Option<ValidationError> {
         let email = self.lets_encrypt.as_deref()?;
         let refused = |message: &str| Some(ValidationError::new("auth.lets_encrypt", message));
-        let Some(url) = self.public_url.as_deref() else {
-            return refused("needs auth.public_url, for its certificate's DNS name");
-        };
+        // Without one, `public_url_needed` refuses.
+        let url = self.public_url.as_deref()?;
         if dns_name(url).is_none() {
             return refused("needs auth.public_url at https:// and a DNS name, not an IP address");
         }
@@ -213,8 +230,8 @@ mod tests {
             ..AuthSettings::default()
         };
         let errors = settings.validate();
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].field, "auth.oidc.enabled");
+        let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
+        assert_eq!(fields, ["auth.oidc.enabled", "auth.public_url"]);
         assert!(errors[0].message.contains("auth.public_url"), "{errors:?}");
         settings.public_url = Some("https://bowerbird.example.com".into());
         assert!(settings.validate().is_empty());
@@ -229,16 +246,17 @@ mod tests {
                 ..AuthSettings::default()
             };
             let errors = settings.validate();
-            assert!(
-                errors.iter().all(|e| e.field == "auth.lets_encrypt"),
-                "{errors:?}"
-            );
+            let key = match public_url {
+                Some(_) => "auth.lets_encrypt",
+                None => "auth.public_url",
+            };
+            assert!(errors.iter().all(|e| e.field == key), "{errors:?}");
             errors.first().map(|e| e.message.clone())
         };
         let named = "https://bowerbird.example.com";
         assert_eq!(refusal(Some(named), "you@example.com"), None);
         let without = refusal(None, "you@example.com").unwrap_or_default();
-        assert!(without.contains("auth.public_url"), "{without}");
+        assert!(without.contains("auth.lets_encrypt"), "{without}");
         for url in [
             "http://bowerbird.example.com",
             "https://192.0.2.1",

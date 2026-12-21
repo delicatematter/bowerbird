@@ -276,33 +276,13 @@ export function DnsName() {
   );
 }
 
-/** `auth.public_url` behind a switch, off while unset; OIDC needs it, so it stays on while OIDC is. */
 function DnsNameRow() {
   const loaded = useSettings();
   const draft = useDraft();
-  const [asked, setAsked] = useState(false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const field = fieldAt(loaded.value.fields, "auth.public_url");
-  if (!field) return null;
-  const access = settingsAccess(loaded.value, draft, "advanced");
-  const value = access.read(field.key).value;
-  const on = asked || (typeof value === "string" && value !== "");
-  const needed = oidcOn(access.read(OIDC).value);
-  return (
-    <FieldEditor
-      field={field}
-      access={access}
-      check={{
-        on,
-        disabled: needed && on,
-        onChange: (next) => {
-          setAsked(next);
-          if (!next) access.write(field.key, undefined);
-        },
-      }}
-    />
-  );
+  return field ? <FieldEditor field={field} access={settingsAccess(loaded.value, draft, "advanced")} /> : null;
 }
 
 /** Advanced's Matching: primary matching, always on, then each `matching` safety net as a setting row (#2917). */
@@ -348,17 +328,19 @@ function LetsEncrypt() {
   if (!field) return null;
   const access = settingsAccess(loaded.value, draft, "advanced");
   const value = access.read(field.key).value;
-  const named = access.read("auth.public_url").value;
-  const on = asked || (typeof value === "string" && value !== "");
+  const named = !!access.read("auth.public_url").value;
+  const on = (asked && named) || (typeof value === "string" && value !== "");
+  const locked = !on && !named;
   const { state, expires_at, reason } = info.value.certificate;
   return (
     <>
       <FieldEditor
         field={field}
         access={access}
+        reason={locked ? tipText("auth.lets_encrypt_needs_name") : undefined}
         check={{
           on,
-          disabled: !on && (typeof named !== "string" || named === ""),
+          disabled: locked,
           onChange: (next) => {
             setAsked(next);
             if (!next) access.write(field.key, undefined);

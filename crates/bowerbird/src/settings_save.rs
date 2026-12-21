@@ -722,6 +722,109 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     assert!(error.contains("auth.public_url"), "{error}");
 }
 
+const DNS_NAME: &str = "https://bowerbird.example.com";
+
+/// Bowerbird started on `text` as its settings file.
+fn started_on(dir: &Path, text: &str) -> anyhow::Result<crate::App> {
+    let state = dir.join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), text).expect("settings.yaml");
+    crate::try_app_in(dir, crate::SourceConstants::default())
+}
+
+/// A settings file with the DNS name if `named`, then `on`: what needs it.
+fn auth_file(named: bool, on: &str) -> String {
+    let name = if named {
+        format!("  public_url: '{DNS_NAME}'\n")
+    } else {
+        String::new()
+    };
+    format!("auth:\n{name}  token_lifetime: 90d\n{on}")
+}
+
+const OIDC_ON: &str = "  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
+const LETS_ENCRYPT_ON: &str = "  lets_encrypt: you@example.com\n";
+
+/// The refusal at `auth.public_url`, whether it is reset or saved empty; nothing is saved.
+async fn clearing_refused(on: &str) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = started_on(dir.path(), &auth_file(true, on)).expect("starts");
+    let mut said = Vec::new();
+    for clear in [
+        json!({"reset": ["auth.public_url"]}),
+        json!({"values": {"auth.public_url": null}}),
+    ] {
+        let answer = call(&app, "settings_save", clear).await;
+        let at_name = (refusals(&answer).into_iter()).find(|(field, _)| field == "auth.public_url");
+        said.push(at_name.unwrap_or_else(|| panic!("{answer}")).1);
+        let view = call(&app, "settings_get", json!({})).await;
+        assert_eq!(view["values"]["auth"]["public_url"], DNS_NAME);
+    }
+    assert_eq!(said[0], said[1]);
+    said.remove(0)
+}
+
+fn start_refused(on: &str) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    match started_on(dir.path(), &auth_file(false, on)) {
+        Ok(_) => panic!("started without a DNS name: {on}"),
+        Err(error) => format!("{error:#}"),
+    }
+}
+
+#[tokio::test]
+async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
+    let said = clearing_refused(OIDC_ON).await;
+    assert_eq!(said, "cannot be empty while auth.oidc is on");
+}
+
+#[tokio::test]
+async fn the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on() {
+    let said = clearing_refused(LETS_ENCRYPT_ON).await;
+    assert_eq!(said, "cannot be empty while auth.lets_encrypt is on");
+    let said = clearing_refused(&format!("{LETS_ENCRYPT_ON}{OIDC_ON}")).await;
+    assert_eq!(
+        said,
+        "cannot be empty while auth.oidc and auth.lets_encrypt are on"
+    );
+}
+
+#[tokio::test]
+async fn oidc_cannot_be_turned_on_without_the_dns_name() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let off = format!("{OIDC_ON}    enabled: false\n");
+    let app = started_on(dir.path(), &auth_file(true, &off)).expect("starts");
+    // Off, it needs no DNS name.
+    let answer = call(&app, "settings_save", json!({"reset": ["auth.public_url"]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    drop(app);
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = started_on(dir.path(), &auth_file(false, &off)).expect("starts");
+    let turn_on = json!({"values": {"auth.oidc.enabled": true}});
+    let answer = call(&app, "settings_save", turn_on).await;
+    assert!(
+        (refusals(&answer).iter()).any(|(field, _)| field == "auth.oidc.enabled"),
+        "{answer}"
+    );
+    assert!(start_refused(OIDC_ON).contains("auth.public_url"));
+}
+
+#[tokio::test]
+async fn lets_encrypt_cannot_be_turned_on_without_the_dns_name() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let turn_on = json!({"values": {"auth.lets_encrypt": "you@example.com"}});
+    let answer = call(&app, "settings_save", turn_on).await;
+    let refused = refusals(&answer);
+    assert_eq!(refused.len(), 1, "{answer}");
+    assert_eq!(refused[0].0, "auth.public_url");
+    assert!(refused[0].1.contains("auth.lets_encrypt"), "{answer}");
+    let view = call(&app, "settings_get", json!({})).await;
+    assert!(view["values"]["auth"]["lets_encrypt"].is_null(), "{view}");
+    assert!(start_refused(LETS_ENCRYPT_ON).contains("auth.public_url"));
+}
+
 /// Config written by hand, as a save refuses one naming an unset Secret.
 fn hand_written(dir: &Path, folder: &str, id: &str, text: &str) {
     let folder = dir.join("state/config").join(folder);
