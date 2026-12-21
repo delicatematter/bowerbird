@@ -37,8 +37,8 @@ function blank(text: ReactNode): boolean {
  * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
  * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
  * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is named
- * "Details of `about`", for facts the row has no room for (#1890). With `head`, that word is the mark, as a column
- * head (rule 29). With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
+ * "Details of `about`", for facts the row has no room for (#1890). With `head`, that value is the mark, as a
+ * Level's size for a file. With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
 export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean; head?: string }) {
@@ -110,7 +110,7 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
       <button
         ref={mark}
         type="button"
-        className={props.head === undefined ? "help-mark" : "head-tip"}
+        className={props.head === undefined ? "help-mark" : "tip-value"}
         aria-label={props.head === undefined ? `${props.details ? "Details of" : "About"} ${props.about}` : undefined}
         aria-describedby={tipId}
         onMouseEnter={show}

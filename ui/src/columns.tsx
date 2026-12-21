@@ -18,9 +18,13 @@ export function ColumnTable({ columns, className, children }: { columns: Columns
   );
 }
 
-/** A column head; `tip` names the hint in hints.ts its word shows on hover (design language rule 29). */
+/** A column head; `tip` names the hint in hints.ts its question mark shows (design language rule 29). */
 export function Th({ tip, className, children }: { tip?: string; className?: string; children: string }) {
-  return <th className={className}>{tip ? <Help tip={tip} about={children} head={children} /> : children}</th>;
+  return (
+    <th className={className}>
+      {children} {tip && <Help tip={tip} about={children} />}
+    </th>
+  );
 }
 
 /** Name, Address, State and the actions, whose width holds a Test's mark or a Remove's question; every connection list lines up. */

@@ -4276,6 +4276,21 @@ pub fn profile_in_use(
     })
 }
 
+/// Gives every Title on Profile `from`, removed ones included, `to`: a rename, so nothing is
+/// searched or logged per Title.
+pub fn rename_profile(
+    connection: &Connection,
+    from: &ProfileId,
+    to: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET body = json_set(body, '$.profile_id', ?2)
+         WHERE json_extract(body, '$.profile_id') = ?1",
+        [from.as_str(), to.as_str()],
+    )?;
+    Ok(())
+}
+
 /// The Title [`ask_in`] with no `title_id` would ask for, removed ones included.
 pub fn find(
     connection: &Connection,

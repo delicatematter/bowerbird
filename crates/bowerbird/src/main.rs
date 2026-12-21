@@ -230,6 +230,13 @@ fn app(
             &bowerbird_core::id::ProfileId::new(id.as_str()),
         )
     });
+    config.rename_with::<bowerbird_core::Profile>(|connection, from, to| {
+        let from = bowerbird_core::id::ProfileId::new(from.as_str());
+        let to = bowerbird_core::id::ProfileId::new(to.as_str());
+        bowerbird_wants::want::rename_profile(connection, &from, &to)?;
+        bowerbird_engine::rename_judged_under(connection, &from, &to)?;
+        bowerbird_auth::new_want_profile::rename(connection, &from, &to)
+    });
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;

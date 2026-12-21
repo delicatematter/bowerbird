@@ -144,7 +144,8 @@ export const HINTS: Record<string, string> = {
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",
   "tuner.trackers": "Extra points for every Release from this Tracker.",
-  "profiles": "What a film or show aims for: size, quality and languages.",
+  "new_want_profile_id": "What a film or show you add starts with. Yours alone.",
+  "profiles": "What to aim for: smallest, target and largest size per hour.",
   "adapters": "How Bowerbird reads each kind of Tracker site.",
 
   // Sign-in, Tokens and connections
@@ -244,13 +245,10 @@ export const HINTS: Record<string, string> = {
   "column.expects": "What the function must answer for the fixture to pass.",
   "column.feed": "When the Tracker's new Releases were last read.",
   "column.function": "The Script function the answer came from.",
-  "column.max": "The largest size per hour this Level takes.",
-  "column.min": "The smallest size per hour this Level takes.",
   "column.origin": "Built in with Bowerbird, or added by you.",
   "column.per_hour": "Its size for each hour of running time.",
   "column.score": "The sum of its points; within a Level the higher wins.",
   "column.seeding": "When its downloads stop seeding.",
-  "column.target": "The size per hour this Level aims for.",
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
   // Compare

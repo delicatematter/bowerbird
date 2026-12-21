@@ -22,6 +22,8 @@ import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
+import { MoveArrows } from "../move-arrows";
+import { RangeTrack, SizeFor } from "../range-track";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { choiceWords, sizeLabel } from "../words";
 import { PALETTE_NAMES, lastPainted, paint } from "../palette";
@@ -85,6 +87,8 @@ const RELEASES: ReleaseRowView[] = [
 
 
 const GB = 1_000_000_000;
+
+const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, band: 2 * GB };
 
 const SIDE = { beside_another: false, bytes_per_hour: 2 * GB, hdr: "sdr", language: "original", level: 1, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
 
@@ -228,6 +232,15 @@ export function Components() {
             <UnitInput label="Size" stored="8GB" unit={GB_UNIT} digits={4} onChange={() => {}} />
             <UnitInput label="Wait" stored="2d" unit={HOURS} digits={4} onChange={() => {}} />
           </div>
+        </Part>
+        <Part name="MoveArrows" from="move-arrows.tsx">
+          <MoveArrows place="1st" name="example" down={() => {}} />
+        </Part>
+        <Part name="RangeTrack" from="range-track.tsx">
+          <RangeTrack range={RANGE} />
+        </Part>
+        <Part name="SizeFor" from="range-track.tsx">
+          <SizeFor range={RANGE} minutes={90} />
         </Part>
         <Part name="Help" from="help.tsx">
           <Help tip="auth.oidc" about="auth.oidc" />

@@ -1632,6 +1632,21 @@ pub(crate) fn keep_judged_under(
     write(connection, &record)
 }
 
+/// A renamed Profile judged what it judged: without this, a restart would judge those Downloads
+/// again, and rule out a pack a pick shrank.
+pub fn rename_judged_under(
+    connection: &Connection,
+    from: &ProfileId,
+    to: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE job SET body = json_set(body, '$.judged_under', ?2)
+         WHERE json_extract(body, '$.judged_under') = ?1",
+        [from.as_str(), to.as_str()],
+    )?;
+    Ok(())
+}
+
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
 /// id or the Job's `choose_at` changed since (#397). Read in the writing transaction. An
 /// edit to the same Profile's contents is not seen; a running Download's Levels are a

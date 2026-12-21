@@ -216,6 +216,7 @@ h1 {
 }
 
 .type-h2,
+.tuner-name,
 .group-name,
 h2,
 button.remove,
@@ -263,7 +264,6 @@ textarea,
 .season > summary .count,
 .scope details,
 .story,
-.evaluated,
 .panel-head > .muted {
   font-family: var(--text);
   font-size: var(--type-m);
@@ -272,6 +272,7 @@ textarea,
 
 .type-small,
 .control-small,
+.tuner-levels th button,
 td button,
 .stack td[data-label]::before,
 h3,
@@ -381,7 +382,6 @@ button.fold,
 .compare-connection .field-value > input,
 .tuner-number,
 .unit-input input,
-.tuner-name,
 .episodes .code {
   font-family: var(--mono);
   font-size: var(--type-m);
@@ -393,6 +393,7 @@ button.fold,
 .type-h1,
 .type-title,
 .type-h2,
+.tuner-name,
 .type-name {
   font-weight: 600;
 }
@@ -3372,16 +3373,6 @@ code.release.inline {
   color: var(--error);
 }
 
-.evaluated {
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.evaluated li.on {
-  font-weight: 600;
-}
-
 .levels td:first-child {
   width: 2rem;
 }
@@ -4174,8 +4165,8 @@ button.fold:hover {
   background: var(--pending);
 }
 
-/* #2003: a table row cannot anchor the Field's positioned ::before bar. */
-tr.changed {
+/* #2003: a table row cannot anchor the Field's positioned ::before bar, and its cells paint over a shadow of its own. */
+tr.changed > :first-child {
   box-shadow: inset 2px 0 0 var(--pending);
 }
 
@@ -4244,22 +4235,20 @@ button.help-mark:focus-visible {
   color: var(--ink);
 }
 
-/* A column head whose word explains itself on hover (rule 29): the word, underlined with dots. */
-button.head-tip {
+/* A value that is its own mark: plain text, its tip on hover. */
+button.tip-value {
   min-height: 0;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  text-decoration: underline dotted var(--faint);
-  text-underline-offset: 3px;
   cursor: help;
 }
 
-button.head-tip:hover,
-button.head-tip:focus-visible,
-button.head-tip:active {
+button.tip-value:hover,
+button.tip-value:focus-visible,
+button.tip-value:active {
   background: none;
   color: var(--ink);
   transform: none;
@@ -6658,10 +6647,6 @@ table.file-copies .file-copies-path {
   background-position: right 4px center;
 }
 
-.tuner-profile {
-  padding-block: var(--space-4);
-}
-
 /* Tracker Priority and Languages side by side, each as wide as its content needs, both one height. */
 .tuner-pair {
   display: grid;
@@ -6717,63 +6702,299 @@ table.file-copies .file-copies-path {
   width: 7rem;
 }
 
-.tuner-trackers td,
-.tuner-levels td {
+.tuner-trackers td {
   vertical-align: middle;
 }
 
+/* Every Profile in one group: a heading, then its Levels as a table. */
+.tuner-profiles {
+  container-type: inline-size;
+  padding: var(--space-6) var(--space-7) var(--space-7);
+}
+
+.tuner-profile + .tuner-profile {
+  margin-top: var(--space-8);
+}
+
 .tuner-profile-head {
-  border-top: 0;
-}
-
-.tuner-profile-head .field-key {
+  position: relative;
   display: flex;
-  align-items: baseline;
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: var(--space-4);
+  /* Its bin stands over the Levels' bins. */
+  padding-right: 9px;
 }
 
-.tuner-name {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-weight: 600;
-  line-height: normal;
+.tuner-profile-head.changed::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -10px;
+  width: 2px;
+  background: var(--pending);
 }
 
-.tuner-name:hover {
-  background: none;
-  text-decoration: underline;
+/* As wide as Priority and Resolution, so Band stands over Smallest. */
+.tuner-profile-head .tuner-name {
+  width: calc(var(--priority) + var(--resolution) - var(--space-6));
 }
 
 .tuner-removed .tuner-name {
-  color: var(--dim);
   text-decoration: line-through;
 }
 
+.tuner-band,
+.tuner-profile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.tuner-profile-actions {
+  margin-left: auto;
+}
+
+.tuner-profiles :is(input, select:not(.unit-menu)) {
+  min-height: var(--control-s);
+}
+
+.tuner-profile {
+  --cell: var(--space-6);
+  --priority: 114px;
+  --resolution: 122px;
+  --size: 146px;
+  --hdr: 108px;
+  --short: 76px;
+  --long: 84px;
+  --bin: 72px;
+}
+
+@container (width < 1200px) {
+  .tuner-profile {
+    --cell: var(--space-4);
+    --priority: 104px;
+    --resolution: 106px;
+    --size: 132px;
+    --hdr: 92px;
+    --short: 66px;
+    --long: 70px;
+    --bin: 64px;
+  }
+}
+
+/* Widths by column, so every Profile's columns line up; Range takes the rest. */
 .tuner-levels {
   width: 100%;
-  margin-top: var(--space-2);
+  table-layout: fixed;
 }
 
-.tuner-levels th:first-child,
-.tuner-levels td:first-child {
-  width: 3.5rem;
+.tuner-levels :is(th, td) {
+  padding: var(--space-2) var(--cell);
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
-.tuner-levels td.tuner-bin {
-  width: 2.5rem;
+.tuner-levels th {
+  height: 36px;
+}
+
+.tuner-levels th:nth-child(1) {
+  width: var(--priority);
+}
+
+.tuner-levels th:nth-child(2) {
+  width: var(--resolution);
+}
+
+.tuner-levels th:is(:nth-child(3), :nth-child(4), :nth-child(5)) {
+  width: var(--size);
+}
+
+.tuner-levels th:nth-child(6) {
+  width: var(--hdr);
+}
+
+.tuner-levels th:nth-child(8) {
+  width: var(--short);
+}
+
+.tuner-levels th:nth-child(9) {
+  width: var(--long);
+}
+
+.tuner-levels th:last-child {
+  width: var(--bin);
+}
+
+.tuner-levels tr > :last-child {
+  padding-right: var(--space-4);
   text-align: right;
 }
 
-.tuner-profile-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: var(--space-4);
+.tuner-levels select:not(.unit-menu) {
+  width: 90px;
 }
 
-.tuner-dialog textarea {
-  width: 100%;
+.tuner-levels th button {
+  min-height: var(--control-xs);
+  padding: 0 var(--space-5);
+}
+
+.tuner-levels .move .position {
+  width: 24px;
+  padding-left: 0;
+}
+
+.tuner-levels .field-error {
+  white-space: normal;
+}
+
+/* Too narrow for ten columns: Prefer HDR, Range and the two sizes take a second line, each with its name. */
+@container (width < 950px) {
+  .tuner-levels,
+  .tuner-levels :is(thead, tbody) {
+    display: block;
+  }
+
+  .tuner-levels tr {
+    display: grid;
+    grid-template-columns: var(--priority) var(--resolution) repeat(3, minmax(0, 1fr)) var(--bin);
+    align-items: center;
+  }
+
+  .tuner-levels :is(th, td) {
+    width: auto;
+    border-top: 0;
+  }
+
+  .tuner-levels thead tr {
+    background: var(--raised);
+  }
+
+  .tuner-levels td {
+    height: auto;
+  }
+
+  .tuner-levels tbody tr {
+    padding-block: var(--space-2);
+    border-top: 1px solid var(--line-faint);
+    background: var(--row-paint);
+  }
+
+  .tuner-levels tbody tr:last-child {
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+
+  .tuner-levels th:is(:nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9)) {
+    display: none;
+  }
+
+  .tuner-levels :is(th, td):last-child {
+    grid-area: 1 / -2;
+  }
+
+  .tuner-levels td:is(:nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9)) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    grid-row: 2;
+  }
+
+  .tuner-levels td:is(:nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9))::before {
+    content: attr(data-label);
+    color: var(--dim);
+  }
+
+  .tuner-levels td:nth-child(6) {
+    grid-column: 1 / 3;
+  }
+
+  .tuner-levels td:nth-child(7) {
+    grid-column: 3;
+  }
+
+  .tuner-levels td:nth-child(8) {
+    grid-column: 4;
+  }
+
+  .tuner-levels td:nth-child(9) {
+    grid-column: 5;
+  }
+
+  .tuner-levels .range-track {
+    flex: 1;
+  }
+}
+
+/* A phone: one cell after another, each with its name. */
+@container (width < 600px) {
+  .tuner-profile-head .tuner-name {
+    width: 100%;
+  }
+
+  .tuner-levels tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .tuner-levels thead tr {
+    justify-content: flex-end;
+  }
+
+  .tuner-levels th:not(:last-child) {
+    display: none;
+  }
+
+  .tuner-levels td:is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(7)) {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: var(--space-4);
+  }
+
+  .tuner-levels td:is(:nth-child(3), :nth-child(4), :nth-child(5))::before {
+    content: attr(data-label);
+    width: 5rem;
+    color: var(--dim);
+  }
+
+  .tuner-levels td:last-child {
+    margin-left: auto;
+  }
+}
+
+/* A Level's sizes as a picture (range-track.tsx): bar, band around the target, target. */
+.range-track {
+  position: relative;
+  display: block;
+  height: var(--space-4);
+  border-radius: var(--radius-round);
+  background: var(--line);
+}
+
+.range-track > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.range-bar {
+  border-radius: var(--radius-round);
+  background: var(--line-bright);
+}
+
+.range-band {
+  background: var(--faint);
+}
+
+.range-track > .range-tick {
+  top: calc(-1 * var(--space-2));
+  bottom: calc(-1 * var(--space-2));
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
 }
 
 /* Fitting: a row per Title; an open one lists its Releases in a box that scrolls by itself. */

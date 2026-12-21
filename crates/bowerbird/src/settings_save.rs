@@ -1981,6 +1981,74 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 }
 
+/// A renamed Profile keeps its Titles and stays the caller's default, through a restart. A
+/// built-in stays under its own id beside the new one. Mutations: `rename_profile` moving
+/// nothing: the Title is left on `kept`; the old file not deleted: `kept` is still listed.
+#[tokio::test]
+async fn a_renamed_profile_keeps_its_titles_and_the_default() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::onboarding_steps::app_with_a_media_path(dir.path()).await;
+    // Out of resolution order: a save keeps the order written.
+    let levels = json!([{"resolution": "720p", "target": "2GB/h"}, {"resolution": "2160p"}]);
+    let profile = json!({"levels": levels});
+    let added = json!({"email": "ada@example.com", "password": "secret horse"});
+    let user = call(&app, "user_add", added).await;
+    let caller = Caller::User(serde_json::from_value(user["id"].clone()).expect("user id"));
+    let call = async |app: &crate::App, name: &str, input: Value| {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let answer = app.registry.call(context, name, input).await;
+        answer.expect("operation answers")
+    };
+    let rename = |from: &str, to: &str| json!({"config": [{"kind": "profile", "id": to, "item": profile, "renamed_from": from}]});
+    let kept = json!({"config": [{"kind": "profile", "id": "kept", "item": profile}]});
+    assert_eq!(call(&app, "settings_save", kept).await["errors"], json!([]));
+    let film = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": "kept"});
+    let asked = call(&app, "want_add", film).await;
+    let title_id = asked["title"]["id"].clone();
+    call(&app, "new_want_profile_set", json!({"profile_id": "kept"})).await;
+
+    for (from, to, field, message) in [
+        ("kept", "1080p", "", "taken"),
+        ("kept", "kept", "", "taken"),
+        ("gone", "mine", "renamed_from", "no such item"),
+    ] {
+        let answer = call(&app, "settings_save", rename(from, to)).await;
+        assert_eq!(
+            refusals(&answer),
+            [(field.to_owned(), message.to_owned())],
+            "{from} to {to}: {answer}"
+        );
+    }
+
+    let answer = call(&app, "settings_save", rename("kept", "mine")).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    drop(app);
+    let app = start(dir.path());
+    let listed = call(&app, "profile_list", json!({})).await;
+    assert_eq!(listed["titles"], json!({"mine": 1}), "{listed}");
+    assert_eq!(listed["new_want_profile_id"], "mine", "{listed}");
+    let found = |id: &str| {
+        let profiles = listed["profiles"].as_array().expect("profiles").iter();
+        let mut named = profiles.filter(|profile| profile["id"] == id);
+        named.next().cloned()
+    };
+    assert_eq!(found("kept"), None, "{listed}");
+    assert_eq!(found("mine").expect("renamed")["item"]["levels"], levels);
+
+    let film = json!({"kind": "film", "name": "B Film", "year": 2002, "profile_id": "1080p"});
+    call(&app, "want_add", film).await;
+    let answer = call(&app, "settings_save", rename("1080p", "small")).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "profile_list", json!({})).await;
+    assert_eq!(listed["titles"], json!({"mine": 1, "small": 1}), "{listed}");
+    let ids = listed["profiles"].as_array().expect("profiles").iter();
+    assert!(ids.into_iter().any(|p| p["id"] == "1080p"), "{listed}");
+    let title = call(&app, "title_get", json!({"title_id": title_id})).await;
+    assert_eq!(title["title"]["profile_id"], "mine", "{title}");
+}
+
 /// #2286: the Library's `profile_for_files_found_on_disk` always names a Profile. A save naming none is
 /// refused, so is removing the one it names, and a file naming none is refused at start.
 #[tokio::test]

@@ -313,6 +313,20 @@ pub fn set_new_want_profile(
     })
 }
 
+/// Every user whose New Want Profile is `from` has `to`.
+pub fn rename_new_want_profile(
+    connection: &Connection,
+    from: &ProfileId,
+    to: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE user SET body = json_set(body, '$.new_want_profile_id', ?2)
+         WHERE json_extract(body, '$.new_want_profile_id') = ?1",
+        [from.as_str(), to.as_str()],
+    )?;
+    Ok(())
+}
+
 /// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup
 /// lets anyone on the network take the instance.

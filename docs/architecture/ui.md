@@ -150,7 +150,7 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Revisit if:** `settings_save` names the value a refusal relates to.
 
 ### An empty input shows a value in its form
-**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. An Adapter has none: no page edits it.
+**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A key with a built-in value shows that value instead, as any value reads; an emptied input returns to it once left, and stores nothing. A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. An Adapter has none: no page edits it.
 **Over:** the default, or `unset`, as the placeholder; a hint line under the field.
 **Because:** a product decision. A default is shown as the value already; an example is what to type.
 
@@ -412,7 +412,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 
 ### The New Want Profile is on the user row, read through `profile_list`
 **Chose:** a `user` column `new_want_profile_set` sets and `want_add` reads, resolved on the server (deleted means `4k-web`) and named by `profile_list`, which every Profile picker already loads.
-**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after Make default, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
+**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the Tuner changes it, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
 **Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 

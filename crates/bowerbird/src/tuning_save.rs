@@ -44,7 +44,10 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                 else {
                     continue;
                 };
-                let id = ProfileId::from(change.id.clone());
+                // A renamed Profile's Titles are still on its old id here.
+                let id = ProfileId::from(
+                    (change.renamed_from.clone()).unwrap_or_else(|| change.id.clone()),
+                );
                 if !engine.judges_anew(&id, &edited) {
                     continue;
                 }

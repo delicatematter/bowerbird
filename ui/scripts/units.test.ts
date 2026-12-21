@@ -25,7 +25,7 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   assert.deepEqual([rate.word, rate.shown], ["GB/h", "0.7"]);
   assert.equal(rateBytes(rate.again ?? ""), 700e6);
 
-  // The Profile Check's size: no key, so GB by hand.
+  // A size with no key.
   assert.equal(shownNumber("700MB", GB), "0.7");
   assert.equal(sizeBytes(storedOf("0.7", GB) ?? ""), 700e6);
 

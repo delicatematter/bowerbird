@@ -802,27 +802,8 @@ export function Input(props: {
 }) {
   const { field, value, disabled, label, describedBy, errors, onChange } = props;
   switch (field.shape) {
-    case "text": {
-      const text = typeof value === "string" ? value : "";
-      const placeholder = placeholderOf(field);
-      const set = (next: string) => onChange(fromText(field, next));
-      // A description is prose: a one-line input cut it (#2007).
-      const prose = field.key.split(".").at(-1) === "description";
-      return prose || text.includes("\n") ? (
-        <textarea
-          className={prose ? "prose" : undefined}
-          aria-label={label}
-          aria-describedby={describedBy}
-          value={text}
-          placeholder={placeholder}
-          disabled={disabled}
-          rows={Math.min(24, text.split("\n").length + 1)}
-          onChange={(e) => set(e.target.value)}
-        />
-      ) : (
-        <input type="text" className={`text-${textWidthOf(field, text)}`} aria-label={label} aria-describedby={describedBy} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
-      );
-    }
+    case "text":
+      return <TextInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "integer":
     case "number":
       return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
@@ -839,9 +820,10 @@ export function Input(props: {
           unit={unit}
           digits={digitsOf(field, unit)}
           stored={typeof value === "string" ? value : null}
+          builtin={builtinOf(field)}
           placeholder={placeholderOf(field)}
           disabled={disabled}
-          onChange={(stored) => onChange(fromText(field, stored ?? ""))}
+          onChange={(stored) => onChange(drafted(field, stored ?? ""))}
         />
       );
     }
@@ -888,26 +870,75 @@ export function Input(props: {
   }
 }
 
-/** What an empty input shows: a value in the form the Field takes (#1805). */
-/** A cleared input shows the value that will apply, if any, before an example. */
-const placeholderOf = (field: Field) =>
-  typeof field.default === "string" || typeof field.default === "number"
-    ? String(field.default)
-    : field.example ?? (field.nullable ? "unset" : undefined);
+/**
+ * The value an emptied input goes back to once left: the Field's built-in one, shown as any value is. None for a
+ * nullable Field, where empty is a choice of none.
+ */
+const builtinOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
 
-function NumberInput(props: {
+/** What an empty input with no built-in value shows (#1805). */
+const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? UNSET : (field.example ?? (field.nullable ? UNSET : undefined)));
+
+/** What typed `text` drafts: an emptied input follows the built-in value, if there is one. */
+const drafted = (field: Field, text: string) => (text.trim() === "" && builtinOf(field) !== undefined ? undefined : fromText(field, text));
+
+type TypedProps = {
   field: Field;
   value: unknown;
   disabled: boolean;
   label: string;
   describedBy?: string;
   onChange: (value: unknown) => void;
-}) {
+};
+
+function TextInput({ field, value, disabled, label, describedBy, onChange }: TypedProps) {
+  // Emptied by hand and not yet left: it stays empty for the next text.
+  const [emptied, setEmptied] = useState(false);
+  const text = emptied ? "" : typeof value === "string" ? value : (builtinOf(field) ?? "");
+  const placeholder = placeholderOf(field);
+  const set = (next: string) => {
+    setEmptied(next === "" && builtinOf(field) !== undefined);
+    onChange(drafted(field, next));
+  };
+  // A description is prose: a one-line input cut it (#2007).
+  const prose = field.key.split(".").at(-1) === "description";
+  return prose || text.includes("\n") ? (
+    <textarea
+      className={prose ? "prose" : undefined}
+      aria-label={label}
+      aria-describedby={describedBy}
+      value={text}
+      placeholder={placeholder}
+      disabled={disabled}
+      rows={Math.min(24, text.split("\n").length + 1)}
+      onChange={(e) => set(e.target.value)}
+      onBlur={() => setEmptied(false)}
+    />
+  ) : (
+    <input
+      type="text"
+      className={`text-${textWidthOf(field, text)}`}
+      aria-label={label}
+      aria-describedby={describedBy}
+      value={text}
+      placeholder={placeholder}
+      pattern={field.pattern ?? undefined}
+      disabled={disabled}
+      onChange={(e) => set(e.target.value)}
+      onBlur={() => setEmptied(false)}
+    />
+  );
+}
+
+function NumberInput(props: TypedProps) {
   const { field, value, onChange } = props;
-  const [text, setText] = useState(value == null ? "" : String(value));
+  const shown = value == null ? (builtinOf(field) ?? "") : String(value);
+  const [text, setText] = useState(shown);
   // A value set from outside, by a reset or a reload, replaces what was typed.
   useEffect(() => {
-    if (!same(fromText(field, text), value)) setText(value == null ? "" : String(value));
+    // Emptied by hand: the built-in value waits until the input is left.
+    if (text.trim() === "" && shown === builtinOf(field)) return;
+    if (!same(fromText(field, text), value)) setText(shown);
   }, [value]);
   const unit = unitOf(field);
   return (
@@ -924,10 +955,11 @@ function NumberInput(props: {
         disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);
-          onChange(fromText(field, event.target.value));
+          onChange(drafted(field, event.target.value));
         }}
+        onBlur={() => text.trim() === "" && setText(shown)}
       />
-      {unit && <span className="unit">{wordAfter(unit, text || (placeholderOf(field) ?? ""))}</span>}
+      {unit && <span className="unit">{wordAfter(unit, text)}</span>}
     </span>
   );
 }
@@ -942,7 +974,9 @@ export function UnitInput(props: {
   /** The unit of an empty field; a value opens in its own. */
   unit: Unit;
   digits: Digits;
-  /** A stored value the empty field stands for. */
+  /** The stored form of the value in force while none is stored: shown as any value is, and back once an emptied field is left. */
+  builtin?: string;
+  /** What an empty field with no built-in value shows. */
   placeholder?: string | null;
   invalid?: boolean;
   disabled?: boolean;
@@ -953,17 +987,21 @@ export function UnitInput(props: {
   onChange: (stored: string | undefined) => void;
 }) {
   // A typed number keeps the unit picked.
-  const opening = () => fittingUnit(props.stored || props.placeholder, props.unit);
+  const held = props.stored || props.builtin;
+  const opening = () => fittingUnit(held || props.placeholder, props.unit);
   const [unit, setUnit] = useState(opening);
-  const [text, setText] = useState(shownNumber(props.stored, unit));
+  const [text, setText] = useState(shownNumber(held, unit));
   const menu = menuUnits(unit);
   const shownPlaceholder = props.placeholder ? shownNumber(props.placeholder, unit) : "";
-  useEffect(() => {
-    if (storedOf(text, unit) === (props.stored || undefined)) return;
+  const reopen = () => {
     const next = opening();
     setUnit(next);
-    setText(shownNumber(props.stored, next));
-  }, [props.stored]);
+    setText(shownNumber(held, next));
+  };
+  useEffect(() => {
+    // An emptied field stands for the built-in value.
+    if ((storedOf(text, unit) ?? props.builtin) !== (held || undefined)) reopen();
+  }, [held]);
   return (
     <span className="unit-input">
       <input
@@ -984,6 +1022,7 @@ export function UnitInput(props: {
           setText(event.target.value);
           props.onChange(storedOf(event.target.value, unit));
         }}
+        onBlur={() => text.trim() === "" && props.builtin !== undefined && reopen()}
       />
       {menu.length > 0 ? (
         <select

@@ -1,5 +1,6 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
+import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ResetIconButton } from "../icons";
@@ -872,7 +873,7 @@ function columnsOf(kinds: readonly string[], placed: Placed[], item: unknown): C
 }
 
 /** A card's or Default card's move; `n` makes each one new, so a second move the same way refocuses too. */
-type Moving = { id: string; kind: string; by: -1 | 1; n: number };
+type Moving = Moved & { id: string; kind: string };
 
 /**
  * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last (#2518), then
@@ -1314,37 +1315,13 @@ function MediaPathCard(props: {
   onEdit: () => void;
   removal: Removal;
 }) {
-  const { entry, kind, up, down, suffix } = props;
+  const { entry, kind, suffix } = props;
   const { id } = entry;
-  const upButton = useRef<HTMLButtonElement>(null);
-  const downButton = useRef<HTMLButtonElement>(null);
-  const atTop = up === undefined;
-  const atBottom = down === undefined;
-  useEffect(() => {
-    if (props.moved === undefined) return;
-    // At the end it reached, that arrow is disabled: the other one takes focus.
-    const toward = props.moved.by < 0 ? upButton.current : downButton.current;
-    const other = props.moved.by < 0 ? downButton.current : upButton.current;
-    (toward && !toward.disabled ? toward : other)?.focus();
-    props.onFocused();
-  }, [props.moved, atTop, atBottom]);
   const remove = useRemove(props.removal);
   const column = capitalized(kindsWord(kind));
   return (
     <li className="media-card" data-media-path={id}>
-      <span className="move">
-        <span className="position figure">{ordinal(props.position)}</span>
-        {entry.editable && (
-          <span className="arrows">
-            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up in ${column}`} title="Move up" disabled={atTop} onClick={up}>
-              ↑
-            </button>
-            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down in ${column}`} title="Move down" disabled={atBottom} onClick={down}>
-              ↓
-            </button>
-          </span>
-        )}
-      </span>
+      <MoveArrows place={ordinal(props.position)} name={id} within={` in ${column}`} movable={entry.editable} up={props.up} down={props.down} moved={props.moved} onFocused={props.onFocused} />
       <span className="media-card-line">
         <span className="row-name">{id}</span>
         <RuleTags rules={entry.rules} kind={kind} />

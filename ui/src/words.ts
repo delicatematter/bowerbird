@@ -228,7 +228,7 @@ export const BACKLOG_WORDS = "searched by";
 /** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
 export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
 
-/** The signed-in user's New Want Profile, which only Make default changes. */
+/** The signed-in user's New Want Profile, which the Tuner's new_want_profile_id changes. */
 export const DEFAULT_PROFILE_LABEL = "Default";
 
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
@@ -1523,7 +1523,7 @@ export function levelWords(level: LevelSummary): string {
   const [min, max] = levelEnds(level);
   const target = perHour(level.two_hours.target);
   const targetWords = target == null ? "" : `, target ${rateLabel(target)}`;
-  return `${resolution}${range(min, max)}${targetWords}`;
+  return `${resolution}${sizeRange(min, max, "/h")}${targetWords}`;
 }
 
 /**
@@ -1549,12 +1549,15 @@ export function perHourWithin(bytesPerHour: number, level?: LevelSummary): strin
   return rateLabel(shown);
 }
 
-/** "10 GB/h to 30 GB/h", "from 10 GB/h", "up to 30 GB/h", or "any size". */
-function range(min: number | null, max: number | null): string {
-  if (min != null && max != null && min > 0) return `${rateLabel(min)} to ${rateLabel(max)}`;
-  if (min != null && min > 0) return `from ${rateLabel(min)}`;
-  if (max != null) return `up to ${rateLabel(max)}`;
-  return "any size";
+export const ANY_SIZE = "any size";
+
+/** "10 GB/h to 30 GB/h", "from 10 GB/h", "up to 30 GB/h", or "any size"; without `per`, sizes. */
+export function sizeRange(min: number | null, max: number | null, per: "" | "/h" = ""): string {
+  const label = per ? rateLabel : sizeLabel;
+  if (min != null && max != null && min > 0) return `${label(min)} to ${label(max)}`;
+  if (min != null && min > 0) return `from ${label(min)}`;
+  if (max != null) return `up to ${label(max)}`;
+  return ANY_SIZE;
 }
 
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
@@ -1661,14 +1664,6 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   if (!feed?.worked_at) return "not_read";
   return "ready";
 }
-
-/** A Profile's Check of a Release name: it would take it at a Level, or not. */
-export const TAKEN_LEVEL_LABEL = "Taken, Level";
-export const NOT_TAKEN_LABEL = "Not taken";
-/** Its Title field holds text no Title in the Library answers to. */
-export const NO_SUCH_TITLE = "No such Title";
-/** Its Size field holds a size below zero. */
-export const SIZE_IN_GB = "A size in GB, at least 0";
 
 /** What a field that holds a number before its unit says to anything else. */
 export const A_NUMBER = "A number, at least 0";

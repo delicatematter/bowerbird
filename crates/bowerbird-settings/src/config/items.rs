@@ -119,6 +119,9 @@ pub struct Change {
     pub id: ConfigItemId,
     /// The whole item, as config_schema describes it. Null deletes the item.
     pub item: Option<Value>,
+    /// The Profile's id until now: its Titles move to `id`.
+    #[serde(default)]
+    pub renamed_from: Option<ConfigItemId>,
 }
 
 /// An item a save wrote.
@@ -134,6 +137,8 @@ pub struct Written {
     text: Option<String>,
     #[serde(skip)]
     changed: Option<Vec<ChangedValue>>,
+    #[serde(skip)]
+    renamed_from: Option<ConfigItemId>,
     #[serde(flatten)]
     pub note: SaveNote,
 }
@@ -185,12 +190,19 @@ pub struct Config {
     in_use: BTreeMap<&'static str, InUse>,
     /// By kind: the store rows an item owns, deleted with it.
     delete_owned: BTreeMap<&'static str, DeleteOwned>,
+    /// By kind: moves the store rows naming an item to its new id. A kind without one is
+    /// never renamed.
+    rename: BTreeMap<&'static str, Rename>,
 }
 
 type InUse =
     Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError> + Send + Sync>;
 
 type DeleteOwned = Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<(), StoreError> + Send + Sync>;
+
+/// Takes the old id, then the new one.
+type Rename =
+    Arc<dyn Fn(&Connection, &ConfigItemId, &ConfigItemId) -> Result<(), StoreError> + Send + Sync>;
 
 /// Where a Config item names a Secret.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -213,6 +225,7 @@ impl Config {
             builtins: BTreeSet::new(),
             in_use: BTreeMap::new(),
             delete_owned: BTreeMap::new(),
+            rename: BTreeMap::new(),
         }
     }
 
@@ -240,6 +253,18 @@ impl Config {
         + 'static,
     ) {
         self.delete_owned.insert(K::KEY, Arc::new(delete_owned));
+    }
+
+    /// Lets a save rename a `K` item: `rename` moves the store rows naming the old id to the
+    /// new one, in the transaction of that save.
+    pub fn rename_with<K: ConfigKind>(
+        &mut self,
+        rename: impl Fn(&Connection, &ConfigItemId, &ConfigItemId) -> Result<(), StoreError>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.rename.insert(K::KEY, Arc::new(rename));
     }
 
     /// Names the `K` items Bowerbird ships, so a save over one logs `update` and its delete
@@ -444,6 +469,22 @@ impl Config {
         mut changes: Vec<Change>,
         setting: &BTreeSet<SecretName>,
     ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
+        // A renamed item's old file goes with the same save. A built-in has none and stays.
+        for at in 0..changes.len() {
+            let change = &changes[at];
+            let (Some(from), Ok(any)) = (&change.renamed_from, self.lookup(&change.kind)) else {
+                continue;
+            };
+            if *from != change.id && read_file(&self.path(any.as_ref(), from))?.is_some() {
+                let old = Change {
+                    kind: change.kind.clone(),
+                    id: from.clone(),
+                    item: None,
+                    renamed_from: None,
+                };
+                changes.push(old);
+            }
+        }
         // An item is checked after those it may name (#1163).
         changes.sort_by_key(|change| {
             let claimed = self.kinds.iter().position(|(key, _)| *key == change.kind);
@@ -491,6 +532,24 @@ impl Config {
             // An unparseable file is still there to replace or delete.
             let before = read_file(&self.path(any.as_ref(), &change.id))?
                 .map(|file| file.content.unwrap_or(Value::Null));
+            if let Some(from) = &change.renamed_from {
+                let is_builtin = |id: &ConfigItemId| self.builtins.contains(&(*key, id.clone()));
+                let refused = if !self.rename.contains_key(key) || change.item.is_none() {
+                    Some(("renamed_from", "only a saved Profile is renamed"))
+                } else if before.is_some() || is_builtin(&change.id) {
+                    Some(("", "taken"))
+                } else if !is_builtin(from) && read_file(&self.path(any.as_ref(), from))?.is_none()
+                {
+                    Some(("renamed_from", "no such item"))
+                } else {
+                    None
+                };
+                if let Some((field, message)) = refused {
+                    errors.push(error(field, message.to_owned()));
+                    save_items.insert(key, &change.id, InSave::Refused);
+                    continue;
+                }
+            }
             if any.has_secrets() && before.is_none() && change.item.is_some() {
                 let on_disk = match folders.entry(change.kind.clone()) {
                     Entry::Occupied(entry) => entry.into_mut(),
@@ -581,6 +640,7 @@ impl Config {
                 item: change.item,
                 text,
                 changed,
+                renamed_from: change.renamed_from,
                 note: SaveNote::default(),
             });
         }
@@ -648,6 +708,7 @@ impl Config {
                 kind: K::KEY.to_owned(),
                 id: id.clone().into(),
                 item: None,
+                renamed_from: None,
             };
             let messages = self.refused(delete).await?;
             if !messages.is_empty() {
@@ -670,6 +731,7 @@ impl Config {
             item: Some(
                 serde_json::to_value(item).map_err(|e| ConfigError::Serialize(e.to_string()))?,
             ),
+            renamed_from: None,
         };
         self.refused(replace).await
     }
@@ -818,6 +880,13 @@ impl Config {
         for write in writes.iter().filter(|write| write.item.is_none()) {
             if let Some(delete_owned) = self.delete_owned.get(write.kind.as_str()) {
                 delete_owned(&transaction, &write.id)?;
+            }
+        }
+        for write in writes {
+            if let (Some(from), Some(rename)) =
+                (&write.renamed_from, self.rename.get(write.kind.as_str()))
+            {
+                rename(&transaction, from, &write.id)?;
             }
         }
         let mut touched = BTreeSet::new();
@@ -1479,6 +1548,7 @@ mod tests {
             kind: "library".into(),
             id: ConfigItemId::try_new(id).unwrap(),
             item,
+            renamed_from: None,
         }
     }
 
@@ -1554,6 +1624,7 @@ mod tests {
                     kind: "nope".into(),
                     id: ConfigItemId::try_new("a").unwrap(),
                     item: Some(json!({})),
+                    renamed_from: None,
                 },
             ],
         );
@@ -1965,6 +2036,7 @@ mod tests {
                 kind: "library".into(),
                 id: ConfigItemId::try_new(id).unwrap(),
                 item: Some(item.clone()),
+                renamed_from: None,
             }]
         };
         let (_, refused) = config.check(changes("films"), &BTreeSet::new()).unwrap();
@@ -1997,6 +2069,7 @@ mod tests {
             kind: "library".into(),
             id: ConfigItemId::try_new("library").unwrap(),
             item: None,
+            renamed_from: None,
         }];
         let Err(ConfigError::Invalid(refused)) = save(&config, delete).await else {
             panic!("a delete of the Library was not refused");

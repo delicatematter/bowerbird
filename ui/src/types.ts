@@ -571,6 +571,8 @@ export type Change = {
   /** The whole item, as config_schema describes it. Null deletes the item. */
   item?: unknown;
   kind: string;
+  /** The Profile's id until now: its Titles move to `id`. */
+  renamed_from?: ConfigItemId | null;
 };
 
 /** A field a save changed, with its value before and after; null where it was or is unset. */

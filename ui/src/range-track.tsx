@@ -1,0 +1,24 @@
+// A Level's sizes as a picture: the range as a bar, the target as a tick, the band around it. Read-only.
+import { Help } from "./help";
+import { sizesFor, trackOf, type LevelRange } from "./level-range";
+import { ANY_SIZE, sizeLabel, sizeRange } from "./words";
+
+const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
+
+export function RangeTrack({ range }: { range: LevelRange }) {
+  const { bar, band, tick } = trackOf(range);
+  return (
+    <span className="range-track" role="img" aria-label={sizeRange(range.min, range.max, "/h")}>
+      <span className="range-bar" style={across(bar)} />
+      {band && <span className="range-band" style={across(band)} />}
+      {tick !== null && <span className="range-tick" style={{ left: `${tick}%` }} />}
+    </span>
+  );
+}
+
+/** The size a Level aims for in a file `minutes` long; what it takes at all shows on hover. */
+export function SizeFor({ range, minutes }: { range: LevelRange; minutes: number }) {
+  const { min, aim, max } = sizesFor(range, minutes);
+  const shown = aim === null ? ANY_SIZE : sizeLabel(aim);
+  return <Help head={shown} about={shown} text={sizeRange(min, max)} />;
+}

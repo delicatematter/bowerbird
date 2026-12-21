@@ -59,7 +59,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `TaskBar` (ui/src/task-bar.tsx).
 28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
     `ListHead` (page-head.tsx) with `Help`.
-29. A column head that needs a word of explanation gives it on hover.
+29. A column head that needs a word of explanation gets a `?` beside it, never an underline .
     `Th` (ui/src/columns.tsx), its hint by id in ui/src/hints.ts.
 30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
     `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full.
@@ -73,7 +73,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     The Settings Save bar stays, idle, beside head actions (`DraftProvider`, fields.tsx); `ColumnTable` columns; a row's or Media path's Remove asks over it (style.css); `ButtonSecondary` with `ask`.
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
-36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
+36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
     The buttons of rule 10; `ResetIconButton` (icons.tsx), the one exception (rule 46).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
     `tbody tr:hover` (ui/src/style.css); a row opens by its name's link, never by a click on the row.

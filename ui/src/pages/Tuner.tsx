@@ -1,14 +1,17 @@
 // Settings > Tuner (#2658, #2932): the ranking numbers, the Trackers' numbers and the Profiles on top, as the other
 // Settings pages lay out their settings; Fitting below ranks real Titles' Releases under them. Every edit re-ranks
 // through `release_rank`; nothing is written before Apply.
-import { Th } from "../columns";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
-import { GB_PER_HOUR, HOURS, PERCENT } from "../units";
+import { GB_PER_HOUR, PERCENT } from "../units";
+import { ButtonSecondary } from "../button";
+import { levelRange, type LevelRange } from "../level-range";
+import { MoveArrows, type Moved } from "../move-arrows";
+import { RangeTrack, SizeFor } from "../range-track";
 import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
@@ -16,15 +19,17 @@ import { Modal } from "../modal";
 import { say } from "../notice";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
-import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
+import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
 import { Switch } from "../switch";
 import { TrackerNames, useNames } from "../tracker-names";
 import {
   POINTS,
   changeCount,
   changesOf,
-  idRefusal,
   kindsWord,
+  moveLevel,
+  nameOf,
+  nameRefusal,
   rankInput,
   refusalKey,
   savedOf,
@@ -37,6 +42,7 @@ import type {
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
+  ItemOrigin,
   Level,
   LevelResolution,
   OperationError,
@@ -48,7 +54,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName } from "../words";
+import { DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -61,16 +67,18 @@ const configApplied = (change: LiveMessage) => change.kind === "event" && change
 export function Tuner() {
   const settings = useSettings();
   const trackers = useLoad("config_list:tracker", () => call<ConfigListOutput>("config_list", { kind: "tracker" }), configApplied);
+  const library = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
   const profiles = useChoices();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const failed = [settings, trackers, profiles, schema].find((loaded) => loaded.status === "failed");
+  const failed = [settings, trackers, library, profiles, schema].find((loaded) => loaded.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (settings.status !== "ready" || trackers.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
     { points: engine.points, min_increase: engine.min_increase, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
+    library.value.kinds[0]?.items[0],
   );
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
   return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} />;
@@ -114,8 +122,8 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [busy, setBusy] = useState(false);
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
-  const [openProfile, setOpenProfile] = useState<string>();
   const changes = changeCount(draft, saved);
+  const misnamed = Object.keys(draft.names).some((id) => nameRefusal(nameOf(id, draft), draft, id));
   const leaving = useLeaveGuard(changes > 0);
   const searches = usePlannedSearches(draft, saved);
 
@@ -126,31 +134,25 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   };
 
   const apply = async () => {
-    const { values, config, defaultTo } = changesOf(draft, saved);
+    const { values, config } = changesOf(draft, saved);
     setBusy(true);
     setFailed(undefined);
-    let wrote = false;
-    let ruledOut = 0;
     try {
-      if (Object.keys(values).length > 0 || config.length > 0) {
-        const answer = await call<SettingsSaveOutput>("settings_save", { values, reset: [], config, secrets: {} });
-        if (answer.errors.length > 0) {
-          setRefusals(answer.errors);
-          return;
-        }
-        wrote = true;
-        ruledOut = answer.config.reduce((sum, item) => sum + (item.ruled_out ?? 0), 0);
+      const answer = await call<SettingsSaveOutput>("settings_save", { values, reset: [], config, secrets: {} });
+      if (answer.errors.length > 0) {
+        setRefusals(answer.errors);
+        return;
       }
-      if (defaultTo) await call("new_want_profile_set", { profile_id: defaultTo });
+      const ruledOut = answer.config.reduce((sum, item) => sum + (item.ruled_out ?? 0), 0);
       setRefusals([]);
       setEdited(null);
+      // After the save: it may name a Profile that save made.
+      if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: nameOf(draft.default, draft) });
       say({ word: DONE_LABEL.Save, answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined });
-      announceChange();
     } catch (error) {
       setFailed(toOperationError(error));
-      // The Config is written: saved follows it, so a retry sends only the default.
-      if (wrote) announceChange();
     } finally {
+      announceChange();
       setBusy(false);
     }
   };
@@ -172,7 +174,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <>
           {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
-          <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
+          <button type="button" className="primary" disabled={changes === 0 || misnamed || busy} aria-busy={busy || undefined} onClick={apply}>
             Apply
           </button>
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
@@ -187,11 +189,12 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
-      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} open={openProfile} setOpen={setOpenProfile} edit={edit} refusalAt={refusalAt} />
+      <General draft={draft} saved={saved} edit={edit} />
+      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
     </>
   );
   // #2952: known before the sections render, so the top box holds only what no field shows.
-  const shown = shownKeys(draft, fields, openProfile);
+  const shown = shownKeys(draft, fields);
   const elsewhere = refusals.filter((refusal) => !shown.has(refusalKey(refusal)));
   return (
     <section className="tuner-page" aria-label="Tuner">
@@ -221,8 +224,8 @@ type Ranked = { known: boolean; differs: boolean };
 
 const LANGUAGE_SETTINGS = ["languages", "upgrade_language_when_done"] as const;
 
-/** Every refusal key a field on the page shows; a Profile's description and wait show only while its dialog is open. */
-function shownKeys(draft: Draft, fields: Field[], openProfile: string | undefined): Set<string> {
+/** Every refusal key a field on the page shows; none shows a Profile's description. */
+function shownKeys(draft: Draft, fields: Field[]): Set<string> {
   const keys = [
     ...POINTS.map(([key]) => `engine.points.${key}`),
     ...Object.keys(draft.engine.min_increase).map((kind) => `engine.min_increase.${kind}`),
@@ -230,11 +233,10 @@ function shownKeys(draft: Draft, fields: Field[], openProfile: string | undefine
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
   ];
   for (const [id, profile] of Object.entries(draft.profiles)) {
-    const at = (field: string) => `profile/${id}/${field}`;
+    const at = (field: string) => `profile/${nameOf(id, draft)}/${field}`;
     keys.push(at(""), at("levels"));
     if (!profile) continue;
     keys.push(at("tolerance"), ...profile.levels.flatMap((_, index) => ["min", "target", "max"].map((end) => at(`levels.${index}.${end}`))));
-    if (openProfile === id) keys.push(at("description"), at("choose_after"));
   }
   return new Set(keys);
 }
@@ -389,18 +391,44 @@ function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { f
   );
 }
 
+/** What holds for every Profile. */
+function General({ draft, saved, edit }: Pick<SectionProps, "draft" | "saved" | "edit">) {
+  return (
+    <SettingsGroup title="General">
+      <Row name="new_want_profile_id" tip="new_want_profile_id" changed={draft.default !== saved.draft.default}>
+        <select aria-label="new_want_profile_id" value={draft.default} onChange={(event) => edit((d) => void (d.default = event.target.value))}>
+          {Object.keys(draft.profiles)
+            .filter((id) => draft.profiles[id])
+            .sort()
+            .map((id) => (
+              <option key={id} value={id}>
+                {nameOf(id, draft)}
+              </option>
+            ))}
+        </select>
+      </Row>
+    </SettingsGroup>
+  );
+}
+
+/** The running times the two size columns show, in minutes. */
+const LENGTHS: [number, string][] = [
+  [30, "30 min"],
+  [90, "90 min"],
+];
+
 function Profiles({
   draft,
   saved,
   band,
   removeRefused,
-  open,
-  setOpen,
   edit,
   refusalAt,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; open: string | undefined; setOpen: (id: string | undefined) => void }) {
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]> }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
+  const builtinBand = typeof band?.default === "string" ? band.default : undefined;
+  const rangesOf = (profile: Profile) => profile.levels.map((level) => levelRange(level, percentValue(profile.tolerance ?? builtinBand ?? "") ?? 0));
   return (
     <>
       <ListHead
@@ -415,32 +443,43 @@ function Profiles({
           </button>
         }
       />
-      {profiles.map((id) => (
-        <ProfilePanel
-          key={id}
-          id={id}
-          profile={draft.profiles[id]}
-          was={saved.draft.profiles[id] ?? null}
-          isDefault={draft.default === id}
-          wasDefault={saved.draft.default === id}
-          band={band}
-          refusalAt={refusalAt}
-          onOpen={() => setOpen(id)}
-          edit={(change) => edit((d) => change(d.profiles[id] as Profile))}
-        />
-      ))}
-      {adding && <AddProfile draft={draft} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
-      {open !== undefined && draft.profiles[open] !== undefined && (
-        <ProfileDialog
-          id={open}
-          draft={draft}
-          builtin={saved.builtins.has(open) || saved.draft.profiles[open] === undefined}
-          refused={removeRefused[open] ?? []}
-          refusalAt={refusalAt}
-          edit={edit}
-          onClose={() => setOpen(undefined)}
-        />
-      )}
+      <div className="panel tuner-profiles">
+      {profiles.map((id) => {
+        const profile = draft.profiles[id];
+        return (
+          <ProfilePanel
+            key={id}
+            id={id}
+            name={nameOf(id, draft)}
+            misnamed={nameRefusal(nameOf(id, draft), draft, id)}
+            onName={(name) =>
+              edit((d) => {
+                if (name === id) delete d.names[id];
+                else d.names[id] = name;
+              })
+            }
+            profile={profile}
+            was={saved.draft.profiles[id] ?? null}
+            isDefault={draft.default === id || saved.draft.default === id}
+            origin={saved.origins[id]}
+            removeRefused={removeRefused[id] ?? []}
+            builtinBand={builtinBand}
+            ranges={profile ? rangesOf(profile) : []}
+            refusalAt={refusalAt}
+            onRemove={() =>
+              edit((d) => {
+                // One never saved has nothing to remove on Apply.
+                delete d.names[id];
+                if (saved.draft.profiles[id] === undefined) delete d.profiles[id];
+                else d.profiles[id] = null;
+              })
+            }
+            edit={(change) => edit((d) => change(d.profiles[id] as Profile))}
+          />
+        );
+      })}
+      </div>
+      {adding && <AddProfile draft={draft} from={saved.draft.default} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
     </>
   );
 }
@@ -449,96 +488,137 @@ const resolutionWord = (resolution: LevelResolution) => (resolution === "sd" ? "
 
 function ProfilePanel(props: {
   id: string;
+  name: string;
+  /** Why the name typed cannot be saved. */
+  misnamed: string | undefined;
+  onName: (name: string) => void;
   profile: Profile | null;
   was: Profile | null;
+  /** The default, as saved or as picked: it is not removed. */
   isDefault: boolean;
-  wasDefault: boolean;
-  band: Field | undefined;
+  /** Undefined for one not saved yet. */
+  origin: ItemOrigin | undefined;
+  removeRefused: string[];
+  builtinBand: string | undefined;
+  ranges: LevelRange[];
   refusalAt: RefusalAt;
-  onOpen: () => void;
+  onRemove: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, profile, was, refusalAt, edit } = props;
-  const key = (field: string) => `profile/${id}/${field}`;
-  const whole = refusalAt(key("")) ?? refusalAt(key("levels"));
-  // What the head stands for: the Profile whole, its dialog's fields, and whether it is the default.
-  const headChanged =
-    (profile === null) !== (was === null) ||
-    profile?.description !== was?.description ||
-    profile?.choose_after !== was?.choose_after ||
-    props.isDefault !== props.wasDefault;
+  const { id, name, profile, was, origin, refusalAt, edit } = props;
+  const key = (field: string) => `profile/${name}/${field}`;
+  const whole = props.misnamed ?? refusalAt(key("")) ?? refusalAt(key("levels"));
+  const headChanged = (profile === null) !== (was === null) || name !== id || profile?.tolerance !== was?.tolerance;
   const bandRefused = refusalAt(key("tolerance"));
+  // The Level last moved, so its arrow keeps focus on the row it went to.
+  const [moved, setMoved] = useState<Moved & { to: number }>();
+  const move = (index: number, by: -1 | 1) => {
+    edit((p) => void (p.levels = moveLevel(p.levels, index, by)));
+    setMoved((last) => ({ to: index + by, by, n: (last?.n ?? 0) + 1 }));
+  };
+  const headRefused = [whole, bandRefused].filter(Boolean);
   return (
-    <div className={`panel tuner-profile${profile ? "" : " tuner-removed"}`} role="group" aria-label={id} data-profile={id}>
-      <div className={`field tuner-profile-head${headChanged ? " changed" : ""}${whole ? " invalid" : ""}`}>
-        <span className="field-key">
-          <button type="button" className="tuner-name" onClick={props.onOpen}>
-            {id}
-          </button>
-          {props.isDefault && <span className="pill pill-off">{DEFAULT_PROFILE_LABEL}</span>}
-          {headChanged && <span className="visually-hidden"> changed</span>}
-        </span>
-        <div className="field-value">{whole && <FieldError>{whole}</FieldError>}</div>
-      </div>
-      {profile && (
-        <>
-          <Row name="Band" tip="profile.tolerance" changed={profile.tolerance !== was?.tolerance} refused={bandRefused}>
+    <section className={`tuner-profile${profile ? "" : " tuner-removed"}`} aria-label={id} data-profile={id}>
+      <div className={`tuner-profile-head${headChanged ? " changed" : ""}`}>
+        <input className="tuner-name" type="text" aria-label="Profile name" aria-invalid={!!props.misnamed || undefined} value={name} disabled={profile === null} onChange={(event) => props.onName(typedName(event.target.value))} />
+        {headChanged && <span className="visually-hidden"> changed</span>}
+        {profile && (
+          <span className="tuner-band">
+            <span className="tone-info type-small">
+              Band <Help tip="profile.tolerance" about="Band" />
+            </span>
             <UnitInput
               label={`${id} band`}
               unit={PERCENT}
               digits={4}
               stored={profile.tolerance}
-              placeholder={typeof props.band?.default === "string" ? props.band.default : undefined}
+              builtin={props.builtinBand}
               invalid={!!bandRefused}
-              onChange={(stored) => edit((p) => void (p.tolerance = stored))}
+              // The built-in value typed back is no edit.
+              onChange={(stored) => edit((p) => void (p.tolerance = stored === props.builtinBand && !was?.tolerance ? undefined : stored))}
             />
-          </Row>
-          <table className="tuner-levels stack">
-            <thead>
-              <tr>
-                <th className="num">Level</th>
-                <th>Resolution</th>
-                <Th tip="column.min">Smallest</Th>
-                <Th tip="column.target">Target</Th>
-                <Th tip="column.max">Largest</Th>
-                <th>{PREFER_HDR_WORD}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {profile.levels.map((level, index) => (
-                <LevelRow
-                  key={index}
-                  id={id}
-                  index={index}
-                  level={level}
-                  changed={!same(level, was?.levels[index])}
-                  refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))}
-                  edit={edit}
-                />
+            {profile.tolerance && profile.tolerance !== props.builtinBand && <ResetIconButton onClick={() => edit((p) => void (p.tolerance = undefined))} />}
+          </span>
+        )}
+        <span className="tuner-profile-actions">
+          {/* A built-in is never gone: Reset takes back what replaced it. */}
+          {origin === "replaces_builtin" ? (
+            <ResetIconButton disabled={profile === null} onClick={props.onRemove} />
+          ) : (
+            <>
+              {origin !== "builtin" && props.removeRefused.length > 0 && <Help text={refusalWords(props.removeRefused)} about={`Remove ${id}`} />}
+              <BinButton label={`Remove ${id}`} disabled={profile === null || origin === "builtin" || props.isDefault || props.removeRefused.length > 0} onClick={props.onRemove} />
+            </>
+          )}
+        </span>
+      </div>
+      {headRefused.map((message) => (
+        <FieldError key={message}>{message}</FieldError>
+      ))}
+      {profile && (
+        <table className="tuner-levels">
+          <thead>
+            <tr>
+              <th>Priority</th>
+              <th>Resolution</th>
+              <th>Smallest</th>
+              <th>Target</th>
+              <th>Largest</th>
+              <th>{PREFER_HDR_WORD}</th>
+              <th>Range</th>
+              {LENGTHS.map(([minutes, label]) => (
+                <th key={minutes} className="num">
+                  {label}
+                </th>
               ))}
-            </tbody>
-          </table>
-          <div className="tuner-profile-foot">
-            <button type="button" aria-label={`Add Level to ${id}`} onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
-              Add
-            </button>
-          </div>
-        </>
+              <th>
+                <ButtonSecondary label={`Add Level to ${id}`} onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
+                  Add
+                </ButtonSecondary>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {profile.levels.map((level, index) => (
+              <LevelRow
+                key={index}
+                id={id}
+                index={index}
+                only={profile.levels.length === 1}
+                level={level}
+                range={props.ranges[index]}
+                changed={!same(level, was?.levels[index])}
+                refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))}
+                up={index > 0 ? () => move(index, -1) : undefined}
+                down={index < profile.levels.length - 1 ? () => move(index, 1) : undefined}
+                moved={moved?.to === index ? moved : undefined}
+                onFocused={() => setMoved(undefined)}
+                edit={edit}
+              />
+            ))}
+          </tbody>
+        </table>
       )}
-    </div>
+    </section>
   );
 }
 
 function LevelRow(props: {
   id: string;
   index: number;
+  /** The Profile's one Level: nothing to move it past. */
+  only: boolean;
   level: Level;
+  range: LevelRange;
   changed: boolean;
   refusalAt: (field: string) => string | undefined;
+  up?: () => void;
+  down?: () => void;
+  moved?: Moved;
+  onFocused: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, index, level, edit } = props;
+  const { id, index, level, range, edit } = props;
   const name = `${id} Level ${index + 1}`;
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
   const refused = (["min", "target", "max"] as const).map((end) => props.refusalAt(end)).filter(Boolean);
@@ -549,8 +629,8 @@ function LevelRow(props: {
   );
   return (
     <tr className={props.changed ? "changed" : undefined}>
-      <td className="num" data-label="Level">
-        {index + 1}
+      <td data-label="Priority">
+        <MoveArrows place={String(index + 1)} name={name} movable={!props.only} up={props.up} down={props.down} moved={props.moved} onFocused={props.onFocused} />
         {props.changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="Resolution">
@@ -568,7 +648,15 @@ function LevelRow(props: {
       <td data-label={PREFER_HDR_WORD}>
         <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
       </td>
-      <td className="tuner-bin">
+      <td data-label="Range">
+        <RangeTrack range={range} />
+      </td>
+      {LENGTHS.map(([minutes, label]) => (
+        <td key={minutes} className="num" data-label={label}>
+          <SizeFor range={range} minutes={minutes} />
+        </td>
+      ))}
+      <td>
         <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
         {refused.map((message) => (
           <FieldError key={message}>{message}</FieldError>
@@ -579,15 +667,15 @@ function LevelRow(props: {
 }
 
 /** A new Profile under a new id, starting from the Levels of one already here. */
-function AddProfile({ draft, onClose, onAdd }: { draft: Draft; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
+function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from: string; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
   const [id, setId] = useState("");
   const [tried, setTried] = useState(false);
   const from = Object.keys(draft.profiles).filter((other) => draft.profiles[other]);
-  const [copy, setCopy] = useState(draft.default);
-  const refused = tried ? idRefusal(id, draft) : undefined;
+  const [copy, setCopy] = useState(draft.profiles[start] ? start : (from[0] ?? ""));
+  const refused = tried ? nameRefusal(id, draft) : undefined;
   const add = () => {
     setTried(true);
-    if (!id || idRefusal(id, draft)) return;
+    if (nameRefusal(id, draft)) return;
     const { description: _, ...levels } = structuredClone(draft.profiles[copy] ?? { levels: [] });
     onAdd(id, levels);
     onClose();
@@ -631,79 +719,6 @@ function AddProfile({ draft, onClose, onAdd }: { draft: Draft; onClose: () => vo
           Add
         </button>
         <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-/** What a Profile's rows have no room for: its description and wait, Default, Remove, and the Check. */
-function ProfileDialog(props: {
-  id: string;
-  draft: Draft;
-  builtin: boolean;
-  refused: string[];
-  refusalAt: RefusalAt;
-  edit: Edit;
-  onClose: () => void;
-}) {
-  const { id, draft, edit } = props;
-  const profile = draft.profiles[id];
-  const gone = {
-    disabled: props.refused.length > 0 || draft.default === id,
-    onClick: () => {
-      edit((d) => void (d.profiles[id] = null));
-      props.onClose();
-    },
-  };
-  const set = (change: (profile: Profile) => void) => edit((d) => change(d.profiles[id] as Profile));
-  const field = (key: "description" | "choose_after", label: string, input: ReactNode) => {
-    const refused = props.refusalAt(`profile/${id}/${key}`);
-    return (
-      <div className={`field${refused ? " invalid" : ""}`}>
-        <label className="field-key" htmlFor={`tuner-${key}`}>
-          {label}
-        </label>
-        <div className="field-value">
-          {input}
-          {refused && <FieldError>{refused}</FieldError>}
-        </div>
-      </div>
-    );
-  };
-  return (
-    <Modal label={id} className="tuner-dialog" onClose={props.onClose}>
-      <h2>{id}</h2>
-      {profile && (
-        <>
-          {field(
-            "description",
-            "Description",
-            <textarea id="tuner-description" rows={3} value={profile.description ?? ""} onChange={(event) => set((p) => void (p.description = event.target.value || undefined))} />,
-          )}
-          {field(
-            "choose_after",
-            "Choose after",
-            <UnitInput id="tuner-choose_after" label="Choose after" unit={HOURS} digits={4} stored={profile.choose_after} placeholder="1h" onChange={(stored) => set((p) => void (p.choose_after = stored))} />,
-          )}
-          <Check profile={id} draft={profile} />
-        </>
-      )}
-      {props.refused.length > 0 && <p className="trouble">{refusalWords(props.refused)}</p>}
-      <div className="actions">
-        {profile && draft.default !== id && (
-          <button type="button" onClick={() => edit((d) => void (d.default = id))}>
-            Make default
-          </button>
-        )}
-        {profile && props.builtin && <ResetIconButton disabled={gone.disabled} onClick={gone.onClick} />}
-        {profile && !props.builtin && (
-          <button type="button" disabled={gone.disabled} onClick={gone.onClick}>
-            Remove
-          </button>
-        )}
-        <button type="button" onClick={props.onClose}>
           Close
         </button>
       </div>
