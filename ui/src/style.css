@@ -593,6 +593,13 @@ button.danger:hover {
   border-color: var(--error);
 }
 
+/* Marks a change not yet applied (rule 7): Keep this on one of two files. */
+button.pending,
+button.pending:hover {
+  border-color: var(--pending);
+  color: var(--pending);
+}
+
 button.link {
   min-height: 0;
   padding: 0;
@@ -6385,9 +6392,6 @@ table.file-copies .file-copies-path {
   text-overflow: ellipsis;
 }
 
-table.file-copies button.link[aria-pressed="true"] {
-  color: var(--pending);
-}
 
 .organizer-row > .organizer-kind {
   display: flex;

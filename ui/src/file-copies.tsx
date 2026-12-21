@@ -1,5 +1,6 @@
 // Two files for one film or episode side by side, each with Keep this (#3078): Organize's duplicate and the
 // Unmatched tab's extra video draw the same table.
+import { ButtonSecondary } from "./button";
 import { Help } from "./help";
 import type { FileAt, FileCopy } from "./types";
 import { HDR_SHORT, sizeLabel } from "./words";
@@ -48,9 +49,9 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
               <td>{file.language ?? ""}</td>
               <td className="num">{file.score ?? ""}</td>
               <td>
-                <button type="button" className="link" aria-pressed={on} disabled={disabled} onClick={() => onKeep(file)}>
+                <ButtonSecondary pending={on} disabled={disabled} onClick={() => onKeep(file)}>
                   Keep this
-                </button>
+                </ButtonSecondary>
               </td>
             </tr>
           );
