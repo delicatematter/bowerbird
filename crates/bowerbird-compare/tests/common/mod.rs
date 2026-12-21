@@ -226,7 +226,7 @@ impl World {
         radarr: Option<String>,
     ) -> (tempfile::TempDir, SavedSettings, Poller) {
         let (dir, saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
-        let languages = Arc::new(|| vec![bowerbird_core::Language::Original]);
+        let languages = Arc::new(|| vec![bowerbird_core::Language::Original.into()]);
         let poller = Poller::new(
             live,
             &self.http,

@@ -9,7 +9,7 @@ import { Schedules } from "../pages/Schedules";
 import { Scoring } from "../pages/Tuner";
 import { WarningItem } from "../pages/Warnings";
 import { at } from "../tree";
-import { savedOf, type Engine } from "../tuner";
+import { savedOf, type Engine, type Scoring as Numbers } from "../tuner";
 import type { Field } from "../types";
 import { PROFILES, SETTINGS, USER, VALUES, WARNINGS } from "./answers";
 import { Part, Section } from "./part";
@@ -54,14 +54,14 @@ function Rows({ title, keys, edits = {}, refused = [] }: { title: string; keys: 
 }
 
 function ScoringSample() {
-  const saved = savedOf(VALUES.engine as Engine, [], PROFILES, undefined);
+  const saved = savedOf(VALUES.engine as Engine, VALUES.scoring as Numbers, [], PROFILES, undefined);
   const [draft, setDraft] = useState(saved.draft);
   const edit = (change: (next: typeof draft) => void) => {
     const next = structuredClone(draft);
     change(next);
     setDraft(next);
   };
-  return <Scoring draft={draft} saved={saved} edit={edit} refusalAt={nothing} />;
+  return <Scoring draft={draft} saved={saved} fields={SETTINGS} edit={edit} refusalAt={nothing} />;
 }
 
 /** The Settings pages whole, the side list picking one; a link out of Settings stays here. */

@@ -8,8 +8,8 @@
 mod common;
 
 use bowerbird_core::id::{TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, PartState, Tag, TagOrigin};
-use bowerbird_engine::Engine;
+use bowerbird_core::{CallContext, Caller, Language, LanguagePoints, PartState, Tag, TagOrigin};
+use bowerbird_engine::{Engine, EngineSettings};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::{tag, want};
 use common::{World, now};
@@ -58,7 +58,14 @@ impl Harness {
             profiles: profiles(),
             ..world.plugins()
         };
-        let engine = world.engine(world.settings(), plugins);
+        let settings = EngineSettings {
+            languages: vec![
+                LanguagePoints::new(Language::Original, 100),
+                LanguagePoints::new(Language::Hungarian, 50),
+            ],
+            ..world.settings()
+        };
+        let engine = world.engine(settings, plugins);
         let (want, part) = world
             .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
             .await;
@@ -184,7 +191,7 @@ async fn a_locked_titles_want_has_no_reason() {
 /// Each cause shows its constant on the Wants page and lists its Title under Wants better.
 ///
 /// Mutation: `wanting_better_titles` keeping only `Judged::OffTarget`: the 1080p and the
-/// ENG.HUN films are not listed. `judged` testing the Level last: the 1080p film reads
+/// Hungarian films are not listed. `judged` testing the Level last: the 1080p film reads
 /// language_standing.
 #[tokio::test(start_paused = true)]
 async fn the_wants_page_and_wants_better_agree_for_each_cause() {
@@ -208,7 +215,7 @@ async fn the_wants_page_and_wants_better_agree_for_each_cause() {
         ),
         (
             Held {
-                release_name: "Arrow.Lake.2019.2160p.WEB-DL.ENG.HUN-GROUP",
+                release_name: "Arrow.Lake.2019.2160p.WEB-DL.HUN-GROUP",
                 ..ON_TARGET
             },
             "language_standing",

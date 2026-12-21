@@ -124,10 +124,10 @@ impl Harness {
     }
 }
 
-/// #2657: a capture on target, 1000 less 300, beats a web Release at 8 GB/h, 400, in the
+/// #2657: a capture on target, 1100 less 300, beats a web Release at 8 GB/h, 500, in the
 /// search, the pick list and `release_explain`.
 ///
-/// Mutation: `recorded_from_tv` read as 0: `release_explain` says 1000 over 400.
+/// Mutation: `recorded_from_tv` read as 0: `release_explain` says 1100 over 500.
 #[tokio::test]
 async fn a_capture_on_target_beats_a_web_release_far_off_target() {
     let found = vec![offer("t", CAPTURE, 10), offer("t", WEB, 16)];
@@ -161,7 +161,7 @@ async fn a_capture_on_target_beats_a_web_release_far_off_target() {
         first["why"]
             .as_str()
             .unwrap()
-            .ends_with(", score 700 over 400"),
+            .ends_with(", score 800 over 500"),
         "{first:#}"
     );
     assert_eq!(
@@ -237,23 +237,12 @@ async fn an_unknown_source_is_not_a_capture() {
     );
 }
 
-/// `multilanguage` and a Tracker's number weigh against the source: a capture alone in its
-/// language, 700, beats a web Release beside another, -100; a capture at 8 GB/h from a
-/// Tracker worth 1000, 1100, beats a web Release on target, 1000.
+/// A Tracker's number weighs against the source: a capture at 8 GB/h from a Tracker worth
+/// 1000, 1200, beats a web Release on target, 1100.
 ///
-/// Mutation: the Tracker row left out of the score: the web Release is taken in the second
-/// case.
+/// Mutation: the Tracker row left out of the score: the web Release is taken.
 #[tokio::test]
-async fn multilanguage_and_a_trackers_number_weigh_against_the_source() {
-    let alone = "Glass.Orchard.2019.1080p.HDTV.ENG.x264-A";
-    let beside = "Glass.Orchard.2019.1080p.WEB-DL.ENG.HUN.x264-B";
-    let h = Harness::finding(vec![offer("t", alone, 10), offer("t", beside, 16)]);
-    let title_id = h.film().await;
-    assert_eq!(
-        h.search(&title_id).await,
-        (vec![alone.into()], json!("score"))
-    );
-
+async fn a_trackers_number_weighs_against_the_source() {
     let liked = Arc::new(FakeFeed {
         film_points: 1000,
         ..FakeFeed::default()
@@ -269,8 +258,8 @@ async fn multilanguage_and_a_trackers_number_weigh_against_the_source() {
     );
 }
 
-/// A file held as a capture on target is replaced by a web Release on target: 1000 over 700
-/// clears the minimum increase, on target or not (#2756).
+/// A file held as a capture on target is replaced by a web Release on target: 1100 over 800
+/// clears the upgrade threshold, on target or not (#2756).
 ///
 /// Mutation: `upgrade` keeping a file on target: it reads `score_short`.
 #[tokio::test]

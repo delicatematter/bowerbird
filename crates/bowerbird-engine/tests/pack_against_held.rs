@@ -28,7 +28,7 @@ use bowerbird_core::plugin::{
     TitleMetadata,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, Mode, PartState, Points, Profile, Release,
+    CallContext, Caller, ExternalIds, Kind, Mode, PartState, Profile, Release, Scoring,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -104,9 +104,9 @@ impl Harness {
         let (save, read) = watch::channel(profile(prefer_hdr));
         // HDR weighs a whole target here, so an HDR10+ file off target outscores the SDR pack on
         // target: 1410 against 1000.
-        let profiles = Profiles::new(read).with_points(Arc::new(|| Points {
+        let profiles = Profiles::new(read).with_scoring(Arc::new(|| Scoring {
             hdr: 1000,
-            ..Points::default()
+            ..Scoring::default()
         }));
         let want = world.matched_metadata(reed_hollow(alternate), "hdr").await;
         if alternate {

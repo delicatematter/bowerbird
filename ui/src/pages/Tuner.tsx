@@ -23,10 +23,8 @@ import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
 import { Switch } from "../switch";
 import { TrackerNames, useNames } from "../tracker-names";
 import {
-  POINTS,
   changeCount,
   changesOf,
-  kindsWord,
   moveLevel,
   nameOf,
   nameRefusal,
@@ -37,6 +35,7 @@ import {
   type Draft,
   type Engine,
   type Saved,
+  type Scoring as Numbers,
 } from "../tuner";
 import type {
   ConfigListOutput,
@@ -54,7 +53,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
+import { DONE_LABEL, countOf, dotJoined, pointKey, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -75,7 +74,8 @@ export function Tuner() {
   if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
-    { points: engine.points, min_increase: engine.min_increase, choose_after: engine.choose_after, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    { choose_after: engine.choose_after, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    settings.value.values.scoring as Numbers,
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
     library.value.kinds[0]?.items[0],
@@ -184,7 +184,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   );
   const sections = (
     <>
-      <Scoring draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
+      <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <SideBySide>
         <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
@@ -227,8 +227,7 @@ const LANGUAGE_SETTINGS = ["languages", "upgrade_language_when_done"] as const;
 /** Every refusal key a field on the page shows; none shows a Profile's description. */
 function shownKeys(draft: Draft, fields: Field[]): Set<string> {
   const keys = [
-    ...POINTS.map(([key]) => `engine.points.${key}`),
-    ...Object.keys(draft.engine.min_increase).map((kind) => `engine.min_increase.${kind}`),
+    ...Object.keys(draft.scoring).map((key) => `scoring.${key}`),
     "engine.choose_after",
     ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
@@ -295,30 +294,19 @@ function SideBySide({ children }: { children: ReactNode }) {
 
 type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
 
-export function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
-  const kinds = Object.keys(draft.engine.min_increase);
+export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
   return (
-    <>
-      <SettingsGroup title="Scoring" className="tuner-scoring">
-        {POINTS.map(([key, label]) => {
-          const refused = refusalAt(`engine.points.${key}`);
-          return (
-            <Row key={key} name={label} tip={`engine.points.${key}`} changed={draft.engine.points[key] !== saved.draft.engine.points[key]} refused={refused}>
-              <NumberBox label={label} signs value={draft.engine.points[key] ?? 0} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.points[key] = value))} />
-            </Row>
-          );
-        })}
-        {kinds.map((kind) => {
-          const name = `Minimum increase, ${kindsWord(kind).toLowerCase()}`;
-          const refused = refusalAt(`engine.min_increase.${kind}`);
-          return (
-            <Row key={kind} name={name} tip="engine.min_increase" changed={draft.engine.min_increase[kind] !== saved.draft.engine.min_increase[kind]} refused={refused}>
-              <NumberBox label={name} value={draft.engine.min_increase[kind]} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.min_increase[kind] = value))} />
-            </Row>
-          );
-        })}
-      </SettingsGroup>
-    </>
+    <SettingsGroup title="Scoring" className="tuner-scoring">
+      {(fieldAt(fields, "scoring")?.fields ?? []).map(({ key: name }) => {
+        const key = name.slice("scoring.".length);
+        const refused = refusalAt(name);
+        return (
+          <Row key={key} name={name} tip={name} changed={draft.scoring[key] !== saved.draft.scoring[key]} refused={refused}>
+            <NumberBox label={name} signs={!key.endsWith("_threshold")} value={draft.scoring[key]} refused={!!refused} onChange={(value) => edit((d) => void (d.scoring[key] = value))} />
+          </Row>
+        );
+      })}
+    </SettingsGroup>
   );
 }
 
@@ -1000,9 +988,9 @@ function Why({ release, target }: { release: RankedRelease; target?: string | nu
   return (
     <dl className="tuner-parts" aria-label={`Score of ${release.name}`}>
       {release.score.parts.map((part) => (
-        <Fragment key={part.point}>
+        <Fragment key={pointKey(part)}>
           <dt>
-            <code>{part.point}</code>
+            <code>{pointKey(part)}</code>
           </dt>
           <dd className="num" data-points={part.points}>
             {signed(part.points)}

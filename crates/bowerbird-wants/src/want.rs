@@ -20,10 +20,10 @@ use bowerbird_core::title::{LanguageName, comparable, comparable_without_year, n
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
-    Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
-    PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag,
-    TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind,
-    counts_toward_done, date,
+    Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part,
+    PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
+    Selection, Size, Tag, TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState,
+    Warning, WarningKind, counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
@@ -1330,7 +1330,7 @@ pub fn with_detail(
     connection: &Connection,
     profiles: &Profiles,
     order_of: &TrackerOrderOf,
-    languages: &[Language],
+    languages: &[LanguagePoints],
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     for want in wants.iter_mut() {
@@ -1352,7 +1352,7 @@ pub fn with_choosing(
     connection: &Connection,
     profiles: &Profiles,
     order_of: &TrackerOrderOf,
-    languages: &[Language],
+    languages: &[LanguagePoints],
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let mut jobs = connection.prepare(

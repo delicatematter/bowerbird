@@ -62,7 +62,7 @@ pub use event::{ChosenWhy, Event, RefreshFailure, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
-pub use language::{Language, Languages, Spoken, language_words, languages_words};
+pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use longer::Longer;
 pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchTerms};
@@ -77,7 +77,7 @@ pub use parsed_release::{
     ReleaseLanguage, Resolution, Revision, Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
-pub use points::{LEVEL_POINTS, MinIncrease, OTHER_POINTS_CAP, Point, Points, Score, ScorePart};
+pub use points::{Point, Score, ScorePart, Scoring};
 pub use profile::{Level, LevelResolution, Profile};
 pub use reached::Reached;
 pub use refusal_cause::RefusalCause;

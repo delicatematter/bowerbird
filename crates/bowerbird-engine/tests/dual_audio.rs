@@ -1,6 +1,5 @@
 //! BEHAVIORS.md 4.12 (#2049): a Release whose name states two audio languages holds both, so
-//! one holding the film's own is taken under the default `engine.languages`. Ranking by
-//! a language held alone is #2103.
+//! one holding the film's own is taken under the default `engine.languages`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

@@ -21,7 +21,7 @@ use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
-    Frequency, Incomplete, Kind, Language, Languages, Level, Library, LibraryPath, Mode,
+    Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath, Mode,
     NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState, Profile, Quality,
     RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
     Warning, WarningKind, date, torrent_files,
@@ -1750,7 +1750,7 @@ impl Engine {
         let catch_up = self.catch_up(now).await?;
         let since = *self.inner.missing_search_since.lock().await;
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let catching_up = catch_up.is_some();
         let ((wanted, last), history, asked) = self
             .inner
@@ -2321,7 +2321,7 @@ impl Engine {
         catch_up: Option<i64>,
     ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let catching_up = catch_up.is_some();
         let ((wanted, last), history, titles) = self
             .inner
@@ -2655,7 +2655,7 @@ impl Engine {
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let (mut jobs, started) = self
             .inner
@@ -2696,7 +2696,7 @@ impl Engine {
             return Ok(());
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let started = self
             .inner
@@ -2724,7 +2724,7 @@ impl Engine {
         let untracked = self.untracked(title_ids.clone()).await?;
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let (languages, when_done) = (self.language_order(), self.when_done());
+        let (languages, when_done) = (self.listed_languages(), self.when_done());
         Ok(self
             .inner
             .store
@@ -2772,7 +2772,7 @@ impl Engine {
             return Ok((Vec::new(), Some(why)));
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let groups = self
             .inner
@@ -2802,7 +2802,7 @@ impl Engine {
         let searched = self.not_searched(title_id).await?.is_none();
         let (id, to) = (title_id.clone(), profile_id.clone());
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let searches = self
             .inner
@@ -2846,7 +2846,7 @@ impl Engine {
         }
         let id = title_id.clone();
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let searches = self
             .inner
@@ -2939,7 +2939,7 @@ impl Engine {
             let id = title_id.clone();
             let (change, by) = (change.clone(), by.clone());
             let profiles = self.inner.plugins.profiles.clone();
-            let languages = self.language_order();
+            let languages = self.listed_languages();
             let when_done = self.when_done();
             let adopted = self
                 .inner
@@ -3123,7 +3123,7 @@ impl Engine {
         };
         let search = asked && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         let when_done = self.when_done();
         let set = self
             .inner
@@ -3318,11 +3318,11 @@ impl Engine {
     }
 
     pub(crate) fn languages(&self, title: &Title) -> Languages {
-        Languages::new(&self.language_order(), title)
+        Languages::new(&self.listed_languages(), title)
     }
 
-    /// `engine.languages`, earliest first.
-    pub(crate) fn language_order(&self) -> Vec<Language> {
+    /// `engine.languages`.
+    pub(crate) fn listed_languages(&self) -> Vec<LanguagePoints> {
         self.inner.settings.get().languages.clone()
     }
 
@@ -9285,14 +9285,14 @@ fn numbering_and_parts(
 }
 
 /// Every missing Part, and every available Part of an open Want whose Profile still wants
-/// better: what the backlog search and the Feed work over. `order` is `engine.languages`.
+/// better: what the backlog search and the Feed work over. `listed` is `engine.languages`.
 pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut wanted = want::missing(connection)?;
-    wanted.extend(wanting_better(connection, profiles, order)?);
+    wanted.extend(wanting_better(connection, profiles, listed)?);
     Ok(wanted)
 }
 
@@ -9308,14 +9308,14 @@ fn alone_spacing(settings: &TrackerSettings, catch_up: Option<i64>) -> Option<i6
 pub(crate) fn backlog_wanted(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
     catching_up: bool,
 ) -> Result<(Vec<WantedPart>, Vec<WantedPart>), StoreError> {
-    let wanted = missing_or_wanting_better(connection, profiles, order)?;
+    let wanted = missing_or_wanting_better(connection, profiles, listed)?;
     if catching_up {
         return Ok((wanted, Vec::new()));
     }
-    let off = done_parts_where(connection, profiles, order, |judged| judged.off_target)?;
+    let off = done_parts_where(connection, profiles, listed, |judged| judged.off_target)?;
     Ok((wanted, off))
 }
 
@@ -9324,12 +9324,12 @@ pub(crate) fn backlog_wanted(
 pub(crate) fn wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut compiled = HashMap::new();
     let mut wanted = Vec::new();
     for part in want::available(connection)? {
-        let judged = judge_held(connection, profiles, order, &mut compiled, &part)?;
+        let judged = judge_held(connection, profiles, listed, &mut compiled, &part)?;
         if judged.wants_better(Looking::Open) {
             wanted.push(part);
         }
@@ -9342,11 +9342,11 @@ pub(crate) fn wanting_better(
 fn done_parts_where(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
     keep: impl Fn(&HeldJudgment) -> bool,
 ) -> Result<Vec<WantedPart>, StoreError> {
     let done = want::available_done(connection)?;
-    parts_where(connection, profiles, order, done, keep)
+    parts_where(connection, profiles, listed, done, keep)
 }
 
 /// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
@@ -9354,11 +9354,11 @@ fn done_parts_where(
 pub(crate) fn feed_replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut parts = want::available(connection)?;
     parts.extend(want::available_done(connection)?);
-    parts_where(connection, profiles, order, parts, |judged| {
+    parts_where(connection, profiles, listed, parts, |judged| {
         judged.replaceable
     })
 }
@@ -9368,7 +9368,7 @@ pub(crate) fn feed_replaceable(
 fn parts_where(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
     parts: Vec<WantedPart>,
     keep: impl Fn(&HeldJudgment) -> bool,
 ) -> Result<Vec<WantedPart>, StoreError> {
@@ -9388,7 +9388,7 @@ fn parts_where(
         let held = media_file::on_disk(connection, &part.part.id)?
             .map(|file| held_on_disk(connection, &part.part, &file, title.kind, running))
             .transpose()?;
-        let languages = Languages::new(order, title);
+        let languages = Languages::new(listed, title);
         if keep(&judge_file(
             profiles,
             &mut compiled,
@@ -9540,13 +9540,13 @@ impl HeldJudgment {
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    listed: &[LanguagePoints],
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     part: &WantedPart,
 ) -> Result<HeldJudgment, StoreError> {
     let title = want::title(connection, &part.part.title_id)?;
     let file = on_disk(connection, &part.part, &title)?;
-    let languages = Languages::new(order, &title);
+    let languages = Languages::new(listed, &title);
     let mut judged = judge_file(
         profiles,
         compiled,
@@ -9748,7 +9748,7 @@ fn holds_nothing_asked(title: &Title) -> StoreError {
 fn start_search_now(
     transaction: &rusqlite::Connection,
     profiles: &Profiles,
-    at: (&[Language], WhenDone),
+    at: (&[LanguagePoints], WhenDone),
     title: &Title,
 ) -> Result<Vec<Job>, StoreError> {
     let groups = search_now(transaction, profiles, at, title)?;
@@ -9762,7 +9762,7 @@ fn start_search_now(
 fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: (&[Language], WhenDone),
+    at: (&[LanguagePoints], WhenDone),
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     searched_with(connection, title, |part_id, file| {
@@ -9777,7 +9777,7 @@ fn search_now(
 pub(crate) fn search_once(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: (&[Language], WhenDone),
+    at: (&[LanguagePoints], WhenDone),
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     if title.locked {
@@ -9829,11 +9829,11 @@ fn searched_with(
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
 /// what its Profile wants better; once done, what `when_done` takes. A pick still held,
-/// a Locked Title, or a Profile gone, looks for nothing. `order` is `engine.languages`. The store's thread only.
+/// a Locked Title, or a Profile gone, looks for nothing. `listed` is `engine.languages`. The store's thread only.
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: (&[Language], WhenDone),
+    at: (&[LanguagePoints], WhenDone),
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<bool, StoreError> {
@@ -9846,7 +9846,7 @@ pub fn looks_for_better(
 fn held_judged(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    (order, when_done): (&[Language], WhenDone),
+    (listed, when_done): (&[LanguagePoints], WhenDone),
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<Option<(HeldJudgment, Looking)>, StoreError> {
@@ -9866,7 +9866,7 @@ fn held_judged(
     };
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
-    let held_in = held.spoken(&Languages::new(order, &title));
+    let held_in = held.spoken(&Languages::new(listed, &title));
     Ok(Some((HeldJudgment::of(&profile, &held, held_in), looking)))
 }
 
@@ -9875,7 +9875,7 @@ fn held_judged(
 pub fn held_facts(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    (order, order_of): (&[Language], &want::TrackerOrderOf),
+    (listed, order_of): (&[LanguagePoints], &want::TrackerOrderOf),
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<Option<bowerbird_core::Facts>, StoreError> {
@@ -9890,7 +9890,7 @@ pub fn held_facts(
     };
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
-    let spoken = held.spoken(&Languages::new(order, &title));
+    let spoken = held.spoken(&Languages::new(listed, &title));
     let provenance = Provenance {
         held_tracker: order_of(&title).points(held.indexer_id.as_ref()),
         held: held.indexer_id,

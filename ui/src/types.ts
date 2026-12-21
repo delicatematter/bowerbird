@@ -2943,7 +2943,7 @@ export type PlannedChoice = {
 };
 
 /** One row of a score. */
-export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "less_preferred_language" | "tracker" | "capped";
+export type Point = "full_season" | "upscaled" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "on_target" | "level" | "language" | "tracker";
 
 /**
  * What we look for: Levels, best first.
@@ -3502,6 +3502,8 @@ export type Score = {
 
 /** One row that applied, and what it added. */
 export type ScorePart = {
+  /** Which language a `language` row is for. */
+  language?: Language | null;
   point: Point;
   points: number;
 };
@@ -6634,6 +6636,8 @@ export type ReleaseRankInput = {
   engine?: Record<string, unknown>;
   /** Profiles to try, whole, as config_schema describes them. */
   profiles?: Record<string, unknown>;
+  /** `scoring` settings to try, as `engine`. */
+  scoring?: Record<string, unknown>;
   /**
    * Start a search of every Tracker as release_list does, unless the Title has a search
    * under 12 hours old. Starts no Job.

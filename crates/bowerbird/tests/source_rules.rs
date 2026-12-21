@@ -541,7 +541,7 @@ fn holders(code: &str, types: &BTreeSet<String>) -> Vec<String> {
             .collect();
         if line.ends_with('{') {
             inside = Some((name, 1));
-        } else if holds(rest) {
+        } else if holds(&rest[name.len()..]) {
             found.push(name);
         }
     }

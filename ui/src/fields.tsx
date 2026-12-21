@@ -1136,14 +1136,21 @@ function ListInput(props: {
   const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
   const remove = (index: number) => props.onChange(rowRemoved(items, index));
   // A choice's first option would be a guess (Afrikaans for a language): the person picks it (#2029).
+  const picked = item.shape === "group" ? item.fields.find((column) => column.shape === "choice" && mustGive(column)) : item.shape === "choice" ? item : undefined;
   const add =
-    item.shape === "choice" ? (
+    picked ? (
       <AddBox
         label={`Add to ${props.label}`}
         placeholder="Choose"
-        taken={items.flatMap((entry) => (typeof entry === "string" ? [choiceWords(entry, item)] : []))}
-        choices={item.choices.map((choice) => choiceWords(choice, item))}
-        onAdd={(words) => props.onChange([...items, item.choices.find((choice) => choiceWords(choice, item) === words)])}
+        taken={items.flatMap((row) => {
+          const entry = picked === item ? row : at(row, picked.key);
+          return typeof entry === "string" ? [choiceWords(entry, picked)] : [];
+        })}
+        choices={picked.choices.map((choice) => choiceWords(choice, picked))}
+        onAdd={(words) => {
+          const choice = picked.choices.find((one) => choiceWords(one, picked) === words);
+          props.onChange([...items, picked === item ? choice : withAt(defaults(item), picked.key, choice)]);
+        }}
         className="list-row"
         disabled={props.disabled}
       />
@@ -1152,46 +1159,48 @@ function ListInput(props: {
     );
   if (item.shape === "group") {
     return (
-      <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
-        <table className="rows">
-          {/* Column labels over no row read as a broken table (#2007). */}
-          {items.length > 0 && (
-            <thead>
-              <tr>
-                {item.fields.map((column) => (
-                  <th key={column.key}>
-                    <code>{column.key}</code>
-                    <RequiredMark when={mustGive(column)} />
-                    <HelpMark field={column} name={column.key} under={`${props.label}.`} />
-                  </th>
-                ))}
-                <th />
-              </tr>
-            </thead>
-          )}
-          <tbody>
-            {items.map((row, index) => (
-              <tr key={index}>
-                {item.fields.map((column) => (
-                  <td key={column.key}>
-                    <Input
-                      field={column}
-                      value={at(row, column.key)}
-                      disabled={props.disabled}
-                      label={`${props.label} ${index + 1} ${column.key}`}
-                      onChange={(v) => set(index, withAt(row, column.key, v))}
-                    />
-                    {errorAt(index, column.key) && <FieldError>{errorAt(index, column.key)}</FieldError>}
+      <div className="list-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
+        <div className="table-scroll">
+          <table className="rows">
+            {/* Column labels over no row read as a broken table (#2007). */}
+            {items.length > 0 && (
+              <thead>
+                <tr>
+                  {item.fields.map((column) => (
+                    <th key={column.key}>
+                      <code>{column.key}</code>
+                      <RequiredMark when={mustGive(column)} />
+                      <HelpMark field={column} name={column.key} under={`${props.label}.`} />
+                    </th>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              {items.map((row, index) => (
+                <tr key={index}>
+                  {item.fields.map((column) => (
+                    <td key={column.key}>
+                      <Input
+                        field={column}
+                        value={at(row, column.key)}
+                        disabled={props.disabled}
+                        label={`${props.label} ${index + 1} ${column.key}`}
+                        onChange={(v) => set(index, withAt(row, column.key, v))}
+                      />
+                      {errorAt(index, column.key) && <FieldError>{errorAt(index, column.key)}</FieldError>}
+                    </td>
+                  ))}
+                  <td className="row-end">
+                    <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
+                    {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
                   </td>
-                ))}
-                <td className="row-end">
-                  <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
-                  {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {add}
       </div>
     );

@@ -83,7 +83,7 @@ const ENGLISH_IN_HUNGARIAN: &str = "Quiet.Meadow.2021.1080p.WEB-DL.ENG.H.264-GRP
 const ENGLISH_ALONE: &str = "Quiet.Meadow.2021.1080p.WEB-DL.ENG.H.264-OTHERGRP";
 
 /// The name and the Category add up: the Category's language is held beside the name's, and
-/// each says where it came from. Holding two, it ranks after the same Release holding one.
+/// each says where it came from. A second language costs nothing: the better seeded ranks first.
 #[tokio::test]
 async fn a_category_language_beside_a_named_one_holds_both() {
     let explained = explain(
@@ -114,7 +114,7 @@ async fn a_category_language_beside_a_named_one_holds_both() {
     let ranked: Vec<&Value> = explained.iter().map(|release| &release["name"]).collect();
     assert_eq!(
         ranked,
-        [ENGLISH_ALONE, ENGLISH_IN_HUNGARIAN],
+        [ENGLISH_IN_HUNGARIAN, ENGLISH_ALONE],
         "{explained:#?}"
     );
 }

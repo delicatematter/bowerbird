@@ -1,11 +1,7 @@
 use std::sync::Arc;
 
-use bowerbird_core::{
-    Frequency, Language, MinIncrease, Points, Span, ValidationError, language_words,
-};
-use bowerbird_rules::{
-    ChainSettings, ChainSettingsOf, LanguagesOf, MinIncreaseOf, PointsOf, WhenDone,
-};
+use bowerbird_core::{Frequency, Language, LanguagePoints, Span, ValidationError, language_words};
+use bowerbird_rules::{ChainSettings, ChainSettingsOf, LanguagesOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,7 +12,7 @@ use crate::storage_settings::StorageSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done", "points", "min_increase", "choose_after"]))]
+#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done", "choose_after"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -36,45 +32,21 @@ pub struct EngineSettings {
     /// capped at each round to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls: Frequency,
-    /// Audio languages to take, best first.
+    /// Audio languages to take, each with its points.
     ///
-    /// `original` is the film's or show's own. A release is in the first language its name
-    /// states, or in `original` when it states none. Each place after the first adds
-    /// `points.less_preferred_language`.
-    #[schemars(schema_with = "chosen_languages")]
-    pub languages: Vec<Language>,
-    /// Let a done film or show upgrade to a better language.
+    /// `original` is the film's or show's own. A release is in the listed language with the
+    /// most points its name states, or in `original` when it states none. Order means nothing.
+    pub languages: Vec<LanguagePoints>,
+    /// Let a done film or show take a language with more points.
     ///
-    /// A copy from a Feed at the same Level replaces the file when its language is earlier on
-    /// `languages`, or the same one alone where the file holds it beside another. When off, a
-    /// done Want takes only a higher Level. An open Want is the same either way.
+    /// The copy's score must still be `scoring`'s upgrade threshold above the file's. When off, a done Want
+    /// takes none for its language. An open Want is the same either way.
     pub upgrade_language_when_done: bool,
-    /// Points that rank Releases inside a Level.
-    ///
-    /// A Release's score is the sum of those that apply to it. A higher Level always wins first.
-    pub points: Points,
-    /// Points a copy must score above the held file to replace it.
-    ///
-    /// One number per kind. A higher Level always replaces.
-    pub min_increase: MinIncrease,
     /// How long a Feed's Release waits for better before choosing.
     ///
     /// Counted from the first better release's publish time. A search never waits: it chooses
     /// at once. 0s takes the first release that meets a Level.
     pub choose_after: Span,
-}
-
-/// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
-/// listing it would take a dub of every English Title. Out of the choices, a save refuses it.
-/// Each choice's `title` is its [`language_words`], so a page names it as a reason does.
-fn chosen_languages(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    let choices: Vec<serde_json::Value> = (Language::ALL.iter().copied())
-        .filter(|language| *language != Language::NotEnglish)
-        .map(|language| {
-            serde_json::json!({ "const": language.as_str(), "title": language_words(language) })
-        })
-        .collect();
-    schemars::json_schema!({ "type": "array", "items": { "type": "string", "oneOf": choices } })
 }
 
 impl Default for EngineSettings {
@@ -85,10 +57,8 @@ impl Default for EngineSettings {
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
             adopted_calls: Frequency::new(100, Span::minutes(1)),
-            languages: vec![Language::Original],
+            languages: vec![Language::Original.into()],
             upgrade_language_when_done: true,
-            points: Points::default(),
-            min_increase: MinIncrease::default(),
             choose_after: Span::hours(1),
         }
     }
@@ -157,16 +127,6 @@ pub fn chain_settings_of(
     })
 }
 
-/// `points` as saved now, for `Profiles` to score by.
-pub fn points_of(settings: Live<EngineSettings>) -> PointsOf {
-    Arc::new(move || settings.get().points)
-}
-
-/// `min_increase` as saved now, as [`points_of`].
-pub fn min_increase_of(settings: Live<EngineSettings>) -> MinIncreaseOf {
-    Arc::new(move || settings.get().min_increase)
-}
-
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
 
@@ -176,8 +136,8 @@ impl SettingsSection for EngineSettings {
         if self.languages.is_empty() {
             errors.push(ValidationError::new(&key, "at least one language"));
         }
-        for (index, language) in self.languages.iter().enumerate() {
-            if self.languages[..index].contains(language) {
+        for (index, LanguagePoints { language, .. }) in self.languages.iter().enumerate() {
+            if (self.languages[..index].iter()).any(|taken| taken.language == *language) {
                 errors.push(ValidationError::new(
                     format!("{key}.{index}"),
                     format!("{} is listed twice", language_words(*language)),
@@ -195,7 +155,7 @@ mod tests {
     #[test]
     fn languages_must_list_one_and_each_once() {
         let with = |languages: Vec<Language>| EngineSettings {
-            languages,
+            languages: languages.into_iter().map(Into::into).collect(),
             ..EngineSettings::default()
         };
         let fields = |settings: EngineSettings| -> Vec<String> {
@@ -211,12 +171,22 @@ mod tests {
     #[test]
     fn not_english_is_no_language_a_person_lists() {
         let schema = schemars::schema_for!(EngineSettings).to_value();
-        let fields = bowerbird_settings::fields_of(&schema, &serde_json::Map::new(), "", None);
+        let definitions = schema["$defs"].as_object().unwrap();
+        let fields = bowerbird_settings::fields_of(&schema, definitions, "", None);
         let field = fields.iter().find(|f| f.key == "languages").unwrap();
-        let choices = &field.item.as_ref().unwrap().choices;
+        let item = field.item.as_ref().unwrap();
+        let choices = &item
+            .fields
+            .iter()
+            .find(|f| f.key == "language")
+            .unwrap()
+            .choices;
         assert!(choices.iter().any(|c| c == "original"), "{choices:?}");
         assert!(!choices.iter().any(|c| c == "not_english"), "{choices:?}");
-        let refused = field.errors("engine.languages", &serde_json::json!(["not_english"]));
+        let refused = field.errors(
+            "engine.languages",
+            &serde_json::json!([{ "language": "not_english" }]),
+        );
         assert_eq!(refused.len(), 1, "{refused:?}");
     }
 }

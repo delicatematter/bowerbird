@@ -17,6 +17,7 @@ import type {
   Facts,
   Point,
   Score,
+  ScorePart,
   Target,
   Hdr,
   HdrSeen,
@@ -744,35 +745,14 @@ export function differenceCell(fact: Fact, comparison: Comparison): string | und
   }
 }
 
-/** Each score point in words, as the Tuner names it. */
-export const POINT_WORDS: Record<Point, string> = {
-  full_season: "Full season",
-  upscaled: "Upscaled",
-  less_preferred_language: "Less preferred language",
-  multilanguage: "Multilanguage",
-  recorded_from_tv: "Recorded from TV",
-  hdr: "HDR",
-  dolby_vision: "Dolby Vision",
-  hdr10_plus: "HDR10+",
-  dolby_vision_alone: "Dolby Vision, no HDR10 base",
-  on_target: "Size on target",
-  level: "Level",
-  tracker: "Tracker",
-  capped: "Points cap",
-};
+/** The points set under `scoring`. */
+const SCORED: Point[] = ["level", "on_target", "full_season", "hdr", "dolby_vision", "hdr10_plus", "recorded_from_tv", "upscaled"];
 
-/**
- * "Level 1 +10000 · Size on target +915 · HDR +200": a score's parts in words, signed, the Level's number when known.
- * A point an older build stored reads by its key.
- */
-export const scoreParts = (score: Score, level?: number | null) =>
-  dotJoined(
-    score.parts.map((part) => {
-      const words = POINT_WORDS[part.point] ?? part.point;
-      const named = part.point === "level" && level != null ? `${words} ${level}` : words;
-      return `${named} ${part.points > 0 ? "+" : ""}${part.points}`;
-    }),
-  );
+/** A score's row by its key: `scoring.hdr`, or the language it is for. A point an older build stored reads as stored. */
+export const pointKey = ({ point, language }: ScorePart) => (language ? choiceWords(language) : (SCORED as string[]).includes(point) ? `scoring.${point}` : point);
+
+/** "scoring.level +5000 · Original +100 · scoring.hdr +200": a score's parts, signed. */
+export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${pointKey(part)} ${part.points > 0 ? "+" : ""}${part.points}`));
 
 /** "1250 points". */
 export const pointsLabel = (points: number) => `${points} ${points === 1 || points === -1 ? "point" : "points"}`;

@@ -13,8 +13,8 @@ use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit,
-    Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
+    CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, LanguagePoints,
+    Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
@@ -793,7 +793,7 @@ fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
 fn compare(
     connection: &Connection,
     profiles: (&Profiles, &TrackerOrderOf),
-    (languages, when_done): (&[Language], WhenDone),
+    (languages, when_done): (&[LanguagePoints], WhenDone),
     since: i64,
     sources: &[ImportSource],
 ) -> Result<Vec<(CompareRow, Pending)>, StoreError> {
@@ -1529,7 +1529,7 @@ type WhyNothings = HashMap<Key, (WhyNothing, Option<u32>)>;
 fn why_nothing(
     connection: &Connection,
     (profiles, order_of): (&Profiles, &TrackerOrderOf),
-    (languages, when_done): (&[Language], WhenDone),
+    (languages, when_done): (&[LanguagePoints], WhenDone),
     missed: &[(&Key, &Joined)],
 ) -> Result<(WhyNothings, HashMap<Key, Facts>), StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())

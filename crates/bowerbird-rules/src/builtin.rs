@@ -227,7 +227,7 @@ pub(crate) fn languages(candidate: &Candidate<'_>) -> Decision {
     let languages = candidate.languages;
     let stated = &candidate.parsed.languages;
     let language = languages.of(stated);
-    match languages.place(language) {
+    match languages.points(language) {
         Some(_) => Decision::accept(format!("{} audio", language_words(language))),
         None => {
             let audio = languages_words(&languages.audio(stated));
@@ -284,6 +284,8 @@ mod tests {
     use bowerbird_core::plugin::Verdict;
     use bowerbird_core::{DownloadLink, Kind, Language, Languages, Release};
 
+    use bowerbird_core::LanguagePoints;
+
     use super::*;
     use crate::ChainDecision;
 
@@ -319,11 +321,11 @@ mod tests {
 
     /// `rule`'s verdict and reason, with `engine.languages` at its default.
     fn verdict(rule: &str, title: &Title, release: &Release) -> (Verdict, String) {
-        verdict_in(&[Language::Original], rule, title, release)
+        verdict_in(&[Language::Original.into()], rule, title, release)
     }
 
     fn verdict_in(
-        order: &[Language],
+        listed: &[LanguagePoints],
         rule: &str,
         title: &Title,
         release: &Release,
@@ -334,7 +336,7 @@ mod tests {
             parsed: &parsed,
             title,
             same_named: &[],
-            languages: &Languages::new(order, title),
+            languages: &Languages::new(listed, title),
             take_files_it_cannot_check: false,
             names: NameChecks::default(),
         });
@@ -539,8 +541,9 @@ mod tests {
             ),
         ] {
             let release = release(name, GIB, none.clone());
+            let listed: Vec<LanguagePoints> = order.iter().copied().map(Into::into).collect();
             assert_eq!(
-                verdict_in(order, "languages", &film, &release),
+                verdict_in(&listed, "languages", &film, &release),
                 (want, why.to_owned()),
                 "{order:?} {name}"
             );
@@ -762,11 +765,13 @@ mod tests {
         }
     }
 
+    const ORIGINAL: LanguagePoints = LanguagePoints::new(Language::Original, 100);
+
     /// A Title known in `own`, with `tagged` names, and a Release with `ids`, judged by
-    /// `title_match` under `checks` and `engine.languages` of `order`.
+    /// `title_match` under `checks` and `engine.languages` of `listed`.
     struct Named<'a> {
         title: Title,
-        order: &'a [Language],
+        listed: &'a [LanguagePoints],
         checks: NameChecks,
     }
 
@@ -776,7 +781,7 @@ mod tests {
             title.tags = bowerbird_core::Tag::new(own).into_iter().collect();
             Self {
                 title,
-                order: &[Language::Original],
+                listed: &[ORIGINAL],
                 checks: NameChecks::default(),
             }
         }
@@ -800,7 +805,7 @@ mod tests {
                 parsed: &parsed,
                 title: &self.title,
                 same_named: &[],
-                languages: &Languages::new(self.order, &self.title),
+                languages: &Languages::new(self.listed, &self.title),
                 take_files_it_cannot_check: false,
                 names: self.checks,
             })
@@ -924,7 +929,7 @@ mod tests {
         let hungarian = "Star Wars II. rész - A klónok támadása 2002 2160p UHD BluRay-GRP";
         let spanish = "Star Wars Episodio II El ataque de los clones 2002 1080p BluRay-GRP";
         let clones = Named {
-            order: &[Language::Original, Language::Hungarian],
+            listed: &[ORIGINAL, LanguagePoints::new(Language::Hungarian, 50)],
             ..Named::new(
                 Kind::Film,
                 "Star Wars: Episode II - Attack of the Clones",

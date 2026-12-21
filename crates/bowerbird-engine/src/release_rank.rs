@@ -15,15 +15,17 @@ use bowerbird_core::{
 };
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::EngineSettings;
 use crate::engine::Engine;
 use crate::job::{self, JobState, Stage, StepDetail, StepResult};
 use crate::pick::{RankedBy, judge, ruled_out_words, ruling_rule, stored};
+use crate::{EngineSettings, ScoringSettings};
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Fit, Scored};
+use bowerbird_settings::SettingsSection;
 use bowerbird_wants::want;
 
 use crate::engine::held_on_disk;
@@ -35,6 +37,9 @@ pub struct ReleaseRankInput {
     /// `engine` settings to try, as settings_get describes them; a key left out reads as saved.
     #[serde(default)]
     pub engine: Map<String, Value>,
+    /// `scoring` settings to try, as `engine`.
+    #[serde(default)]
+    pub scoring: Map<String, Value>,
     /// A Tracker's `film_points` and `show_points` to try.
     #[serde(default)]
     pub trackers: BTreeMap<IndexerId, TrackerPoints>,
@@ -351,13 +356,13 @@ impl Engine {
         (answer.releases)
             .sort_by_key(|row| row.cause.is_some_and(|cause| cause != RuledOut::NotUpgrade));
         // A file a scan found has no Release name: it is still held, a row of its own, placed
-        // as Decide ranks, Level then score, among the rows not ruled out.
+        // as Decide ranks, by score, among the rows not ruled out.
         if !answer.releases.iter().any(|row| row.held)
             && let Some(row) = self
                 .held_row(&subject.title, &asked, &profile, &by.read.languages)
                 .await?
         {
-            let key = |row: &RankedRelease| (row.level.unwrap_or(usize::MAX), -row.score.total);
+            let key = |row: &RankedRelease| (row.level.is_none(), -row.score.total);
             let at = (answer.releases.iter())
                 .position(|other| {
                     other
@@ -520,23 +525,20 @@ impl Engine {
         profile_id: &ProfileId,
         title: &bowerbird_core::Title,
     ) -> Result<(bowerbird_rules::CompiledProfile, RankedBy), OperationError> {
-        let mut engine = serde_json::to_value(&*self.inner.settings.get())
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
-        if let Value::Object(saved) = &mut engine {
-            saved.extend(input.engine.clone());
-        }
-        let settings: EngineSettings =
-            serde_json::from_value(engine).map_err(|error| invalid(format!("engine: {error}")))?;
+        let settings: EngineSettings = overlaid(
+            &*self.inner.settings.get(),
+            &input.engine,
+            EngineSettings::KEY,
+        )?;
         let profiles = &self.inner.plugins.profiles;
         let profile = match input.profiles.get(profile_id) {
             Some(tried) => serde_json::from_value::<Profile>(tried.clone())
                 .map_err(|error| invalid(format!("Profile {profile_id}: {error}")))?,
             None => profiles.get(profile_id)?,
         };
-        let profile = profiles
-            .compile(profile_id, &profile)?
-            .with_points(settings.points)
-            .with_min_increase(settings.min_increase);
+        let profile = profiles.compile(profile_id, &profile)?;
+        let scoring = overlaid(&profile.scoring(), &input.scoring, ScoringSettings::KEY)?;
+        let profile = profile.with_scoring(scoring);
         let mut by = self.ranked_by(title);
         for (id, numbers) in &input.trackers {
             let points = if title.kind.is_show() {
@@ -554,6 +556,20 @@ impl Engine {
         by.read.when_done = settings.when_done();
         Ok((profile, by))
     }
+}
+
+/// `saved`, the section `key`, with `tried` over it.
+fn overlaid<T: Serialize + DeserializeOwned>(
+    saved: &T,
+    tried: &Map<String, Value>,
+    key: &str,
+) -> Result<T, OperationError> {
+    let mut section = serde_json::to_value(saved)
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+    if let Value::Object(section) = &mut section {
+        section.extend(tried.clone());
+    }
+    serde_json::from_value(section).map_err(|error| invalid(format!("{key}: {error}")))
 }
 
 /// A held row's name: the one file's name, else the folder the files share.

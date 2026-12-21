@@ -4,9 +4,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::{
-    CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages,
-    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score, Size, Span,
-    Tag, Title, words,
+    CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, LanguagePoints,
+    Languages, Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score,
+    Size, Span, Tag, Title, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -140,12 +140,12 @@ pub struct ExplainedRelease {
 }
 
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
-pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
+pub type LanguagesOf = Arc<dyn Fn() -> Vec<LanguagePoints> + Send + Sync>;
 
 /// What the Rule chain reads of the `engine` and `matching` settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainSettings {
-    pub languages: Vec<Language>,
+    pub languages: Vec<LanguagePoints>,
     /// Placement reads it too.
     pub take_files_it_cannot_check: bool,
     pub names: NameChecks,
@@ -155,7 +155,7 @@ pub struct ChainSettings {
 impl Default for ChainSettings {
     fn default() -> Self {
         Self {
-            languages: vec![Language::Original],
+            languages: vec![Language::Original.into()],
             take_files_it_cannot_check: false,
             names: NameChecks::default(),
         }
@@ -636,7 +636,7 @@ mod tests {
 
     fn explained(
         profile: &CompiledProfile,
-        languages: &[Language],
+        languages: &[impl Copy + Into<LanguagePoints>],
         input: &ReleaseExplainInput,
     ) -> Vec<ExplainedRelease> {
         let title = named_title(input).unwrap();
@@ -644,7 +644,7 @@ mod tests {
         judge(
             profile,
             &ChainSettings {
-                languages: languages.to_vec(),
+                languages: languages.iter().copied().map(Into::into).collect(),
                 take_files_it_cannot_check: false,
                 names: NameChecks::default(),
             },
@@ -754,10 +754,7 @@ mod tests {
             None,
         );
         assert_eq!(names(&ranked), [&c, &b, &a], "{ranked:#?}");
-        assert_eq!(
-            ranked[0].why,
-            "best: Level 1, 2160p, score 10914 over 10800"
-        );
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 6014 over 5900");
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
         let ranked = run_over("4k-web", &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)], None);
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
@@ -804,7 +801,7 @@ mod tests {
         assert_eq!(ranked[0].name, on_target, "{ranked:#?}");
         assert_eq!(
             ranked[0].why,
-            "best: Level 1, 2160p, on target, score 11000 over 10857"
+            "best: Level 1, 2160p, on target, score 6100 over 5957"
         );
         let hd = "Glass.Orchard.2019.1080p.WEB-DL.x264-C";
         let ranked = explained(vec![
@@ -838,7 +835,7 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[1].why, "score_short · 10429 → 10457");
+        assert_eq!(ranked[1].why, "score_short · 5529 → 5557");
     }
 
     #[test]
@@ -867,7 +864,10 @@ mod tests {
                 on_disk: Some(Size::from_bytes(10 * GB)),
                 own_languages: vec![Language::Korean],
             };
-            let languages = [Language::Original, Language::Hungarian];
+            let languages = [
+                LanguagePoints::new(Language::Original, 300),
+                LanguagePoints::new(Language::Hungarian, 100),
+            ];
             let ranked = explained(&compiled, &languages, &input);
             ranked.into_iter().next().unwrap()
         };
@@ -877,7 +877,7 @@ mod tests {
         assert!(to_original.decision.verdict == Verdict::Accept, "not a dub");
         let upgrade = to_original.upgrade.unwrap();
         assert!(upgrade.better, "{upgrade:?}");
-        assert_eq!(words::comparison_line(&upgrade), "score_up · 8714 → 10714");
+        assert_eq!(words::comparison_line(&upgrade), "score_up · 5814 → 6014");
         let to_dub = explained(korean, hungarian);
         assert!(!to_dub.upgrade.unwrap().better, "{}", to_dub.why);
     }
@@ -935,13 +935,10 @@ mod tests {
         let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
         assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
-        assert_eq!(
-            ranked[0].why,
-            "best: Level 1, 2160p, score 11129 over 10833"
-        );
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 6229 over 5933");
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50)], on_disk);
-        assert_eq!(ranked[0].why, "score_short · 11057 → 10833");
+        assert_eq!(ranked[0].why, "score_short · 6157 → 5933");
     }
 
     #[test]

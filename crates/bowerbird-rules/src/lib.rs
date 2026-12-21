@@ -23,7 +23,7 @@ pub use compiled_profile::{
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
-pub use profiles::{MinIncreaseOf, PointsOf, Profiles};
+pub use profiles::{Profiles, ScoringOf};
 pub use rank::{Listed, Rank, Scored, TrackerOrder, capture};
 pub use release_explain::{
     ChainSettings, ChainSettingsOf, DecideOf, Decided, ExplainedRelease, HeldFiles, LanguagesOf,

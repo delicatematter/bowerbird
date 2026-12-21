@@ -150,7 +150,7 @@ impl ProfileCheck {
         let judged = titled.is_some()
             || own.is_some()
             || !Languages::names_one(&explained.parsed.languages)
-                && settings.languages.contains(&Language::Original);
+                && (settings.languages.iter()).any(|taken| taken.language == Language::Original);
         let reason = (explained.decision.rules.iter())
             .filter(|rule| NAME_RULES.contains(&rule.rule.as_str()))
             .filter(|rule| judged || rule.rule != LANGUAGES)

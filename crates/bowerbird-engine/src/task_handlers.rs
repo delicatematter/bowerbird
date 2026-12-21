@@ -1050,7 +1050,7 @@ impl Engine {
 pub struct Tuned {
     /// Those whose Levels changed.
     pub profiles: BTreeSet<ProfileId>,
-    /// Those a number changed for: a Point, a Minimum increase or a Tracker's numbers.
+    /// Those a number changed for: a Point, an upgrade threshold or a Tracker's numbers.
     pub kinds: Vec<Kind>,
 }
 

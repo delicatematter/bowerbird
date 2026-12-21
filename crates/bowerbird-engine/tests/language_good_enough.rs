@@ -1,5 +1,5 @@
-//! BEHAVIORS.md 2.9 (#1585): a file is good enough only in the first language on
-//! `engine.languages`. Each file here is at the top Level, which has no target, so only its
+//! BEHAVIORS.md 2.9 (#1585): a file is good enough only in the language with the most
+//! points on `engine.languages`. Each file here is at the top Level, which has no target, so only its
 //! language can make it want better.
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +14,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::TitleFacts;
 use bowerbird_core::{
-    CallContext, Caller, Language, PartState, Release, Tag, TagOrigin, WantState,
+    CallContext, Caller, Language, LanguagePoints, PartState, Release, Tag, TagOrigin, WantState,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
@@ -26,7 +26,10 @@ const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 const GB: u64 = 1_000_000_000;
 
-const ORIGINAL_AND_HUNGARIAN: &[Language] = &[Language::Original, Language::Hungarian];
+const ORIGINAL_AND_HUNGARIAN: &[LanguagePoints] = &[
+    LanguagePoints::new(Language::Original, 200),
+    LanguagePoints::new(Language::Hungarian, 100),
+];
 
 /// 2160p in any size, then 1080p with a target.
 fn profiles() -> Profiles {
@@ -52,7 +55,7 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(languages: &[Language]) -> Self {
+    fn new(languages: &[LanguagePoints]) -> Self {
         let world = World::new();
         let indexer = FakeFeed::new(true);
         let settings = EngineSettings {
@@ -189,7 +192,7 @@ impl Harness {
 /// An open Want's episode in Hungarian is searched by the backlog search at the usual pace, and the
 /// original replaces it.
 #[tokio::test(start_paused = true)]
-async fn an_open_wants_file_in_a_later_language_is_searched_for_the_first() {
+async fn an_open_wants_file_in_a_language_with_fewer_points_is_searched_for_the_most() {
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
     let start = now();
     h.engine.follow(start).await;
@@ -212,7 +215,7 @@ async fn an_open_wants_file_in_a_later_language_is_searched_for_the_first() {
 /// A done Want's file in Hungarian is never searched for, and takes the original from a Feed,
 /// never another Hungarian copy.
 #[tokio::test(start_paused = true)]
-async fn a_done_wants_file_in_a_later_language_takes_the_first_from_a_feed() {
+async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed() {
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
     let start = now();
     h.engine.follow(start).await;
@@ -239,7 +242,7 @@ async fn by_default_a_file_at_the_top_level_wants_nothing_better() {
         "Copper.Street.S01E01.2160p.WEB-DL-GROUP",
         "Copper.Street.S01E01.2160p.WEB-DL.FRENCH-GROUP",
     ] {
-        let h = Harness::new(&[Language::Original]);
+        let h = Harness::new(&[Language::Original.into()]);
         let start = now();
         h.engine.follow(start).await;
         let title_id = h.open_show(held).await;
@@ -268,7 +271,7 @@ async fn a_show_takes_a_release_naming_its_own_language() {
         ("vie", "VIETNAMESE"),
         ("nno", "NORWEGIAN"),
     ] {
-        let h = Harness::new(&[Language::Original]);
+        let h = Harness::new(&[Language::Original.into()]);
         let start = now();
         h.engine.follow(start).await;
         show_in(&h, code).await;
@@ -281,7 +284,7 @@ async fn a_show_takes_a_release_naming_its_own_language() {
 /// Its own language is not every language: a Hindi dub of a Malayalam show is refused.
 #[tokio::test(start_paused = true)]
 async fn a_show_refuses_a_dub_into_another_language() {
-    let h = Harness::new(&[Language::Original]);
+    let h = Harness::new(&[Language::Original.into()]);
     let start = now();
     h.engine.follow(start).await;
     show_in(&h, "mal").await;
@@ -296,7 +299,7 @@ async fn a_show_refuses_a_dub_into_another_language() {
 /// #1662: an episode's own title is not its audio. `The.French.Lesson` is the original.
 #[tokio::test(start_paused = true)]
 async fn an_episode_title_naming_a_language_is_not_a_dub() {
-    let h = Harness::new(&[Language::Original]);
+    let h = Harness::new(&[Language::Original.into()]);
     let start = now();
     h.engine.follow(start).await;
     h.world
@@ -307,11 +310,14 @@ async fn an_episode_title_naming_a_language_is_not_a_dub() {
     assert_eq!(h.taken(), [name]);
 }
 
-/// #1662: a held file is read the same way. With `[original, french]`, an original episode
+/// #1662: a held file is read the same way. With French at fewer points, an original episode
 /// whose title names French wants nothing better.
 #[tokio::test(start_paused = true)]
 async fn a_held_episode_whose_title_names_a_language_is_good_enough() {
-    let h = Harness::new(&[Language::Original, Language::French]);
+    let h = Harness::new(&[
+        LanguagePoints::new(Language::Original, 100),
+        LanguagePoints::new(Language::French, 50),
+    ]);
     let start = now();
     h.engine.follow(start).await;
     let title_id = h
@@ -335,7 +341,7 @@ async fn subtitles_are_not_audio() {
         "Arrow.Lake.2019.2160p.WEB-DL.English.Subs-GROUP",
         "Arrow.Lake.2019.2160p.WEB-DL.SPA.SUBTITLES-GROUP",
     ] {
-        let h = Harness::new(&[Language::Original]);
+        let h = Harness::new(&[Language::Original.into()]);
         let start = now();
         h.engine.follow(start).await;
         let (want, _) = h

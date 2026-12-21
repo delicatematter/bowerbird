@@ -23,6 +23,7 @@ mod plugins;
 mod refusal;
 mod release_rank;
 pub mod schedules;
+mod scoring_settings;
 mod seeding;
 mod stall;
 mod storage_settings;
@@ -36,9 +37,7 @@ mod verify;
 pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;
 pub use engine::{Engine, MissingSearch, held_facts, held_measured, judged_of, looks_for_better};
-pub use engine_settings::{
-    EngineSettings, chain_settings_of, languages_of, min_increase_of, points_of,
-};
+pub use engine_settings::{EngineSettings, chain_settings_of, languages_of};
 pub use feed::Feed;
 pub use follow::{Polls, StoredFeedPaces};
 pub use job::{
@@ -53,6 +52,7 @@ pub use pacing::PastJob;
 pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
 pub use plugins::{DownloadClientNow, Indexers, Plugins, SeedingRules, has_indexer};
 pub use refusal::Refusal;
+pub use scoring_settings::{ScoringSettings, scoring_of};
 pub use storage_settings::StorageSettings;
 pub use task::{OWN, Task, TaskAdded, TaskChange, TaskListOutput, TaskState};
 pub use task_handlers::Tuned;

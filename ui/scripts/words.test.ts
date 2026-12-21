@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   levelName,
   feedError,
@@ -791,19 +791,14 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.equal(reasonLine(comparison), "score_up · 541 → 712");
 });
 
-// #2657, mutation: `scoreParts` leaving out the point's words: the line reads numbers alone.
-test("#2657: a score's parts read in words, signed", () => {
-  const score = {
-    total: 1150,
-    parts: [
-      { point: "on_target", points: 1000 },
-      { point: "hdr", points: 200 },
-      { point: "dolby_vision", points: 50 },
-      { point: "dolby_vision_alone", points: -100 },
-    ],
-  } as const;
-  assert.equal(scoreParts({ ...score, parts: [...score.parts] }), "Size on target +1000 · HDR +200 · Dolby Vision +50 · Dolby Vision, no HDR10 base -100");
-  assert.equal(scoreParts({ total: 10900, parts: [{ point: "level", points: 10000 }, { point: "on_target", points: 900 }] }, 1), "Level 1 +10000 · Size on target +900");
+// #2657, mutation: `pointKey` leaving out `scoring.`, or the language: the line differs.
+test("#2657: a score's parts read by their keys, signed, a language by its name", () => {
+  const parts: Score["parts"] = [
+    { point: "level", points: 5000 },
+    { point: "language", language: "original", points: 100 },
+    { point: "tracker", points: -20 },
+  ];
+  assert.equal(scoreParts({ total: 5080, parts }), "scoring.level +5000 · Original +100 · tracker -20");
 });
 
 test("#2565: one dense line per track, languages by name, unknown facts left out", () => {

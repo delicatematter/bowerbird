@@ -549,7 +549,7 @@ impl Harness {
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                let languages = [bowerbird_core::Language::Original];
+                let languages = [bowerbird_core::Language::Original.into()];
                 let wants = std::slice::from_mut(&mut want);
                 want::with_choosing(c, &profiles, &order_of, &languages, wants)?;
                 Ok(want)
@@ -725,7 +725,7 @@ async fn over_the_max_then_one_that_meets_it_a_week_later() {
     .await;
 }
 
-/// A file on target, 900, against one nearer it, 950: 50 more, short of the minimum increase
+/// A file on target, 900, against one nearer it, 950: 50 more, short of the upgrade threshold
 /// (#2756).
 #[tokio::test]
 async fn a_file_on_target_is_kept_against_a_copy_scoring_50_more() {
@@ -749,7 +749,7 @@ async fn a_file_off_target_is_replaced_by_one_on_target() {
     .await;
 }
 
-/// #2657: off target, 500 betters 100 by more than the minimum increase.
+/// #2657: off target, 500 betters 100 by more than the upgrade threshold.
 #[tokio::test]
 async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
     example(
@@ -762,9 +762,9 @@ async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
 }
 
 /// #2657: a 23 GB copy, 150, does not replace a 22 GB file, 100: 50 more, short of the
-/// minimum increase of 100 (#2756).
+/// upgrade threshold of 100 (#2756).
 ///
-/// Mutation: `MinIncrease::DEFAULT` 50: A replaces it.
+/// Mutation: `Scoring::UPGRADE_THRESHOLD` 50: A replaces it.
 #[tokio::test]
 async fn a_copy_a_gigabyte_larger_replaces_nothing() {
     example(
@@ -2852,7 +2852,7 @@ async fn an_sdr_release_is_taken_when_nothing_else_is_listed() {
 }
 
 /// #2252: a held HDR file off target, 1033, is not replaced by an SDR copy on target, 1000:
-/// short of the minimum increase.
+/// short of the upgrade threshold.
 ///
 /// Mutation: `hdr` read as 0: B replaces it.
 #[tokio::test]

@@ -1,6 +1,5 @@
-//! BEHAVIORS.md 4.3 (#2253, #2657): in a Level that prefers HDR, Dolby Vision alone scores
-//! `dolby_vision_alone` less than HDR with a base layer. Dolby Vision alone still has `hdr`,
-//! and a held Dolby Vision-only file is not replaced for its base alone.
+//! BEHAVIORS.md 4.3 (#2657): in a Level that prefers HDR, Dolby Vision scores `hdr` and
+//! `dolby_vision`, with a base layer or without.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -167,14 +166,13 @@ impl Harness {
     }
 }
 
-/// Dolby Vision over a base, 1250, ranks before Dolby Vision alone, 1150, at the same size,
-/// in the pick list, `release_explain` and a search.
+/// Dolby Vision alone scores as Dolby Vision over a base does, 1350, and above HDR10, 1300, in
+/// the pick list, `release_explain` and a search.
 ///
-/// Mutation: `dolby_vision_alone` read as 0: the two tie and A, the lower Release id, is
-/// taken.
+/// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: HDR10 is taken.
 #[tokio::test]
-async fn dolby_vision_over_a_base_ranks_before_dolby_vision_alone() {
-    let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", OVER_BASE, ON)]);
+async fn dolby_vision_scores_the_same_with_a_base_or_without() {
+    let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, ON)]);
     let title_id = h.film("uhd").await;
 
     let list = h
@@ -184,82 +182,29 @@ async fn dolby_vision_over_a_base_ranks_before_dolby_vision_alone() {
         .filter(|row| row["best"] == true)
         .map(|row| &row["name"])
         .collect();
-    assert_eq!(best, [OVER_BASE], "the pick list: {list:#}");
+    assert_eq!(best, [ALONE], "the pick list: {list:#}");
 
-    let explained = h.explain(None, &[(ALONE, ON), (OVER_BASE, ON)]).await;
-    let first = &explained["releases"][0];
-    assert_eq!(first["name"], OVER_BASE, "{explained:#}");
+    let explained = h
+        .explain(None, &[(HDR10, ON), (OVER_BASE, ON), (ALONE, ON)])
+        .await;
+    let scores: Vec<(&Value, &Value)> = (explained["releases"].as_array().unwrap().iter())
+        .map(|row| (&row["name"], &row["score"]["total"]))
+        .collect();
     assert!(
-        first["why"]
-            .as_str()
-            .unwrap()
-            .ends_with(", score 1250 over 1150"),
-        "{first:#}"
+        scores.contains(&(&json!(ALONE), &json!(1350)))
+            && scores.contains(&(&json!(OVER_BASE), &json!(1350)))
+            && scores.contains(&(&json!(HDR10), &json!(1300))),
+        "{explained:#}"
     );
 
-    assert_eq!(
-        h.search(&title_id).await,
-        (vec![OVER_BASE.into()], json!("score"))
-    );
-}
-
-/// #2657: Dolby Vision alone on target, 1150, beats HDR10 at 12 GB/h, 1117: the base weighs
-/// less than the distance.
-#[tokio::test]
-async fn dolby_vision_alone_on_target_beats_hdr10_off_target() {
-    let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, OFF)]);
-    let title_id = h.film("uhd").await;
     assert_eq!(
         h.search(&title_id).await,
         (vec![ALONE.into()], json!("score"))
     );
 }
 
-/// A Feed bringing both takes the one with a base too.
-#[tokio::test]
-async fn a_feed_takes_hdr10_over_dolby_vision_alone() {
-    let tracker = FakeFeed::new(true);
-    let h = Harness::new(&[("t", &tracker)]);
-    let start = now();
-    h.engine.follow(start).await;
-    h.film("uhd").await;
-    tracker.publish([offer("t", ALONE, ON), offer("t", HDR10, ON)]);
-
-    h.engine.follow(start + 60).await;
-    h.engine.tick_at(start + 60).await.unwrap();
-    let taken: Vec<String> = (h.world.client.added().into_iter())
-        .map(|r| r.name)
-        .collect();
-    assert_eq!(taken, [HDR10]);
-}
-
-/// A 4K season: the pack with an HDR10 base at 12 GB/h, 2167, is taken over the Dolby
-/// Vision-only pack on target, 2150.
-#[tokio::test]
-async fn a_season_takes_the_pack_with_a_base_over_a_dolby_vision_only_pack() {
-    let alone = "Cinder.Coast.S01.2160p.WEB-DL.DV.x265-A";
-    let based = "Cinder.Coast.S01.2160p.WEB-DL.DV.HDR10.x265-B";
-    // Three one-hour episodes: 27 GB is on target, 36 GB is not.
-    let h = Harness::finding(vec![offer("t", alone, 27), offer("t", based, 36)]);
-    let want = h
-        .world
-        .matched_show(
-            "Cinder Coast",
-            2021,
-            "uhd",
-            &[(1, 1), (1, 2), (1, 3)],
-            Some(60),
-        )
-        .await;
-    h.english(&want.title.id).await;
-    assert_eq!(
-        h.search(&want.title.id).await,
-        (vec![based.into()], json!("score"))
-    );
-}
-
-/// Dolby Vision alone still counts as HDR: at 12 GB/h, 1067, it ranks before no HDR on
-/// target, 1000.
+/// Dolby Vision alone still counts as HDR: at 12 GB/h, 1267, it ranks before no HDR on
+/// target, 1100.
 ///
 /// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: D is taken.
 #[tokio::test]
@@ -274,7 +219,7 @@ async fn dolby_vision_alone_still_ranks_before_no_hdr() {
 
 /// A Level that does not prefer HDR reads no base either: the copy on target is taken.
 ///
-/// Mutation: the HDR rows read without `Fit::hdr_preferred`: C, 1117, is taken over 1000.
+/// Mutation: the HDR rows read without `Fit::hdr_preferred`: C, 1217, is taken over 1100.
 #[tokio::test]
 async fn a_level_without_prefer_hdr_reads_no_base() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, OFF)]);
@@ -285,24 +230,23 @@ async fn a_level_without_prefer_hdr_reads_no_base() {
     );
 }
 
-/// A Tracker worth 100 lifts its Dolby Vision alone, 1250, over another Tracker's HDR10,
-/// 1200.
+/// A Tracker worth 100 lifts its HDR10, 1400, over another Tracker's Dolby Vision, 1350.
 ///
-/// Mutation: the Tracker row left out of the score: C is taken.
+/// Mutation: the Tracker row left out of the score: A is taken.
 #[tokio::test]
-async fn a_trackers_number_outweighs_the_base() {
+async fn a_trackers_number_outweighs_dolby_vision() {
     let liked = Arc::new(FakeFeed {
         film_points: 100,
         ..FakeFeed::default()
     });
     let general = Arc::new(FakeFeed::default());
-    liked.find(vec![offer("liked", ALONE, ON)]);
-    general.find(vec![offer("general", HDR10, ON)]);
+    liked.find(vec![offer("liked", HDR10, ON)]);
+    general.find(vec![offer("general", ALONE, ON)]);
     let h = Harness::new(&[("liked", &liked), ("general", &general)]);
     let title_id = h.film("uhd").await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![ALONE.into()], json!("score"))
+        (vec![HDR10.into()], json!("score"))
     );
 }
 

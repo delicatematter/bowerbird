@@ -12,10 +12,10 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, Language, LibraryPath, Limit,
-    NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState,
-    Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
-    WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints, LibraryPath,
+    Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber,
+    PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want,
+    Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -1579,7 +1579,7 @@ impl Operation for TitleGet {
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
-    (order, when_done): (&[Language], WhenDone),
+    (order, when_done): (&[LanguagePoints], WhenDone),
     title: &Title,
     parts: &[&DatedPart],
     outside: &HashSet<PartId>,

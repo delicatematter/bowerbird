@@ -31,7 +31,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
-    Plugins, StepResult, StorageSettings, TrackerSettings,
+    Plugins, ScoringSettings, StepResult, StorageSettings, TrackerSettings,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -204,13 +204,13 @@ impl World {
     /// [`World::saving_engine`], its Plugins made with the `engine` section it reads.
     pub fn saving_engine_with(
         &self,
-        plugins: impl FnOnce(&Live<EngineSettings>) -> Plugins,
+        plugins: impl FnOnce(&Live<ScoringSettings>) -> Plugins,
     ) -> (Engine, Saving) {
         let state = self.path("state");
         std::fs::create_dir_all(&state).unwrap();
         let mut settings = Settings::load(&state).unwrap();
         let engine_settings: Live<EngineSettings> = settings.section().unwrap();
-        let plugins = plugins(&engine_settings);
+        let plugins = plugins(&settings.section().unwrap());
         let engine = Engine::new(
             engine_settings,
             settings.section().unwrap(),
@@ -237,6 +237,10 @@ impl World {
             &bowerbird_wants::testing::no_match_at(),
             &bowerbird_wants::testing::no_search_at(),
             &bowerbird_wants::testing::no_picks(),
+            bowerbird_engine::judged_of(
+                profiles.clone(),
+                bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
+            ),
         )
     }
 
@@ -259,6 +263,7 @@ impl World {
             &engine.match_at_of(),
             &engine.search_at_of(),
             pick_of,
+            engine.served().judged_of,
         );
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
         bowerbird_rules::register(
@@ -279,6 +284,7 @@ impl World {
         match_at_of: &want::MatchAtOf,
         search_at_of: &want::SearchAtOf,
         pick_of: &want::PickOf,
+        judged_of: want::JudgedOf,
     ) -> Registry {
         let mut registry = Registry::default();
         bowerbird_wants::register(
@@ -293,10 +299,7 @@ impl World {
                     self.mode,
                 ),
                 has_indexer: Arc::new(|_| true),
-                judged_of: bowerbird_engine::judged_of(
-                    profiles.clone(),
-                    bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
-                ),
+                judged_of,
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
                 as want::TrackerOrderOf),

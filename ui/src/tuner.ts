@@ -1,24 +1,18 @@
 // Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
-import { POINT_WORDS, REQUIRED } from "./words.ts";
-import type { Change, Item, ItemOrigin, Level, Point, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
+import { REQUIRED } from "./words.ts";
+import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
 
-type Numbered = Exclude<Point, "tracker">;
-
-/** The rows of `engine.points`, in the page's order. */
-const POINT_ROWS: Numbered[] = ["full_season", "upscaled", "less_preferred_language", "multilanguage", "recorded_from_tv", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "on_target"];
-export const POINTS: [Numbered, string][] = POINT_ROWS.map((point) => [point, POINT_WORDS[point]]);
-
-export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; choose_after: unknown; languages: unknown; upgrade_language_when_done: unknown };
-
-/** A Kind as a column head: `film` reads Films. */
-export const kindsWord = (kind: string) => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`;
+/** The Settings sections the page edits, by key. */
+export type Engine = { choose_after: unknown; languages: unknown; upgrade_language_when_done: unknown };
+export type Scoring = Record<string, number>;
 
 /** Everything the page edits. A Profile set to null is removed on Apply; each keeps its saved id as its key while its name is edited. */
 export type Draft = {
   engine: Engine;
+  scoring: Scoring;
   trackers: Record<string, Required<TrackerPoints>>;
   profiles: Record<string, Profile | null>;
   /** The edited names, by Profile. */
@@ -35,9 +29,10 @@ type NamesAProfile = { profile_for_files_found_on_disk?: string };
 
 type Searching = { searching?: { film_points?: number; show_points?: number } };
 
-export function savedOf(engine: Engine, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
+export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
   const draft: Draft = {
     engine,
+    scoring,
     trackers: Object.fromEntries(
       trackers.map(({ id, item }) => {
         const searching = (item as Searching | undefined)?.searching;
@@ -60,11 +55,13 @@ export function savedOf(engine: Engine, trackers: Item[], profiles: ProfileListO
 export const nameOf = (id: string, draft: Draft) => draft.names[id] ?? id;
 
 export function changesOf(draft: Draft, saved: Saved) {
-  const values = Object.fromEntries(
-    (Object.keys(draft.engine) as (keyof Engine)[])
-      .filter((key) => !same(draft.engine[key], saved.draft.engine[key]))
-      .map((key) => [`engine.${key}`, draft.engine[key]]),
-  );
+  const edited = (section: "engine" | "scoring") => {
+    const [now, was] = [draft[section] as Record<string, unknown>, saved.draft[section] as Record<string, unknown>];
+    return Object.keys(now)
+      .filter((key) => !same(now[key], was[key]))
+      .map((key) => [`${section}.${key}`, now[key]]);
+  };
+  const values = Object.fromEntries([...edited("engine"), ...edited("scoring")]);
   const config: Change[] = [];
   for (const [id, numbers] of Object.entries(draft.trackers)) {
     if (same(numbers, saved.draft.trackers[id])) continue;
@@ -117,10 +114,10 @@ export function rankInput(titleId: string, draft: Draft, saved: Saved): ReleaseR
   const profiles = Object.fromEntries(
     Object.entries(draft.profiles).filter(([id, profile]) => profile && !same(profile, saved.draft.profiles[id])),
   );
-  return { title_id: titleId, engine: draft.engine, trackers: draft.trackers, profiles };
+  return { title_id: titleId, engine: draft.engine, scoring: draft.scoring, trackers: draft.trackers, profiles };
 }
 
-/** Where a save's refusal shows: an `engine` key as is, a Config item's field under its kind and id. */
+/** Where a save's refusal shows: a setting's key as is, a Config item's field under its kind and id. */
 export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind}/${error.id}/${error.field}` : error.field);
 
 /** A name, made a valid one as it is typed (`typedName`), is refused when empty or another Profile's, `id` being its own. */

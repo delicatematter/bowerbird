@@ -1,14 +1,14 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, LEVEL_POINTS, Level, LevelResolution,
-    MinIncrease, OTHER_POINTS_CAP, Percent, Point, Points, Profile, Quality, Rate, Resolution,
-    RuledOut, Score, Size, Source, Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution, Percent,
+    Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring, Size, Source, Spoken,
+    Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::rank::{Scored, capture, lower_first};
+use crate::rank::{Scored, capture};
 use crate::running::Measured;
 
 const BYTES_PER_GB: f64 = 1e9;
@@ -19,8 +19,7 @@ pub struct CompiledProfile {
     id: ProfileId,
     levels: Vec<Level>,
     tolerance_percent: f64,
-    points: Points,
-    min_increase: MinIncrease,
+    scoring: Scoring,
 }
 
 /// The Level a release or file meets, and how it sits against the Level's target.
@@ -138,34 +137,33 @@ impl CompiledProfile {
             id: id.clone(),
             levels: profile.levels.clone(),
             tolerance_percent: profile.tolerance().value(),
-            points: Points::default(),
-            min_increase: MinIncrease::default(),
+            scoring: Scoring::default(),
         })
     }
 
-    /// Scores by `points` in place of the defaults.
+    /// Ranks by `scoring` in place of the defaults.
     #[must_use]
-    pub fn with_points(self, points: Points) -> Self {
-        Self { points, ..self }
+    pub fn with_scoring(self, scoring: Scoring) -> Self {
+        Self { scoring, ..self }
     }
 
-    /// Replaces by `min_increase` in place of the defaults.
-    #[must_use]
-    pub fn with_min_increase(self, min_increase: MinIncrease) -> Self {
-        Self {
-            min_increase,
-            ..self
-        }
+    pub fn scoring(&self) -> Scoring {
+        self.scoring
     }
 
     /// The sum of the points that apply (BEHAVIORS 4.3): every reader's one score.
     pub fn score(&self, scored: Scored<'_>) -> Score {
-        let (points, quality) = (&self.points, scored.quality);
+        let (points, quality) = (&self.scoring, scored.quality);
         let mut score = Score::default();
+        // One that meets no Level ranks below the lowest; it gets none.
+        let above_lowest = (self.levels.len().saturating_sub(1)).saturating_sub(scored.fit.level);
         score.add(
-            Point::LessPreferredLanguage,
-            i64::from(points.less_preferred_language)
-                .saturating_mul(i64::try_from(scored.spoken.later_by).unwrap_or(i64::MAX)),
+            Point::Level,
+            i64::from(points.level).saturating_mul(i64::try_from(above_lowest).unwrap_or(0)),
+        );
+        score.add_language(
+            scored.spoken.language,
+            i64::from(scored.spoken.points.unwrap_or(0)),
         );
         let mut add = |point, applies: bool, value: i32| {
             if applies {
@@ -174,11 +172,6 @@ impl CompiledProfile {
         };
         add(Point::FullSeason, scored.full_season, points.full_season);
         add(Point::Upscaled, quality.upscaled, points.upscaled);
-        add(
-            Point::Multilanguage,
-            !scored.spoken.alone,
-            points.multilanguage,
-        );
         add(
             Point::RecordedFromTv,
             capture(quality.source),
@@ -193,27 +186,10 @@ impl CompiledProfile {
                 base == Some(Hdr::Hdr10Plus),
                 points.hdr10_plus,
             );
-            add(
-                Point::DolbyVisionAlone,
-                dolby_vision && base.is_none(),
-                points.dolby_vision_alone,
-            );
         }
         score.add(Point::OnTarget, self.on_target_points(scored.fit));
         score.add(Point::Tracker, scored.tracker);
-        let held = score.total.clamp(-OTHER_POINTS_CAP, OTHER_POINTS_CAP);
-        score.add(Point::Capped, held - score.total);
-        // One that meets no Level ranks below the lowest; it gets none.
-        let above_lowest = (self.levels.len().saturating_sub(1)).saturating_sub(scored.fit.level);
-        let mut leveled = Score::default();
-        leveled.add(
-            Point::Level,
-            LEVEL_POINTS * i64::try_from(above_lowest).unwrap_or(0),
-        );
-        for part in score.parts {
-            leveled.add(part.point, part.points);
-        }
-        leveled
+        score
     }
 
     /// `on_target` in full at the Level's target, falling in a straight line to 0 at its min
@@ -241,7 +217,7 @@ impl CompiledProfile {
             clippy::cast_possible_truncation,
             reason = "a share of an i32 fits an i64"
         )]
-        let points = (f64::from(self.points.on_target) * share).round() as i64;
+        let points = (f64::from(self.scoring.on_target) * share).round() as i64;
         points
     }
 
@@ -338,10 +314,10 @@ impl CompiledProfile {
 
     /// Whether a better release is still looked for, by an open Want; a done one's is
     /// [`CompiledProfile::wants_better_when_done`]. A file that meets no Level, a cam among
-    /// them, always wants better (#1057). So does one in a later language (#1585).
+    /// them, always wants better (#1057). So does one in a language with fewer points than another listed (#1585).
     /// Points never make a file want better: HDR is points like any other (#2756).
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured, held_in: Spoken) -> bool {
-        in_a_later_language(held_in)
+        language_can_better(held_in)
             || match self.fit(on_disk, measured) {
                 Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
                 Err(_) => true,
@@ -350,7 +326,7 @@ impl CompiledProfile {
 
     /// What a done Want still looks for: a move up a Level, any Level for a file that meets
     /// none, a Release nearer the target for a file off target (#2142), and with
-    /// [`WhenDone::LevelOrLanguage`] a better language standing. An open Want's is
+    /// [`WhenDone::LevelOrLanguage`] a language with more points. An open Want's is
     /// [`CompiledProfile::wants_better`]. A Feed judges every held file regardless (#2756).
     pub fn wants_better_when_done(
         &self,
@@ -359,7 +335,7 @@ impl CompiledProfile {
         held_in: Spoken,
         when_done: WhenDone,
     ) -> bool {
-        when_done == WhenDone::LevelOrLanguage && can_stand_better(held_in)
+        when_done == WhenDone::LevelOrLanguage && language_can_better(held_in)
             || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
             || self.off_target(on_disk, measured)
     }
@@ -373,8 +349,8 @@ impl CompiledProfile {
     }
 
     /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
-    /// meets none, a score higher by the minimum increase at the same Level (#2756, #3135),
-    /// and with [`WhenDone::LevelOrLanguage`] a better language standing.
+    /// meets none, a score higher by the upgrade threshold (#2756, #3135),
+    /// and with [`WhenDone::LevelOrLanguage`] a language with more points by that same increase.
     pub fn upgrade_when_done(
         &self,
         held: HeldFile<'_>,
@@ -387,14 +363,14 @@ impl CompiledProfile {
         let (on_disk, measured, held_in) = held;
         let (_, fit, candidate_in) = candidate;
         let better_language = when_done == WhenDone::LevelOrLanguage
-            && can_stand_better(held_in)
-            && standing(candidate_in) > standing(held_in);
+            && held_in.points.is_some()
+            && candidate_in.points > held_in.points;
         match self.fit(on_disk, measured) {
             Ok(held_fit)
                 if upgrade.better
                     && fit.level >= held_fit.level
                     && !better_language
-                    && standing(candidate_in) != standing(held_in) =>
+                    && candidate_in.points != held_in.points =>
             {
                 upgrade.with_reason(ComparisonReason::Done)
             }
@@ -438,9 +414,9 @@ impl CompiledProfile {
         }
     }
 
-    /// Better as a Release ranks (BEHAVIORS 2.3): a higher Level, then at the same Level a
-    /// score higher than the file's by `engine.min_increase` for `kind`, its language among
-    /// the points (#3135). Neither side counts `full_season`: an episode is no better for
+    /// Better as a Release ranks (BEHAVIORS 2.3), by its score, Level and language among its
+    /// points: from a higher Level any higher score, else one higher than the file's by
+    /// `scoring`'s upgrade threshold for `kind`. Neither side counts `full_season`: an episode is no better for
     /// coming in a pack (4.5). A language the list does not take betters nothing, not even a
     /// CAM.
     pub fn upgrade(
@@ -476,20 +452,18 @@ impl CompiledProfile {
             incomplete: false,
             target: self.target(candidate.level),
         };
-        let reason = if candidate_in.place.is_none() {
+        let reason = if candidate_in.points.is_none() {
             ComparisonReason::LanguageUnlisted
         } else if pre_release(on_disk).is_some() {
             ComparisonReason::HeldPreRelease
         } else if let (Ok(held), Some(held_score)) = (fitted, &held_facts.score) {
             // Rank's own order, so choosing and replacing cannot disagree.
-            if candidate.level != held.level {
-                if candidate.level < held.level {
-                    ComparisonReason::LevelUp
-                } else {
-                    ComparisonReason::LevelDown
-                }
-            } else if score.replaces(held_score, self.min_increase.of(kind)) {
+            if candidate.level < held.level && score.total > held_score.total {
+                ComparisonReason::LevelUp
+            } else if score.replaces(held_score, self.scoring.upgrade_threshold(kind)) {
                 ComparisonReason::ScoreUp
+            } else if candidate.level > held.level {
+                ComparisonReason::LevelDown
             } else {
                 ComparisonReason::ScoreShort
             }
@@ -497,7 +471,7 @@ impl CompiledProfile {
             ComparisonReason::HeldNoLevel
         };
         Comparison {
-            min_increase: Some(self.min_increase.of(kind)),
+            min_increase: Some(self.scoring.upgrade_threshold(kind)),
             ..Comparison::new(reason, held_facts, candidate_facts)
         }
         .with_reason(reason)
@@ -638,12 +612,6 @@ impl CompiledProfile {
 /// Room for rounding, so a size exactly on a bound counts as within it.
 const EPSILON: f64 = 1e-9;
 
-/// A done Want's language order: earlier on `engine.languages`, then at the same place one
-/// held alone over one beside another (#2103).
-fn standing(spoken: Spoken) -> impl Ord {
-    (lower_first(spoken.place), spoken.alone)
-}
-
 /// GB to bytes, for `words`.
 fn bytes(gb: f64) -> u64 {
     #[allow(
@@ -655,17 +623,11 @@ fn bytes(gb: f64) -> u64 {
     bytes
 }
 
-/// A file in a language after the first on `engine.languages` is not good enough, as one
-/// below the top Level is not (#1585). One the list does not take is left alone: with the
-/// default `[original]` nothing is searched for a language.
-fn in_a_later_language(held_in: Spoken) -> bool {
-    held_in.place.is_some_and(|place| place > 0)
-}
-
-/// A file a better language standing could replace: in a later language, or in a listed one
-/// beside another (#2103). One the list does not take is left alone, as above.
-fn can_stand_better(held_in: Spoken) -> bool {
-    in_a_later_language(held_in) || held_in.place.is_some() && !held_in.alone
+/// A file in a language with fewer points than another on `engine.languages` is not good
+/// enough, as one below the top Level is not (#1585). One the list does not take is left
+/// alone: with the default `original` nothing is searched for a language.
+fn language_can_better(held_in: Spoken) -> bool {
+    held_in.points.is_some_and(|points| points < held_in.most)
 }
 
 #[cfg(test)]
@@ -699,8 +661,8 @@ mod tests {
     }
     const ORIGINAL: Spoken = Spoken {
         language: bowerbird_core::Language::Original,
-        place: Some(0),
-        later_by: 0,
+        points: Some(0),
+        most: 0,
         alone: true,
     };
 
@@ -757,10 +719,6 @@ mod tests {
             ..film(40)
         };
         let any = || UNKNOWN;
-        let beside = Spoken {
-            alone: false,
-            ..ORIGINAL
-        };
         // Profile, held, candidate, Trackers, done, reason, the deciding row's cells.
         type Case<'a> = (
             &'a CompiledProfile,
@@ -824,7 +782,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreUp,
-                ["9000", "11000"],
+                ["6100", "7000"],
             ),
             (
                 &four_k,
@@ -833,7 +791,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["11000", "9000"],
+                ["7000", "6100"],
             ),
             (
                 &four_k,
@@ -842,7 +800,7 @@ mod tests {
                 pref(0, 200),
                 false,
                 ComparisonReason::ScoreUp,
-                ["10300", "10500"],
+                ["5300", "5500"],
             ),
             (
                 &four_k,
@@ -851,7 +809,7 @@ mod tests {
                 pref(200, 0),
                 false,
                 ComparisonReason::ScoreShort,
-                ["10500", "10300"],
+                ["5500", "5300"],
             ),
             (
                 &hdr_level,
@@ -896,7 +854,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreUp,
-                ["10300", "11000"],
+                ["5300", "6000"],
             ),
             (
                 &four_k,
@@ -905,7 +863,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["10300", "10350"],
+                ["5300", "5350"],
             ),
             (
                 &four_k,
@@ -914,7 +872,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["10300", "10000"],
+                ["5300", "5000"],
             ),
             (
                 &four_k,
@@ -923,7 +881,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["11000", "10950"],
+                ["6000", "5950"],
             ),
             (
                 &largest,
@@ -936,8 +894,8 @@ mod tests {
             ),
             (
                 &four_k,
-                (&uhd, film(40), beside),
-                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), spoken(Hungarian)),
+                (&uhd, film(40), spoken(Original)),
                 any(),
                 true,
                 ComparisonReason::Done,
@@ -1104,21 +1062,24 @@ mod tests {
         }
     }
 
-    /// `engine.languages: [original, hungarian]`.
+    /// `language` where `original` has 1000 points and `hungarian` 100.
     fn spoken(language: bowerbird_core::Language) -> Spoken {
-        use bowerbird_core::{Language, Languages, Title};
+        use bowerbird_core::{Language, LanguagePoints, Languages, Title};
         let title: Title = serde_json::from_value(json!({
             "id": bowerbird_core::id::TitleId::generate(), "kind": "film", "name": "Made Up",
             "year": null, "ids": {}, "profile_id": null, "locked": false,
             "removed": false, "needs_pick": false, "tags": [],
         }))
         .unwrap();
-        Languages::new(&[Language::Original, Language::Hungarian], &title)
-            .spoken_of(&[language], false)
+        let listed = [
+            LanguagePoints::new(Language::Original, 1000),
+            LanguagePoints::new(Language::Hungarian, 100),
+        ];
+        Languages::new(&listed, &title).spoken_of(&[language], false)
     }
 
     #[test]
-    fn inside_a_level_an_earlier_language_betters_the_file_and_a_later_one_does_not() {
+    fn inside_a_level_a_language_with_more_points_betters_the_file_and_one_with_fewer_does_not() {
         use bowerbird_core::Language::{French, Hungarian, Original};
         let profile = four_k();
         // Held: GB and language; offered: GB and language; whether it replaces the file.
@@ -1145,32 +1106,31 @@ mod tests {
         }
     }
 
-    /// #3135: each place after the first on `engine.languages` adds `less_preferred_language`
-    /// as its own row, for a held file and a Release alike. The first adds none, and a file in a
-    /// language off the list counts one place after the last.
+    /// #3135: the points of its language are a row of every score, named by the language, for a
+    /// held file and a Release alike. A file in a language off the list gets none.
     ///
-    /// Mutation: `later_by` 0 for a language off the list: the French row reads 0.
+    /// Mutation: `add_language` leaving `language` out: the rows name none.
     #[test]
     fn the_language_is_its_own_row_of_every_score() {
         use bowerbird_core::Language::{French, Hungarian, Original};
-        let row = |profile: &CompiledProfile, language| {
-            let score = (profile.facts((&uhd(), film(40), spoken(language)), &UNKNOWN))
-                .score
-                .unwrap();
-            (score.parts.iter())
-                .find(|part| part.point == Point::LessPreferredLanguage)
-                .map(|part| part.points)
+        let row = |score: Score| {
+            (score.parts.into_iter())
+                .find(|part| part.point == Point::Language)
+                .map(|part| (part.language, part.points))
         };
         let profile = four_k();
+        let held = |language| {
+            let facts = profile.facts((&uhd(), film(40), spoken(language)), &UNKNOWN);
+            row(facts.score.unwrap())
+        };
         assert_eq!(
-            [Original, Hungarian, French].map(|language| row(&profile, language)),
-            [None, Some(-2000), Some(-4000)]
+            [Original, Hungarian, French].map(held),
+            [
+                Some((Some(Original), 1000)),
+                Some((Some(Hungarian), 100)),
+                None
+            ]
         );
-        let tried = four_k().with_points(Points {
-            less_preferred_language: -300,
-            ..Points::default()
-        });
-        assert_eq!(row(&tried, Hungarian), Some(-300));
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         let compared = profile.upgrade(
             (&uhd(), film(40), spoken(Original)),
@@ -1178,13 +1138,15 @@ mod tests {
             &UNKNOWN,
             Kind::Film,
         );
-        let offered = compared.release.score.unwrap();
-        assert_eq!(offered.of(Point::LessPreferredLanguage), -2000);
+        assert_eq!(
+            row(compared.release.score.unwrap()),
+            Some((Some(Hungarian), 100))
+        );
         assert_eq!(compared.reason, ComparisonReason::ScoreShort);
     }
 
     #[test]
-    fn a_higher_level_betters_a_file_in_an_earlier_language() {
+    fn a_higher_level_betters_a_file_in_a_language_with_more_points() {
         use bowerbird_core::Language::{Hungarian, Original};
         let profile = four_k();
         let fit = profile.fit(&uhd(), film(40)).unwrap();
@@ -1210,7 +1172,7 @@ mod tests {
     /// not. A done Want takes an earlier language, and for a file off target one on target
     /// (#2142).
     #[test]
-    fn a_file_in_a_later_language_wants_the_first_one_open_or_done() {
+    fn a_file_in_a_language_with_fewer_points_wants_the_most_open_or_done() {
         use bowerbird_core::Language::{French, Hungarian, Original};
         let profile = four_k();
         let on_target = film(40);
@@ -1271,41 +1233,27 @@ mod tests {
         use bowerbird_core::Language::{Hungarian, Original};
         let profile = four_k();
         let on_target = film(40);
-        let fit = profile.fit(&uhd(), on_target).unwrap();
-        let beside = Spoken {
-            alone: false,
-            ..spoken(Original)
+        let (uhd, hd) = (uhd(), hd());
+        let fit = profile.fit(&uhd, on_target).unwrap();
+        let take = |held, when_done| {
+            let offered = (&Quality::default(), &fit, spoken(Original));
+            profile.upgrade_when_done(held, offered, &UNKNOWN, when_done, Kind::Film)
         };
-        for held_in in [spoken(Hungarian), beside] {
-            let held = (&uhd(), on_target, held_in);
-            for (when_done, takes) in [(LevelOrLanguage, true), (LevelOnly, false)] {
-                let done = profile.upgrade_when_done(
-                    held,
-                    (&Quality::default(), &fit, spoken(Original)),
-                    &UNKNOWN,
-                    when_done,
-                    Kind::Film,
-                );
-                assert_eq!(done.better, takes, "{held_in:?} {when_done:?}: {done:?}");
-                assert_eq!(
-                    profile.wants_better_when_done(&uhd(), on_target, held_in, when_done),
-                    takes
-                );
-            }
+        for (when_done, takes) in [(LevelOrLanguage, true), (LevelOnly, false)] {
+            let dub = spoken(Hungarian);
+            let done = take((&uhd, on_target, dub), when_done);
+            assert_eq!(done.better, takes, "{when_done:?}: {done:?}");
+            assert_eq!(
+                profile.wants_better_when_done(&uhd, on_target, dub, when_done),
+                takes
+            );
         }
-        let below = (&hd(), film(10), beside);
-        let done = profile.upgrade_when_done(
-            below,
-            (&Quality::default(), &fit, beside),
-            &UNKNOWN,
-            LevelOnly,
-            Kind::Film,
-        );
-        assert!(done.better, "{done:?}");
+        let up = take((&hd, film(10), spoken(Hungarian)), LevelOnly);
+        assert!(up.better, "a higher Level: {up:?}");
     }
 
     /// #2142: a done Want's file off target still wants a Release scoring higher by the
-    /// minimum increase at its Level; one on target, or at a Level with no target, wants
+    /// upgrade threshold at its Level; one on target, or at a Level with no target, wants
     /// nothing there. A Release that comes takes a file on target by score too (#2756).
     ///
     /// Mutation: `off_target` always false: the 11 GB/h rows fail. `upgrade_when_done`
@@ -1412,16 +1360,17 @@ mod tests {
         }
     }
 
-    /// #2756: the minimum increase is the Title's Kind's: 100 for films, 300 for shows, a
+    /// #2756: the upgrade threshold is the Title's Kind's: 100 for films, 300 for shows, a
     /// copy 200 more replaces a film and not an episode.
     ///
-    /// Mutation: `min_increase` reading the film's number for every Kind: the show row
+    /// Mutation: `upgrade_threshold` reading the film's number for every Kind: the show row
     /// replaces.
     #[test]
-    fn films_and_shows_each_use_their_own_minimum_increase() {
-        let increase: MinIncrease =
-            serde_json::from_value(json!({ "film": 100, "show": 300 })).unwrap();
-        let profile = four_k().with_min_increase(increase);
+    fn films_and_shows_each_use_their_own_upgrade_threshold() {
+        let profile = four_k().with_scoring(Scoring {
+            shows_upgrade_threshold: 300,
+            ..Scoring::default()
+        });
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         for (kind, expected) in [(Kind::Film, true), (Kind::Show, false)] {
             let upgrade = profile.upgrade(
@@ -1434,30 +1383,29 @@ mod tests {
         }
     }
 
-    /// #2756, BEHAVIORS 2.3: a higher Level replaces a lower one whatever the scores, and a
-    /// lower Level never replaces a higher one.
+    /// BEHAVIORS 2.3: Level is points like any other. At the default 5,000 a higher Level
+    /// replaces a lower one and never the other way, and a penalty past it turns both round.
     ///
-    /// Mutation: `upgrade` judging the score before the Level: the 1080p file at 3000 keeps
-    /// the 4K copy out.
+    /// Mutation: `upgrade` judging the Level before the score: the 4K copy at -5000 replaces.
     #[test]
-    fn a_higher_level_replaces_a_lower_one_whatever_the_scores() {
+    fn a_higher_level_replaces_a_lower_one_unless_a_penalty_outweighs_it() {
         let profile = four_k();
-        let uhd_fit = profile.fit(&uhd(), film(22)).unwrap();
+        let uhd_fit = profile.fit(&uhd(), film(40)).unwrap();
         let hd_fit = profile.fit(&hd(), at(5.0)).unwrap();
-        let up = profile.upgrade(
-            (&hd(), at(5.0), ORIGINAL),
-            (&Quality::default(), &uhd_fit, ORIGINAL),
-            &pref(2000, -1000),
-            Kind::Film,
-        );
-        assert_eq!(up.reason, ComparisonReason::LevelUp, "{up:?}");
-        let down = profile.upgrade(
-            (&uhd(), film(22), ORIGINAL),
-            (&Quality::default(), &hd_fit, ORIGINAL),
-            &pref(-1000, 2000),
-            Kind::Film,
-        );
-        assert_eq!(down.reason, ComparisonReason::LevelDown, "{down:?}");
+        let up = |tracker| {
+            let held = (&hd(), at(5.0), ORIGINAL);
+            let offered = (&Quality::default(), &uhd_fit, ORIGINAL);
+            (profile.upgrade(held, offered, &pref(0, tracker), Kind::Film)).reason
+        };
+        let down = |tracker| {
+            let held = (&uhd(), film(40), ORIGINAL);
+            let offered = (&Quality::default(), &hd_fit, ORIGINAL);
+            (profile.upgrade(held, offered, &pref(tracker, 0), Kind::Film)).reason
+        };
+        assert_eq!(up(-4000), ComparisonReason::LevelUp);
+        assert_eq!(up(-5000), ComparisonReason::ScoreShort);
+        assert_eq!(down(-4000), ComparisonReason::LevelDown);
+        assert_eq!(down(-5100), ComparisonReason::ScoreUp);
     }
 
     #[test]
@@ -1600,7 +1548,7 @@ mod tests {
     }
 
     /// #2756: at a Level with no target a file in range wants nothing better, and a copy
-    /// replaces it by the score and the minimum increase alone: larger alone is no better.
+    /// replaces it by the score and the upgrade threshold alone: larger alone is no better.
     ///
     /// Mutation: `upgrade` keeping a file at a Level with no target: the tracker row reads
     /// `score_short`.
@@ -1620,11 +1568,11 @@ mod tests {
         assert_eq!(judged(0).reason, ComparisonReason::ScoreShort);
         assert_eq!(judged(100).reason, ComparisonReason::ScoreUp);
         // #3080: the table shows the minimum it was judged by.
-        assert_eq!(judged(100).min_increase, Some(MinIncrease::DEFAULT));
+        assert_eq!(judged(100).min_increase, Some(Scoring::UPGRADE_THRESHOLD));
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
-    /// to 6 GB/h. A Release scoring higher by the minimum increase replaces the file.
+    /// to 6 GB/h. A Release scoring higher by the upgrade threshold replaces the file.
     #[test]
     fn outside_the_band_a_release_scoring_higher_by_the_margin_replaces() {
         let level = |target: Option<&str>| {
@@ -1906,13 +1854,13 @@ mod tests {
             scored(&profile, &dolby_vision, at(12.97)),
             scored(&profile, &hdr10, at(9.6)),
         );
-        assert_eq!((dv.total, plain.total), (11165, 11133), "{dv:?} {plain:?}");
+        assert_eq!((dv.total, plain.total), (6165, 6133), "{dv:?} {plain:?}");
         assert_eq!(dv.of(Point::DolbyVision), 50);
     }
 
-    /// #2886: `DV HDR10P` scores the HDR10+ base, not Dolby Vision alone.
+    /// #2886: `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
     ///
-    /// Mutation: `HDR10P` unread in the parser: `dolby_vision_alone` scores, `hdr10_plus` does not.
+    /// Mutation: `HDR10P` unread in the parser: `hdr10_plus` does not score.
     #[test]
     fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
         let profile = (crate::Profiles::builtin())
@@ -1925,7 +1873,10 @@ mod tests {
         assert_eq!(score.of(Point::Hdr), 200, "{score:?}");
         assert_eq!(score.of(Point::DolbyVision), 50, "{score:?}");
         assert_eq!(score.of(Point::Hdr10Plus), 10, "{score:?}");
-        assert_eq!(score.of(Point::DolbyVisionAlone), 0, "{score:?}");
+        assert_eq!(
+            score.total - score.of(Point::OnTarget) - score.of(Point::Level),
+            260
+        );
     }
 
     /// #2657: each number may be negative or positive, and 0 turns its row off.
@@ -1937,24 +1888,24 @@ mod tests {
         for hdr in [-200, 300, 0] {
             let profile =
                 compiled(json!({ "levels": [{ "resolution": "2160p", "prefer_hdr": true }] }))
-                    .with_points(Points {
+                    .with_scoring(Scoring {
                         hdr,
-                        ..Points::default()
+                        ..Scoring::default()
                     });
             let score = scored(&profile, &hdr10, film(40));
             assert_eq!(score.total, i64::from(hdr), "{score:?}");
-            let rows: Vec<Point> = score.parts.iter().map(|part| part.point).collect();
-            assert_eq!(rows.contains(&Point::Hdr), hdr != 0, "{score:?}");
+            let listed = score.parts.iter().any(|part| part.point == Point::Hdr);
+            assert_eq!(listed, hdr != 0, "{score:?}");
         }
     }
 
-    /// One score, Level a part of it: each Level above the Profile's lowest adds 10,000. The
-    /// One Level adds no row.
+    /// One score, Level a part of it: each Level above the Profile's lowest adds `level`,
+    /// 5,000. One Level adds no row.
     ///
     /// Mutation: the Level row counted from the highest Level: the three-Level case reads
-    /// [0, 10000, 20000].
+    /// [0, 5000, 10000].
     #[test]
-    fn each_level_above_the_lowest_adds_ten_thousand() {
+    fn each_level_above_the_lowest_adds_its_points() {
         let sd = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
         let level = |levels: serde_json::Value, quality: &Quality| {
             scored(&compiled(json!({ "levels": levels })), quality, film(40)).of(Point::Level)
@@ -1963,10 +1914,10 @@ mod tests {
             json!([{ "resolution": "2160p" }, { "resolution": "1080p" }, { "resolution": "720p" }]);
         assert_eq!(
             [&uhd(), &hd(), &sd].map(|quality| level(three.clone(), quality)),
-            [20_000, 10_000, 0]
+            [10_000, 5_000, 0]
         );
         let two = json!([{ "resolution": "2160p" }, { "resolution": "1080p" }]);
-        assert_eq!([&uhd(), &hd()].map(|q| level(two.clone(), q)), [10_000, 0]);
+        assert_eq!([&uhd(), &hd()].map(|q| level(two.clone(), q)), [5_000, 0]);
         let one = compiled(json!({ "levels": [{ "resolution": "2160p" }] }));
         let score = scored(&one, &uhd(), film(40));
         assert!(
@@ -1975,37 +1926,33 @@ mod tests {
         );
     }
 
-    /// A Tracker number past 4,999 is held there, so a 1080p Release with +20,000 from its
-    /// Tracker still scores below a 2160p one with -20,000.
-    ///
-    /// Mutation: no cap: the 1080p one scores 20,000 against -10,000.
+    /// No cap: a score is the plain sum of its rows.
     #[test]
-    fn the_other_points_are_capped_so_a_level_below_never_outscores() {
+    fn a_score_is_the_sum_of_its_rows_however_large() {
         let profile = compiled(json!({ "levels": [
             { "resolution": "2160p" }, { "resolution": "1080p" },
         ] }));
         let with = |quality: &Quality, tracker: i64| {
             let fit = profile.fit(quality, film(40)).unwrap();
-            profile.score(Scored {
+            let score = profile.score(Scored {
                 quality,
                 fit: &fit,
                 spoken: ORIGINAL,
                 full_season: false,
                 tracker,
-            })
+            });
+            score.total
         };
-        let (liked, disliked) = (with(&hd(), 20_000), with(&uhd(), -20_000));
-        assert_eq!((liked.total, disliked.total), (4_999, 5_001));
-        assert_eq!(liked.of(Point::Capped), 4_999 - 20_000, "{liked:?}");
+        assert_eq!(with(&hd(), 20_000), 20_000);
+        assert_eq!(with(&uhd(), -20_000), 5_000 - 20_000);
     }
 
-    /// A held 1080p file is replaced by a 2160p Release whatever the minimum increase: the
-    /// Level decides, as before Level was points.
+    /// A held 1080p file is replaced by a 2160p Release whatever the upgrade threshold.
     #[test]
-    fn a_held_file_a_level_down_is_replaced_whatever_the_minimum_increase() {
-        let profile = four_k().with_min_increase(MinIncrease {
-            film: 50_000,
-            show: 50_000,
+    fn a_held_file_a_level_down_is_replaced_whatever_the_upgrade_threshold() {
+        let profile = four_k().with_scoring(Scoring {
+            films_upgrade_threshold: 50_000,
+            ..Scoring::default()
         });
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         let compared = profile.upgrade(
@@ -2017,13 +1964,10 @@ mod tests {
         assert_eq!(compared.reason, ComparisonReason::LevelUp, "{compared:?}");
     }
 
-    /// #2253, #2657: at a Level that prefers HDR, a base under Dolby Vision scores 250 and
-    /// Dolby Vision alone 150, still above no HDR. A Level that does not prefer HDR scores
-    /// neither.
-    ///
-    /// Mutation: `dolby_vision_alone` added with a base too: the first total reads 150.
+    /// #2657: at a Level that prefers HDR, Dolby Vision scores `hdr` plus `dolby_vision`, 250,
+    /// with a base under it or without. A Level that does not prefer HDR scores neither.
     #[test]
-    fn a_base_ranks_before_dolby_vision_alone_only_inside_the_hdr_line() {
+    fn dolby_vision_scores_the_same_with_a_base_or_without() {
         let q = |name: &str| FilmParser.parse(name).quality;
         let over_base = q("Dune.2021.2160p.WEB-DL.DV.HDR10-A");
         let alone = q("Dune.2021.2160p.WEB-DL.DV-A");
@@ -2033,7 +1977,7 @@ mod tests {
         let totals = |profile: &CompiledProfile| {
             [&over_base, &alone, &uhd()].map(|quality| scored(profile, quality, film(40)).total)
         };
-        assert_eq!(totals(&level(true)), [250, 150, 0]);
+        assert_eq!(totals(&level(true)), [250, 250, 0]);
         assert_eq!(totals(&level(false)), [0, 0, 0]);
     }
 

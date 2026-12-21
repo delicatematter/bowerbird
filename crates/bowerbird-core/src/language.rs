@@ -1,15 +1,64 @@
 pub use bowerbird_upstream::metadata_types::language::Language;
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::plugin::AudioTrack;
 use crate::tag::Tag;
 use crate::title::Title;
 
-/// The `engine.languages` setting read for one Title: which Release languages are taken,
-/// best first.
+/// One entry of `engine.languages`: an audio language to take, and what it adds to a score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["language", "points"]))]
+pub struct LanguagePoints {
+    /// The language, or `original` for the film's or show's own.
+    #[schemars(schema_with = "chosen_language")]
+    pub language: Language,
+    /// Added to the score of a Release or file in this language.
+    #[serde(default = "LanguagePoints::default_points")]
+    pub points: i32,
+}
+
+impl LanguagePoints {
+    pub const DEFAULT: i32 = 100;
+
+    pub const fn new(language: Language, points: i32) -> Self {
+        Self { language, points }
+    }
+
+    fn default_points() -> i32 {
+        Self::DEFAULT
+    }
+}
+
+/// `language` at the default points.
+impl From<Language> for LanguagePoints {
+    fn from(language: Language) -> Self {
+        Self {
+            language,
+            points: Self::DEFAULT,
+        }
+    }
+}
+
+/// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
+/// listing it would take a dub of every English Title. Out of the choices, a save refuses it.
+/// Each choice's `title` is its [`language_words`], so a page names it as a reason does.
+fn chosen_language(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let choices: Vec<serde_json::Value> = (Language::ALL.iter().copied())
+        .filter(|language| *language != Language::NotEnglish)
+        .map(|language| {
+            serde_json::json!({ "const": language.as_str(), "title": language_words(language) })
+        })
+        .collect();
+    schemars::json_schema!({ "type": "string", "oneOf": choices })
+}
+
+/// The `engine.languages` setting read for one Title: which Release languages are taken, and
+/// the points of each. Their order means nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Languages {
-    order: Vec<Language>,
+    listed: Vec<LanguagePoints>,
     /// The Title's own languages, from its Tags: a Release in one is `original`.
     own: Vec<Language>,
 }
@@ -18,16 +67,16 @@ pub struct Languages {
 impl Default for Languages {
     fn default() -> Self {
         Self {
-            order: vec![Language::Original],
+            listed: vec![Language::Original.into()],
             own: Vec::new(),
         }
     }
 }
 
 impl Languages {
-    pub fn new(order: &[Language], title: &Title) -> Self {
+    pub fn new(listed: &[LanguagePoints], title: &Title) -> Self {
         Self {
-            order: order.to_vec(),
+            listed: listed.to_vec(),
             own: Self::own(&title.tags),
         }
     }
@@ -63,11 +112,12 @@ impl Languages {
         audio
     }
 
-    /// A Release's language: of those it [holds](Languages::audio), the one earliest on the
-    /// list; with none on it, the first.
+    /// A Release's language: of those it [holds](Languages::audio), the listed one with the
+    /// most points, the first stated at a tie; with none listed, the first.
     pub fn of(&self, stated: &[Language]) -> Language {
-        (self.audio(stated).into_iter())
-            .min_by_key(|language| self.place(*language).unwrap_or(usize::MAX))
+        // `None` is least; reversed, as `max_by_key` keeps the last of equals.
+        (self.audio(stated).into_iter().rev())
+            .max_by_key(|language| self.points(*language))
             .unwrap_or(Language::Original)
     }
 
@@ -80,46 +130,59 @@ impl Languages {
         !self.own.is_empty() && self.own.iter().all(|own| *own == Language::English)
     }
 
-    /// The language standing of a Release or file whose name states `stated`: the one place
+    /// The language of a Release or file whose name states `stated`: the one place
     /// Decide, an upgrade, `release_explain` and the Feed read it from. A name saying it
     /// has `several_tracks` is never alone, whether or not it lists them (#2135).
     pub fn spoken_of(&self, stated: &[Language], several_tracks: bool) -> Spoken {
         let language = self.of(stated);
         Spoken {
             language,
-            place: self.place(language),
-            later_by: self.place(language).unwrap_or(self.order.len()),
+            points: self.points(language),
+            most: self
+                .listed
+                .iter()
+                .map(|taken| taken.points)
+                .max()
+                .unwrap_or(0),
             alone: !several_tracks && self.audio(stated).len() == 1,
         }
     }
 
-    /// Where `language` stands, 0 first; `None` when it is not taken. A listed language
-    /// that is the Title's own takes `original`: `[hungarian]` keeps a Hungarian film.
-    pub fn place(&self, language: Language) -> Option<usize> {
-        self.order.iter().position(|taken| {
-            *taken == language
-                || (language == Language::Original && self.own.contains(&base(*taken)))
-        })
+    /// What `language` adds to a score; `None` when it is not taken. A listed language that
+    /// is the Title's own takes `original`: `[hungarian]` keeps a Hungarian film. Listed both
+    /// ways, the higher counts.
+    pub fn points(&self, language: Language) -> Option<i32> {
+        (self.listed.iter())
+            .filter(|taken| {
+                taken.language == language
+                    || (language == Language::Original && self.own.contains(&base(taken.language)))
+            })
+            .map(|taken| taken.points)
+            .max()
     }
 
     /// More than one language is taken, so a reason names the one a Release is in.
     pub fn several(&self) -> bool {
-        self.order.len() > 1
+        self.listed.len() > 1
     }
 
     /// Whether a downloaded file's audio, every track stating one of `heard` ([`heard`]),
     /// holds no language taken (#2566). Never while `original` is taken and the Title's own
     /// language is not known: any heard one may be it.
     pub fn takes_none_of(&self, heard: &[Language]) -> bool {
-        if self.own.is_empty() && self.order.contains(&Language::Original) {
+        if self.own.is_empty() && self.lists(Language::Original) {
             return false;
         }
-        (self.audio(heard).into_iter()).all(|language| self.place(language).is_none())
+        (self.audio(heard).into_iter()).all(|language| self.points(language).is_none())
+    }
+
+    fn lists(&self, language: Language) -> bool {
+        self.listed.iter().any(|taken| taken.language == language)
     }
 
     /// The same list read for `title`.
     pub fn for_title(&self, title: &Title) -> Self {
-        Self::new(&self.order, title)
+        Self::new(&self.listed, title)
     }
 
     /// Whether a name the metadata source tags `language` counts as the Title's under
@@ -135,16 +198,21 @@ impl Languages {
         };
         language == Language::English
             || self.own.contains(&language)
-            || self.order.iter().any(|taken| base(*taken) == language)
+            || self
+                .listed
+                .iter()
+                .any(|taken| base(taken.language) == language)
     }
 
-    /// The languages taken, best first, `original` as the Title's own where known.
+    /// The languages taken, most points first, `original` as the Title's own where known.
     pub fn taken(&self) -> Vec<Language> {
         let mut taken = Vec::new();
-        for language in &self.order {
+        let mut listed = self.listed.clone();
+        listed.sort_by_key(|taken| std::cmp::Reverse(taken.points));
+        for LanguagePoints { language, .. } in listed {
             let named = match language {
                 Language::Original if !self.own.is_empty() => self.own.clone(),
-                language => vec![*language],
+                language => vec![language],
             };
             for language in named {
                 if !taken.contains(&language) {
@@ -156,17 +224,15 @@ impl Languages {
     }
 }
 
-/// A file's or a Release's language, and where one Title's list puts it.
+/// A file's or a Release's language, and what one Title's list gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spoken {
     pub language: Language,
-    /// 0 first; `None` when the list does not take it.
-    pub place: Option<usize>,
-    /// Places after the first, each worth `less_preferred_language` points (#3135): one after the
-    /// last when the list does not take it.
-    pub later_by: usize,
-    /// Its name states no other language. Below the place, it betters one held beside
-    /// another (#2103).
+    /// `None` when the list does not take it: it adds nothing to a score.
+    pub points: Option<i32>,
+    /// The most a listed language has.
+    pub most: i32,
+    /// Its name states no other language. Shown, never scored.
     pub alone: bool,
 }
 
@@ -290,31 +356,46 @@ mod tests {
         }
     }
 
-    /// #2049: of every language a name states, the earliest on the list; none on it, the
-    /// first.
+    fn listed(languages: &[Language]) -> Vec<LanguagePoints> {
+        languages.iter().copied().map(Into::into).collect()
+    }
+
+    /// #2049: of every language a name states, the listed one with the most points, wherever
+    /// it stands in the list or the name; the first stated at a tie, and with none listed.
+    ///
+    /// Mutation: `.rev()` left out of `of`: the tie goes to the last stated.
     #[test]
-    fn a_release_is_in_the_earliest_listed_language_it_names() {
+    fn a_release_is_in_the_listed_language_with_the_most_points_the_first_at_a_tie() {
         use Language::{English, German, Hungarian, Italian, Korean, Original};
-        for (order, states, is) in [
-            (&[Original][..], vec![], Original),
-            (&[Original], vec![Hungarian, English], Hungarian),
-            (&[Original], vec![Hungarian, Korean], Original),
-            (&[Original], vec![Korean], Original),
-            (&[Original], vec![German, Original], Original),
-            (&[Original, Italian], vec![German, Italian], Italian),
-            (&[Italian, Original], vec![Korean, Italian], Italian),
-            (&[Original, Italian], vec![Italian, Korean], Original),
+        let of = |list: &[(Language, i32)], states: &[Language]| {
+            let list: Vec<LanguagePoints> = (list.iter())
+                .map(|(language, points)| LanguagePoints::new(*language, *points))
+                .collect();
+            Languages::new(&list, &title_in("korean")).of(states)
+        };
+        let original = &[(Original, 100)][..];
+        assert_eq!(of(original, &[]), Original);
+        assert_eq!(of(original, &[Hungarian, English]), Hungarian);
+        assert_eq!(of(original, &[Hungarian, Korean]), Original);
+        assert_eq!(of(original, &[German, Original]), Original);
+        for list in [
+            [(Original, 100), (Italian, 50)],
+            [(Italian, 50), (Original, 100)],
         ] {
-            let languages = Languages::new(order, &title_in("korean"));
-            assert_eq!(languages.of(&states), is, "{order:?} {states:?}");
+            assert_eq!(of(&list, &[Italian, Korean]), Original, "{list:?}");
+            assert_eq!(of(&list, &[Korean, Italian]), Original, "{list:?}");
+            assert_eq!(of(&list, &[German, Italian]), Italian, "{list:?}");
         }
+        let tie = [(Italian, 100), (Hungarian, 100)];
+        assert_eq!(of(&tie, &[Hungarian, Italian]), Hungarian);
+        assert_eq!(of(&tie, &[Italian, Hungarian]), Italian);
     }
 
     #[test]
     fn a_listed_language_that_is_the_titles_own_takes_original() {
-        let languages = Languages::new(&[Language::Hungarian], &title_in("hungarian"));
+        let languages = Languages::new(&listed(&[Language::Hungarian]), &title_in("hungarian"));
         let hun = languages.of(&[Language::Hungarian]);
-        assert_eq!(languages.place(hun), Some(0));
+        assert_eq!(languages.points(hun), Some(LanguagePoints::DEFAULT));
     }
 
     /// #1795: a Category saying only "not English" dubs an English Title and may be the
@@ -326,7 +407,7 @@ mod tests {
             ("korean", Language::Original),
             ("drama", Language::Original),
         ] {
-            let languages = Languages::new(&[Language::Original], &title_in(own));
+            let languages = Languages::new(&listed(&[Language::Original]), &title_in(own));
             assert_eq!(languages.of(&[Language::NotEnglish]), is, "{own}");
         }
     }
@@ -345,7 +426,7 @@ mod tests {
             (&[Hungarian], "english", &[English], true),
             (&[Hungarian, Original], "english", &[English], false),
         ] {
-            let languages = Languages::new(order, &title_in(own));
+            let languages = Languages::new(&listed(order), &title_in(own));
             assert_eq!(
                 languages.takes_none_of(heard),
                 none,
@@ -357,7 +438,8 @@ mod tests {
     #[test]
     fn taken_reads_original_as_the_titles_own_where_known() {
         use Language::{English, Hungarian, Original};
-        let taken = |order: &[Language], own| Languages::new(order, &title_in(own)).taken();
+        let taken =
+            |order: &[Language], own| Languages::new(&listed(order), &title_in(own)).taken();
         assert_eq!(
             taken(&[Hungarian, Original], "english"),
             [Hungarian, English]

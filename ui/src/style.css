@@ -328,7 +328,6 @@ button.link.organizer-finding-word,
 .organizer-foot,
 .apply-list,
 .apply-list h3,
-.tuner-scoring .field-key code,
 .tuner-parts {
   font-family: var(--text);
   font-size: var(--type-s);
@@ -4332,6 +4331,10 @@ select {
   min-width: 8rem;
 }
 
+.list-input > .table-scroll {
+  max-width: 100%;
+}
+
 .list-row > .field-error {
   white-space: normal;
 }
@@ -6509,17 +6512,11 @@ table.file-copies .file-copies-path {
 
 /* Scoring: three cells a line, each a key and its number. */
 .settings-form.tuner-scoring {
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
 }
 
 .tuner-scoring .field {
   grid-template-columns: minmax(max-content, 1fr) auto;
-}
-
-/* Words, not keys (#2986): the text font, on one line. */
-.tuner-scoring .field-key code {
-  font-weight: 500;
-  line-height: normal;
 }
 
 .tuner-number {

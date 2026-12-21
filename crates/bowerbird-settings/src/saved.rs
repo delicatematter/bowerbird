@@ -587,11 +587,25 @@ pub fn rewrite_section_before_load(
     section: &str,
     rewrite: impl FnOnce(&Value) -> Option<Value>,
 ) -> Result<bool, SaveError> {
+    rewrite_before_load(state, |file| {
+        let Some(rewritten) = file.get(section).and_then(rewrite) else {
+            return false;
+        };
+        file.insert(section.to_owned(), rewritten);
+        true
+    })
+}
+
+/// [`rewrite_section_before_load`] for keys that move between sections: `rewrite` edits the
+/// whole file and says whether it did.
+pub fn rewrite_before_load(
+    state: &Path,
+    rewrite: impl FnOnce(&mut Map<String, Value>) -> bool,
+) -> Result<bool, SaveError> {
     let mut file = crate::settings::read_file(state)?;
-    let Some(rewritten) = file.get(section).and_then(rewrite) else {
+    if !rewrite(&mut file) {
         return Ok(false);
-    };
-    file.insert(section.to_owned(), rewritten);
+    }
     let body =
         serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
     write_atomically(&state.join(SETTINGS_FILE), &format!("{HEADER}{body}"))?;

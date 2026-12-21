@@ -10,7 +10,7 @@ mod common;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::store::event_log;
-use bowerbird_core::{Kind, Language, PartState, Release};
+use bowerbird_core::{Kind, Language, LanguagePoints, PartState, Release};
 use bowerbird_engine::{EngineSettings, Plugins};
 use common::World;
 use serde_json::{Value, json};
@@ -31,11 +31,11 @@ struct Decided {
 
 impl Decided {
     async fn of(releases: Vec<Release>) -> Self {
-        Self::in_languages(&[Language::Original], releases).await
+        Self::in_languages(&[Language::Original.into()], releases).await
     }
 
     /// One search under `engine.languages` set to `languages`.
-    async fn in_languages(languages: &[Language], releases: Vec<Release>) -> Self {
+    async fn in_languages(languages: &[LanguagePoints], releases: Vec<Release>) -> Self {
         Self::beside(("Dune", 2021, None), &[], languages, releases).await
     }
 
@@ -44,7 +44,7 @@ impl Decided {
     async fn beside(
         (name, year, tmdb_id): (&str, u16, Option<i64>),
         same_named: &[(Kind, &str, u16)],
-        languages: &[Language],
+        languages: &[LanguagePoints],
         releases: Vec<Release>,
     ) -> Self {
         let world = World::new();
@@ -221,6 +221,10 @@ async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
 }
 
 const PLAIN: &str = "Dune.2021.1080p.WEB-DL-GRP";
+fn at(language: Language, points: i32) -> LanguagePoints {
+    LanguagePoints::new(language, points)
+}
+
 const HUN: &str = "Dune.2021.1080p.WEB-DL.HUN-GRP";
 const HUN_ENG: &str = "Dune.2021.1080p.WEB-DL.HUN.ENG-GRP";
 
@@ -263,13 +267,16 @@ async fn by_default_only_the_original_is_taken() {
     }
 }
 
-/// `[original, hungarian]`: inside one Level the original wins on its
-/// `less_preferred_language` points (#3135). A `HUN` Release is taken only when its Level has no original.
+/// Inside one Level the language with more points wins, whichever it is (#3135). A Release in
+/// the other is taken when its Level has none.
 #[tokio::test]
-async fn an_earlier_language_wins_inside_a_level() {
+async fn the_language_with_more_points_wins_inside_a_level() {
     use Language::{Hungarian, Original};
-    let decided =
-        Decided::in_languages(&[Original, Hungarian], vec![plain(), hungarian(HUN)]).await;
+    let decided = Decided::in_languages(
+        &[at(Original, 200), at(Hungarian, 100)],
+        vec![plain(), hungarian(HUN)],
+    )
+    .await;
     assert_eq!(decided.taken, [PLAIN]);
     assert_eq!(decided.decided_by(), "score");
     assert_eq!(
@@ -277,25 +284,36 @@ async fn an_earlier_language_wins_inside_a_level() {
         "best of 2 Releases: Level 2, 1080p, Original"
     );
 
-    let decided = Decided::in_languages(&[Original, Hungarian], vec![hungarian(HUN_ENG)]).await;
+    let decided = Decided::in_languages(
+        &[at(Original, 200), at(Hungarian, 100)],
+        vec![hungarian(HUN_ENG)],
+    )
+    .await;
     assert_eq!(decided.taken, [HUN_ENG]);
 
-    let decided =
-        Decided::in_languages(&[Hungarian, Original], vec![plain(), hungarian(HUN)]).await;
+    let decided = Decided::in_languages(
+        &[at(Original, 100), at(Hungarian, 200)],
+        vec![plain(), hungarian(HUN)],
+    )
+    .await;
     assert_eq!(decided.taken, [HUN]);
     assert_eq!(decided.decided_by(), "score");
 
-    let decided = Decided::in_languages(&[Hungarian, Original], vec![plain()]).await;
+    let decided =
+        Decided::in_languages(&[at(Original, 100), at(Hungarian, 200)], vec![plain()]).await;
     assert_eq!(decided.taken, [PLAIN]);
 }
 
-/// The Level comes before the language: a later language at a better Level wins.
+/// A Level is worth more here: a language with fewer points at a better Level wins.
 #[tokio::test]
 async fn the_level_outranks_the_language() {
     use Language::{Hungarian, Original};
     let uhd = "Dune.2021.2160p.WEB-DL.HUN-GRP";
-    let decided =
-        Decided::in_languages(&[Original, Hungarian], vec![plain(), hungarian(uhd)]).await;
+    let decided = Decided::in_languages(
+        &[at(Original, 200), at(Hungarian, 100)],
+        vec![plain(), hungarian(uhd)],
+    )
+    .await;
     assert_eq!(decided.taken, [uhd]);
     assert_eq!(decided.decided_by(), "level");
 }
@@ -320,13 +338,13 @@ async fn a_category_language_counts_beside_the_name() {
         ("reject".into(), "Hungarian audio, not in languages".into())
     );
 
-    let decided = Decided::in_languages(&[Hungarian], vec![dubbed(bare)]).await;
+    let decided = Decided::in_languages(&[Hungarian.into()], vec![dubbed(bare)]).await;
     assert_eq!(decided.taken, [bare]);
 
-    let decided = Decided::in_languages(&[English], vec![dubbed(english)]).await;
+    let decided = Decided::in_languages(&[English.into()], vec![dubbed(english)]).await;
     assert_eq!(decided.taken, [english]);
 
-    let decided = Decided::in_languages(&[Original], vec![release(bare, 5)]).await;
+    let decided = Decided::in_languages(&[Original.into()], vec![release(bare, 5)]).await;
     assert_eq!(decided.taken, [bare]);
 }
 
@@ -562,7 +580,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     let decided = Decided::beside(
         film,
         &same_named,
-        &[Language::Original],
+        &[Language::Original.into()],
         vec![release(yearless, 50)],
     )
     .await;
@@ -577,7 +595,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     );
 
     let both = vec![release(yearless, 50), release(named, 5)];
-    let decided = Decided::beside(film, &same_named, &[Language::Original], both).await;
+    let decided = Decided::beside(film, &same_named, &[Language::Original.into()], both).await;
     assert_eq!(decided.taken, [named]);
 
     let by_id = Release {
@@ -587,7 +605,8 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
         },
         ..release(yearless, 50)
     };
-    let decided = Decided::beside(film, &same_named, &[Language::Original], vec![by_id]).await;
+    let decided =
+        Decided::beside(film, &same_named, &[Language::Original.into()], vec![by_id]).await;
     assert_eq!(decided.taken, [yearless]);
     assert_eq!(
         decided.rule(yearless, "title_match"),
@@ -601,7 +620,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     let decided = Decided::beside(
         film,
         &three,
-        &[Language::Original],
+        &[Language::Original.into()],
         vec![release(yearless, 50)],
     )
     .await;
@@ -618,7 +637,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
         let decided = Decided::beside(
             film,
             &[other],
-            &[Language::Original],
+            &[Language::Original.into()],
             vec![release(yearless, 50)],
         )
         .await;
@@ -635,7 +654,7 @@ async fn a_title_reject_reads_before_no_level() {
     let other = "Glass.Harbor.1984.720p.BluRay-OLD";
     let shared = "Glass.Harbor.720p.BluRay-BARE";
     let releases = vec![release(other, 50), release(shared, 50)];
-    let decided = Decided::beside(film, &same_named, &[Language::Original], releases).await;
+    let decided = Decided::beside(film, &same_named, &[Language::Original.into()], releases).await;
     assert!(decided.taken.is_empty(), "{:?}", decided.taken);
     assert_eq!(
         decided.judged(other)["ruled_out_words"],
@@ -658,7 +677,7 @@ async fn a_job_that_ruled_out_three_releases_serves_each_once() {
     ];
     let film = ("Quiet Orchard", 2021, None);
     let releases = names.iter().map(|name| release(name, 0)).collect();
-    let decided = Decided::beside(film, &[], &[Language::Original], releases).await;
+    let decided = Decided::beside(film, &[], &[Language::Original.into()], releases).await;
     assert!(decided.taken.is_empty(), "{:?}", decided.taken);
     let judged: Vec<(&str, &str)> = decided
         .steps

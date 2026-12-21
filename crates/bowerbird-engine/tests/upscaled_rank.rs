@@ -212,8 +212,7 @@ impl Harness {
 /// upscaled one keeps its Level and is taken, in the search, the pick list and
 /// `release_explain`.
 ///
-/// Mutation: the score ranked before the Level, with no `level` row: the 1080p one, 271
-/// against -46, is taken.
+/// Mutation: `level` read as 0: the 1080p one, 371 against 54, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     let (upscaled, hd) = (
@@ -228,11 +227,11 @@ async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     assert_eq!((taken, decided_by), (vec![UPSCALED.into()], json!("level")));
 }
 
-/// The trial's case with a 4K Release that is not upscaled also out: that one, 10033, is
-/// taken over the upscaled one, 9954 (10000 + 704 + 250 - 1000), though it has no HDR and is farther from
+/// The trial's case with a 4K Release that is not upscaled also out: that one, 5133, is
+/// taken over the upscaled one, 5054 (5000 + 100 + 704 + 250 - 1000), though it has no HDR and is farther from
 /// the target.
 ///
-/// Mutation: `upscaled` read as 0: the upscaled Release, 10954, is taken.
+/// Mutation: `upscaled` read as 0: the upscaled Release, 6054, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscaled_one() {
     let found = [
@@ -249,7 +248,7 @@ async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscale
         first["why"]
             .as_str()
             .unwrap()
-            .ends_with(", score 10033 over 9954"),
+            .ends_with(", score 5133 over 5054"),
         "{first:#}"
     );
     let (taken, decided_by, _) = h.search().await;
@@ -270,8 +269,8 @@ async fn a_held_1080p_file_is_replaced_by_the_upscaled_4k() {
     assert_eq!(taken, [UPSCALED]);
 }
 
-/// #2657: a held 4K file from a Release that is not upscaled, far off target, 10033, against
-/// the upscaled Release on target with HDR, 10244: better in every reader, and the Release side
+/// #2657: a held 4K file from a Release that is not upscaled, far off target, 5133, against
+/// the upscaled Release on target with HDR, 5344: better in every reader, and the Release side
 /// shows the mark.
 ///
 /// Mutation: `upscaled` read as -1500: every reader serves `score_short`.
@@ -298,10 +297,10 @@ async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
     assert_eq!(taken, [upscaled.name]);
 }
 
-/// #2657: a file held from the upscaled Release at 20.4 GB/h, off target, 9954, against a 4K
-/// Release that is not upscaled at 19 GB/h with the same HDR, 10993: replaced in every reader.
+/// #2657: a file held from the upscaled Release at 20.4 GB/h, off target, 5054, against a 4K
+/// Release that is not upscaled at 19 GB/h with the same HDR, 6093: replaced in every reader.
 ///
-/// Mutation: the held side scored without `upscaled`: 10954 is short and nothing is taken.
+/// Mutation: the held side scored without `upscaled`: 6054 is short and nothing is taken.
 #[tokio::test]
 async fn a_held_upscaled_file_off_target_is_replaced_by_a_4k_copy_that_is_not() {
     let web = release(

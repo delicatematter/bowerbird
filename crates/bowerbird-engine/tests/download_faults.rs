@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, PartState,
-    Points, Profile, RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
+    Profile, RefusalCause, Registry, Release, Scope, Scoring, TorrentHashes, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -103,8 +103,8 @@ struct Offered {
     plugins: Plugins,
     /// Saves the Profiles, as a Config save does.
     save: watch::Sender<Arc<BTreeMap<ProfileId, Profile>>>,
-    /// `engine.points` as saved now.
-    points: Arc<Mutex<Points>>,
+    /// `scoring` as saved now.
+    scoring: Arc<Mutex<Scoring>>,
 }
 
 /// A missing film or episode offered both of [`names`], each listed with `info_hash`;
@@ -134,13 +134,13 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         }))
         .unwrap(),
     ));
-    let points = Arc::new(Mutex::new(Points::default()));
+    let scoring = Arc::new(Mutex::new(Scoring::default()));
     let plugins = Plugins {
         metadata_source: ferrowind(of),
         indexers: common::indexers(vec![("fake", feed.clone())]),
-        profiles: Profiles::new(read).with_points(Arc::new({
-            let points = Arc::clone(&points);
-            move || *points.lock().unwrap()
+        profiles: Profiles::new(read).with_scoring(Arc::new({
+            let scoring = Arc::clone(&scoring);
+            move || *scoring.lock().unwrap()
         })),
         ..world.plugins()
     };
@@ -184,7 +184,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         events,
         plugins,
         save,
-        points,
+        scoring,
     }
 }
 
@@ -2103,10 +2103,10 @@ async fn a_points_edit_refuses_no_running_download() {
     offered.status(DownloadState::Downloading, GB);
     offered.tick().await;
 
-    *offered.points.lock().unwrap() = Points {
+    *offered.scoring.lock().unwrap() = Scoring {
         upscaled: -5_000,
         on_target: 5_000,
-        ..Points::default()
+        ..Scoring::default()
     };
     offered.tick().await;
     assert_eq!(offered.feed.searches(), 1);

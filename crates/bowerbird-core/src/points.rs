@@ -1,49 +1,42 @@
-//! The points a Release's score sums (#2657). Inside a Level, the higher score
-//! ranks first, and a Release replaces a held file only when its score is higher by the
-//! [`MinIncrease`] for the Title's Kind (#2756).
+//! The points a Release's score sums (#2657), its Level among them. The higher score ranks
+//! first, and at one Level a Release replaces a held file only when its score is higher by
+//! [`Scoring::upgrade_threshold`] for the Title's Kind (#2756).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::text_enum;
 use crate::title::Kind;
+use crate::{Language, Word, text_enum};
 
 text_enum! {
     /// One row of a score.
     pub enum Point ("point") {
-        /// [`LEVEL_POINTS`] for each Level above the Profile's lowest.
+        /// [`Scoring::level`] for each Level above the Profile's lowest.
         Level = "level",
         FullSeason = "full_season",
         Upscaled = "upscaled",
-        /// [`Points::less_preferred_language`] for each place after the first on
-        /// `engine.languages` (#3135).
-        LessPreferredLanguage = "less_preferred_language",
-        Multilanguage = "multilanguage",
+        /// The points its language has on `engine.languages`, named by [`ScorePart::language`].
+        Language = "language",
         RecordedFromTv = "recorded_from_tv",
         Hdr = "hdr",
         DolbyVision = "dolby_vision",
         Hdr10Plus = "hdr10_plus",
-        DolbyVisionAlone = "dolby_vision_alone",
         OnTarget = "on_target",
         /// The Tracker's number for the Title's Kind.
         Tracker = "tracker",
-        /// Holds the other rows' sum within [`OTHER_POINTS_CAP`].
-        Capped = "capped",
     }
 }
 
-/// What each Level above a Profile's lowest adds (BEHAVIORS 4.3): one score, Level a part
-/// of it.
-pub const LEVEL_POINTS: i64 = 10_000;
-/// The other rows' sum is held within plus or minus this, so a Release never outscores one a
-/// Level above it.
-pub const OTHER_POINTS_CAP: i64 = LEVEL_POINTS / 2 - 1;
-
-/// The number each row adds. Signed; 0 turns a row off.
+/// The `scoring` settings: the number each row adds, signed, 0 turning it off, and how much
+/// higher a score must be to replace a held file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["on_target", "less_preferred_language", "full_season", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "recorded_from_tv", "multilanguage", "upscaled"]))]
-pub struct Points {
+#[schemars(inline)]
+#[schemars(extend("x-order" = ["level", "on_target", "full_season", "hdr", "dolby_vision", "hdr10_plus", "recorded_from_tv", "upscaled", "films_upgrade_threshold", "shows_upgrade_threshold"]))]
+pub struct Scoring {
+    /// Each Level above the Profile's lowest.
+    #[schemars(example = 5000)]
+    pub level: i32,
     /// A whole season in one download.
     ///
     /// Added once, not per episode. Ranks Releases only: a held episode is no worse for coming
@@ -53,14 +46,6 @@ pub struct Points {
     /// The name says upscaled.
     #[schemars(example = -1000)]
     pub upscaled: i32,
-    /// Each place after the first on `engine.languages`.
-    ///
-    /// A file in a language not on the list counts one place after the last.
-    #[schemars(example = -2000)]
-    pub less_preferred_language: i32,
-    /// A second language in the name, or `MULTi` or `DUAL`.
-    #[schemars(example = -500)]
-    pub multilanguage: i32,
     /// A broadcast capture: HDTV, PDTV, DSR or SDTV.
     #[schemars(example = -300)]
     pub recorded_from_tv: i32,
@@ -73,37 +58,61 @@ pub struct Points {
     /// HDR10+, added to `hdr`.
     #[schemars(example = 10)]
     pub hdr10_plus: i32,
-    /// Dolby Vision with no HDR10, HDR10+ or HLG base.
-    #[schemars(example = -100)]
-    pub dolby_vision_alone: i32,
     /// At the Level's target size.
     ///
     /// Falls in a straight line to 0 at the Level's min and at its max. A Level with no target gives 0.
     #[schemars(example = 1000)]
     pub on_target: i32,
+    /// Points a film's Release must be better by to replace.
+    ///
+    /// From a higher Level any higher score replaces.
+    // 0 would let a copy of the same score replace the file, and the next like it that one.
+    #[schemars(range(min = 1), example = 200)]
+    pub films_upgrade_threshold: i64,
+    /// Points a show's Release must be better by to replace.
+    ///
+    /// From a higher Level any higher score replaces.
+    #[schemars(range(min = 1), example = 200)]
+    pub shows_upgrade_threshold: i64,
 }
 
-impl Default for Points {
+impl Default for Scoring {
     fn default() -> Self {
         Self {
+            level: 5000,
             full_season: 1000,
             upscaled: -1000,
-            less_preferred_language: -2000,
-            multilanguage: -500,
             recorded_from_tv: -300,
             hdr: 200,
             dolby_vision: 50,
             hdr10_plus: 10,
-            dolby_vision_alone: -100,
             on_target: 1000,
+            films_upgrade_threshold: Self::UPGRADE_THRESHOLD,
+            shows_upgrade_threshold: Self::UPGRADE_THRESHOLD,
+        }
+    }
+}
+
+impl Scoring {
+    /// The default of both upgrade thresholds.
+    pub const UPGRADE_THRESHOLD: i64 = 100;
+
+    pub fn upgrade_threshold(&self, kind: Kind) -> i64 {
+        match kind {
+            Kind::Film => self.films_upgrade_threshold,
+            Kind::Show => self.shows_upgrade_threshold,
         }
     }
 }
 
 /// One row that applied, and what it added.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScorePart {
-    pub point: Point,
+    // A retired one is a row an older build scored by.
+    pub point: Word<Point>,
+    /// Which language a `language` row is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
     pub points: i64,
 }
 
@@ -119,7 +128,23 @@ impl Score {
     pub fn add(&mut self, point: Point, points: i64) {
         if points != 0 {
             self.total += points;
-            self.parts.push(ScorePart { point, points });
+            self.parts.push(ScorePart {
+                point: point.into(),
+                language: None,
+                points,
+            });
+        }
+    }
+
+    /// Adds the points `language` has on `engine.languages`; 0 adds no row.
+    pub fn add_language(&mut self, language: Language, points: i64) {
+        if points != 0 {
+            self.total += points;
+            self.parts.push(ScorePart {
+                point: Point::Language.into(),
+                language: Some(language),
+                points,
+            });
         }
     }
 
@@ -134,40 +159,5 @@ impl Score {
     /// Higher than `held`'s by at least `min_increase`.
     pub fn replaces(&self, held: &Score, min_increase: i64) -> bool {
         self.total >= held.total.saturating_add(min_increase)
-    }
-}
-
-/// How much higher a Release's score must be than the held file's to replace it inside a
-/// Level, one number per Kind (#2756). At least 1: 0 would let a copy of the same score
-/// replace the file, and the next like it replace that one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["film", "show"]))]
-pub struct MinIncrease {
-    /// For films.
-    #[schemars(range(min = 1), example = 200)]
-    pub film: i64,
-    /// For shows.
-    #[schemars(range(min = 1), example = 200)]
-    pub show: i64,
-}
-
-impl MinIncrease {
-    pub const DEFAULT: i64 = 100;
-
-    pub fn of(&self, kind: Kind) -> i64 {
-        match kind {
-            Kind::Film => self.film,
-            Kind::Show => self.show,
-        }
-    }
-}
-
-impl Default for MinIncrease {
-    fn default() -> Self {
-        Self {
-            film: Self::DEFAULT,
-            show: Self::DEFAULT,
-        }
     }
 }

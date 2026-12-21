@@ -40,9 +40,9 @@ pub struct Scored<'a> {
 /// What a Release is ranked on. `Ord`: greater is better.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rank {
-    /// Best being 0.
+    /// Best being 0. Ranks through its points alone.
     pub level: usize,
-    /// Its language is the `less_preferred_language` row (#3135).
+    /// Its language is a row of its own (#3135).
     pub score: Score,
     /// Breaks an equal score: larger first.
     pub bytes_per_hour: Option<u64>,
@@ -117,12 +117,17 @@ impl Rank {
     }
 
     fn first_difference(&self, other: &Rank) -> Option<(Ordering, DecidedBy)> {
+        // A score higher from a higher Level reads as the Level's win.
+        let by_score = self.score.total.cmp(&other.score.total);
         let rungs = [
             (
-                Reverse(self.level).cmp(&Reverse(other.level)),
-                DecidedBy::Level,
+                by_score,
+                if by_score == Reverse(self.level).cmp(&Reverse(other.level)) {
+                    DecidedBy::Level
+                } else {
+                    DecidedBy::Score
+                },
             ),
-            (self.score.total.cmp(&other.score.total), DecidedBy::Score),
             (
                 self.bytes_per_hour.cmp(&other.bytes_per_hour),
                 DecidedBy::Size,
@@ -174,15 +179,10 @@ fn seeders(seeders: Option<u32>) -> u8 {
     }
 }
 
-/// Greater for a smaller value, least for none.
-pub(crate) fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)> {
-    Reverse((value.is_none(), value))
-}
-
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::IndexerId;
-    use bowerbird_core::{Point, ScorePart};
+    use bowerbird_core::{LanguagePoints, Point, ScorePart, Scoring};
 
     use super::*;
 
@@ -203,7 +203,8 @@ mod tests {
         Score {
             total,
             parts: vec![ScorePart {
-                point: Point::OnTarget,
+                point: Point::OnTarget.into(),
+                language: None,
                 points: total,
             }],
         }
@@ -216,7 +217,13 @@ mod tests {
         // that outweighs it.
         type Change = fn(&mut Rank);
         let cases: &[(Change, DecidedBy)] = &[
-            (|r| r.level = 0, DecidedBy::Level),
+            (
+                |r| {
+                    r.level = 0;
+                    r.score = score(10_000);
+                },
+                DecidedBy::Level,
+            ),
             (|r| r.score = score(5000), DecidedBy::Score),
             (|r| r.bytes_per_hour = Some(25 * GB), DecidedBy::Size),
             (|r| r.revision = 2, DecidedBy::Revision),
@@ -237,20 +244,26 @@ mod tests {
         }
     }
 
-    /// #2657: a lower score never lifts a Release over a higher Level, however far apart.
+    /// Under `4k-web` a 2160p Release scores 5,000 above a 1080p one: it wins with the default
+    /// points and loses once a penalty is larger.
+    ///
+    /// Mutation: the Level compared before the score: the upscaled one at -6000 ranks first.
     #[test]
-    fn a_higher_level_wins_whatever_the_scores() {
-        let higher = Rank {
-            level: 0,
-            score: score(-100_000),
-            ..rank("x")
-        };
-        let lower = Rank {
-            score: score(100_000),
-            ..rank("y")
-        };
-        assert!(higher > lower);
-        assert_eq!(higher.decided_by(&lower), DecidedBy::Level);
+    fn a_release_one_level_up_wins_unless_a_penalty_outweighs_the_level() {
+        let uhd = dune("Dune.2021.2160p.WEB-DL.H.265-GRP", 4500);
+        let hd = dune("Dune.2021.1080p.WEB-DL.H.264-GRP", 4000);
+        assert!(uhd > hd, "{uhd:?} {hd:?}");
+        assert_eq!(uhd.decided_by(&hd), DecidedBy::Level);
+        let penalized = scored_by(
+            Scoring {
+                upscaled: -6000,
+                ..Scoring::default()
+            },
+            "Dune.2021.2160p.UPSCALED.WEB-DL.H.265-GRP",
+            4500,
+        );
+        assert!(hd > penalized, "{hd:?} {penalized:?}");
+        assert_eq!(hd.decided_by(&penalized), DecidedBy::Score);
     }
 
     /// A Level with no target gives no `on_target` points, so its scores tie and the larger
@@ -315,7 +328,7 @@ mod tests {
     /// #2657: under `4k-web`: the whole-season pack gets `full_season`
     /// once, not per episode, and a 2160p single still ranks before the 1080p pack.
     ///
-    /// Mutation: the score ranked before the Level: the pack, 1000 more, ranks first.
+    /// Mutation: `level` read as 0: the pack, 1000 more, ranks first.
     #[test]
     fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
         use crate::running::{Measured, Running};
@@ -357,7 +370,8 @@ mod tests {
         assert_eq!(
             full_season,
             [&ScorePart {
-                point: Point::FullSeason,
+                point: Point::FullSeason.into(),
+                language: None,
                 points: 1000
             }]
         );
@@ -366,22 +380,33 @@ mod tests {
         assert_eq!(single.decided_by(&pack), DecidedBy::Level);
     }
 
-    /// Under `4k-web`, a two-hour film in `engine.languages` `[original, hungarian]`, the
+    /// Under `4k-web`, a two-hour film with `original` at 100 points and `hungarian` at 50, the
     /// Title's own language unknown, ranked from its name at `mb_per_hour`.
     fn dune(name: &str, mb_per_hour: u64) -> Rank {
+        scored_by(Scoring::default(), name, mb_per_hour)
+    }
+
+    fn scored_by(scoring: Scoring, name: &str, mb_per_hour: u64) -> Rank {
         use crate::running::{Measured, Running};
         use bowerbird_core::Title;
         use bowerbird_core::id::ProfileId;
         let profile = (crate::Profiles::builtin())
             .compiled(&ProfileId::new("4k-web"))
-            .unwrap();
+            .unwrap()
+            .with_scoring(scoring);
         let title: Title = serde_json::from_value(serde_json::json!({
             "id": bowerbird_core::id::TitleId::generate(), "kind": "film", "name": "Dune",
             "year": 2021, "ids": {}, "profile_id": null, "locked": false,
             "removed": false, "needs_pick": false, "tags": [],
         }))
         .unwrap();
-        let languages = Languages::new(&[Language::Original, Language::Hungarian], &title);
+        let languages = Languages::new(
+            &[
+                LanguagePoints::new(Language::Original, 100),
+                LanguagePoints::new(Language::Hungarian, 50),
+            ],
+            &title,
+        );
         let quality = crate::parser::for_kind(Kind::Film).parse(name).quality;
         let measured = Measured {
             bytes: Some(mb_per_hour * 1_000_000 * 2),
@@ -405,41 +430,36 @@ mod tests {
         )
     }
 
-    /// On target at 10 GB/h with Dolby Vision over HDR10: 1,250 points before its language.
-    fn hungarian_dolby_vision() -> Rank {
-        let dub = dune(
-            "Dune.2021.2160p.WEB-DL.HUN.DDP5.1.DV.HDR10.H.265-GRP",
-            10_000,
-        );
-        assert_eq!(dub.score.of(Point::LessPreferredLanguage), -2000);
-        assert_eq!(dub.score.total, 10_000 + 1250 - 2000);
-        dub
-    }
-
-    /// #3135: a Release in a less preferred language scores `less_preferred_language` −2000, so
-    /// the original wins over a gap of up to 2,000 other points. Here the dub's 1,250 beats the original's
-    /// 83 at 4.5 GB/h by 1,167, and the original still ranks first.
+    /// #3135: of two alike, the one in the language with more points ranks first.
     ///
-    /// Mutation: `less_preferred_language` read as 0: the dub ranks first.
+    /// Mutation: `add_language` not called: the two tie on score.
     #[test]
-    fn a_preferred_language_outweighs_a_quality_gap_under_two_thousand() {
-        let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 4500);
-        assert_eq!(original.score.total, 10_000 + 83);
-        let dub = hungarian_dolby_vision();
+    fn the_language_with_more_points_wins_among_similar_releases() {
+        let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 9000);
+        let dub = dune("Dune.2021.2160p.WEB-DL.HUN.DDP5.1.H.265-GRP", 9000);
+        assert_eq!(original.score.total - dub.score.total, 50);
         assert!(original > dub, "{original:?} {dub:?}");
         assert_eq!(original.decided_by(&dub), DecidedBy::Score);
     }
 
-    /// #3135: past 2,000 the points win. An upscaled original at 4.5 GB/h scores −917 against
-    /// the dub's −750: a gap of 2,167, so the dub ranks first.
+    /// #3135: a gap in quality wider than the gap in points wins: Dolby Vision over HDR10, 250,
+    /// against 50.
     ///
     /// Mutation: the language ranked before the score: the original ranks first.
     #[test]
-    fn a_quality_gap_over_two_thousand_outweighs_a_preferred_language() {
-        let upscaled = dune("Dune.2021.2160p.UPSCALED.WEB-DL.DDP5.1.H.265-GRP", 4500);
-        assert_eq!(upscaled.score.total, 10_000 + 83 - 1000);
-        let dub = hungarian_dolby_vision();
-        assert!(dub > upscaled, "{dub:?} {upscaled:?}");
-        assert_eq!(dub.decided_by(&upscaled), DecidedBy::Score);
+    fn a_quality_gap_larger_than_the_languages_points_gap_wins() {
+        let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 9000);
+        let dub = dune("Dune.2021.2160p.WEB-DL.HUN.DDP5.1.DV.HDR10.H.265-GRP", 9000);
+        assert!(dub > original, "{dub:?} {original:?}");
+        assert_eq!(dub.score.total - original.score.total, 200);
+    }
+
+    /// A second language beside it, listed or not, changes no score.
+    #[test]
+    fn a_language_beside_another_scores_as_it_does_alone() {
+        let own = dune("Dune.2021.2160p.WEB-DL.HUN.H.265-A", 9000);
+        let beside = dune("Dune.2021.2160p.WEB-DL.HUN.GERMAN.H.265-A", 9000);
+        assert_eq!(own.score, beside.score);
+        assert_eq!(own.decided_by(&beside), DecidedBy::Tie);
     }
 }

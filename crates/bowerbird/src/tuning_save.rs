@@ -1,11 +1,11 @@
 //! A tuning save: one that edits a Profile's Levels says how many running Downloads the edit
-//! rules out (#2777), and one that changes a Profile's Levels or tolerance, a Point, a Minimum
-//! increase or a Tracker's numbers queues one search per Title it can judge anew (#2792).
+//! rules out (#2777), and one that changes a Profile's Levels or tolerance, a Point, an upgrade
+//! gap or a Tracker's numbers queues one search per Title it can judge anew (#2792).
 
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
-use bowerbird_core::{ConfigKind, Kind, OperationError, Profile};
+use bowerbird_core::{ConfigKind, Kind, OperationError, Profile, Scoring};
 use bowerbird_engine::{Engine, Tuned};
 use bowerbird_indexers::{Indexers, Tracker};
 use bowerbird_settings::config::{ItemNote, Joint, JointCheck, JointSave, SaveNote};
@@ -81,22 +81,23 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
     })
 }
 
-/// The Kinds a Point or a Minimum increase changed for: every Kind for a Point, one scale for
+/// The Kinds a Point or an upgrade threshold changed for: every Kind for a Point, one scale for
 /// every Profile.
 fn kinds_tuned(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<Kind> {
     let (before, after) = (Value::Object(before.clone()), Value::Object(after.clone()));
     let changed = |pointer: &str| before.pointer(pointer) != after.pointer(pointer);
-    if changed("/engine/points") {
-        return Kind::ALL.to_vec();
-    }
-    [
-        (Kind::Film, "/engine/min_increase/film"),
-        (Kind::Show, "/engine/min_increase/show"),
-    ]
-    .into_iter()
-    .filter(|(_, pointer)| changed(pointer))
-    .map(|(kind, _)| kind)
-    .collect()
+    let gaps = [
+        (Kind::Film, "films_upgrade_threshold"),
+        (Kind::Show, "shows_upgrade_threshold"),
+    ];
+    let known = serde_json::to_value(Scoring::default()).unwrap_or_default();
+    let point_changed = (known.as_object().into_iter().flat_map(Map::keys))
+        .filter(|key| gaps.iter().all(|(_, gap)| gap != key))
+        .any(|key| changed(&format!("/scoring/{key}")));
+    (gaps.into_iter())
+        .filter(|(_, gap)| point_changed || changed(&format!("/scoring/{gap}")))
+        .map(|(kind, _)| kind)
+        .collect()
 }
 
 #[cfg(test)]
@@ -232,7 +233,7 @@ mod tests {
         assert_eq!(searches(&app).await, ["Amber Field", "Birch Lane"]);
     }
 
-    /// #2792: a film's Minimum increase or a Tracker's film points, planned or saved, counts one
+    /// #2792: a film's upgrade threshold or a Tracker's film points, planned or saved, counts one
     /// search for every unlocked film under any Profile. Mutations: `kinds_tuned` answering no
     /// Kind: the plan counts none; the Tracker's points left out: the save counts none.
     #[tokio::test]
@@ -240,7 +241,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = films(dir.path()).await;
 
-        let raised = json!({"values": {"engine.min_increase.film": 300}, "plan": true});
+        let raised = json!({"values": {"scoring.films_upgrade_threshold": 300}, "plan": true});
         let planned = call(&app, "settings_save", raised).await;
         assert_eq!(
             (&planned["errors"], &planned["searches"]),

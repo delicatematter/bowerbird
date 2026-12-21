@@ -37,7 +37,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
 17. A page shows names, never ids, in the dark theme only, laid out for a desktop first.
     `TrackerName` (ui/src/tracker-names.tsx), `PathName` (common.tsx); style.css.
-18. The Tuner names its points and numbers in words; a row that is one config key shows the key (rule 5). Every other rule holds for the Organizer and the Tuner, their tables included.
+18. Every rule holds for the Organizer and the Tuner, their tables included.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
     `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx).

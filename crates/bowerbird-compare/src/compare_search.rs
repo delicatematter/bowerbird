@@ -7,7 +7,7 @@ use crate::import::ImportSource;
 use bowerbird_core::id::PartId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
-    Event, ExternalIds, Kind, Language, OperationError, PartState, WantState, date,
+    Event, ExternalIds, Kind, LanguagePoints, OperationError, PartState, WantState, date,
 };
 use bowerbird_engine::{ReleaseListInput, ReleaseListOutput};
 use bowerbird_library::media_file;
@@ -95,7 +95,7 @@ type Grab = (ImportSource, String, u64, Option<u32>);
 pub(crate) fn due(
     connection: &Connection,
     profiles: &Profiles,
-    (languages, when_done): (&[Language], WhenDone),
+    (languages, when_done): (&[LanguagePoints], WhenDone),
     now: i64,
 ) -> Result<Vec<Due>, StoreError> {
     let mut grabs: BTreeMap<Grab, Vec<(i64, CompareRecord)>> = BTreeMap::new();
@@ -142,7 +142,7 @@ pub(crate) fn due(
 fn ready(
     connection: &Connection,
     profiles: &Profiles,
-    (languages, when_done): (&[Language], WhenDone),
+    (languages, when_done): (&[LanguagePoints], WhenDone),
     chosen: &HashMap<PartId, i64>,
     source: ImportSource,
     records: Vec<(i64, CompareRecord)>,

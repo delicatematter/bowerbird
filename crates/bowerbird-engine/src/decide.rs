@@ -148,7 +148,7 @@ pub(crate) struct Offered<'a> {
     pub tracker: Option<&'a IndexerId>,
     /// Whose order reads each side's Tracker number.
     pub order: &'a TrackerOrder,
-    /// The Title's, whose `engine.min_increase` applies.
+    /// The Title's, whose upgrade threshold applies.
     pub kind: Kind,
 }
 
@@ -2412,7 +2412,7 @@ mod tests {
             .filter(|part| part.state == PartState::Searching && !job_parts.contains(&part.id))
             .map(|part| (part.id.clone(), Holder::Unchosen))
             .collect();
-        let languages = Languages::new(&[bowerbird_core::Language::Original], &show);
+        let languages = Languages::new(&[bowerbird_core::Language::Original.into()], &show);
         let wanted = Wanted {
             title: &show,
             languages: &languages,
@@ -2563,7 +2563,7 @@ mod tests {
         };
         assert_eq!(
             words::comparison_line(one),
-            "score_up · 0 → 250 · S04E01–E03"
+            "score_up · 100 → 350 · S04E01–E03"
         );
         assert_eq!(one.decided, Some(Fact::Score));
         assert_eq!(
@@ -2896,7 +2896,7 @@ mod tests {
         assert_eq!(share(None, pack, pack), None, "unsized: the file's own");
     }
 
-    /// choosing.md's held rows: a higher Level, or a score higher by the minimum increase.
+    /// choosing.md's held rows: a higher Level, or a score higher by the upgrade threshold.
     #[test]
     fn better_is_a_higher_level_or_a_score_higher_by_the_margin() {
         let profile = four_k();

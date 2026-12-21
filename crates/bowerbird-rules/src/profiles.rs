@@ -4,8 +4,7 @@ use std::sync::Arc;
 use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
-    ErrorKind, InSave, KindReceiver, MinIncrease, OperationError, Points, Profile, SaveItems,
-    ValidationError,
+    ErrorKind, InSave, KindReceiver, OperationError, Profile, SaveItems, Scoring, ValidationError,
 };
 
 use crate::builtin_profiles::builtin_profiles;
@@ -17,39 +16,25 @@ use crate::compiled_profile::CompiledProfile;
 pub struct Profiles {
     config: KindReceiver<Profile>,
     builtin: Arc<BTreeMap<ProfileId, Profile>>,
-    points: PointsOf,
-    min_increase: MinIncreaseOf,
+    scoring: ScoringOf,
 }
 
-/// `engine.points` as saved now; a closure because the engine depends on this crate.
-pub type PointsOf = Arc<dyn Fn() -> Points + Send + Sync>;
-
-/// `engine.min_increase` as saved now, as [`PointsOf`].
-pub type MinIncreaseOf = Arc<dyn Fn() -> MinIncrease + Send + Sync>;
+/// `scoring` as saved now; a closure because the engine depends on this crate.
+pub type ScoringOf = Arc<dyn Fn() -> Scoring + Send + Sync>;
 
 impl Profiles {
     pub fn new(config: KindReceiver<Profile>) -> Self {
         Self {
             config,
             builtin: Arc::new(builtin_profiles()),
-            points: Arc::new(Points::default),
-            min_increase: Arc::new(MinIncrease::default),
+            scoring: Arc::new(Scoring::default),
         }
     }
 
-    /// Every Profile it compiles scores by `points`, read at each compile.
+    /// Every Profile it compiles ranks by `scoring`, read at each compile.
     #[must_use]
-    pub fn with_points(self, points: PointsOf) -> Self {
-        Self { points, ..self }
-    }
-
-    /// Every Profile it compiles replaces by `min_increase`, read at each compile.
-    #[must_use]
-    pub fn with_min_increase(self, min_increase: MinIncreaseOf) -> Self {
-        Self {
-            min_increase,
-            ..self
-        }
+    pub fn with_scoring(self, scoring: ScoringOf) -> Self {
+        Self { scoring, ..self }
     }
 
     /// The built-in Profiles alone, `1080p` among them.
@@ -101,9 +86,7 @@ impl Profiles {
         profile: &Profile,
     ) -> Result<CompiledProfile, OperationError> {
         CompiledProfile::new(id, profile)
-            .map(|compiled| {
-                (compiled.with_points((self.points)())).with_min_increase((self.min_increase)())
-            })
+            .map(|compiled| compiled.with_scoring((self.scoring)()))
             .map_err(|errors| {
                 let errors: Vec<String> = errors
                     .iter()

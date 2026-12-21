@@ -1,5 +1,5 @@
 //! BEHAVIORS.md 2.3 (#1565): an upgrade ranks a Release above the held file as the
-//! ranking does, Level first and then language. A Feed brings each Release to an open Want
+//! ranking does, Level and language by their points. A Feed brings each Release to an open Want
 //! whose one episode is held off its target.
 #![allow(
     clippy::unwrap_used,
@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::PartId;
-use bowerbird_core::{Language, PartState, Release};
+use bowerbird_core::{Language, LanguagePoints, PartState, Release};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_wants::want;
 use common::{World, now};
@@ -41,7 +41,10 @@ fn release(name: &str, gb: u64) -> Release {
     }
 }
 
-const ORIGINAL_AND_HUNGARIAN: &[Language] = &[Language::Original, Language::Hungarian];
+const ORIGINAL_AND_HUNGARIAN: &[LanguagePoints] = &[
+    LanguagePoints::new(Language::Original, 2000),
+    LanguagePoints::new(Language::Hungarian, 100),
+];
 
 struct Harness {
     world: World,
@@ -50,7 +53,7 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(languages: &[Language]) -> Self {
+    fn new(languages: &[LanguagePoints]) -> Self {
         let world = World::new();
         let indexer = FakeFeed::new(true);
         let settings = EngineSettings {
@@ -121,7 +124,7 @@ impl Harness {
     }
 }
 
-/// `[original, hungarian]`: inside the Level, the original replaces a Hungarian file even
+/// `original` at 2000 points and `hungarian` at 100: inside the Level, the original replaces a Hungarian file even
 /// off target, and a Hungarian copy on target never replaces an original file.
 #[tokio::test(start_paused = true)]
 async fn inside_a_level_the_original_replaces_a_dub_and_a_dub_never_the_original() {
@@ -163,9 +166,9 @@ async fn an_adopted_files_own_name_gives_its_language() {
     assert_eq!(h.feed(release(original, 6)).await, [original]);
 }
 
-/// The Level comes before the language: a Hungarian 2160p replaces an original 1080p file.
+/// A Level outweighs the language here: a Hungarian 2160p replaces an original 1080p file.
 #[tokio::test(start_paused = true)]
-async fn a_higher_level_in_a_later_language_still_replaces() {
+async fn a_higher_level_in_a_language_with_fewer_points_still_replaces() {
     let original = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     let dub = "Copper.Street.S01E01.2160p.WEB-DL.HUN-GROUP";
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
@@ -173,12 +176,12 @@ async fn a_higher_level_in_a_later_language_still_replaces() {
     assert_eq!(h.feed(release(dub, 20)).await, [dub]);
 }
 
-/// The default `[original]`: a file in a language off the list is below every one on it,
+/// The default `[original]`: a file in a language off the list gets no points,
 /// so the original replaces a French file inside its Level.
 #[tokio::test(start_paused = true)]
 async fn by_default_the_original_replaces_a_file_in_another_language() {
     let original = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
-    let h = Harness::new(&[Language::Original]);
+    let h = Harness::new(&[Language::Original.into()]);
     h.hold(
         "Copper Street - S01E01.mkv",
         Some("Copper.Street.S01E01.FRENCH.1080p.WEB-DL-OLD"),
@@ -186,7 +189,7 @@ async fn by_default_the_original_replaces_a_file_in_another_language() {
     .await;
     assert_eq!(h.feed(release(original, 6)).await, [original]);
 
-    let h = Harness::new(&[Language::Original]);
+    let h = Harness::new(&[Language::Original.into()]);
     h.hold("Copper Street - S01E01.mkv", Some(original)).await;
     let same = "Copper.Street.S01E01.1080p.WEB-DL-OTHER";
     assert!(h.feed(release(same, 6)).await.is_empty(), "no better");

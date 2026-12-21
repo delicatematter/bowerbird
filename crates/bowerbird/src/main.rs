@@ -42,6 +42,7 @@ mod relay_source;
 mod repeats;
 mod save_path_overlap;
 mod schedule_work;
+mod scoring_rewrite;
 #[cfg(test)]
 mod search_by_id;
 mod secret_command;
@@ -189,6 +190,7 @@ fn app(
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
+    let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
@@ -214,9 +216,8 @@ fn app(
         secrets.clone(),
     );
     // Before the Library, whose `profile_for_files_found_on_disk` names one.
-    let profiles = Profiles::new(config.kind()?)
-        .with_points(bowerbird_engine::points_of(engine_settings.clone()))
-        .with_min_increase(bowerbird_engine::min_increase_of(engine_settings.clone()));
+    let profiles =
+        Profiles::new(config.kind()?).with_scoring(bowerbird_engine::scoring_of(scoring_settings));
     config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),
@@ -804,6 +805,10 @@ async fn run() -> anyhow::Result<Exit> {
     let rewriting = folders.clone();
     let rewritten =
         tokio::task::spawn_blocking(move || frequency_rewrite::run(&rewriting)).await??;
+    let listing = folders.clone();
+    if tokio::task::spawn_blocking(move || scoring_rewrite::run(&listing)).await?? {
+        tracing::info!("the older ranking settings rewritten: points per language, and scoring");
+    }
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))

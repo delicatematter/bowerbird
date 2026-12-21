@@ -156,7 +156,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   <td data-label="Size per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Score" className="num">
                     {chosen.score ? pointsLabel(chosen.score.total) : "–"}
-                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score, chosen.level)}</div>}
+                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
                   <td data-label="Why chosen">{wonWords(chosen)}</td>

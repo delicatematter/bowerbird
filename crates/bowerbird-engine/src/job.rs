@@ -3434,8 +3434,8 @@ mod tests {
                         revision: 1,
                         spoken: bowerbird_core::Spoken {
                             language: bowerbird_core::Language::Original,
-                            place: Some(0),
-                            later_by: 0,
+                            points: Some(100),
+                            most: 100,
                             alone: true,
                         },
                         audio: vec![bowerbird_core::Language::Original],

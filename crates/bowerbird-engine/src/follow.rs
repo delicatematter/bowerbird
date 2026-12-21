@@ -804,7 +804,7 @@ impl Engine {
     /// held file, wanting better or not (#2756).
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.language_order();
+        let languages = self.listed_languages();
         self.inner
             .store
             .call(move |c| {

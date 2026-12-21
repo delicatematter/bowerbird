@@ -221,11 +221,11 @@ fn hdr() -> Value {
 
 const HDR: &str = "Lark.Meadow.2021.2160p.WEB-DL.HDR10.x265-GRP";
 
-/// A held 2160p file of 30 GB, its HDR not known: scored from its name, 833, an HDR copy on
-/// target, 1200, is chosen. A scan then reads HDR10 from its headers: judged again, the held
-/// side scores 1033 and the choice stands.
+/// A held 2160p file of 30 GB, its HDR not known: scored from its name, 933, an HDR copy on
+/// target, 1300, is chosen. A scan then reads HDR10 from its headers: judged again, the held
+/// side scores 1133 and the choice stands.
 ///
-/// Mutation: the held files left out of `JudgedFrom`: the step still reads 833.
+/// Mutation: the held files left out of `JudgedFrom`: the step still reads 933.
 #[tokio::test(start_paused = true)]
 async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     let h = Harness::shadow(hdr());
@@ -246,7 +246,7 @@ async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
         .collect()
     };
     let first = compared(&h.judged(HDR).await);
-    assert_eq!(first, [(json!("score_up"), json!(833))]);
+    assert_eq!(first, [(json!("score_up"), json!(933))]);
 
     h.store
         .call(|c| {
@@ -262,7 +262,7 @@ async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     h.run(start + 10 * MINUTE).await;
     let judged = h.judged(HDR).await;
     let again = compared(&judged);
-    assert_eq!(again, [(json!("score_up"), json!(1033))], "{judged:?}");
+    assert_eq!(again, [(json!("score_up"), json!(1133))], "{judged:?}");
     assert_eq!(judged.last().unwrap()["outcome"], "accepted");
     let job = h.chosen_job().await;
     assert_eq!(job["job"]["stage"], "fetch", "the choice stands: {job}");

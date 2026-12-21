@@ -19,7 +19,7 @@ use bowerbird_core::{
     CallContext, Caller, Kind, Nudge, OperationError, PartState, Profile, Release, Tag, TagOrigin,
     Title,
 };
-use bowerbird_engine::{Engine, Plugins, min_increase_of, points_of};
+use bowerbird_engine::{Engine, Plugins, scoring_of};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::tag;
 use common::{Saving, World, now};
@@ -146,9 +146,7 @@ impl Harness {
         let (save_profiles, config) = watch::channel(saved(hd("5GB/h")));
         let mut kept = None;
         let (engine, saving) = world.saving_engine_with(|settings| {
-            let profiles = Profiles::new(config)
-                .with_points(points_of(settings.clone()))
-                .with_min_increase(min_increase_of(settings.clone()));
+            let profiles = Profiles::new(config).with_scoring(scoring_of(settings.clone()));
             kept = Some(profiles.clone());
             Plugins {
                 indexers: common::indexers(
@@ -255,26 +253,29 @@ async fn a_tried_number_ranks_as_it_does_once_saved() {
     assert_eq!(
         ranked(&now),
         [
-            (CAPTURE.to_owned(), true, json!(700)),
-            (WEB.to_owned(), false, json!(400))
+            (CAPTURE.to_owned(), true, json!(800)),
+            (WEB.to_owned(), false, json!(500))
         ]
     );
     assert_eq!(now["saved_best"], CAPTURE);
 
     let points = json!({ "recorded_from_tv": -800 });
     let tried = h
-        .rank(json!({ "title_id": title_id, "engine": { "points": points } }))
+        .rank(json!({ "title_id": title_id, "scoring": points }))
         .await;
     assert_eq!(
         ranked(&tried),
         [
-            (WEB.to_owned(), true, json!(400)),
-            (CAPTURE.to_owned(), false, json!(200))
+            (WEB.to_owned(), true, json!(500)),
+            (CAPTURE.to_owned(), false, json!(300))
         ]
     );
     assert_eq!(tried["saved_best"], CAPTURE, "nothing is written");
 
-    h.saving.save("engine.points", points);
+    h.saving.save(
+        "scoring.recorded_from_tv",
+        points["recorded_from_tv"].clone(),
+    );
     let saved = h.rank(json!({ "title_id": title_id })).await;
     assert_eq!(ranked(&saved), ranked(&tried));
     assert_eq!(saved["saved_best"], WEB);
@@ -291,7 +292,7 @@ async fn a_tried_profile_ranks_as_it_does_once_saved() {
     let tried = h
         .rank(json!({ "title_id": title_id, "profiles": { "hd": hd("8GB/h") } }))
         .await;
-    assert_eq!(ranked(&tried)[0], (WEB.to_owned(), true, json!(1000)));
+    assert_eq!(ranked(&tried)[0], (WEB.to_owned(), true, json!(1100)));
     assert_eq!(tried["saved_best"], CAPTURE);
 
     h.save_profiles.send(saved(hd("8GB/h"))).unwrap();
@@ -356,14 +357,14 @@ fn verdicts(answer: &Value) -> Vec<(String, bool, Value)> {
         .collect()
 }
 
-/// #2756: with a web file held at 3.4 GB/h, 600, the capture, 700, replaces it under a
-/// tried minimum increase of 100 for films and not under 101, whatever the shows' number,
+/// #2756: with a web file held at 3.4 GB/h, 700, the capture, 800, replaces it under a
+/// tried upgrade threshold of 100 for films and not under 101, whatever the shows' number,
 /// before anything is saved. Saved, the number ranks as tried.
 ///
-/// Mutation: `tried` dropping `with_min_increase`: the tried 101 still takes the capture.
+/// Mutation: `tried` dropping `with_scoring`: the tried 101 still takes the capture.
 /// `Offered::kind` read as a show: the 101-for-films row takes it.
 #[tokio::test]
-async fn a_tried_minimum_increase_decides_which_rows_replace_the_held_file() {
+async fn a_tried_upgrade_threshold_decides_which_rows_replace_the_held_file() {
     let h = Harness::new();
     let title_id = h.film().await;
     h.search(&title_id).await;
@@ -381,7 +382,7 @@ async fn a_tried_minimum_increase_decides_which_rows_replace_the_held_file() {
         .await
         .unwrap();
     let not_better = json!("Not better");
-    let tried = |film: u32, show: u32| json!({ "title_id": title_id, "engine": { "min_increase": { "film": film, "show": show } } });
+    let tried = |film: u32, show: u32| json!({ "title_id": title_id, "scoring": { "films_upgrade_threshold": film, "shows_upgrade_threshold": show } });
     assert_eq!(
         verdicts(&h.rank(tried(100, 500)).await),
         [
@@ -397,8 +398,7 @@ async fn a_tried_minimum_increase_decides_which_rows_replace_the_held_file() {
     assert_eq!(verdicts(&answer), kept);
     assert_eq!(answer["saved_best"], CAPTURE, "nothing is written");
 
-    h.saving
-        .save("engine.min_increase", json!({ "film": 101, "show": 100 }));
+    h.saving.save("scoring.films_upgrade_threshold", json!(101));
     let saved = h.rank(json!({ "title_id": title_id })).await;
     assert_eq!(verdicts(&saved), kept);
     assert_eq!(saved["saved_best"], Value::Null);
@@ -434,8 +434,8 @@ async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job()
     assert_eq!(
         ranked(&answer),
         [
-            (CAPTURE.to_owned(), true, json!(700)),
-            (WEB.to_owned(), false, json!(400))
+            (CAPTURE.to_owned(), true, json!(800)),
+            (WEB.to_owned(), false, json!(500))
         ]
     );
     assert!(answer["searched_at"].is_string(), "{answer}");
@@ -734,10 +734,10 @@ async fn every_row_is_scored_and_the_held_release_is_marked() {
     assert_eq!(
         rows,
         [
-            json!([CAPTURE, 10 * GB, 1, 700, false, null]),
-            json!([WEB, 16 * GB, 1, 400, true, "not_upgrade"]),
+            json!([CAPTURE, 10 * GB, 1, 800, false, null]),
+            json!([WEB, 16 * GB, 1, 500, true, "not_upgrade"]),
             // Recorded from TV alone: no Level, so no `on_target`.
-            json!([SMALL, 4 * GB, null, -300, false, "no_level"]),
+            json!([SMALL, 4 * GB, null, -200, false, "no_level"]),
         ]
     );
 }
