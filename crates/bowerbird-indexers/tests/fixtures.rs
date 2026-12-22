@@ -244,3 +244,17 @@ fn nexusphp_asks_by_name_with_the_tag_or_year_first() {
          page=1 per_page=100 sorts=-id"
     );
 }
+
+/// A built-in for one site leaves nothing but its Secrets to type.
+#[test]
+fn a_built_in_with_an_address_asks_only_for_secrets() {
+    let single: Vec<_> = (built_in().into_iter())
+        .filter(|(id, adapter)| !id.as_str().starts_with("example-") && adapter.url.is_some())
+        .collect();
+    assert_eq!(single.len(), 3);
+    for (id, adapter) in single {
+        for variable in adapter.variables.as_slice() {
+            assert!(variable.secret, "{id}: {}", variable.name);
+        }
+    }
+}

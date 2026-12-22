@@ -448,10 +448,13 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "tracker_one",
                 "example-form",
                 "example-key",
                 "example-token",
+                "tracker_three",
                 "nexusphp",
+                "tracker_two",
                 "torznab",
                 "unit3d"
             ]

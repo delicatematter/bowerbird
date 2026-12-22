@@ -108,10 +108,10 @@
 **Because:** every site read so far lists newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
 
-### A built-in Adapter is for software or a protocol, never one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
-**Chose:** Bowerbird ships only Adapters that many sites share. A header's `variables` names what differs between them, and each Tracker fills it in, so one Adapter serves any number of Trackers. A site with software of its own gets its own Adapter, added as Config. The `example-*` built-ins are made up and in test builds alone (the `testing` feature): they hold what every built-in is held to.
-**Over:** an Adapter per site by name, as #434 first chose; one Adapter with a template language in the Tracker's settings.
-**Because:** a second site on the same software needed a copy of the first's Script. An Adapter named for a site is of use to that site's members alone. A template in settings is a second language beside Rhai, with less to check it.
+### A built-in Adapter is for software, a protocol or one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** Bowerbird ships Adapters that many sites share, and three for one site each. A shared one's `variables` names what differs between sites, and each Tracker fills it in, so one Adapter serves any number of Trackers. A single site's header holds its public address, and a Rate limit where one is known. A person types only the key or sign-in. Any other site's Adapter is added as Config. The `example-*` built-ins are made up and in test builds alone (the `testing` feature): they hold what every built-in is held to.
+**Over:** shared Adapters alone, which left each member of a site with one-off software to add the same file; one Adapter with a template language in the Tracker's settings.
+**Because:** a product decision. A template in settings is a second language beside Rhai, with less to check it.
 **Revisit if:** many people add the same single-site Adapter.
 
 ### A Tracker fills in its Adapter's variables ([#434](https://github.com/delicatematter/bowerbird/issues/434))

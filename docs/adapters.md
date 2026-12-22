@@ -10,7 +10,7 @@ Call `adapter_contract`. It gives the functions an Adapter defines, what each ge
 
 Its `built_in` lists the Adapters Bowerbird ships. First look there, and in `adapter_list`, for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
-These are built in:
+These are built in, beside three that are each for one site and ask only for its key or sign-in:
 
 | Adapter | For | What to know |
 |---|---|---|

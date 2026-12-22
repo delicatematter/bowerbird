@@ -353,9 +353,13 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`, for software and
-/// protocols many sites run. One for a single site is added, never built in.
+/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`: for software and
+/// protocols many sites run, and for single sites, whose headers fill in all but the sign-in.
 pub(crate) const BUILT_IN: &[(&str, &str)] = &[
+    (
+        "tracker_one",
+        include_str!("../adapters/tracker_one/adapter.yaml"),
+    ),
     // Made-up sites, in no shipped build: they hold what every built-in is held to.
     #[cfg(any(test, feature = "testing"))]
     (
@@ -372,9 +376,14 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
         "example-token",
         include_str!("../adapters/example-token/adapter.yaml"),
     ),
+    ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
     (
         "nexusphp",
         include_str!("../adapters/nexusphp/adapter.yaml"),
+    ),
+    (
+        "tracker_two",
+        include_str!("../adapters/tracker_two/adapter.yaml"),
     ),
     ("torznab", include_str!("../adapters/torznab/adapter.yaml")),
     ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),

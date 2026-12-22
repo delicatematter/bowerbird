@@ -428,9 +428,16 @@ mod tests {
     fn every_recorded_fixture_is_as_the_scrubber_leaves_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut failures = Vec::new();
-        // Every built-in Adapter records from a real tracker, but the made-up `example-*` and
-        // those written from their software's own docs.
-        let from_docs = ["nexusphp", "torznab", "unit3d"];
+        // An Adapter recorded from a real tracker has rules; these, and the made-up
+        // `example-*`, hold only answers written by hand.
+        let by_hand = [
+            "tracker_one",
+            "tracker_three",
+            "nexusphp",
+            "tracker_two",
+            "torznab",
+            "unit3d",
+        ];
         let adapters = std::fs::read_dir(root.join("crates/bowerbird-indexers/adapters")).unwrap();
         for adapter in adapters {
             let name = adapter.unwrap().file_name();
@@ -439,7 +446,7 @@ mod tests {
                 name.to_string_lossy()
             );
             let name = name.to_string_lossy();
-            let made_up = name.starts_with("example-") || from_docs.contains(&&*name);
+            let made_up = name.starts_with("example-") || by_hand.contains(&&*name);
             if !made_up && root.join(&folder).is_dir() && rules_for(&folder).is_none() {
                 failures.push(format!("{folder}: not in SCRUB_RULES"));
             }

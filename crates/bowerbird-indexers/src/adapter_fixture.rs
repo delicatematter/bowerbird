@@ -125,6 +125,7 @@ macro_rules! built_in_fixtures {
 type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
 const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
+    "tracker_one": ["call-limit", "feed", "feed-no-seeders", "reshaped", "wrong-key"],
     #[cfg(any(test, feature = "testing"))]
     "example-form": [
         "feed", "feed-empty", "feed-signed-out", "login-sent", "login-signed-in",
@@ -137,7 +138,17 @@ const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
         "feed", "feed-signed-out", "login-captcha", "login-form", "login-redirect",
         "login-sent-back", "login-signed-in", "search-nothing",
     ],
+    "tracker_three": [
+        "feed-empty", "feed-no-seeders", "feed-signed-out", "login-not-signed-in", "login-sent",
+        "login-signed-in", "login-wrong-password", "search-dubbed", "search-episode",
+        "search-episode-none",
+    ],
     "nexusphp": ["feed", "refused", "search-nothing", "wrong-key"],
+    "tracker_two": [
+        "feed-escaped-apostrophe", "feed-escaped-backslash", "feed-no-seeders",
+        "feed-plain-apostrophe", "feed-signed-out", "login-captcha", "login-form",
+        "login-redirect", "login-signed-in", "login-wrong-password",
+    ],
     "torznab": ["feed", "search-cdata", "search-nothing", "wrong-key"],
     "unit3d": ["feed", "search-nothing", "wrong-key"],
 };
