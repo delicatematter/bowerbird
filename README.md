@@ -24,11 +24,21 @@ services:
     ports:
       - "7979:7979"
     volumes:
+      # The database and your settings: what is in your library and what you asked for.
+      # Back it up.
       - state:/state
+      # Your passwords and API keys, one encrypted file each.
       - secrets:/secrets
+      # Copies of answers from other services, so they are not asked again.
+      # Safe to delete.
       - cache:/cache
+      # The key that opens the secrets, made on the first start.
+      # Bowerbird cannot start without it. Back it up apart from the secrets.
       - key:/key
-      - /path/to/media:/media # your media; qBittorrent must see it at the same path
+      # Your films and shows. Bowerbird scans, names and organizes them here.
+      # qBittorrent must see this folder at the same path, so both find the same files.
+      # Keep it one mount, so a file can be linked and not copied.
+      - /path/to/media:/media
 
 volumes:
   state:
