@@ -55,7 +55,7 @@
 ### No lockouts, recovery, reset or email
 **Chose:** a new password of at least 10 characters (#2211), with no maximum and no rule on which characters; a stored shorter one still signs in. A signed-in user changes their own password with `user_set`, which ends their Sessions and revokes their Tokens. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
 **Over:** lockouts, other password rules, reset mails.
-**Because:** a product decision; beyond that the operator is trusted. Argon2id and the hashing limit below already make guessing slow.
+**Because:** a product decision; beyond that the operator is trusted. Argon2id, the hashing limit and the sign-in limit below make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
 
 ### The last User stays
@@ -106,6 +106,12 @@ Without the kept email a removed person was back at their next sign-in.
 **Over:** one blocking task per request.
 **Because:** sign-in is unauthenticated and each verify holds 19 MiB and a blocking thread. A burst would exhaust memory and starve the store, which runs on the same blocking pool. Excess sign-ins wait in async instead.
 **Revisit if:** sign-ins queue noticeably with several real users.
+
+### Password sign-in has one limit for everyone
+**Chose:** about `auth.password.tries` (10) and `auth.password.hourly_tries` (100) password sign-ins, for the whole instance, in memory and read live. Over either, 429 with the seconds to wait, before the store is read or a password hashed. All attempts count, right or wrong. Each limit refills at an even pace, one each 6 s and one each 36 s. OIDC, setup and Sessions are not limited. A Token cannot change the limits.
+**Over:** a limit per address or per account, stored state, growing delays, a lockout; counting wrong attempts only; a count that clears once an hour.
+**Because:** a product decision. Counting every attempt needs no result, so a burst cannot slip past while its hashes run. The even refill keeps anyone from locking the operator out for long: once they stop, the next sign-in fits within 36 s, where an hourly count could refuse for most of an hour. Its costs: a first minute lets through up to 20 and a first hour up to 200, and while someone keeps trying, the operator competes with them for each turn. A Session or OIDC still gets in.
+**Revisit if:** someone keeps the limit used up on an instance without OIDC.
 
 ### Sign-in is plain routes; the UI draws the pages
 **Chose:** `/auth/session`, `/auth/setup`, `/auth/sign-in`, `/auth/sign-out`, the OIDC redirects, and MCP login's metadata, `/auth/authorize`, `/auth/consent` and `/auth/token`, outside the auth layer; the UI's files are served to anyone, and the app shows setup, sign-in or the display-name prompt from `/auth/session`.

@@ -108,10 +108,12 @@ test("a rate and a size open in the unit they are stored in, and store the unit 
   assert.deepEqual(menuUnits(GB).map((unit) => unit.word), ["TB", "GB", "MB"]);
 });
 
-test("a unit with no alternative has no menu: a percentage, and a quota, which the server takes per day alone", () => {
+test("a unit with no alternative has no menu: a percentage, and a limit the server takes in one period alone", () => {
   const quota = unitOf(field("rate_limit.daily", "frequency", { example: "10/m" }));
   assert.ok(quota);
   assert.deepEqual([quota.word, menuUnits(quota), menuUnits(PERCENT)], ["per day", [], []]);
+  const limits = ["auth.password.tries", "auth.password.hourly_tries"].map((key) => unitOf(field(key, "frequency", { default: "10/m" })) as Unit);
+  assert.deepEqual(limits.map((unit) => [unit.word, storedOf("20", unit), menuUnits(unit)]), [["per min", "20/m", []], ["per hr", "20/h", []]]);
 });
 
 // #3053.

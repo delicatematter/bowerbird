@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::store::{Store, StoreError, event_log};
@@ -14,6 +15,7 @@ use crate::mcp_login::McpLogin;
 use crate::oidc::{Oidc, Vouched};
 use crate::password;
 use crate::session::{KeyError, SigningKey};
+use crate::sign_in_limit::SignInLimit;
 use crate::token;
 use crate::user::{self, Email, NewUser, User};
 use crate::value::TokenValue;
@@ -33,6 +35,9 @@ pub enum AuthError {
     /// Shown to the person signing in as it is.
     #[error("{0}")]
     Refused(String),
+    /// Over `auth.password`'s limits: the seconds until an attempt fits.
+    #[error("too many sign-in attempts, try again in {0} second{s}", s = if *.0 == 1 { "" } else { "s" })]
+    TooMany(u64),
     #[error("auth task: {0}")]
     Task(#[from] tokio::task::JoinError),
     #[error("the Session signing key: {0}")]
@@ -46,6 +51,7 @@ impl From<AuthError> for OperationError {
         match error {
             AuthError::Store(error) => error.into(),
             AuthError::Oidc(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
+            AuthError::TooMany(_) => Self::new(ErrorKind::Unavailable, error.to_string()),
             AuthError::Refused(_) => Self::new(ErrorKind::Forbidden, error.to_string()),
             _ => Self::new(ErrorKind::Internal, error.to_string()),
         }
@@ -81,6 +87,7 @@ struct Inner {
     // Each Argon2 run holds 19 MiB and a blocking thread, and sign-in is unauthenticated: a
     // burst would exhaust memory and starve the store's blocking calls. Excess waits here.
     hashing: Semaphore,
+    sign_in_limit: SignInLimit,
 }
 
 /// Users, and their Sessions and Tokens.
@@ -149,6 +156,7 @@ impl Auth {
                 mcp_login,
                 clock,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
+                sign_in_limit: SignInLimit::default(),
             }),
         })
     }
@@ -273,13 +281,19 @@ impl Auth {
         Ok(Some((user, by_oidc)))
     }
 
-    /// A new Session if the email and password match. Refused while password sign-in is off.
+    /// A new Session if the email and password match. Refused while password sign-in is off,
+    /// and over its limits before anything is read or hashed.
     pub async fn sign_in(
         &self,
         email: Email,
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
         self.passwords_on()?;
+        (self.inner.sign_in_limit)
+            .take(&self.inner.settings.get().password, Instant::now())
+            .map_err(|wait| {
+                AuthError::TooMany(wait.as_secs() + u64::from(wait.subsec_nanos() > 0))
+            })?;
         let stored = self
             .store()
             .call(move |connection| user::password(connection, &email))

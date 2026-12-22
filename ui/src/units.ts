@@ -193,8 +193,10 @@ export function unitOf(field: Field): Unit | undefined {
     case "percent":
       return PERCENT;
     case "frequency":
-      // The server takes a quota per day alone.
+      // The server takes these in one period alone.
       if (field.key.endsWith(".daily")) return { ...frequencyUnit("d"), menu: undefined };
+      if (field.key === "auth.password.tries") return { ...frequencyUnit("m"), menu: undefined };
+      if (field.key === "auth.password.hourly_tries") return { ...frequencyUnit("h"), menu: undefined };
       return frequencyUnit((given && frequencyLetter(given)) || "m");
     default:
       return undefined;

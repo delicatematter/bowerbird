@@ -1326,6 +1326,7 @@ export function ordinal(n: number): string {
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
 
 export const PASSWORD_ENABLED = "auth.password.enabled";
+export const PASSWORD_LIMITS = ["auth.password.tries", "auth.password.hourly_tries"];
 export const OIDC = "auth.oidc";
 export const OIDC_ENABLED = "auth.oidc.enabled";
 /** The OIDC provider while its client secret is unset, so its name is not served. */

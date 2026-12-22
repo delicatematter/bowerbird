@@ -61,6 +61,7 @@ import {
   OIDC_ENABLED,
   OIDC_WORD,
   PASSWORD_ENABLED,
+  PASSWORD_LIMITS,
   REQUIRED,
   WARNING_KIND_LABEL,
   ordinal,
@@ -239,6 +240,11 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
         {account}
         <Locked field={passwordField} access={access} lock={passwordLock} />
         {password(passwordOn)}
+        {passwordOn &&
+          PASSWORD_LIMITS.map((key) => {
+            const field = fieldAt(fields, key);
+            return field && <FieldEditor key={key} field={field} access={access} />;
+          })}
       </SettingsGroup>
       <SettingsGroup
         title={

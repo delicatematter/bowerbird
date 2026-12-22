@@ -33,6 +33,21 @@ fn has_public_url(values: &Map<String, Value>) -> bool {
 /// The provider vouches for who signs in, so naming it is managing users (#856).
 const TOKEN_CHANGES: &str = "a Token cannot change who signs in: sign in to the web UI";
 
+/// The `auth.password` keys a save changes, but the switch.
+fn changed_limits(before: &AuthSettings, after: &AuthSettings) -> Vec<&'static str> {
+    let (before, after) = (&before.password, &after.password);
+    [
+        ("auth.password.tries", before.tries != after.tries),
+        (
+            "auth.password.hourly_tries",
+            before.hourly_tries != after.hourly_tries,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, changed)| changed.then_some(key))
+    .collect()
+}
+
 /// The `auth.oidc` keys a save changes, or `auth.oidc` when it adds or drops the block.
 fn changed_oidc(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
     let oidc = |values: &Map<String, Value>| {
@@ -53,7 +68,7 @@ fn changed_oidc(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<
 
 /// OIDC needs `server.public_url`. A way to sign in is never turned off by a Session made with
 /// it: password sign-in goes off only from an OIDC Session, OIDC only from a password Session.
-/// A Token changes neither.
+/// A Token changes neither, nor how many passwords may be tried.
 pub(crate) fn joint_check() -> JointCheck {
     Arc::new(|save: JointSave| {
         Box::pin(async move {
@@ -85,6 +100,9 @@ pub(crate) fn joint_check() -> JointCheck {
                         refuse(KEY, "a Token cannot turn it off: sign in with OIDC");
                     } else if before.password.enabled != after.password.enabled {
                         refuse(KEY, TOKEN_CHANGES);
+                    }
+                    for key in changed_limits(&before, &after) {
+                        refuse(key, TOKEN_CHANGES);
                     }
                     if oidc_off {
                         refuse(
@@ -443,6 +461,8 @@ mod tests {
             ("auth.oidc.issuer", json!("https://elsewhere.example.org")),
             ("auth.oidc.client_id", json!("d")),
             ("auth.oidc.allowed_domains", json!([])),
+            ("auth.password.tries", json!("1000/m")),
+            ("auth.password.hourly_tries", json!("1000/h")),
         ] {
             let input = json!({"values": {key: value}});
             assert_eq!(planned(&app, &token, input.clone()).await, [key]);

@@ -74,6 +74,8 @@
   "settings: auth.oidc.provider_name": "The name on the sign-in button.",
   "settings: auth.password": "Sign in with an email and password.",
   "settings: auth.password.enabled": "Sign in with an email and password.",
+  "settings: auth.password.hourly_tries": "Password sign-ins an hour, for everyone together.",
+  "settings: auth.password.tries": "Password sign-ins a minute, for everyone together.",
   "settings: auth.token_lifetime": "How long an agent stays signed in after MCP login.",
   "settings: compare.radarr": "The Radarr to compare Shadow's film picks with.",
   "settings: compare.radarr.api_key": "Its API key, from its Settings > General.",

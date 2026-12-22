@@ -5,6 +5,8 @@ export const HINTS: Record<string, string> = {
   // Settings
   "server.lets_encrypt_email": "Your email, to get an HTTPS certificate from Let's Encrypt.",
   "auth.password.enabled": "Sign in with an email and password.",
+  "auth.password.tries": "Password sign-ins a minute, right or wrong, for everyone.",
+  "auth.password.hourly_tries": "Password sign-ins an hour, right or wrong, for everyone.",
   "auth.oidc": "Sign in with Google, Authentik or another OpenID provider.",
   "auth.oidc.enabled": "Sign in with the provider below.",
   "auth.oidc.allowed_domains": "Only emails at these domains may sign in.",

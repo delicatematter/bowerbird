@@ -2952,6 +2952,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("auth.token_lifetime", json!("30d")),
         // Off needs `auth.oidc`, a restart key: on is the save here.
         ("auth.password.enabled", json!(true)),
+        ("auth.password.tries", json!("20/m")),
+        ("auth.password.hourly_tries", json!("200/h")),
         ("metadata.films", json!("tmdb")),
         ("metadata.shows", json!("tmdb")),
         ("metadata.relay_url", json!("https://relay.example.org")),

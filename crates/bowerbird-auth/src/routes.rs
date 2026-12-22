@@ -372,6 +372,13 @@ async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, Api
             tracing::warn!("sign-in refused");
             Err(OperationError::new(ErrorKind::Unauthenticated, "wrong email or password").into())
         }
+        Err(error @ AuthError::TooMany(seconds)) => {
+            tracing::warn!("sign-in refused: too many attempts");
+            let mut response = ApiError(error.into()).into_response();
+            *response.status_mut() = StatusCode::TOO_MANY_REQUESTS;
+            (response.headers_mut()).insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+            Ok(response)
+        }
         Err(error) => Err(fail(error)),
     }
 }
@@ -1191,6 +1198,58 @@ mod tests {
     /// #2694: with password sign-in off, setup and sign-in by password are refused, naming
     /// the setting, while OIDC sets up and signs in; `/auth/session` says so and which way
     /// the Session was made. On again, the password set up before signs in.
+    /// Over the limit even the right password is refused; OIDC, setup and Sessions go on.
+    #[tokio::test]
+    async fn over_the_limit_no_password_signs_in_and_oidc_does() {
+        let issuer = issuer(ADA).await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let settings = AuthSettings {
+            password: PasswordSettings {
+                tries: "1/m".parse().unwrap(),
+                ..PasswordSettings::default()
+            },
+            ..oidc_settings(&url)
+        };
+        let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
+        let auth = Auth::new(
+            live,
+            Some(OIDC_PUBLIC_URL),
+            store(&dir),
+            EventBus::default(),
+            secrets(&dir),
+        )
+        .unwrap();
+        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+        let value = Plaintext::new("client secret".to_owned());
+        secrets(&dir).set(name, value).await.unwrap();
+        let app = app(&auth);
+        let right = json!({"email": ADA, "password": "correct horse"});
+        let session = send(&app, "POST", SETUP_PATH, None, Some(right.clone()))
+            .await
+            .session();
+
+        let wrong = json!({"email": ADA, "password": "wrong horse"});
+        let first = send(&app, "POST", SIGN_IN_PATH, None, Some(wrong)).await;
+        assert_eq!(first.status, StatusCode::UNAUTHORIZED, "setup took no turn");
+        let refused = send(&app, "POST", SIGN_IN_PATH, None, Some(right)).await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        let message = refused.json()["error"]["message"].clone();
+        let message = message.as_str().unwrap();
+        assert!(
+            message.starts_with("too many sign-in attempts, try again in "),
+            "{message}"
+        );
+        assert_eq!(status(&app, &session).await, StatusCode::OK);
+        for _ in 0..2 {
+            oidc_sign_in(&app, &issuer).await.session();
+        }
+
+        let raised = json!({"auth.password.tries": "60000/m"});
+        bowerbird_settings::testing::save(&saved, raised);
+        sign_in(&app).await;
+    }
+
     #[tokio::test]
     async fn with_password_sign_in_off_only_oidc_sets_up_and_signs_in() {
         let issuer = issuer(ADA).await;
@@ -1203,7 +1262,10 @@ mod tests {
             .session();
         drop(on);
         let settings = AuthSettings {
-            password: PasswordSettings { enabled: false },
+            password: PasswordSettings {
+                enabled: false,
+                ..PasswordSettings::default()
+            },
             ..oidc_settings(&url)
         };
         let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
@@ -1249,7 +1311,10 @@ mod tests {
         let value = Plaintext::new("client secret".to_owned());
         secrets(&empty).set(name, value).await.unwrap();
         let fresh = AuthSettings {
-            password: PasswordSettings { enabled: false },
+            password: PasswordSettings {
+                enabled: false,
+                ..PasswordSettings::default()
+            },
             ..oidc_settings(&url)
         };
         let fresh = self::app(&started(fresh, &empty).await);
