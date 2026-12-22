@@ -1884,7 +1884,11 @@ export type ListedRelease = {
    * numbers read as several episodes, and a pick settles it for this one.
    */
   ruled_out: string | null;
-  /** Its points in all, as `release_rank` scores it, ruled out or not. */
+  /**
+   * Its points, ruled out or not. Against a held file, those that count against it: the
+   * score `compared` gives, which leaves out `full_season`, and the Tracker's when the
+   * file's is not known.
+   */
   score: number;
   seeders: number | null;
   /** Its whole size. */

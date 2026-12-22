@@ -41,10 +41,12 @@ export function headWords(list: ReleaseList): string | null {
   return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
-/** The Releases to pick from, ranked as the Tuner ranks them: by score, the held file among them. A click picks one. */
+/** The Releases to pick from, by score, the held file among them; the recommended one leads, as its Tracker's points may not count in it. A click picks one. */
 export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
   const { releases, unsearched, terms, held_file: held } = list;
-  const rows = [...releases.map((release) => listedRow(release, picked, onPick)), ...(held ? [heldRow(held)] : [])].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const rows = [...releases.map((release) => listedRow(release, picked, onPick)), ...(held ? [heldRow(held)] : [])].sort(
+    (a, b) => Number(b.recommended) - Number(a.recommended) || (b.score ?? 0) - (a.score ?? 0),
+  );
   return (
     <div className="release-pick">
       {releases.length > 0 && <ReleaseTable quality score picks rows={rows} />}

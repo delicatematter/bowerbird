@@ -72,7 +72,11 @@ async fn lib(wanted: bool) -> Lib {
     let own_folders =
         OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
-    let tracker = FakeFeed::new(true);
+    let tracker = Arc::new(FakeFeed {
+        has_feed: true,
+        film_points: 200,
+        ..FakeFeed::default()
+    });
     tracker.find(vec![
         release_from("tracker", HELD),
         release_from("tracker", LOW),
@@ -423,6 +427,36 @@ async fn a_list_scores_each_release_and_the_held_file() {
     let listed = lib.list().await;
     assert_eq!(listed["held_file"]["held"], true, "{listed:#}");
     assert!(listed["held_file"]["score"]["total"].is_i64(), "{listed:#}");
+}
+
+/// A held file of no known Tracker leaves the listed Release's Tracker points out of the
+/// comparison (2.3), so its row leaves them out too: one score, as the comparison gives it.
+#[tokio::test]
+async fn a_row_scores_as_its_comparison_with_an_adopted_file() {
+    const EQUAL: &str = "Larkspur.2020.1080p.WEB-DL-OTHERGROUP";
+    let lib = lib(true).await;
+    (lib.store)
+        .call(|c| {
+            let sql = "UPDATE media_file SET body = json_remove(body, '$.indexer_id')";
+            assert_eq!(c.execute(sql, [])?, 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    lib.tracker.find(vec![release_from("tracker", EQUAL)]);
+    let listed = lib.list().await;
+    let row = &listed["releases"][0];
+    let compared = &row["compared"][0];
+    assert_eq!(compared["reason"], "score_short", "{listed:#}");
+    assert_eq!(
+        row["score"], compared["release"]["score"]["total"],
+        "{listed:#}"
+    );
+    assert_eq!(
+        listed["held_file"]["score"]["total"], compared["held"]["score"]["total"],
+        "{listed:#}"
+    );
+    assert_eq!(row["score"], listed["held_file"]["score"]["total"]);
 }
 
 /// #1774: listed as at a time before the file was recorded, the film reads as holding

@@ -202,7 +202,9 @@ pub struct ListedRelease {
     /// judges it. Null without a size or a known running time.
     pub per_hour: Option<String>,
     pub seeders: Option<u32>,
-    /// Its points in all, as `release_rank` scores it, ruled out or not.
+    /// Its points, ruled out or not. Against a held file, those that count against it: the
+    /// score `compared` gives, which leaves out `full_season`, and the Tracker's when the
+    /// file's is not known.
     pub score: i64,
     /// The one Best Release would take.
     pub best: bool,
@@ -809,19 +811,28 @@ fn chosen(
     ))
 }
 
+/// The Release's score as its comparison gives it, so a row never shows two (4.54).
+fn listed_score(judged: &Judged) -> i64 {
+    (against(judged).and_then(|compared| compared.release.score.as_ref()))
+        .map_or(judged.score.total, |score| score.total)
+}
+
 /// What `release_explain` serves of Decide's `judged`: against a held file, the one it does
 /// not better when that refuses it, else the first it betters.
 fn decided(judged: Judged) -> Decided {
-    let refused = judged.ruled_out == Some(RuledOut::NotUpgrade);
-    let upgrade = (judged.compared.iter())
-        .find(|compared| compared.better != refused)
-        .or(judged.compared.first())
-        .cloned();
     Decided {
         quality: judged.quality,
         measured: judged.measured,
-        upgrade,
+        upgrade: against(&judged).cloned(),
     }
+}
+
+/// The comparison that decided.
+fn against(judged: &Judged) -> Option<&Comparison> {
+    let refused = judged.ruled_out == Some(RuledOut::NotUpgrade);
+    (judged.compared.iter())
+        .find(|compared| compared.better != refused)
+        .or(judged.compared.first())
 }
 
 /// A stored Title as a list or a pick judges against it, each file the one held at `held_at`,
@@ -1144,7 +1155,7 @@ impl Engine {
                     .filter(|_| !verdict.measured.running.assumed)
                     .map(|bytes| profile.per_hour(verdict.level(), bytes)),
                 seeders: one.release.seeders,
-                score: one.score.total,
+                score: listed_score(verdict),
                 best: best == Some(index) || shadow_choice,
                 ruled_out,
                 rule,
