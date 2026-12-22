@@ -131,7 +131,6 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
   downloading: "Downloading",
   processing: "Processing",
   available: "In Library",
-  needs_help: "Needs help",
   skipped: "Not wanted",
 };
 
@@ -317,9 +316,6 @@ export function titleRunLabel(changes: { id: string; change: string }[]): string
   return updated.size === 0 ? label : `${label}, updated ${updated.size}`;
 }
 
-/** "1 needs help", "3 need help": Parts in `needs_help`. */
-export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
-
 /** A file a refused scan found missing from its path. */
 export const NOT_FOUND = "Not found";
 
@@ -340,7 +336,6 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   needs_pick: "Needs a match",
   not_merged: "Not merged",
   not_matched: "Looking up",
-  needs_help: "Needs help",
   error: "Error",
   client_down: "Client down",
   no_tracker: "No Tracker",
@@ -354,7 +349,6 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   processing: "Processing",
   choosing: "Choosing",
   searching: "Searching",
-  stopped: "Stopped",
   missing: "Missing",
   unreleased: "Not out yet",
   may_return: "May return",
@@ -369,7 +363,7 @@ export const QUOTA_SPENT_LABEL = "Quota spent";
 export const WAITING_LABEL = "Waiting";
 
 /** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
-const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "read_only", "no_place", "stopped", "choosing", "queued", "processing", "paused", "not_started"];
+const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
@@ -378,7 +372,7 @@ export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
   const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
-  const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching" || part.state === "needs_help").length : 0;
+  const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching").length : 0;
   if (isShow(title.kind)) {
     const asked = [missing > 0 && countOf(missing, "missing episode"), better > 0 && `better files for ${missing > 0 ? better : countOf(better, "episode")}`].filter(Boolean);
     if (asked.length > 0) return `Looking for ${asked.join(", and ")}`;
@@ -440,7 +434,6 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
 const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = [
-  ["needs_help", ""],
   ["error", "error"],
   ["stalled", "stalled"],
   ["not_started", "not started"],
@@ -450,7 +443,6 @@ const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = 
   ["processing", "processing"],
   ["choosing", "choosing"],
   ["searching", "searching"],
-  ["stopped", "stopped"],
   ["missing", "missing"],
   ["unreleased", "not out yet"],
 ];
@@ -479,7 +471,7 @@ function restWords(progress: Partial<WantProgress>, said?: string): string[] {
   return COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
     if (n === 0 || WANT_STATE_LABEL[field as WantState] === said) return [];
-    return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
+    return [`${n} ${word}`];
   });
 }
 
@@ -515,10 +507,9 @@ export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_d
 
 /** A Part's word, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
 export function partWord(
-  part: Pick<DatedPart, "state" | "choosing" | "queued" | "stopped">,
+  part: Pick<DatedPart, "state" | "choosing" | "queued">,
   download?: DownloadWordOf,
 ): string {
-  if (part.stopped) return WANT_STATE_LABEL.stopped;
   if (part.choosing) return WANT_STATE_LABEL.choosing;
   if (part.state === "downloading" && download) return downloadWord(download);
   return part.queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
@@ -536,7 +527,6 @@ export const pillClass = (tone: Tone): string => (tone ? `pill pill-${tone}` : "
 
 export function tone(state: PartState | WantState | NotSearched): Tone {
   switch (state) {
-    case "needs_help":
     case "error":
     case "needs_pick":
     case "not_merged":
@@ -547,7 +537,6 @@ export function tone(state: PartState | WantState | NotSearched): Tone {
       return "trouble";
     case "skipped":
     case "canceled":
-    case "stopped":
     case "paused":
       return "off";
     default:
@@ -1898,7 +1887,7 @@ export const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, st
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> &
-    Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome">>,
+    Partial<Pick<JobSummary, "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome">>,
   download?: DownloadWordOf | null,
 ): { word: string; tone?: Tone; tip?: string } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
@@ -1909,7 +1898,6 @@ export function jobWord(
     return { word: STAGE_LABEL[job.stage] };
   }
   if (job.state === "failed") {
-    if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
     const outcome = job.outcome ?? "failed";
     if (outcome === "canceled") return { word: JOB_OUTCOME_LABEL.canceled, tone: "off" };
     return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), tip: `job.${outcome}` };
@@ -1995,7 +1983,6 @@ export function titleState(
     | "parts_out"
     | "parts_available"
     | "parts_unreleased"
-    | "parts_needs_help"
     | "want_state"
     | "downloads"
     | "upgrading"
@@ -2003,13 +1990,10 @@ export function titleState(
   >,
   withPercent = true,
 ): { word: string; tone?: Tone } {
-  const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
+  const { parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads, withPercent);
   // A matched show may list no Part yet (#1777).
   if (out === 0 && unreleased === 0 && summary.want_state == null) return { word: "Not wanted", tone: "off" };
-  if (summary.parts_needs_help > 0 && title.kind === "film") {
-    return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
-  }
   // Client down comes before any Download's word, as in the Want's order.
   if (downloading && summary.want_state !== "client_down") {
     const worded = summary.downloads.find((d) => !d.stopping && downloadWord(d) === downloading);

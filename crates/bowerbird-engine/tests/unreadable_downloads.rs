@@ -164,8 +164,8 @@ async fn unseen(file: &str) -> Finished {
     .await
 }
 
-/// Needs help names the file and what to check.
-fn asks_for_help(steps: &[String], step: &str, file: &str) {
+/// The Job's reason names the file and what to check.
+fn names_the_cause(steps: &[String], step: &str, file: &str) {
     let failed = format!("{step} Failed: ");
     assert!(
         steps.iter().any(|s| s.starts_with(&failed)
@@ -188,8 +188,8 @@ async fn an_archive_bowerbird_cannot_see_refuses_no_release() {
         1,
         "a second Release was taken: {taken:?} {steps:#?}"
     );
-    assert_eq!(state, PartState::NeedsHelp, "{steps:#?}");
-    asks_for_help(&steps, "processor", "sparks-dune.rar");
+    assert_eq!(state, PartState::Missing, "{steps:#?}");
+    names_the_cause(&steps, "processor", "sparks-dune.rar");
 }
 
 #[tokio::test]
@@ -204,11 +204,11 @@ async fn a_video_bowerbird_cannot_see_refuses_no_release() {
         1,
         "a second Release was taken: {taken:?} {steps:#?}"
     );
-    assert_eq!(state, PartState::NeedsHelp, "{steps:#?}");
-    asks_for_help(&steps, "verify", "sparks-dune.mkv");
+    assert_eq!(state, PartState::Missing, "{steps:#?}");
+    names_the_cause(&steps, "verify", "sparks-dune.mkv");
 }
 
-/// A person fixes the mapping and tries the Part again: the Release is taken again, the
+/// A person fixes the mapping: the next search takes the Release again, the
 /// client answers with the Download it holds, and its file is placed.
 #[tokio::test]
 async fn once_the_files_can_be_read_a_retry_places_the_same_download() {
@@ -219,21 +219,11 @@ async fn once_the_files_can_be_read_a_retry_places_the_same_download() {
         part,
         ..
     } = unseen("sparks-dune.avi").await;
-    assert_eq!(state, PartState::NeedsHelp);
+    assert_eq!(state, PartState::Missing);
     let mapped = h.download(&format!("{NAME}/sparks-dune.avi"), FILM);
     let download = ClientDownloadId::new("fake-1");
     h.world.client.set_files(&download, vec![mapped]);
 
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.world.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = serde_json::json!({ "part_id": part.as_str(), "keep": true });
-    registry
-        .call(context, "refusal_clear", input)
-        .await
-        .unwrap();
     h.engine.search(want).await.unwrap();
     h.engine.tick().await.unwrap();
     h.engine.tick().await.unwrap();
@@ -255,9 +245,8 @@ async fn a_damaged_file_bowerbird_can_read_still_refuses_its_release() {
         ("sparks-dune.zip", damaged, "processor"),
         ("sparks-dune.mkv", not_a_video, "verify"),
     ] {
-        let Finished {
-            h, steps, state, ..
-        } = finished(|h| vec![h.download(&format!("{NAME}/{file}"), &bytes)]).await;
+        let Finished { h, steps, .. } =
+            finished(|h| vec![h.download(&format!("{NAME}/{file}"), &bytes)]).await;
         h.engine.tick().await.unwrap();
         assert!(
             steps
@@ -265,7 +254,6 @@ async fn a_damaged_file_bowerbird_can_read_still_refuses_its_release() {
                 .any(|s| s.starts_with(&format!("{step} Rejected: "))),
             "{file}: {steps:#?}"
         );
-        assert_ne!(state, PartState::NeedsHelp, "{file}: {steps:#?}");
         assert_eq!(taken(&h).len(), 2, "{file}: the next Release is taken");
     }
 }

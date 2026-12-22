@@ -209,7 +209,7 @@ pub struct ListedRelease {
     /// The one Best Release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-    /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
+    /// `Blocked`: a person picked another over its Download, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
     /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
@@ -331,10 +331,7 @@ impl Subject {
         (self.parts.iter())
             .filter(|part| {
                 asked.contains(&part.id)
-                    || matches!(
-                        part.state,
-                        PartState::Missing | PartState::NeedsHelp | PartState::Searching
-                    )
+                    || matches!(part.state, PartState::Missing | PartState::Searching)
             })
             .filter(|part| part.state != PartState::Skipped && !self.elsewhere.contains(&part.id))
             .map(|part| part.id.clone())

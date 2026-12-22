@@ -58,7 +58,7 @@ export function TitleSide({ got }: { got: TitleGetOutput }) {
 function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
   useNow();
   const gone = part?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === part.id)) : undefined;
-  const { word, tone } = got.want_state === "may_return" ? { word: PART_STATE_LABEL.available } : got.want_state === "needs_help" ? { word: PART_STATE_LABEL.missing, tone: "off" as const } : titleState({ ...got, downloads: got.downloads.map(liveDownload) });
+  const { word, tone } = got.want_state === "may_return" ? { word: PART_STATE_LABEL.available } : titleState({ ...got, downloads: got.downloads.map(liveDownload) });
   const trouble = !!gone || tone === "trouble";
   return (
     <p className={`title-side-state type-title${trouble ? " tone-error" : ""}`}>

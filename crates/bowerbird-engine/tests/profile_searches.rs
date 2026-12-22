@@ -624,27 +624,22 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     }
 }
 
-/// #2792: a missing Locked film, a held one a person picked and a held one whose upgrade they
-/// stopped get no `title.search`; a fourth gets one, and asking again while it waits queues no
-/// second.
+/// #2792: a missing Locked film and a held one a person picked get no `title.search`; a third
+/// gets one, and asking again while it waits queues no second.
 #[tokio::test(start_paused = true)]
-async fn a_locked_a_picked_and_a_stopped_film_get_no_title_search_and_a_waiting_one_no_second() {
+async fn a_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second() {
     let lib = Lib::new();
     let locked = lib.film("Amber Field", 0).await;
     lib.call("title_set", json!({"title_id": locked, "locked": true}))
         .await;
     let picked = lib.held("Birch Lane", 1).await;
-    let stopped = lib.held("Cedar Point", 2).await;
-    let ids = (picked.clone(), stopped.clone());
+    let id = picked.clone();
     (lib.world.store)
-        .call(move |c| {
-            want::set_picked(c, &[want::film_part(c, &ids.0)?], true)?;
-            want::set_stopped(c, &[want::film_part(c, &ids.1)?], true)
-        })
+        .call(move |c| want::set_picked(c, &[want::film_part(c, &id)?], true))
         .await
         .unwrap();
-    let plain = lib.held("Dune Road", 3).await;
-    let all = vec![locked, picked, stopped, plain.clone()];
+    let plain = lib.held("Dune Road", 2).await;
+    let all = vec![locked, picked, plain.clone()];
 
     let searching = lib.engine.searching_titles(all.clone()).await.unwrap();
     assert_eq!(searching, [plain]);
@@ -655,8 +650,8 @@ async fn a_locked_a_picked_and_a_stopped_film_get_no_title_search_and_a_waiting_
     lib.engine.run_tasks().await;
     worker.abort();
     assert_eq!(lib.states().await, ["done"]);
-    let names = ["Amber Field", "Birch Lane", "Cedar Point", "Dune Road"];
-    assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 0, 2]);
+    let names = ["Amber Field", "Birch Lane", "Dune Road"];
+    assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 2]);
 }
 
 /// #2933: "Tinker Comet"'s new Profile waits on a Tracker held shut.

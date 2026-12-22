@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId,
+    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
@@ -1047,78 +1047,7 @@ pub fn unsure(missed: &[Missed]) -> HashSet<PartId> {
         .collect()
 }
 
-/// Parts that read Needs help for one cause.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct NeedsHelp {
-    pub part_ids: Vec<PartId>,
-    pub cause: HelpCause,
-}
-
-/// Why a Part reads Needs help now, never from an older Job than the one that left it so.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(tag = "from", rename_all = "snake_case")]
-pub enum HelpCause {
-    /// The last step's reason of a `needs_help` Part's newest Job, which left it so.
-    Job { reason: String },
-    /// The open `file_gone` a skipped Part is held by ([`PartActivity::gone`]).
-    FileGone { warning_id: WarningId },
-}
-
-/// Why each Part of the Title that reads Needs help does, Parts with one cause together, in
-/// `parts`' order. A `needs_help` Part whose newest Job did not leave it so has none.
-pub fn needs_help(
-    connection: &Connection,
-    title_id: &TitleId,
-    parts: &[Part],
-    activity: &HashMap<PartId, PartActivity>,
-) -> Result<Vec<NeedsHelp>, StoreError> {
-    // The engine's `job::left_needs_help` and `job::last_step`, which this crate cannot call.
-    // The raw `$.reason` is enough: the one step that needs `write_words` (a `missed`
-    // `choose`) ends the Part Missing, never Needs help.
-    let mut by_job = connection.prepare(
-        "SELECT (SELECT json_extract(body, '$.reason') FROM step_result
-                 WHERE job_id = job.id AND json_extract(body, '$.step') != ?2
-                 ORDER BY id DESC LIMIT 1)
-         FROM job WHERE job.id = (SELECT max(job_id) FROM job_part WHERE part_id = ?1)
-             AND EXISTS (SELECT 1 FROM step_result
-                 WHERE job_id = job.id AND json_extract(body, '$.step') = ?2)",
-    )?;
-    let gone = warning::open_about(
-        connection,
-        &warning::Subject::Title(title_id.clone()),
-        WarningKind::FileGone,
-    )?;
-    let mut lines: Vec<NeedsHelp> = Vec::new();
-    for part in parts {
-        let cause = if activity.get(&part.id).is_some_and(|a| a.gone) {
-            (gone.iter())
-                .find(|open| open.parts.iter().any(|named| named.id == part.id))
-                .map(|open| HelpCause::FileGone {
-                    warning_id: open.id.clone(),
-                })
-        } else if part.state == PartState::NeedsHelp {
-            let found = by_job.query_row((&part.id, NEEDS_HELP_STEP), |row| {
-                row.get::<_, Option<String>>(0)
-            });
-            (found.optional()?)
-                .flatten()
-                .map(|reason| HelpCause::Job { reason })
-        } else {
-            None
-        };
-        let Some(cause) = cause else { continue };
-        match lines.iter_mut().find(|line| line.cause == cause) {
-            Some(line) => line.part_ids.push(part.id.clone()),
-            None => lines.push(NeedsHelp {
-                part_ids: vec![part.id.clone()],
-                cause,
-            }),
-        }
-    }
-    Ok(lines)
-}
-
-/// The step the engine records on a Job that left a Part `needs_help`.
+/// The step a build that had the `needs_help` state recorded last on a Job, with no reason.
 pub const NEEDS_HELP_STEP: &str = "needs help";
 
 /// Fills `best_seen` from `missed`, which must be filled: per season, or for a film, the
@@ -1610,7 +1539,7 @@ impl PageParts {
         (titles.iter())
             .flat_map(|title| {
                 (self.of(&title.id).iter())
-                    .filter(|(record, _)| title.locked || record.picked || record.stopped)
+                    .filter(|(record, _)| title.locked || record.picked)
                     .map(|(record, _)| record.part.id.clone())
             })
             .collect()
@@ -1640,7 +1569,6 @@ fn activities(
             let part = PartActivity {
                 counts: counts_toward_done(&record.part, out_day, record.dropped, title.status),
                 gone,
-                stopped: record.stopped,
                 ..PartActivity::new(record.part.state, *job)
             };
             activity.insert(record.part.id.clone(), part);
@@ -2131,8 +2059,7 @@ fn join(
 /// with a file the entry does not list is named by a `parts_unlisted` Warning; one with
 /// none is skipped. Its Want, Profile, Media path and folder stay; its Want's `matched_at`
 /// moves to now, and its Parts are searched again at once. Refused while a Part is
-/// searching, downloading or processing, since that Job was judged against the old entry;
-/// `needs_help` does not block, as a wrong match is a usual reason a Part needs help.
+/// searching, downloading or processing, since that Job was judged against the old entry.
 /// Publishes `title_changed`.
 pub fn rematch(
     connection: &mut Connection,
@@ -3421,15 +3348,13 @@ macro_rules! picked {
     };
 }
 
-/// A Part whose file nothing betters: a person picked it, or canceled its upgrade
-/// ([`PartRecord::stopped`]), or its Title is Locked. [`PageParts::kept_as_is`] states it
+/// A Part whose file nothing betters: a person picked it, or its Title is Locked. [`PageParts::kept_as_is`] states it
 /// again for a page: change both.
 macro_rules! kept_as_is {
     () => {
         concat!(
             "(",
             picked!(),
-            " OR coalesce(json_extract(part.body, '$.stopped'), 0)",
             " OR coalesce(json_extract(title.body, '$.never_upgrade'), 0))"
         )
     };
@@ -3454,25 +3379,6 @@ pub fn set_picked(connection: &Connection, ids: &[PartId], picked: bool) -> Resu
         };
         if part.picked != picked {
             part.picked = picked;
-            write_part(connection, &part)?;
-        }
-    }
-    Ok(())
-}
-
-/// Marks the Parts [`PartRecord::stopped`] (a person's Cancel and remove) or clears it (they
-/// picked or searched). A `skipped` one is not wanted, so nothing waits.
-pub fn set_stopped(
-    connection: &Connection,
-    ids: &[PartId],
-    stopped: bool,
-) -> Result<(), StoreError> {
-    for id in ids {
-        let Some(mut part) = read_part_if_any(connection, id)? else {
-            continue;
-        };
-        if part.stopped != stopped && !(stopped && part.part.state == PartState::Skipped) {
-            part.stopped = stopped;
             write_part(connection, &part)?;
         }
     }
@@ -4637,8 +4543,6 @@ pub struct PartCounts {
     pub parts_available: u32,
     /// Parts not out yet and not `skipped`; not in `parts_out`.
     pub parts_unreleased: u32,
-    /// Of `parts_out`, the ones in `needs_help`.
-    pub parts_needs_help: u32,
     /// What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
     /// [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
     /// or held; a show's seasons add up to its Title's.
@@ -4691,7 +4595,6 @@ impl PartCounts {
         ));
         self.parts_available += one(part.state == PartState::Available);
         self.parts_unreleased += one(part.state == PartState::Unreleased);
-        self.parts_needs_help += one(part.state == PartState::NeedsHelp);
         self.parts_out_all += one(counted_out(part, listed, film_year, today));
         self.parts_processing += one(part.state == PartState::Processing);
         self.parts_missing += one(part.state == PartState::Missing || shadowed);
@@ -5467,9 +5370,8 @@ pub struct WantedPart {
 }
 
 /// Which `missing` Parts are searched, by the backlog search, the Feed and a manual search alike:
-/// not one the source dropped, nor one [`PartRecord::stopped`].
-const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)
-    AND NOT coalesce(json_extract(part.body, '$.stopped'), 0)";
+/// not one the source dropped.
+const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
 
 /// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
 /// [`SEARCHED`].
@@ -7024,14 +6926,9 @@ pub(crate) struct PartRecord {
     #[serde(default)]
     pub asked: bool,
     /// A person picked the Release for it (Pick Release): its file is their choice, so no
-    /// better Release replaces it, and a pick that fails leaves it `needs_help`. Until the
-    /// person asks again: Search now, another pick, or a Profile change.
+    /// better Release replaces it until the person asks again: Search now, another pick, or a Profile change.
     #[serde(default)]
     pub picked: bool,
-    /// A person canceled its Download with Cancel and remove: no backlog search, Feed or
-    /// upgrade takes a Release for it until they pick one or search ([`set_stopped`]).
-    #[serde(default)]
-    pub stopped: bool,
 }
 
 impl PartRecord {
@@ -7046,7 +6943,6 @@ impl PartRecord {
             dropped: false,
             asked: false,
             picked: false,
-            stopped: false,
         }
     }
 }
@@ -7905,16 +7801,16 @@ mod tests {
             download("downloading")?;
             assert_eq!(read(connection).state, WantState::Downloading);
 
-            set_part_state(connection, &p[2].id, PartState::NeedsHelp)?;
+            set_part_state(connection, &p[2].id, PartState::Missing)?;
             let want = read(connection);
-            assert_eq!(want.state, WantState::NeedsHelp);
+            assert_eq!(want.state, WantState::Downloading);
             assert_eq!(
                 want.progress,
                 WantProgress {
                     parts: 4,
                     choosing: 1,
                     downloading: 1,
-                    needs_help: 1,
+                    missing: 1,
                     unreleased: 1,
                     ..WantProgress::default()
                 }
@@ -7924,7 +7820,7 @@ mod tests {
                 ..TitleFilter::default()
             };
             let listed = titles(connection, &testing::served(), &filter)?;
-            assert_eq!(listed.titles[0].want_state, Some(WantState::NeedsHelp));
+            assert_eq!(listed.titles[0].want_state, Some(WantState::Downloading));
             Ok(())
         })
         .await;
@@ -9710,8 +9606,8 @@ mod tests {
                 (1, PartState::Available),
                 (3, PartState::Skipped),
                 (3, PartState::Missing),
-                (3, PartState::NeedsHelp),
-                (3, PartState::NeedsHelp),
+                (3, PartState::Missing),
+                (3, PartState::Missing),
                 (3, PartState::Unreleased),
             ]
             .into_iter()
@@ -9802,11 +9698,11 @@ mod tests {
                 show.counts.parts_out,
                 show.counts.parts_available,
                 show.counts.parts_unreleased,
-                show.counts.parts_needs_help,
+                show.counts.parts_missing,
                 show.want_state.is_some(),
             ),
-            (3, 0, 1, 2, true),
-            "wanted, available, unreleased, needs help, open Want"
+            (3, 0, 1, 3, true),
+            "wanted, available, unreleased, missing, open Want"
         );
         assert_eq!(
             literal.titles[0].title.name, "100%_Wolf",

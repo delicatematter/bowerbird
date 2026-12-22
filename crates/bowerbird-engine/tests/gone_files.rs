@@ -1,6 +1,6 @@
 //! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
 //! fetches nothing until its `file_gone` is answered, whatever the Title's Want, which reads
-//! Needs help meanwhile (BEHAVIORS.md 8.4, #1223);
+//! Missing meanwhile (BEHAVIORS.md 8.4, #1223);
 //! a Title with no Want, or one set Locked, is never searched and takes nothing
 //! from a Feed (BEHAVIORS.md 8.8). Real scans and the real Placer over a temp folder.
 #![allow(
@@ -266,7 +266,7 @@ impl Harness {
     /// The Want's state as `want_list`, `want_get`, `title_get` and the open `file_gone`'s
     /// `title_want` serve it.
     async fn served_states(&self, want_id: &WantId, title_id: &TitleId) -> [Value; 4] {
-        let states = json!({ "states": ["needs_help", "available"] });
+        let states = json!({ "states": ["missing", "available"] });
         let listed = self.call("want_list", states).await;
         let listed = listed["items"]
             .as_array()
@@ -494,14 +494,14 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
         h.scan().await.media_paths[&MediaPathId::new("films")].gone,
         1
     );
-    let needs_help = json!("needs_help");
+    let missing = json!("missing");
     let served = h.served_states(&want.id, &want.title.id).await;
-    assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
+    assert_eq!(served, [(); 4].map(|()| missing.clone()));
     h.backlog_search_a_day(start).await;
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
     assert_eq!(h.part_state(&want.title.id).await, [PartState::Skipped]);
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
     assert_eq!(h.events("want_fulfilled").await, 1, "only the first time");
 
     let answered = h.answer("want").await;
@@ -559,7 +559,7 @@ async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
 
 /// An open Want, a running show with both episodes held: the episode whose file a person deleted is
 /// neither searched by the backlog search nor taken from a Feed until `want` answers its
-/// `file_gone`, and the Want reads Needs help meanwhile.
+/// `file_gone`, and the Want reads Missing meanwhile.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
@@ -592,7 +592,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
         h.part_state(&want.title.id).await,
         [PartState::Skipped, PartState::Available]
     );
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
 
     let answered = h.answer("want").await;
     assert_eq!(
@@ -762,11 +762,11 @@ async fn a_missing_media_path_counts_its_files_not_found() {
     assert_eq!(h.not_found_files(&film.title.id).await, (vec![], 0));
 }
 
-/// An ended show, done with both episodes held, loses one: the Want reads Needs help, nothing
+/// An ended show, done with both episodes held, loses one: the Want reads Missing, nothing
 /// is fetched for either episode, and `remove`, which keeps a show with a file on disk,
 /// leaves the gone episode unwanted and the Want Done again.
 #[tokio::test(start_paused = true)]
-async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
+async fn a_done_shows_deleted_episode_reads_missing_until_removed() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -792,9 +792,9 @@ async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
 
     h.delete(first);
     h.scan().await;
-    let needs_help = json!("needs_help");
+    let missing = json!("missing");
     let served = h.served_states(&want.id, &title_id).await;
-    assert_eq!(served, [(); 4].map(|()| needs_help.clone()));
+    assert_eq!(served, [(); 4].map(|()| missing.clone()));
     h.backlog_search_a_day(start).await;
     let offered = ["S01E01", "S01E02"]
         .map(|episode| release(&format!("Copper.Street.{episode}.2160p.WEB-DL-GROUP"), 5));
@@ -811,41 +811,6 @@ async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
     // Done again, its 1080p episode is not searched for better.
     h.backlog_search_a_day(start + 2 * DAY).await;
     assert_eq!(h.indexer.searches(), 0);
-}
-
-/// #2061: a held episode whose file a person deleted reads Needs help for its open
-/// `file_gone`, which `want_get`'s `needs_help` names; the held one is not named.
-#[tokio::test(start_paused = true)]
-async fn want_get_names_the_file_gone_a_deleted_episode_needs_help_for() {
-    let h = Harness::new();
-    h.engine.follow(now()).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let parts = parts.await.unwrap();
-    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
-    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
-    h.hold(parts[0].id.clone(), first, "1080p").await;
-    h.hold(parts[1].id.clone(), second, "2160p").await;
-    let get = json!({ "want_id": want.id, "skipped": true });
-    let got = h.call("want_get", get.clone()).await;
-    assert_eq!(got["needs_help"], json!([]), "{got:#}");
-
-    h.delete(first);
-    h.scan().await;
-    let gone = h.world.open_warnings(WarningKind::FileGone).await;
-    let got = h.call("want_get", get).await;
-    assert_eq!(
-        got["needs_help"],
-        json!([{
-            "part_ids": [parts[0].id],
-            "cause": { "from": "file_gone", "warning_id": gone[0].id },
-        }]),
-        "{got:#}"
-    );
 }
 
 /// #2081: a `file_gone` carries no `want_id`, yet `warning_list` by `want_id` lists it: a
@@ -890,7 +855,7 @@ async fn a_done_films_file_put_back_reads_done_again() {
     h.hold(part, FILM, "1080p").await;
     h.delete(FILM);
     h.scan().await;
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::NeedsHelp));
+    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
 
     h.write(FILM);
     h.scan().await;

@@ -11,7 +11,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, REMOVED_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -239,7 +239,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
           {download.seeding_since && <When at={download.seeding_since} />}
           {download.seeding && (
             <span className="cell-note">
-              {download.needs_help ? PART_STATE_LABEL.needs_help : <SeedingWords rule={download.seeding} trackerId={download.indexer_id} />}
+              <SeedingWords rule={download.seeding} trackerId={download.indexer_id} />
             </span>
           )}
         </td>

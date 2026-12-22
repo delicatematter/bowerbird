@@ -599,9 +599,9 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
 
 /// #1666: a season pack picked over two held episodes and one missing. One episode fails
 /// Verify, so the pack places nothing (5.4). The held files stay Bowerbird's choice; the
-/// missing episode waits at needs help for the person (4.9).
+/// missing episode is searched for as any other (4.9).
 #[tokio::test]
-async fn a_failed_pack_pick_marks_only_the_missing_episode() {
+async fn a_failed_pack_pick_leaves_no_episode_picked() {
     let mut show = Show::new(3, false).await;
     assert_eq!(show.search(&["S01.1080p"]).await, names(&["S01.1080p"]));
     let held = ["S01E01", "S01E02"];
@@ -623,9 +623,9 @@ async fn a_failed_pack_pick_marks_only_the_missing_episode() {
     assert_eq!(show.tree(), placed(&held, "1080p"));
     assert_eq!(
         show.states().await,
-        ["S01E01 available", "S01E02 available", "S01E03 needs_help"]
+        ["S01E01 available", "S01E02 available", "S01E03 missing"]
     );
-    assert_eq!(show.picked().await, ["S01E03"]);
+    assert_eq!(show.picked().await, Vec::<String>::new());
 }
 
 impl Show {

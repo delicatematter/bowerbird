@@ -23,7 +23,7 @@ A Session or an agent's Token works too, until it ends. Without one the answer i
 | `bowerbird_wants_oldest_age_seconds` | | How long has the oldest open Want waited? |
 | `bowerbird_want_placed_seconds` | | Histogram: how long from a Want added to each time it becomes done. Buckets 1h, 6h, 1d, 3d, 7d, 30d, 90d. |
 | `bowerbird_adopted_titles` | `state`: `unmatched`, `needs_pick`, `matched` | How far has the worker come filling in metadata for what the Library held (no Want)? `matched` counts every Title in the Library with metadata and no Want. |
-| `bowerbird_parts` | `state`: every Part state | How much is missing, not out yet, needs help, available? |
+| `bowerbird_parts` | `state`: every Part state | How much is missing, not out yet, available? |
 | `bowerbird_warnings` | `kind` | How many questions wait for a person? |
 | `bowerbird_library_titles` | `kind`: film, show | How big is the Library (Titles Held: a file on disk)? A Want with nothing arrived is not counted. |
 | `bowerbird_library_episodes` | | How many episodes are in the Library? |

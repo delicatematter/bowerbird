@@ -554,10 +554,7 @@ pub fn close_placed(
 /// A Part `still_wanted` asks about: wanted, nothing found for it yet, and not dropped,
 /// since a dropped Part is not searched.
 fn waiting(connection: &Connection, part: &Part) -> Result<bool, StoreError> {
-    let wanted = matches!(
-        part.state,
-        PartState::Missing | PartState::Searching | PartState::NeedsHelp
-    );
+    let wanted = matches!(part.state, PartState::Missing | PartState::Searching);
     Ok(wanted
         && !want::read_part(connection, &part.id)?.dropped
         && !want::shadowed(connection, &part.id)?)

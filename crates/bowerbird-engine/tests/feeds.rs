@@ -1525,7 +1525,7 @@ impl bowerbird_core::plugin::Placer for ThirdFails {
 }
 
 /// A season pack places two of three episodes; the third's copy fails, so that episode
-/// needs help. Its Tracker's seed time is 0s.
+/// is left out. Its Tracker's seed time is 0s.
 async fn partly_placed() -> (Harness, i64) {
     let world = World::new();
     let indexer = FakeFeed::new(true);
@@ -1559,38 +1559,15 @@ async fn partly_placed() -> (Harness, i64) {
     (h, start)
 }
 
-impl Harness {
-    async fn needing_help(&self) -> Vec<String> {
-        self.store
-            .call(|c| {
-                let mut statement = c.prepare(
-                    "SELECT id FROM part WHERE json_extract(body, '$.state') = 'needs_help'",
-                )?;
-                let ids = statement.query_map([], |r| r.get(0))?;
-                Ok(ids.collect::<Result<_, _>>()?)
-            })
-            .await
-            .unwrap()
-    }
-}
-
-/// The Download waits for the answer (5.8), so a retry can place the third from it.
+/// The Download goes by its rule (5.8), and the third episode is missing again.
 #[tokio::test]
-async fn a_partly_placed_pack_that_needs_help_waits_for_the_answer_under_0s() {
+async fn a_partly_placed_pack_goes_by_its_rule_and_the_rest_is_missing() {
     let (h, start) = partly_placed().await;
-    assert_eq!(h.needing_help().await.len(), 1, "the third needs help");
-    assert!(h.client.removed().is_empty(), "the question is open");
-    h.engine.tick_at(start + 60 * MINUTE).await.unwrap();
-    assert!(h.client.removed().is_empty(), "the question is open");
-}
-
-#[tokio::test]
-async fn a_partly_placed_pack_goes_after_the_answer_under_0s() {
-    let (h, start) = partly_placed().await;
-    let part_id = h.needing_help().await.remove(0);
-    let input = json!({"part_id": part_id, "keep": true});
-    let answered = h.call("refusal_clear", input).await.unwrap();
-    assert!(answered["change"].is_string(), "{answered}");
+    let missing = h.store.call(|c| {
+        let sql = "SELECT count(*) FROM part WHERE json_extract(body, '$.state') = 'missing'";
+        Ok(c.query_row(sql, [], |row| row.get::<_, u32>(0))?)
+    });
+    assert_eq!(missing.await.unwrap(), 1, "the third");
     h.engine.tick_at(start + 60 * MINUTE).await.unwrap();
     assert_eq!(h.client.removed(), [fake_1()]);
 }

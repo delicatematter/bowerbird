@@ -435,8 +435,11 @@ async fn in_shadow_a_save_refuses_a_move_and_a_deletion() {
             "seasons_unwanted": [1], "seasons_deleted": [1], "media_path_id": "archive",
         }))
         .await;
-    for part in ["move", "delete"] {
-        let refused = json!({"part": part, "cause": "shadow", "reason": "shadow"});
+    for (part, reason) in [
+        ("move", "Shadow moves no files"),
+        ("delete", "Shadow deletes no files"),
+    ] {
+        let refused = json!({"part": part, "cause": "shadow", "reason": reason});
         let all = plan["refused"].as_array().unwrap();
         assert!(all.contains(&refused), "{part}: {plan}");
     }

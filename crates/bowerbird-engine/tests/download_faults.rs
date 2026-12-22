@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{ProfileId, StepResultId, TitleId, UserId, WarningId};
+use bowerbird_core::id::{ProfileId, TitleId, UserId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, PartMetadata,
     ReleaseDates, TitleMetadata, TorrentFile,
@@ -1087,31 +1087,8 @@ async fn a_torrent_file_matching_the_listed_hash_is_added() {
     }
 }
 
-/// What a build before #1055 wrote when the Releases refused in a row reached its limit:
-/// the Title's Parts `needs_help`, and a `needs help` step naming the newest first.
-fn stopped_as_before(
-    c: &mut rusqlite::Connection,
-    title_id: &TitleId,
-    newest: &str,
-) -> Result<(), bowerbird_core::store::StoreError> {
-    c.execute(
-        "UPDATE part SET body = json_set(body, '$.state', 'needs_help') WHERE title_id = ?1",
-        [title_id.as_str()],
-    )?;
-    let detail = serde_json::json!({"name": "needs_help", "release_names": [newest, "older"]});
-    let id = StepResultId::generate();
-    c.execute(
-        "INSERT INTO step_result (id, job_id, body)
-         SELECT ?1, job_id, json_set(body, '$.id', ?1, '$.step', 'needs help',
-             '$.outcome', 'failed', '$.detail', json(?2))
-         FROM step_result WHERE job_id = (SELECT max(job_id) FROM refusal) LIMIT 1",
-        (id.as_str(), detail.to_string()),
-    )?;
-    Ok(())
-}
-
-/// An old store's Part stopped as needs help after too many refusals goes back to work at
-/// the first round, and its next search takes a Release not refused.
+/// An old store's Part left `needs_help`, a state no longer there, goes back to work at the
+/// first round, and its next search takes a Release not refused.
 #[tokio::test]
 async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
     for of in BOTH {
@@ -1122,12 +1099,15 @@ async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
         }
         offered.tick().await;
         assert_eq!(offered.refusal_list().await.len(), 2, "{of:?}");
-        let (title_id, newest) = (offered.title_id.clone(), offered.names[1]);
+        let title_id = offered.title_id.clone();
         (offered.world.store)
-            .call(move |c| stopped_as_before(c, &title_id, newest))
+            .call(move |c| {
+                let sql = "UPDATE part SET body = json_set(body, '$.state', 'needs_help')
+                    WHERE title_id = ?1";
+                Ok(c.execute(sql, [title_id.as_str()])?)
+            })
             .await
             .unwrap();
-        assert_eq!(offered.part_state().await, PartState::NeedsHelp);
 
         let restarted = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
         restarted.tick().await.unwrap();
@@ -1586,10 +1566,9 @@ impl Offered {
     }
 }
 
-/// #1879, #1899: a person's Cancel and remove ends the Job, which reads Canceled, naming who
-/// canceled, after a Forget too.
+/// #1879, #1899: a person's cancel ends the Job, which reads Canceled, naming who canceled.
 #[tokio::test]
-async fn a_job_canceled_and_removed_names_who_canceled() {
+async fn a_job_whose_download_was_canceled_names_who_canceled() {
     for of in BOTH {
         let offered = offered(of, World::new(), None).await;
         let ada = offered.world.person("Ada").await;
@@ -1603,44 +1582,16 @@ async fn a_job_canceled_and_removed_names_who_canceled() {
         assert_eq!(job["state"], "failed", "{of:?}: {job:#}");
         let by_ada = serde_json::json!({ "by": { "name": "Ada", "removed": false } });
         assert_eq!(job["canceled"], by_ada, "{of:?}: {job:#}");
-
-        offered.forget_refusals().await;
-        let job = offered.newest_job().await;
-        assert_eq!(job["canceled"], by_ada, "{of:?}: forgotten");
     }
 }
 
-impl Offered {
-    /// `refusal_clear` for each of the Title's Parts.
-    async fn forget_refusals(&self) {
-        let title_id = self.title_id.clone();
-        let parts = (self.world.store)
-            .call(move |c| want::parts(c, &title_id))
-            .await
-            .unwrap();
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
-        for part in parts {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            let input = serde_json::json!({ "part_id": part.id });
-            registry
-                .call(context, "refusal_clear", input)
-                .await
-                .unwrap();
-        }
-    }
-}
-
-/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and its Release is
-/// blocked. Nothing takes its place until the person asks: their search takes the next best,
-/// and never the blocked one.
+/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and refuses nothing. The
+/// person's search may take the same Release again.
 #[tokio::test]
-async fn a_canceled_download_is_removed_and_the_next_best_waits_for_an_ask() {
+async fn a_canceled_download_is_removed_and_its_release_not_refused() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
+        let [first, _] = offered.names;
         let early = offered.cancel_download().await.unwrap_err();
         assert_eq!(
             early.kind,
@@ -1669,29 +1620,40 @@ async fn a_canceled_download_is_removed_and_the_next_best_waits_for_an_ask() {
                 RefusalCause::Canceled,
                 "download canceled".to_owned()
             )],
-            "{of:?}"
+            "{of:?}: logged"
         );
+        let refusals = (offered.world.store)
+            .call(|c| {
+                Ok(c.query_row("SELECT count(*) FROM refusal", [], |row| {
+                    row.get::<_, u32>(0)
+                })?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(refusals, 0, "{of:?}");
         offered.tick().await;
-        assert_eq!(offered.added(), [first], "{of:?}: nothing by itself");
+        assert_eq!(offered.added(), [first], "{of:?}: nothing at once");
         assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
 
         let search = offered.engine.search_title(offered.title_id.clone());
         search.await.unwrap();
         offered.tick().await;
-        assert_eq!(offered.added(), [first, second], "{of:?}: the next best");
+        assert_eq!(offered.added(), [first, first], "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
     }
 }
 
-/// #1867: a person cancels the first and forgets its Refusal; their search takes the first
-/// again and places it. The canceled Job reads the first forgotten, not refused.
+/// #1867: both Releases vanish and a person forgets their Refusals; their search takes the
+/// first again and places it. The failed Job reads them forgotten, not refused.
 #[tokio::test]
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let offered = offered(Of::Film, World::new(), None).await;
-    let [first, _] = offered.names;
+    let [first, second] = offered.names;
     offered.tick().await;
-    offered.cancel_download().await.unwrap();
-    offered.tick().await;
+    for n in [1, 2] {
+        offered.world.client.forget(&id(n));
+        offered.tick().await;
+    }
 
     let mut registry = Registry::default();
     bowerbird_engine::register(&mut registry, &offered.engine, &offered.world.store).unwrap();
@@ -1711,13 +1673,12 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let search = offered.engine.search_title(offered.title_id.clone());
     search.await.unwrap();
     offered.tick().await;
-    assert_eq!(offered.added(), [first, first], "taken again");
+    assert_eq!(offered.added(), [first, second, first], "taken again");
     let file = DownloadFile {
         path: PathBuf::from(format!("/downloads/{first}.mkv")),
         bytes: 4 * GB,
     };
-    // The client keeps one id per Release: the first's comes back.
-    offered.world.client.complete(&id(1), vec![file]);
+    offered.world.client.complete(&id(3), vec![file]);
     offered.tick().await;
     offered.tick().await;
 
@@ -1730,8 +1691,8 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let placed = &listed["items"][0];
     assert_eq!(placed["state"], "succeeded", "{listed:#}");
     assert_eq!(placed["release_name"], first, "{listed:#}");
-    let canceled = &listed["items"][1]["id"];
-    let got = call("job_get", serde_json::json!({ "job_id": canceled }))
+    let failed = &listed["items"][1]["id"];
+    let got = call("job_get", serde_json::json!({ "job_id": failed }))
         .await
         .unwrap();
     assert_eq!(got["job"]["state"], "failed", "{got:#}");
@@ -1741,7 +1702,8 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
             (name, refusal["forgotten"].as_bool().unwrap())
         })
         .collect();
-    assert_eq!(refusals, [(first.to_owned(), true)], "{got:#}");
+    let forgotten = [(first.to_owned(), true), (second.to_owned(), true)];
+    assert_eq!(refusals, forgotten, "{got:#}");
 }
 
 /// A complete Download is removed at once too: the cancel does not wait out its Tracker's

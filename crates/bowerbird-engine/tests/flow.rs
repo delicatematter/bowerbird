@@ -480,7 +480,7 @@ async fn a_part_leaving_the_scope_stops_its_download() {
 }
 
 #[tokio::test]
-async fn a_failed_processor_needs_help() {
+async fn a_failed_processor_ends_its_job_and_leaves_the_film_missing() {
     let mut h = harness(false);
     let want_id = h.matched_want().await;
     let failing = Arc::new(FakeProcessor::failing(OperationError::new(
@@ -501,14 +501,11 @@ async fn a_failed_processor_needs_help() {
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     engine.tick().await.unwrap();
 
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::NeedsHelp);
-    assert_eq!(h.want(want_id).await.unwrap().progress.needs_help, 1);
+    assert_eq!(h.part_state(want_id.clone()).await, PartState::Missing);
+    assert_eq!(h.want(want_id).await.unwrap().progress.missing, 1);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
-    let [.., last, help] = steps.as_slice() else {
-        panic!("{steps:?}")
-    };
-    assert_eq!(help.step, "needs help");
+    let last = steps.last().unwrap();
     assert_eq!(last.step, "processor");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
     let unpack_folder = h.path(format!("films/.bowerbird-unpack-{}", job.id));
@@ -516,10 +513,8 @@ async fn a_failed_processor_needs_help() {
     assert!(left.is_none(), "the Unpack folder was left behind");
 }
 
-/// `job_list`'s `needs_help` holds for every way a Job leaves a Part `needs_help`, not
-/// only a Refusal, so the Job and its Want read the same word.
 #[tokio::test]
-async fn a_job_whose_placing_failed_reads_needs_help() {
+async fn a_job_whose_placing_failed_reads_failed() {
     let mut h = harness(false);
     let want_id = h.matched_want().await;
     // A Media path not on disk: the Guard places nothing in it.
@@ -537,7 +532,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     engine.tick().await.unwrap();
 
-    assert_eq!(h.part_state(want_id).await, PartState::NeedsHelp);
+    assert_eq!(h.part_state(want_id).await, PartState::Missing);
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
     let context = bowerbird_core::CallContext {
@@ -550,16 +545,15 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     let job = &listed["items"][0];
     assert_eq!(job["id"], jobs[0].id.as_str(), "{listed}");
     assert_eq!(job["state"], "failed", "{job}");
-    assert_eq!(job["needs_help"], true, "{job}");
+    assert_eq!(job["outcome"], "failed", "{job}");
 }
 
-/// BEHAVIORS.md 7.1: a film it could not place waits for a person: no search of its own.
-/// Told to try again as the film page does, `refusal_clear` keep then `want_search`, it
-/// searches again and places the film.
+/// BEHAVIORS.md 7.1: a film it could not place is searched again on the usual schedule, and
+/// placed once the Media path is back.
 #[tokio::test]
-async fn a_film_it_could_not_place_is_searched_again_once_told_to_try_again() {
+async fn a_film_it_could_not_place_is_searched_again_by_itself() {
     let h = harness(false);
-    let (want, part_id) = (h.world)
+    let (want, _) = (h.world)
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
     let feed = FakeFeed::finding(vec![release("Dune.2021.1080p.WEB-DL")]);
@@ -576,89 +570,18 @@ async fn a_film_it_could_not_place_is_searched_again_once_told_to_try_again() {
     engine.tick().await.unwrap();
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id.clone()).await, PartState::NeedsHelp);
-
-    let searched = feed.searches();
-    let later = common::now() + 60;
-    engine.search_missing(later, true).await.unwrap();
-    engine.pace_at(later + 60).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), searched, "not searched on its own");
+    assert_eq!(h.part_state(want.id.clone()).await, PartState::Missing);
 
     std::fs::create_dir_all(&media_path).unwrap();
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-    let call = |operation: &'static str, input: serde_json::Value| {
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, operation, input)
-    };
-    let input = serde_json::json!({ "part_id": part_id, "keep": true });
-    let cleared = call("refusal_clear", input).await.unwrap();
-    assert_eq!(cleared["part"]["state"], "missing", "{cleared}");
-    let input = serde_json::json!({ "want_id": want.id });
-    let started = call("want_search", input).await.unwrap();
-    assert_eq!(started["jobs"].as_array().unwrap().len(), 1, "{started}");
+    let searched = feed.searches();
+    let later = common::now() + 24 * 60 * 60;
+    engine.search_missing(later, true).await.unwrap();
+    engine.pace_at(later + 60).await;
     engine.tick().await.unwrap();
     assert_eq!(feed.searches(), searched + 1, "searched again");
     h.client.complete(&ClientDownloadId::new("fake-2"), movie());
     engine.tick().await.unwrap();
     assert_eq!(h.part_state(want.id).await, PartState::Available);
-}
-
-/// #2061: `want_get`'s `needs_help` names why the Job that left the film needing help ended.
-/// Tried again and placed, it names nothing: the old Job's cause is not kept.
-#[tokio::test]
-async fn want_get_names_why_a_film_needs_help_and_nothing_once_placed() {
-    let h = harness(false);
-    let (want, part_id) = (h.world)
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
-    let media_path = h.path("not-mounted");
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("films", media_path.clone())]),
-    );
-    engine.search(want.id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id.clone()).await, PartState::NeedsHelp);
-
-    let registry = h.world.registry_with(&profiles(), &engine);
-    let call = |operation: &'static str, input: serde_json::Value| {
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, operation, input)
-    };
-    let get = serde_json::json!({ "want_id": want.id });
-    let got = call("want_get", get.clone()).await.unwrap();
-    let reason = format!("Media path films: {} does not exist", media_path.display());
-    assert_eq!(
-        got["needs_help"],
-        serde_json::json!([{
-            "part_ids": [part_id],
-            "cause": { "from": "job", "reason": reason },
-        }]),
-        "{got:#}"
-    );
-
-    std::fs::create_dir_all(&media_path).unwrap();
-    let input = serde_json::json!({ "part_id": part_id, "keep": true });
-    call("refusal_clear", input).await.unwrap();
-    call("want_search", get.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-2"), movie());
-    engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id).await, PartState::Available);
-    let got = call("want_get", get).await.unwrap();
-    assert_eq!(got["needs_help"], serde_json::json!([]), "{got:#}");
 }
 
 #[tokio::test]

@@ -193,7 +193,7 @@ function Looking({ got, parts }: { got: TitleGetOutput; parts: DatedPart[] }) {
   const detail = useWantDetail(want, state);
   const choices = useChoices();
   const levels = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === title.profile_id)?.levels : undefined;
-  const missing = parts.some((part) => part.state === "missing" || part.state === "needs_help");
+  const missing = parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   return (
     <>

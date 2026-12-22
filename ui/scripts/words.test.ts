@@ -142,7 +142,7 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
     parts_out: 1,
     parts_available: 1,
     parts_unreleased: 0,
-    parts_needs_help: 0,
+   
     want_state: null,
     downloads: [],
     upgrading: false,
@@ -160,7 +160,7 @@ test("a Library card reads its Want's word, a film's too", () => {
     parts_out: 1,
     parts_available: 1,
     parts_unreleased: 0,
-    parts_needs_help: 0,
+   
     downloads: [],
     upgrading: false,
     unchecked: null,
@@ -172,7 +172,7 @@ test("a Library card reads its Want's word, a film's too", () => {
 });
 
 test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {
-  const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, parts_needs_help: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
+  const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, "Not out yet");
   assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Looking up");
   // A match kept apart from another Title waits on a person, not on a lookup.
@@ -187,7 +187,7 @@ test("a held film whose file is not whole reads why, not In Library (#1865)", ()
     parts_out: 1,
     parts_available: 1,
     parts_unreleased: 0,
-    parts_needs_help: 0,
+   
     want_state: null,
     downloads: [],
     upgrading: false,
@@ -224,7 +224,6 @@ const progress = (more: Partial<WantProgress>): WantProgress => ({
   choosing: 0,
   downloading: 0,
   missing: 0,
-  needs_help: 0,
   parts: 0,
   processing: 0,
   queued: 0,
@@ -377,7 +376,7 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
     parts_out: 2,
     parts_available: 0,
     parts_unreleased: 0,
-    parts_needs_help: 0,
+   
     want_state: "not_started",
     downloads: [download({ stuck: stuck("not_started") }), download({ progress: 0.5 })],
     upgrading: false,
@@ -397,7 +396,7 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
     parts_out: 2,
     parts_available: 0,
     parts_unreleased: 0,
-    parts_needs_help: 0,
+   
     want_state: "paused",
     downloads: [download({ state: "paused", progress: 0 }), download({})],
     upgrading: false,
@@ -413,7 +412,7 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
 });
 
 test("a Shadow choice's Job reads Shadowed, never Downloading (#1236); its Part reads the server's state (#3079)", () => {
-  assert.equal(partWord({ state: "missing", choosing: false, queued: false, stopped: false }), "Missing");
+  assert.equal(partWord({ state: "missing", choosing: false, queued: false }), "Missing");
   assert.equal(countsWords({ parts: 2, available: 1, missing: 1 }, "episode"), "1 of 2 episodes in Library · 1 missing");
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job, false).word, "Shadowed");

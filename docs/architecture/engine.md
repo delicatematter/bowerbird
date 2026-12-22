@@ -192,11 +192,11 @@
 **Because:** only the removal needs the client; the Refusal and the next Release do not. The hold is stored, so a restart keeps it.
 **Revisit if:** a refusal ever needs the removal done before the Job moves on.
 
-### A Job that needs help or fails seeds its Download out, and waits for the answer ([#1464](https://github.com/delicatematter/bowerbird/issues/1464))
-**Chose:** a Job that ends at needs help, or fails reading its Download, with nothing placed, puts the Download in its `seeding_out` without asking the client, so it counts as complete. That includes a Fetch-stage failure on an unfinished Download, which under Managed keeps downloading until its seed time removes it. Any hold of a Job that left a Part `needs_help`, seeding out or placed from, waits while one of its Parts still is (`job::Seeding::needs_help`), even under `0s` (#1682). So does a refused pick's complete Download; an incomplete one still goes at once. A failed one under `0s` goes at the next round, not at once. Seed time counts from the Job's end, not the answer.
-**Over:** removing at once, as for an incomplete Download; counting from the answer; also waiting until the next search has chosen.
-**Because:** the client may be what failed, and a complete Download removed early is a hit-and-run. The answer may be to try the same Release again, which would download it a second time. Counting from the end is still after completion, so it never cuts a Tracker's seed time short. Once answered, the next search runs on its schedule; a rule met before then removes the Download, and choosing the same Release downloads it again.
-**Revisit if:** people often try again and get the same Release a second time.
+### A Job that fails seeds its Download out, and keeps it while its files may still be placed ([#1464](https://github.com/delicatematter/bowerbird/issues/1464))
+**Chose:** a Job that fails with nothing placed, and not for the Release's sake, puts the Download in its `seeding_out` without asking the client, so it counts as complete. That includes a Fetch-stage failure on an unfinished Download, which under Managed keeps downloading until its seed time removes it. One whose files were not placed (`SeedingOut::unplaced`) stays while a Part of the Job is wanted and no later Job placed it, even under `0s` (`job::Seeding::placeable`). Seed time counts from the Job's end.
+**Over:** a `needs_help` state that waited for a person's answer; removing at once, as for an incomplete Download.
+**Because:** the client may be what failed, and a complete Download removed early is a hit-and-run. The next search takes the same Release again, and would download it a second time. A product decision.
+**Revisit if:** Downloads that never place pile up in the client.
 
 ### A Job takes every Part its Release holds
 **Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Level and closeness to its target, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused, but a season pack (below); one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
@@ -301,16 +301,16 @@
 **Revisit if:** that case turns up on a real Job.
 
 ### A Job that ended on a cancel stays `failed` and reads Canceled (#1879)
-**Chose:** the Job stays `failed`. `job_list` serves `canceled` when its newest step is a person's cancel's refuse step, where Cancel and remove ends it (#1899). The step names who canceled (`StepDetail::Canceled`).
+**Chose:** the Job stays `failed`. `job_list` serves `canceled` when its newest step is a person's cancel's refuse step. The step names who canceled (`StepDetail::Canceled`).
 **Over:** ending such a Job in state `canceled`.
 **Because:** `canceled` means no search ran: pacing skips such a Job when it reads when a Part was last searched, and the fold reads `failed`.
 **Revisit if:** another reader needs to tell such a Job apart from a failed one.
 
-### Cancel and remove stops the Parts, not the Want (#1899)
-**Chose:** a stored mark on each Part the canceled Job held (`PartRecord::stopped`). The backlog search, the Feed and upgrades skip a marked Part. `want_search` clears every mark of the Title; a pick clears its Parts'.
-**Over:** a mark on the Want; ending the Job with nothing more, so the next round searches again.
-**Because:** a product decision, and nothing is sent by itself. Without a mark the backlog search finds the Part missing and sends the next best within a round, so Cancel would only delay it. A Want-wide mark would stop a show's other episodes too.
-**Revisit if:** people expect asking for a Title again (`want_add`) to clear it as well.
+### A canceled Download refuses nothing
+**Chose:** a download cancel removes the Download with its files and ends the Job. Its Parts go back to `missing`, or stay held. The next backlog search or Feed may take the same Release.
+**Over:** the mark it used to leave on each Part, which held every search back until a person searched or picked (#1899), and the block on its Release.
+**Because:** a product decision. The Want is the one switch for what is fetched.
+**Revisit if:** people cancel to get another Release and the same one comes back; Select different Release is for that.
 
 ### Stall clocks live in memory, their start in the stored progress
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.
@@ -320,7 +320,7 @@
 
 ### No limit on refusals; a stuck Download is replaced only by one found (#1055)
 **Chose:** no cap on refusals. A Download with no byte for `downloads.replace_not_started_after` (`1d`), or none new for `replace_stalled_after` (`7d`), is removed only once another fitting Release is found, searching no more often than a missing Part. A stuck season pack is replaced only by Releases that cover every Part it still owes.
-**Over:** `engine.max_failures` and `needs_help` after so many; one 60-minute give-up for both kinds of stuck.
+**Over:** `engine.max_failures`, stopping after so many; one 60-minute give-up for both kinds of stuck.
 **Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. A fault on the client's side refuses nothing (see below).
 **Revisit if:** a stuck pack waits long on singles that cover all but one episode.
 
@@ -373,16 +373,16 @@
 **Revisit if:** a category holds enough Downloads that its list is slow.
 
 ### Refuse only what the Release is to blame for
-**Chose:** a Release the download client cannot read (or already holds outside the category), a Download that vanished, one stuck once another Release replaces it, one that came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. The client's own faults refuse nothing: no answer, a refused login, an add it would not take though it read the file, and a Download it stopped on its own error (`error`: a full disk, a save path it cannot write, files gone). The Job waits, the client's Warning says `error`, and work goes on once the client does (#1115). A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the backlog search takes the rest.
+**Chose:** a Release the download client cannot read (or already holds outside the category), a Download that vanished, one stuck once another Release replaces it, one that came out under a quarter of the Release's size, held no video the Matcher took for a Part or one named for another episode or show, or that a Processor or Verify refused, refuses the Release. Naming, Placer, Guard and Processor errors end the Job and refuse nothing: the Part is `missing` again, or keeps its file, and the backlog search tries it. The client's own faults refuse nothing: no answer, a refused login, an add it would not take though it read the file, and a Download it stopped on its own error (`error`: a full disk, a save path it cannot write, files gone). The Job waits, the client's Warning says `error`, and work goes on once the client does (#1115). A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the backlog search takes the rest.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a Title with no year or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
-**Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.
+**Revisit if:** a failure that refuses nothing turns out to be the Release's fault often enough to refuse.
 
-### A Download's file Bowerbird cannot read needs help, sorted where it is read
-**Chose:** Unpack and Verify sort each read error with `Blame` (#1461). A file not where the client says, a permission denied or a disk error sends the Part `needs_help`, with a step that names the path and says to check the path mapping, the mount and the permissions. A file cut short or bytes that do not decode still refuse. A person fixes the cause and tries the Part again. Decide takes the same Release, the client answers with the Download it still holds, and its files are placed.
-**Over:** checking before Process that every file the client lists opens; retrying by itself each round.
-**Because:** one missing mapping would otherwise refuse every Release of every Want, each a download from a Tracker. The client lists files it never downloaded, such as a file unchecked in it, so a check of every listed file would stop a Release over a file Bowerbird never reads. Statement 7.1 has a person say when to try again.
-**Revisit if:** people often fix a mount and forget to try again, or a mapping that misses only a later RAR volume turns up: Unpack reports that as a missing volume, so the Release is refused.
+### A Download's file Bowerbird cannot read is sorted where it is read
+**Chose:** Unpack and Verify sort each read error with `Blame` (#1461). A file not where the client says, a permission denied or a disk error ends the Job and refuses nothing, with a step that names the path and says to check the path mapping, the mount and the permissions. A file cut short or bytes that do not decode still refuse. Once the cause is gone, the next search takes the same Release, the client answers with the Download it still holds, and its files are placed.
+**Over:** checking before Process that every file the client lists opens; retrying each round.
+**Because:** one missing mapping would otherwise refuse every Release of every Want, each a download from a Tracker. The client lists files it never downloaded, such as a file unchecked in it, so a check of every listed file would stop a Release over a file Bowerbird never reads.
+**Revisit if:** a mapping that misses only a later RAR volume turns up: Unpack reports that as a missing volume, so the Release is refused.
 
 ### A Job fetches nothing while the client is down or turning down adds
 **Chose:** a Job holding a Release it has not added fetches no torrent file while `client_unavailable` is open for any state but `error`, or for ten minutes after the client turned down an add, the same wait as a Tracker turning down links; then the Job tries once (#1157). An `error` from a Download the client stopped holds back nothing. The Warning for turned-down adds stays open through those tries until an add gets another answer or a round finds no Job waiting to add (#1174). Only memory knows the add was turned down, so after a restart the first waiting Job tries at once.

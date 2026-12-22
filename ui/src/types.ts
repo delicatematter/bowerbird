@@ -851,8 +851,6 @@ export type DatedPart = {
    */
   season: number | null;
   state: PartState;
-  /** Its Want counts it `stopped`. */
-  stopped: boolean;
   title_id: TitleId;
   /**
    * TheTVDB's id of the episode, as of the last match or refresh; absent where the
@@ -953,8 +951,6 @@ export type DownloadSummary = {
   message: string | null;
   /** The client's name for it, mostly the Release's. */
   name: string;
-  /** Kept while its Job's question is open. */
-  needs_help: boolean;
   /**
    * 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
    * engine clamps.
@@ -1386,15 +1382,6 @@ export type HdrFrom = "name" | "source";
 /** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
 export type HdrSeen = "sdr" | "unread" | Hdr;
 
-/** Why a Part reads Needs help now, never from an older Job than the one that left it so. */
-export type HelpCause = {
-  from: "job";
-  reason: string;
-} | {
-  from: "file_gone";
-  warning_id: WarningId;
-};
-
 /** Why a form sign-in is held. */
 export type HoldWhy = "refused" | "unexpected" | "unanswered";
 
@@ -1475,10 +1462,7 @@ export type Job = {
   id: JobId;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
-  /**
-   * A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
-   * Download stuck past its limit ends the Job with its Parts `needs_help`.
-   */
+  /** A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job. */
   picked: boolean;
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
@@ -1550,18 +1534,13 @@ export type JobSummary = {
    * ended on, and why.
    */
   last_step: StepResult | null;
-  /** It left a Part `needs_help`: a failed Job reads Needs help, else by `outcome`. */
-  needs_help: boolean;
   /** What a failed Job came to; null for any other. */
   outcome: JobOutcome | null;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
-  /**
-   * A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
-   * Download stuck past its limit ends the Job with its Parts `needs_help`.
-   */
+  /** A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job. */
   picked: boolean;
   /** A succeeded Job's files now; null for any other. */
   placed: Placed | null;
@@ -1880,7 +1859,7 @@ export type ListedRelease = {
   rule: string | null;
   /**
    * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-   * `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
+   * `Blocked`: a person picked another over its Download, and a pick may still take it. `Unsure`: its
    * numbers read as several episodes, and a pick settles it for this one.
    */
   ruled_out: string | null;
@@ -1926,8 +1905,6 @@ export type ListedTitle = {
   parts_available: number;
   /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
-  /** Of `parts_out`, the ones in `needs_help`. */
-  parts_needs_help: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
    * Library.
@@ -2036,8 +2013,8 @@ export type ListedWant = {
    */
   out_date?: string | null;
   /**
-   * Parts whose Release a person picked: no better one replaces their file, and a failed
-   * pick leaves them `needs_help`, until the person asks again.
+   * Parts whose Release a person picked: no better one replaces their file until the
+   * person asks again.
    */
   picked: PartId[];
   progress: WantProgress;
@@ -2814,12 +2791,6 @@ export type Namesakes = {
   place: number;
 };
 
-/** Parts that read Needs help for one cause. */
-export type NeedsHelp = {
-  cause: HelpCause;
-  part_ids: PartId[];
-};
-
 /**
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
@@ -2912,8 +2883,6 @@ export type PartGroup = {
   parts_available: number;
   /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
-  /** Of `parts_out`, the ones in `needs_help`. */
-  parts_needs_help: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
    * Library.
@@ -2955,7 +2924,7 @@ export type PartNumber = {
   season: number;
 };
 
-export type PartState = "unreleased" | "missing" | "searching" | "downloading" | "processing" | "available" | "needs_help" | "skipped";
+export type PartState = "unreleased" | "missing" | "searching" | "downloading" | "processing" | "available" | "skipped";
 
 /** An `available` Part a running Job holds: an upgrade. */
 export type PartUpgrade = {
@@ -3273,7 +3242,10 @@ export type RefreshedTitle = {
 };
 
 export type Refusal = {
-  /** Blocked: who canceled its Download. Best Release skips it, and a pick may still take it. */
+  /**
+   * Blocked: who picked another over its Download. Best Release skips it, and a pick may
+   * still take it.
+   */
   blocked_by?: string | null;
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
@@ -4456,8 +4428,6 @@ export type TitleSeason = {
   parts_available: number;
   /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
-  /** Of `parts_out`, the ones in `needs_help`. */
-  parts_needs_help: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
    * Library.
@@ -4506,8 +4476,6 @@ export type TitleSummary = {
   parts_available: number;
   /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
-  /** Of `parts_out`, the ones in `needs_help`. */
-  parts_needs_help: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
    * Library.
@@ -4838,8 +4806,8 @@ export type WantDetail = {
    */
   out_date?: string | null;
   /**
-   * Parts whose Release a person picked: no better one replaces their file, and a failed
-   * pick leaves them `needs_help`, until the person asks again.
+   * Parts whose Release a person picked: no better one replaces their file until the
+   * person asks again.
    */
   picked: PartId[];
   progress: WantProgress;
@@ -4879,7 +4847,6 @@ export type WantProgress = {
   error: number;
   /** Out, and nothing running for it. */
   missing: number;
-  needs_help: number;
   /** Downloading, its Download Stuck with no byte yet. */
   not_started: number;
   /**
@@ -4900,8 +4867,6 @@ export type WantProgress = {
   searching: number;
   /** Downloading, its Download Stuck with no new byte. */
   stalled: number;
-  /** Missing, held back by a person's cancel ([`PartActivity::stopped`]). */
-  stopped: number;
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
@@ -4919,7 +4884,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands: the first of these that holds, in this order; canceled is read
  * before every other.
  */
-export type WantState = "needs_pick" | "not_merged" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
  * Why a held file wants better, in the order a file with several reads them: Level
@@ -5563,8 +5528,8 @@ export type ProfileListOutput = {
 
 export type RefusalClearOutput = {
   /**
-   * What changed, e.g. `2 refusals forgotten · needs help → missing`; null when nothing
-   * did: nothing is logged.
+   * What changed, e.g. `2 refusals forgotten`; null when nothing did: nothing is
+   * logged.
    */
   change: string | null;
   cleared: number;
@@ -6012,8 +5977,6 @@ export type TitleGetOutput = {
   parts_available: number;
   /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
-  /** Of `parts_out`, the ones in `needs_help`. */
-  parts_needs_help: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
    * Library.
@@ -6365,8 +6328,6 @@ export type WantCancelOutput = {
 };
 
 export type WantGetOutput = {
-  /** Why its Parts that read Needs help do, one entry per cause. */
-  needs_help: NeedsHelp[];
   /**
    * The Parts in its Scope by season, or with input `skipped` every Part of the Title.
    * A film's one group has no season.
@@ -6875,11 +6836,6 @@ export type ProfileCheckInput = {
 export type ProfileListInput = Record<string, never>;
 
 export type RefusalClearInput = {
-  /**
-   * Forget nothing; only take the Part out of needs_help, once a person fixed its
-   * cause.
-   */
-  keep?: boolean;
   part_id: PartId;
   /** Default: every Refusal of the Part. */
   refusal_id?: RefusalId | null;

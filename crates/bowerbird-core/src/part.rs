@@ -10,12 +10,12 @@ use crate::want::PartNumber;
 text_enum! {
     pub enum PartState ("part state") {
         Unreleased = "unreleased",
-        Missing = "missing",
+        // Older builds stored `needs_help`.
+        Missing = "missing" (was "needs_help"),
         Searching = "searching",
         Downloading = "downloading",
         Processing = "processing",
         Available = "available",
-        NeedsHelp = "needs_help",
         Skipped = "skipped",
     }
 }
@@ -255,17 +255,10 @@ mod tests {
     #[test]
     fn a_stored_part_is_out_whatever_its_dates_unless_unreleased_or_skipped() {
         use PartState::{
-            Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
+            Available, Downloading, Missing, Processing, Searching, Skipped, Unreleased,
         };
         for dates in [aired(None), aired(Some(TODAY)), aired(Some("2099-01-01"))] {
-            for state in [
-                Available,
-                Downloading,
-                Processing,
-                Missing,
-                Searching,
-                NeedsHelp,
-            ] {
+            for state in [Available, Downloading, Processing, Missing, Searching] {
                 assert!(
                     is_out(film(&dates), none(), None, Some(state), TODAY),
                     "{state:?}"

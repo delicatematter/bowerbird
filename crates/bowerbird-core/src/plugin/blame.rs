@@ -11,7 +11,7 @@ pub enum Blame {
     /// do better, so this one is refused, or an archive is left unread.
     Release,
     /// Bowerbird cannot read the file at all: not where the client says, a permission, the
-    /// disk. Every other Release would fail the same way, so the Part needs help.
+    /// disk. Every other Release would fail the same way, so none is refused.
     Person,
 }
 

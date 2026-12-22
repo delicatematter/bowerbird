@@ -1,5 +1,4 @@
-// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files and blocks its Release
-// (#1517, #1899).
+// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files (#1517, #1899).
 import { call } from "./api";
 import { JobChosenWhy } from "./chosen-why";
 import { DownloadBar, ErrorBox, useAction, ReleaseName } from "./common";

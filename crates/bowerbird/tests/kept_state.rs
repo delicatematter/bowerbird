@@ -664,7 +664,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             json!(["Quiet Meadow", "off_target", {"selection": "all", "future": false}, true]),
             json!([
                 "Salt Meridian",
-                "needs_help",
+                "missing",
                 {"selection": "all", "future": false},
                 false
             ]),

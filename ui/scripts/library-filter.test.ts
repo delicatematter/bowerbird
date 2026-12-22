@@ -44,7 +44,7 @@ function row(id: string, over: Partial<ListedTitle> & { title?: Partial<ListedTi
     not_found: 0,
     parts_available: 1,
     parts_missing: 0,
-    parts_needs_help: 0,
+   
     parts_out: 1,
     parts_out_all: 1,
     parts_processing: 0,

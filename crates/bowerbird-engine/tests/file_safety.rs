@@ -683,7 +683,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
         guard_step(&steps).is_some_and(|r| r.contains("leads out of Media path films")),
         "{steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert_eq!(lib.state(&part).await, PartState::Available);
     let outside: Vec<_> = std::fs::read_dir(lib.path("elsewhere")).unwrap().collect();
     assert_eq!(
         outside.len(),
@@ -711,13 +711,13 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
         "{steps:#?}"
     );
     assert_eq!(read(&lib.path("outside.mkv")), OLD);
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert_eq!(lib.state(&part).await, PartState::Available);
 }
 
 /// A person linked a film in from another disk. Only a file itself is ever deleted: the
-/// link stays, both rows stay live and a person decides.
+/// link stays, both rows stay live.
 #[tokio::test]
-async fn a_file_symlinked_into_the_media_path_is_left_and_the_part_needs_help() {
+async fn a_file_symlinked_into_the_media_path_is_left_beside_the_new_one() {
     let lib = lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
     lib.write("other disk/Dune.mkv", OLD);
@@ -738,7 +738,7 @@ async fn a_file_symlinked_into_the_media_path_is_left_and_the_part_needs_help() 
         guard_step(&steps).is_some_and(|r| r.contains("is a symlink")),
         "{steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert_eq!(lib.state(&part).await, PartState::Available);
     assert_eq!(
         read(&lib.path(format!("films/{OLD_PATH}"))),
         OLD,
@@ -1313,7 +1313,7 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
 }
 
 /// A Media path a symlink, changed after Config accepted it, now leads into the cache
-/// folder: nothing is placed there and the Part needs help.
+/// folder: nothing is placed there.
 #[tokio::test]
 async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
     let lib = lib(
@@ -1336,7 +1336,7 @@ async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
         guard_step(&steps).is_some_and(|r| r.contains("the cache folder")),
         "{steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert_eq!(lib.state(&part).await, PartState::Available);
     assert!(!lib.path(format!("cache/{NEW_PATH}")).exists());
     assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
 }
@@ -1445,8 +1445,7 @@ fn absent_media_paths() -> [AbsentCase; 3] {
     ]
 }
 
-/// #1112: placing into an absent Media path writes nothing, says the scan's reason, and the
-/// Part needs help.
+/// #1112: placing into an absent Media path writes nothing, and says the scan's reason.
 #[tokio::test]
 async fn nothing_is_placed_in_an_absent_media_path() {
     for (case, make_absent, why) in absent_media_paths() {
@@ -1467,7 +1466,7 @@ async fn nothing_is_placed_in_an_absent_media_path() {
             format!("Media path films: {} {why}", films.display()),
             "{case}"
         );
-        assert_eq!(lib.state(&part).await, PartState::NeedsHelp, "{case}");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
         assert!(!lib.path(format!("films/{NEW_PATH}")).exists(), "{case}");
         assert!(!lib.path("unmounted").exists(), "{case}");
     }
@@ -1749,7 +1748,7 @@ async fn a_placer_failure_reads_as_the_placers_error() {
             .all(|s| s.step != "matcher" || s.outcome == StepOutcome::Ok),
         "{steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert_eq!(lib.state(&part).await, PartState::Missing);
 
     let listed = lib.job_list(serde_json::json!({})).await;
     let last = &listed["items"][0]["last_step"];
@@ -1808,7 +1807,7 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
 }
 
 /// A person's file put at the destination after the Guard checked it, under a new name
-/// and in place of the old file: kept, and the Part needs help.
+/// and in place of the old file: kept.
 #[tokio::test]
 async fn a_file_put_at_the_destination_after_the_check_is_kept() {
     for same_name in [false, true] {
@@ -1834,7 +1833,7 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
             "{steps:#?}"
         );
         assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), STRANGER);
-        assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+        assert_eq!(lib.state(&part).await, PartState::Available);
         if !same_name {
             assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
         }

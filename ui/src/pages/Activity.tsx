@@ -753,7 +753,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_refused":
       return (
         <>
-          {lead(event.by, "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
+          {lead(event.by, event.cause === "canceled" ? "Canceled" : "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );
@@ -773,7 +773,7 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "refusal_cleared":
-      // With `keep` nothing is cleared: the Part only left needs help.
+      // An older build logged it with none cleared when a Part only left needs help.
       return event.cleared > 0 ? (
         <>
           {who(event.by)} cleared {event.cleared} refused {event.cleared === 1 ? "Release" : "Releases"} of{" "}

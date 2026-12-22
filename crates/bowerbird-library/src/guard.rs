@@ -79,7 +79,7 @@ pub enum Clearance {
     /// Nothing to delete: no file there, or it is still the file of a live row of the
     /// same Title (a multi-episode file, or the new file under another spelling).
     Keep,
-    /// Not provably this Part's file. The Part needs help; the file stays.
+    /// Not provably this Part's file; it stays.
     Refused(String),
 }
 

@@ -156,10 +156,11 @@ impl SaveRefusal {
         Self {
             part,
             cause: SaveRefused::File(cause),
-            reason: if reason.is_empty() {
-                cause.to_string()
-            } else {
-                reason
+            reason: match (part, cause) {
+                _ if !reason.is_empty() => reason,
+                (SavePart::Delete, MoveRefused::Shadow) => "Shadow deletes no files".to_owned(),
+                (_, MoveRefused::Shadow) => "Shadow moves no files".to_owned(),
+                _ => cause.to_string(),
             },
         }
     }

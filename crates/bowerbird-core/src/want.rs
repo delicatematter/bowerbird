@@ -55,8 +55,8 @@ pub struct WantDetail {
     pub not_searched: Option<NotSearched>,
     /// Releases refused for its missing Parts, each counted once.
     pub refusals: u32,
-    /// Parts whose Release a person picked: no better one replaces their file, and a failed
-    /// pick leaves them `needs_help`, until the person asks again.
+    /// Parts whose Release a person picked: no better one replaces their file until the
+    /// person asks again.
     pub picked: Vec<PartId>,
     /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
     /// and while it needs a match.
@@ -673,9 +673,6 @@ pub struct WantProgress {
     pub available: u32,
     /// Out, and nothing running for it.
     pub missing: u32,
-    /// Missing, held back by a person's cancel ([`PartActivity::stopped`]).
-    #[serde(default)]
-    pub stopped: u32,
     pub searching: u32,
     /// Searching or missing, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
@@ -698,7 +695,6 @@ pub struct WantProgress {
     pub queued: u32,
     pub processing: u32,
     pub unreleased: u32,
-    pub needs_help: u32,
     /// Of `available`, those whose file the Profile wants better: below its top Level, off
     /// its target, in a later language, a cam, or meeting no Level.
     #[serde(default)]
@@ -766,11 +762,8 @@ pub struct PartActivity {
     /// [`counts_toward_done`]: a Part that does not is left out of every count.
     pub counts: bool,
     /// `skipped` in the Scope because its file is gone, named by an open `file_gone`
-    /// Warning: it counts as Needs help until a person answers.
+    /// Warning: it counts as missing until a person answers.
     pub gone: bool,
-    /// A person's Cancel and remove left it waiting for them: nothing is searched for it
-    /// until they pick or search.
-    pub stopped: bool,
 }
 
 /// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
@@ -823,7 +816,6 @@ impl PartActivity {
             judged: Judged::GoodEnough,
             counts: true,
             gone: false,
-            stopped: false,
         }
     }
 }
@@ -848,12 +840,11 @@ impl WantProgress {
                 );
             }
             let count = match part.state {
-                PartState::Skipped if part.gone => &mut progress.needs_help,
+                PartState::Skipped if part.gone => &mut progress.missing,
                 PartState::Skipped => continue,
                 _ if part.choosing => &mut progress.choosing,
                 _ if part.queued => &mut progress.queued,
                 PartState::Available => &mut progress.available,
-                PartState::Missing if part.stopped => &mut progress.stopped,
                 PartState::Missing => &mut progress.missing,
                 PartState::Searching => &mut progress.searching,
                 PartState::Downloading => match (part.stuck, part.client) {
@@ -865,7 +856,6 @@ impl WantProgress {
                 },
                 PartState::Processing => &mut progress.processing,
                 PartState::Unreleased => &mut progress.unreleased,
-                PartState::NeedsHelp => &mut progress.needs_help,
             };
             *count += 1;
             progress.parts += 1;
@@ -916,7 +906,6 @@ text_enum! {
         // Not matched, and its match was kept apart from another Title: a person decides.
         NotMerged = "not_merged",
         NotMatched = "not_matched",
-        NeedsHelp = "needs_help",
         // A Part's Download is stopped by the client on its own error.
         Error = "error",
         // A Part is queued or downloading while the download client does not answer.
@@ -936,10 +925,9 @@ text_enum! {
         // A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
         Searching = "searching",
-        // A person's Cancel and remove left a missing Part waiting for them.
-        Stopped = "stopped",
-        // A stored record's `shadowed`: a Shadow choice now reads as its Part does (#3079).
-        Missing = "missing" (was "shadowed"),
+        // A stored record's `shadowed` is a Shadow choice (#3079), its `stopped` a canceled
+        // Download: both read as their Part does.
+        Missing = "missing" (was "shadowed", "stopped", "needs_help"),
         // Everything out is held, and a Part is not out yet or the show lists none.
         Unreleased = "unreleased",
         // Everything is held, and the Scope can still grow.
@@ -966,7 +954,6 @@ impl WantState {
             (f.needs_pick, Self::NeedsPick),
             (!f.matched && f.not_merged, Self::NotMerged),
             (!f.matched, Self::NotMatched),
-            (p.needs_help > 0, Self::NeedsHelp),
             // Before Client down: the client coming back leaves that Download in error.
             (either(|n| n.error), Self::Error),
             (
@@ -985,7 +972,6 @@ impl WantState {
             (either(|n| n.processing), Self::Processing),
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
-            (p.stopped > 0, Self::Stopped),
             (p.missing > 0, Self::Missing),
             // A show listing no episode has nothing out yet, ended or not (#1770).
             (p.unreleased > 0 || f.lists_none, Self::Unreleased),
@@ -1025,7 +1011,7 @@ mod tests {
     use super::*;
     use crate::id::TitleId;
     use crate::plugin::ReleaseDates;
-    use PartState::{Available, Downloading, Missing, NeedsHelp, Searching, Skipped, Unreleased};
+    use PartState::{Available, Downloading, Missing, Searching, Skipped, Unreleased};
 
     const BETTER: Judged = Judged::WantsBetter(WantsBetterReason::BelowTopLevel);
 
@@ -1047,7 +1033,6 @@ mod tests {
         assert!(of(&[Available, Skipped]).done(true));
         assert!(!of(&[Available, Skipped]).done(false), "more may come");
         assert!(of(&[Skipped]).done(true), "waiting for nothing");
-        assert!(!of(&[NeedsHelp]).done(true));
     }
 
     #[test]
@@ -1206,7 +1191,7 @@ mod tests {
     }
 
     #[test]
-    fn a_gone_part_counts_as_needs_help_and_keeps_its_want_from_done() {
+    fn a_gone_part_counts_as_missing_and_keeps_its_want_from_done() {
         let gone = PartActivity {
             gone: true,
             ..part(Skipped)
@@ -1217,7 +1202,7 @@ mod tests {
             WantProgress {
                 parts: 2,
                 available: 1,
-                needs_help: 1,
+                missing: 1,
                 ..WantProgress::default()
             }
         );
@@ -1241,8 +1226,10 @@ mod tests {
         }
         let held = PartActivity::new(PartState::Available, job);
         assert_eq!(held.state, PartState::Available);
-        let stored: WantState = serde_json::from_str(r#""shadowed""#).unwrap();
-        assert_eq!(stored, WantState::Missing);
+        for old in [r#""shadowed""#, r#""stopped""#, r#""needs_help""#] {
+            let stored: WantState = serde_json::from_str(old).unwrap();
+            assert_eq!(stored, WantState::Missing);
+        }
         assert_eq!(serde_json::json!(WantState::Missing), "missing");
     }
 
@@ -1250,7 +1237,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 24] = [
+        let steps: [(Step, WantState); 22] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -1271,7 +1258,6 @@ mod tests {
                 WantState::Unreleased,
             ),
             (|_, p| p.missing = 1, WantState::Missing),
-            (|_, p| p.stopped = 1, WantState::Stopped),
             (|_, p| p.searching = 1, WantState::Searching),
             (|_, p| p.choosing = 1, WantState::Choosing),
             (|_, p| p.processing = 1, WantState::Processing),
@@ -1285,7 +1271,6 @@ mod tests {
             (|f, _| f.no_tracker = true, WantState::NoTracker),
             (|f, _| f.client_down = true, WantState::ClientDown),
             (|_, p| p.error = 1, WantState::Error),
-            (|_, p| p.needs_help = 1, WantState::NeedsHelp),
             (|f, _| f.matched = false, WantState::NotMatched),
             (|f, _| f.not_merged = true, WantState::NotMerged),
             (|f, _| f.needs_pick = true, WantState::NeedsPick),
@@ -1299,7 +1284,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 25 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 23 - row);
         }
     }
 

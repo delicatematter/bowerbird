@@ -148,14 +148,14 @@ This is as Radarr and Sonarr have it.
 | Settled | Why |
 |---|---|
 | A pick starts its Job at Fetch with the picked Release, as if Decide had chosen it | no second way to choose: Fetch, Verify and Place are the same code |
-| A pick overrules the Profile's levels and size ranges and the Rules `same_named`, `min_seeders`, `languages`, `reject_hardcoded_subs` and `reject_3d`. It never overrules `title_match`, `reject_disc`, other episodes, a Refusal, or a shared file. A Blocked Release is the exception among Refusals | the person chose that file, and naming the Title settles which same-named one it is for (#1564). Another Title's Release is never this one, and the last three would lose or misfile a Part. A Blocked Release has no fault; the person only stopped it once |
+| A pick overrules the Profile's levels and size ranges and the Rules `same_named`, `min_seeders`, `languages`, `reject_hardcoded_subs` and `reject_3d`. It never overrules `title_match`, `reject_disc`, other episodes, a Refusal, or a shared file. A Blocked Release is the exception among Refusals | the person chose that file, and naming the Title settles which same-named one it is for (#1564). Another Title's Release is never this one, and the last three would lose or misfile a Part. A Blocked Release has no fault; the person only picked another over it |
 | `release_list`'s answers are kept in the Engine's memory for 30 minutes, at most 32 lists; a pick in that time asks no Tracker | seeders move within the hour, and a person reads a list and picks in minutes. Not stored: a restart only costs one more search |
 | Stale or missing answers: the pick searches once more; a name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` holds the file: no Feed, backlog search or judge bettering it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
-| A failed pick ends its Job with its Parts needs help; no fallback | a silent fallback takes what the person turned down |
-| `start_picked` marks only the Parts with no file; a held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was. Bowerbird's choice stays open to upgrades; an earlier pick stays the person's. A Part with no file needs the mark at once: a failure leaves it at needs help with Best Release |
+| A refused pick ends its Job, and its Parts with no file are searched again at once, no longer picked | a product decision |
+| `start_picked` marks only the Parts with no file; a held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was. Bowerbird's choice stays open to upgrades; an earlier pick stays the person's. A Part with no file needs the mark at once, until the pick fails |
 | A pick for a held Part retires the held file once the new one is placed, with or without a Profile ([#1533](https://github.com/delicatematter/bowerbird/issues/1533)) | the person asked for that file in place of the held one. Retiring stays after Verify and Place, so a failed pick never costs the held file |
-| A pick widens the Title's one Want to the Parts it takes, or makes one; the Title's Profile and Locked stay. A Title with no Profile is judged under the caller's New Want Profile | a pick is an ask, so the Want shows its progress and needs help. Giving the Title a Profile would start upgrades the person turned off |
+| A pick widens the Title's one Want to the Parts it takes, or makes one; the Title's Profile and Locked stay. A Title with no Profile is judged under the caller's New Want Profile | a pick is an ask, so the Want shows its progress. Giving the Title a Profile would start upgrades the person turned off |
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | stored with the file it names, it survives a restart; an adopted file or one placed before has none, so its row reads unknown |
 | With nothing to pick, Pick Release is Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | the project: no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed; it falls back only when nothing is pickable | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
@@ -163,6 +163,7 @@ This is as Radarr and Sonarr have it.
 
 ## Cancel a download, settled in #1517
 
+A cancel blocks nothing ([why](engine.md#a-canceled-download-refuses-nothing)). A pick over a running Download blocks the Release it replaces.
 
 | Settled | Why |
 |---|---|

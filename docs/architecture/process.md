@@ -14,7 +14,7 @@
 
 ### What is refused, and why
 **Chose:** these leave an archive unread, with a reason naming the archive and member: encrypted archives (no password to give), 7z, a missing volume, a checksum mismatch, and any RAR feature or size rars does not read within our limits (`rar_reason` words them). An unread archive refuses the Release only when it may hold a wanted video (next section).
-**Over:** needs_help, or a second unpacker for the rare formats.
+**Over:** a second unpacker for the rare formats.
 **Because:** scene video sets are nearly all stored and not encrypted, and a password-protected "release" is the common spam pattern. Another Release is the fix, not a person.
 **Revisit if:** refusals of one kind show up for Releases people want.
 
@@ -140,9 +140,9 @@
 
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
-**Over:** `needs_help` on the first one.
+**Over:** ending the Job on the first one.
 **Because:** the fix is another Release; the Refusal keeps the next search off this one. Retries have no limit (#1055).
-**Revisit if:** a Processor fails for a reason another Release would share (a missing tool), which should go `needs_help` instead.
+**Revisit if:** a Processor fails for a reason another Release would share (a missing tool), which should refuse nothing.
 
 ### A track fact is what the headers state, Matroska's schema defaults included
 **Chose:** An absent Matroska `Language`, `FlagDefault`, `FlagForced` or `Channels` reads as the schema's default (English, default, not forced, 1). `und` reads not known. MP4's frame rate only from a single `stts` run. A held file's languages come from its audio tracks only when every track states one Bowerbird names.

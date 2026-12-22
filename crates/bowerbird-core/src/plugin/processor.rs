@@ -6,8 +6,8 @@ use crate::operation::OperationError;
 use crate::plugin::download_client::DownloadFile;
 
 /// Makes new files from a Download's, reading them where they seed and never writing,
-/// moving or removing one. An error sends the Part to `needs_help`; `Processed::Refused`
-/// refuses the Release instead. A read error is sorted between the two by
+/// moving or removing one. An error ends the Job; `Processed::Refused` refuses the
+/// Release too. A read error is sorted between the two by
 /// [`Blame`](crate::plugin::Blame).
 pub trait Processor: Send + Sync {
     /// A Download file it makes others from, so Place sees what it made instead. A

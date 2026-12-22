@@ -722,8 +722,6 @@ pub struct WantGetOutput {
     /// The Parts in its Scope by season, or with input `skipped` every Part of the Title.
     /// A film's one group has no season.
     pub seasons: Vec<PartGroup>,
-    /// Why its Parts that read Needs help do, one entry per cause.
-    pub needs_help: Vec<want::NeedsHelp>,
 }
 
 /// One season's Parts, counted as `title_list` counts a Title.
@@ -756,8 +754,6 @@ pub struct DatedPart {
     pub queued: bool,
     /// Missing, and its last search found only Unsure Releases for it (`want::unsure`).
     pub unsure: bool,
-    /// Its Want counts it `stopped`.
-    pub stopped: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
@@ -795,7 +791,6 @@ pub fn by_season(
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
             unsure: unsure.contains(&part.id) && part.state == PartState::Missing,
-            stopped: adds.is_some_and(|a| a.stopped) && part.state == PartState::Missing,
             part,
         };
         match groups.last_mut() {
@@ -833,8 +828,7 @@ impl Operation for WantGet {
     const DESCRIPTION: &'static str = "One Want: its Title, Profile, Scope and progress, with \
         the Parts in its Scope. `needs_pick`: its name fits several Titles; match_attempt_list \
         has them, want_match with a tmdb_id picks one. `missed` says why the last search of a \
-        missing film or episode took nothing, `needs_help` why each Part that reads Needs help \
-        does. An old deleted Want answers with no `seasons`.";
+        missing film or episode took nothing. An old deleted Want answers with no `seasons`.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -856,7 +850,6 @@ impl Operation for WantGet {
                         return Ok(WantGetOutput {
                             want: WantDetail::from(want::last_logged(connection, &input.want_id)?),
                             seasons: Vec::new(),
-                            needs_help: Vec::new(),
                         });
                     }
                     got => WantDetail::from(got?),
@@ -877,10 +870,8 @@ impl Operation for WantGet {
                 let running = want::running_minutes(connection, title_id)?;
                 let activity = want::activity(connection, title_id)?;
                 let unsure = want::unsure(&want.missed);
-                let needs_help = want::needs_help(connection, title_id, &parts, &activity)?;
                 Ok(WantGetOutput {
                     want,
-                    needs_help,
                     seasons: by_season(
                         parts,
                         input.skipped,

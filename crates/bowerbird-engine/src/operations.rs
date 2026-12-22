@@ -183,8 +183,6 @@ pub struct DownloadSummary {
     pub seeding: Option<SeedingRule>,
     /// While it seeds for its Job: the Tracker it came from, whose rule `seeding` is.
     pub indexer_id: Option<IndexerId>,
-    /// Kept while its Job's question is open.
-    pub needs_help: bool,
     /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
@@ -272,9 +270,9 @@ pub struct DownloadCancelOp {
 impl Operation for DownloadCancelOp {
     const NAME: &'static str = "download_cancel";
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
-        removes it from the client with its files, even a complete one, and blocks its Release \
-        for its Parts, which read `stopped` until a pick or want_search; a pick may still take a \
-        blocked Release. Refused (a conflict) for a Job with no Download in the client: one \
+        removes it from the client with its files, even a complete one. Nothing in the Library \
+        changes, and the next automatic search or Feed may take the same Release again: cancel \
+        the Want to stop that. Refused (a conflict) for a Job with no Download in the client: one \
         seeding after placing, or ended. `change` is null when this cancel was asked already.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
@@ -320,7 +318,6 @@ fn held_by(
         seeding_since: Option<i64>,
         seeding: Option<SeedingRule>,
         indexer_id: Option<IndexerId>,
-        needs_help: bool,
         /// Every running Job holding it stops.
         stopping: bool,
         stuck: Option<Stuck>,
@@ -344,7 +341,6 @@ fn held_by(
                 seeding_since: None,
                 seeding: None,
                 indexer_id: None,
-                needs_help: false,
                 stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
                 stuck: stored.and_then(|progress| progress.stuck),
             },
@@ -366,7 +362,6 @@ fn held_by(
                 seeding_since: Some(since),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 indexer_id: seeding.indexer_id,
-                needs_help: seeding.needs_help,
                 stopping: false,
                 stuck: None,
             },
@@ -384,7 +379,6 @@ fn held_by(
                 seeding_since: None,
                 seeding: None,
                 indexer_id: None,
-                needs_help: false,
                 stopping: false,
                 stuck: None,
             });
@@ -397,7 +391,6 @@ fn held_by(
             seeding_since: holder.seeding_since.map(date::timestamp),
             seeding: holder.seeding,
             indexer_id: holder.indexer_id,
-            needs_help: holder.needs_help,
             stopping: holder.stopping,
             stuck: holder.stuck,
             download,
@@ -488,18 +481,14 @@ pub struct RefusalClearInput {
     /// Default: every Refusal of the Part.
     #[serde(default)]
     pub refusal_id: Option<RefusalId>,
-    /// Forget nothing; only take the Part out of needs_help, once a person fixed its
-    /// cause.
-    #[serde(default)]
-    pub keep: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RefusalClearOutput {
     pub cleared: u32,
     pub part: Part,
-    /// What changed, e.g. `2 refusals forgotten · needs help → missing`; null when nothing
-    /// did: nothing is logged.
+    /// What changed, e.g. `2 refusals forgotten`; null when nothing did: nothing is
+    /// logged.
     pub change: Option<String>,
 }
 
@@ -511,8 +500,8 @@ pub struct RefusalClear {
 impl Operation for RefusalClear {
     const NAME: &'static str = "refusal_clear";
     const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so it may \
-        be picked again, and take the Part out of needs_help. The worker searches it on its \
-        schedule; want_search does it now. With nothing to do, `change` is null.";
+        be picked again. The worker searches the Part on its schedule; want_search does it \
+        now. With nothing to do, `change` is null.";
     type Input = RefusalClearInput;
     type Output = RefusalClearOutput;
 
@@ -524,9 +513,7 @@ impl Operation for RefusalClear {
         let by = context.caller.to_string();
         let (cleared, part, logged) = self
             .store
-            .call(move |c| {
-                refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), input.keep, by)
-            })
+            .call(move |c| refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), by))
             .await?;
         let change = logged.map(|(logged, change)| {
             self.bus.publish(logged);
@@ -729,9 +716,8 @@ impl Operation for WantSearch {
     const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
         Title's, and for each available Part whose Profile still wants better than its file: \
         search, decide and grab. A Part a running Job holds is left out. It forgets every pick \
-        and `stopped` mark of the Title. With release_name (Pick Release), take that one Release \
-        by hand: nothing replaces it, and if it fails its Parts read needs_help until you search \
-        again; it reopens the Title's Want for the Parts it takes, or makes one. A held file \
+        of the Title. With release_name (Pick Release), take that one Release \
+        by hand: nothing replaces it, and if it is refused the next best is taken; it reopens the Title's Want for the Parts it takes, or makes one. A held file \
         goes only once the new one passes Verify. Follow it with job_get. With no Tracker, a \
         read-only Media path or none that takes it, it starts nothing and answers \
         `not_searched`. A canceled Want searches nothing and answers `canceled`: ask for it \
@@ -1714,8 +1700,6 @@ pub struct JobSummary {
     pub part_numbers: Vec<PartNumber>,
     /// Its Refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
-    /// It left a Part `needs_help`: a failed Job reads Needs help, else by `outcome`.
-    pub needs_help: bool,
     /// What a failed Job came to; null for any other.
     pub outcome: Option<JobOutcome>,
     /// A Job a person's Cancel and remove ended. It reads Canceled, then who canceled.
@@ -1791,15 +1775,14 @@ fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreErr
     }))
 }
 
-/// A failed Job a person's Cancel and remove ended: its newest step is that cancel's refuse
+/// A failed Job a person's download cancel ended: its newest step is that cancel's refuse
 /// step.
 fn canceled(
     connection: &Connection,
     job: &Job,
-    needs_help: bool,
     last_step: Option<&StepResult>,
 ) -> Result<Option<JobCanceled>, StoreError> {
-    if job.state != JobState::Failed || needs_help {
+    if job.state != JobState::Failed {
         return Ok(None);
     }
     let Some(StepDetail::Canceled { by }) = last_step.and_then(|step| step.detail.as_ref()) else {
@@ -1872,7 +1855,6 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     {
         let title = title_of(connection, &mut titles, &job.title_id)?;
         let parser = bowerbird_rules::parser::for_kind(title.kind);
-        let needs_help = job::left_needs_help(connection, &job.id)?;
         let last_step = job::last_step(connection, &job.id)?;
         let outcome = outcome(connection, &job)?;
         summaries.push(JobSummary {
@@ -1894,9 +1876,8 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 replaced_files
             },
             refusals: job::refusals(connection, &job.id)?,
-            canceled: canceled(connection, &job, needs_help, last_step.as_ref())?,
+            canceled: canceled(connection, &job, last_step.as_ref())?,
             taken_over: taken_over(connection, &job, last_step.as_ref())?,
-            needs_help,
             outcome,
             last_step,
             part_numbers: part_numbers(connection, &job.part_ids)?,
@@ -2540,7 +2521,7 @@ mod tests {
     /// #2812: the Library reads every held Title page by page. Over the whole read each Title
     /// is judged once, and each row says what the Wants better filter keeps, whatever its Want.
     /// #2842: a row is judged from the Parts its page read, the filter from the store, and a
-    /// pick, a stopped upgrade and a Locked Title keep their file on both.
+    /// pick and a Locked Title keep their file on both.
     #[tokio::test]
     async fn reading_the_library_page_by_page_judges_each_title_once() {
         const TITLES: usize = 40;
@@ -2595,7 +2576,6 @@ mod tests {
                             want::set_locked_in(connection, &want.title.id, true)?;
                         }
                         3 => want::set_picked(connection, &[part_id], true)?,
-                        4 => want::set_stopped(connection, &[part_id], true)?,
                         _ => {}
                     }
                 }
@@ -2671,8 +2651,8 @@ mod tests {
         let flagged: BTreeSet<String> = (rows.into_iter())
             .filter_map(|(name, wants_better)| wants_better.then_some(name))
             .collect();
-        // The 480p films of open Wants: not picked, stopped or Locked.
-        let open: BTreeSet<String> = [8, 28].iter().map(|n| format!("Film {n}")).collect();
+        // The 480p films of open Wants: not picked or Locked.
+        let open: BTreeSet<String> = [4, 8, 24, 28].iter().map(|n| format!("Film {n}")).collect();
         assert_eq!(flagged, open);
         assert_eq!(flagged, kept);
     }

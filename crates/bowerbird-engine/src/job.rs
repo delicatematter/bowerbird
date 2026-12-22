@@ -120,8 +120,7 @@ pub struct Job {
     /// RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
     /// Fetch with this set waits.
     pub shadowed_at: Option<String>,
-    /// A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
-    /// Download stuck past its limit ends the Job with its Parts `needs_help`.
+    /// A person picked its Release (Pick Release): nothing replaces it, and a refusal ends the Job.
     pub picked: bool,
 }
 
@@ -155,8 +154,8 @@ pub(crate) struct JobRecord {
     /// `offered`: judged with what it finds, then forgotten (#1489).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
-    /// A person picked its Release (Pick Release, [`start_picked`]): nothing replaces it, and
-    /// a refusal or a stuck Download ends the Job with its Parts `needs_help`.
+    /// A person picked its Release (Pick Release, [`start_picked`]): nothing replaces it, and a
+    /// refusal ends the Job, its Parts searched again at once.
     #[serde(default)]
     pub picked: bool,
     pub client_download_id: Option<ClientDownloadId>,
@@ -379,6 +378,9 @@ pub(crate) struct SeedingOut {
     /// The client did not answer its removal: removed once it answers, whatever the rule.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removal_unanswered: bool,
+    /// Its files were not placed for a cause outside the Release: see [`Seeding::placeable`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unplaced: bool,
 }
 
 impl JobRecord {
@@ -785,9 +787,6 @@ pub(crate) struct Transition {
     pub listed: bool,
     /// The name inside that torrent file.
     pub torrent_name: Option<String>,
-    /// A person's Cancel and remove ended the Job: its Parts wait for them
-    /// ([`want::set_stopped`]).
-    pub stopped: bool,
     /// The Job waits at Search for its Title's seasons not yet searched, then judges these
     /// Releases it found instead of searching again (#3044).
     pub waits_with: Option<Vec<Release>>,
@@ -802,6 +801,7 @@ pub(crate) struct NewSeedingOut {
     pub indexer_id: IndexerId,
     pub release_name: String,
     pub removal_unanswered: bool,
+    pub unplaced: bool,
 }
 
 /// What a transition does to the Job's `alternatives`.
@@ -1013,8 +1013,6 @@ pub(crate) fn start_picked(
             take_from(transaction, &other, part_id, by, now)?;
         }
     }
-    // A pick is the person's ask: what their cancel stopped goes on.
-    want::set_stopped(transaction, parts, false)?;
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let at = date::timestamp(now);
     write(
@@ -1057,8 +1055,8 @@ pub(crate) fn start_picked(
         settle(transaction, part_id, PartState::Searching)?;
     }
     // A held file keeps its mark until the pick's file is placed (`apply`): a failed pick
-    // leaves nothing saying the person chose it. A Part with no file is marked now, so a
-    // failure leaves it needs help with Best Release (BEHAVIORS.md 4.9).
+    // leaves nothing saying the person chose it. A Part with no file is marked now, until
+    // the pick fails (BEHAVIORS.md 4.9).
     want::set_picked(transaction, &fileless(transaction, parts)?, true)?;
     want::set_searched(transaction, parts, now)?;
     for step in steps {
@@ -1287,6 +1285,7 @@ pub(crate) fn apply(
             release_name: Some(out.release_name.clone()),
             since: now,
             removal_unanswered: out.removal_unanswered,
+            unplaced: out.unplaced,
         });
     }
     match transition.alternatives {
@@ -1439,25 +1438,17 @@ pub(crate) fn apply(
     for part_id in &parts {
         settle(transaction, part_id, transition.part_state)?;
     }
-    if transition.stopped {
-        want::set_stopped(transaction, &parts, true)?;
-    }
-    // Settling would leave a Part with a file `available`; a refusal is for a person.
-    let guarded = transition
-        .steps
-        .iter()
-        .any(|step| step.step == GUARD_STEP && step.outcome == StepOutcome::Failed);
-    for part_id in refused.iter().map(|(part_id, _)| part_id) {
-        want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
-    }
     // A file is the person's choice only when they picked its Release.
     let placed: Vec<PartId> = (transition.media_files.iter())
         .map(|file| file.part_id.clone())
         .collect();
     want::set_picked(transaction, &placed, record.picked)?;
-    if guarded {
-        for part_id in &job.part_ids {
-            want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
+    // A pick that placed nothing for a Part leaves it to the next best Release.
+    if ended && record.picked {
+        let left = fileless(transaction, &parts)?;
+        want::set_picked(transaction, &left, false)?;
+        for part_id in left.iter().filter(|_| transition.refused.is_some()) {
+            want::set_asked(transaction, part_id, true)?;
         }
     }
     for step in &transition.steps {
@@ -1470,18 +1461,6 @@ pub(crate) fn apply(
             StepOutcome::Failed,
             format!("the old file was kept: {reason}"),
         );
-        record_step(transaction, &job.id, &step)?;
-    }
-    // `left_needs_help` reads this Step: every path that ends a Job with a Part in
-    // `needs_help` records one, not only the Refusal that writes its own.
-    if ended
-        && !transition
-            .steps
-            .iter()
-            .any(|step| step.step == NEEDS_HELP_STEP)
-        && any_needs_help(transaction, parts.iter().chain(&job.part_ids))?
-    {
-        let step = NewStepResult::new(transition.stage, NEEDS_HELP_STEP, StepOutcome::Failed, "");
         record_step(transaction, &job.id, &step)?;
     }
     if searched {
@@ -1834,8 +1813,9 @@ pub(crate) struct Seeding {
     /// Its Release's, which names it on Downloads.
     pub release_name: Option<String>,
     pub hold: Hold,
-    /// Kept while its Job's question is open.
-    pub needs_help: bool,
+    /// Its files were not placed and may be yet, as once the drive is back: the next search
+    /// takes the same Release, so its Tracker's rule does not remove it meanwhile.
+    pub placeable: bool,
     /// [`SeedingOut::removal_unanswered`]: not seeding, only waiting to be removed.
     pub removal_unanswered: bool,
 }
@@ -1869,9 +1849,6 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
         let job: JobRecord = record::decode("job", id.as_str(), &body)?;
         let since = job.seeding_since.as_deref().and_then(date::seconds);
         let own = since.zip(job.client_download_id.clone());
-        // Placed or not, a retry after the answer may place from the Download.
-        let needs_help =
-            (own.is_some() || !job.seeding_out.is_empty()) && question_open(connection, &job.id)?;
         if let Some((since, client_download_id)) = own {
             seeding.push(Seeding {
                 job_id: job.id.clone(),
@@ -1883,7 +1860,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
                 release_name: job.release.as_ref().map(|r| r.name.clone()),
                 hold: Hold::Own,
-                needs_help,
+                placeable: false,
                 removal_unanswered: false,
             });
         }
@@ -1898,7 +1875,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 indexer_id: Some(out.indexer_id),
                 release_name: out.release_name,
                 hold: Hold::SeedingOut(out.since),
-                needs_help,
+                placeable: out.unplaced && waits(connection, &job.id)?,
                 removal_unanswered: out.removal_unanswered,
             });
         }
@@ -1906,16 +1883,18 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
     Ok(seeding)
 }
 
-/// Whether the Job left a Part `needs_help` and one of its Parts still is: the answer
-/// (`refusal_clear`, or a narrower or canceled Want) moves it out.
-fn question_open(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
-    let open = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
-             WHERE job_part.job_id = ?1 AND json_extract(part.body, '$.state') = ?2)",
-        (id, PartState::NeedsHelp.as_str()),
+/// Whether a Part of the Job is still wanted and no later Job placed it.
+fn waits(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job_part AS own JOIN part ON part.id = own.part_id
+             WHERE own.job_id = ?1 AND json_extract(part.body, '$.state') != ?2
+                 AND NOT EXISTS (SELECT 1 FROM job_part AS later
+                     JOIN job ON job.id = later.job_id
+                     WHERE later.part_id = own.part_id AND later.job_id > ?1
+                         AND json_extract(job.body, '$.state') = 'succeeded'))",
+        (id, PartState::Skipped.as_str()),
         |row| row.get(0),
-    )?;
-    Ok(open && left_needs_help(connection, id)?)
+    )?)
 }
 
 /// The Downloads the Jobs seed out.
@@ -2001,18 +1980,6 @@ pub(crate) fn stop_seeding(
     }
     transaction.commit()?;
     Ok(())
-}
-
-fn any_needs_help<'a>(
-    connection: &Connection,
-    part_ids: impl Iterator<Item = &'a PartId>,
-) -> Result<bool, StoreError> {
-    for part_id in part_ids {
-        if want::part(connection, part_id)?.state == PartState::NeedsHelp {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// A Part skipped mid-Job stays skipped, its stopping Download let go, and one
@@ -2321,6 +2288,10 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
     for step in steps_of(connection, id, Some(REFUSE_STEP))? {
         let release_name = step.release_name.unwrap_or_default();
         let kept: bool = statement.query_row((id, &release_name), |row| row.get(0))?;
+        // A canceled Download refuses nothing; an older build's did.
+        if !kept && matches!(step.detail, Some(StepDetail::Canceled { .. })) {
+            continue;
+        }
         refusals.push(JobRefusal {
             release_name,
             reason: step.reason,
@@ -2328,17 +2299,6 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
         });
     }
     Ok(refusals)
-}
-
-/// Whether the Job left a Part `needs_help`.
-pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
-    let found = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM step_result
-             WHERE job_id = ?1 AND json_extract(body, '$.step') = ?2)",
-        (id, NEEDS_HELP_STEP),
-        |row| row.get(0),
-    )?;
-    Ok(found)
 }
 
 /// Whether a Job of the Title started after `id` placed the Part. Ids are in order of
@@ -2936,14 +2896,6 @@ pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Resul
     want::set_picked(connection, &forgotten, false)
 }
 
-/// A person's search lets every Part of the Title their cancel stopped be searched again.
-pub(crate) fn forget_stops(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
-    let parts: Vec<PartId> = (want::parts(connection, title_id)?.into_iter())
-        .map(|part| part.id)
-        .collect();
-    want::set_stopped(connection, &parts, false)
-}
-
 /// Whether what a Feed offered the Job, or brought it to judge with its search, moved since
 /// they were read. Read in the writing transaction.
 pub(crate) fn offered_moved(
@@ -3098,7 +3050,6 @@ mod tests {
             put_off: None,
             listed: false,
             torrent_name: None,
-            stopped: false,
             waits_with: None,
             owed: None,
         }
@@ -3403,6 +3354,7 @@ mod tests {
                 release_name: None,
                 since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
                 removal_unanswered: false,
+                unplaced: false,
             }]
         );
         assert!(!left);

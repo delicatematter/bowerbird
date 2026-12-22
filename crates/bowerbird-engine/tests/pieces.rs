@@ -505,7 +505,7 @@ async fn a_film_placed_without_a_piece_is_not_recorded_and_keeps_the_held_file()
     );
     assert_eq!(h.live().await, [(HELD.to_owned(), None)], "{steps:#?}");
     assert!(held.exists(), "the held film stays");
-    assert_ne!(h.want_state().await, WantState::Available);
+    assert_eq!(h.want_state().await, WantState::Available);
 }
 
 const OLD_PIECE: &[u8] = b"an old piece, placed under the name the new one takes";

@@ -685,8 +685,8 @@ async fn part(world: &World, want_id: &WantId) -> Part {
 }
 
 /// The film's Download completes and unpacking it fails, which no Release is to blame for:
-/// its Job ends at needs help.
-async fn needs_help(rules: Arc<SeedingRules>) -> (World, Engine, WantId, i64) {
+/// its Job fails with nothing placed.
+async fn unplaced(rules: Arc<SeedingRules>) -> (World, Engine, WantId, i64) {
     let world = World::new();
     let files = vec![on_disk(&world, "Heron/heron.rar", b"Rar!")];
     let full = OperationError::new(ErrorKind::Internal, "no space left on the device");
@@ -700,73 +700,30 @@ async fn needs_help(rules: Arc<SeedingRules>) -> (World, Engine, WantId, i64) {
     engine.tick_at(start).await.unwrap();
     let job = job(&world).await;
     assert_eq!(job["state"], "failed", "{job}");
-    assert_eq!(
-        part(&world, &want_id).await.state,
-        PartState::NeedsHelp,
-        "{job}"
-    );
     (world, engine, want_id, start)
 }
 
-/// The person answers: try again.
-async fn answer(world: &World, engine: &Engine, want_id: &WantId) {
-    let part = part(world, want_id).await;
-    let input = json!({"part_id": part.id, "keep": true});
-    let answered = call(world, engine, "refusal_clear", input).await;
-    assert!(answered["change"].is_string(), "{answered}");
+/// The next search takes the same Release, so its Download stays while the film is wanted.
+#[tokio::test]
+async fn an_unplaced_download_stays_while_its_film_is_wanted_then_goes_by_its_rule() {
+    for (rules, removed) in [
+        (hours_72(), vec![id()]),
+        (at_once(), vec![id()]),
+        (unmanaged(), vec![]),
+    ] {
+        let (world, engine, want_id, start) = unplaced(rules).await;
+        engine.tick_at(start + 30 * DAY).await.unwrap();
+        assert_eq!(world.client.removed(), [], "the film is wanted");
+        cancel(&world, &want_id).await;
+        engine.tick_at(start + 30 * DAY).await.unwrap();
+        assert_eq!(world.client.removed(), removed);
+    }
 }
 
+/// The client saves into a Media path, so the Job fails. Removing the Download once the film
+/// is not wanted leaves its files, which a scan may take for the Library's.
 #[tokio::test]
-async fn needs_help_is_kept_until_answered_then_seeds_out_its_tracker_s_seed_time() {
-    let (world, engine, want_id, start) = needs_help(hours_72()).await;
-    engine.tick_at(start + 30 * DAY).await.unwrap();
-    assert_eq!(world.client.removed(), [], "the question is open");
-    let listed = call(&world, &engine, "download_list", json!({})).await;
-    let download = &listed["items"][0];
-    assert_eq!(download["needs_help"], true, "{listed}");
-    assert_eq!(download["seeding"]["seed_time"], "3d", "{listed}");
-
-    answer(&world, &engine, &want_id).await;
-    let listed = call(&world, &engine, "download_list", json!({})).await;
-    assert_eq!(listed["items"][0]["needs_help"], false, "{listed}");
-    engine.tick_at(start + 30 * DAY).await.unwrap();
-    assert_eq!(world.client.removed(), [id()], "seeded 30 days of 3");
-}
-
-#[tokio::test]
-async fn needs_help_under_a_seed_time_of_0s_waits_for_the_answer() {
-    let (world, engine, want_id, start) = needs_help(at_once()).await;
-    assert_eq!(world.client.removed(), [], "the question is open");
-    engine.tick_at(start + HOUR).await.unwrap();
-    assert_eq!(world.client.removed(), [], "the question is open");
-    answer(&world, &engine, &want_id).await;
-    engine.tick_at(start + HOUR).await.unwrap();
-    assert_eq!(world.client.removed(), [id()]);
-}
-
-#[tokio::test]
-async fn needs_help_under_unmanaged_is_left_after_the_answer() {
-    let (world, engine, want_id, start) = needs_help(unmanaged()).await;
-    answer(&world, &engine, &want_id).await;
-    engine.tick_at(start + 30 * DAY).await.unwrap();
-    assert_eq!(world.client.removed(), []);
-    let listed = call(&world, &engine, "download_list", json!({})).await;
-    let download = &listed["items"][0];
-    assert_eq!(download["seeding"], json!({"managed": false}), "{listed}");
-}
-
-#[tokio::test]
-async fn canceling_a_want_that_needs_help_answers_it() {
-    let (world, engine, want_id, start) = needs_help(at_once()).await;
-    cancel(&world, &want_id).await;
-    engine.tick_at(start + HOUR).await.unwrap();
-    assert_eq!(world.client.removed(), [id()]);
-}
-
-/// The client saves into a Media path, so the Job needs help. Removing the Download after
-/// the answer leaves its files, which a scan may take for the Library's.
-#[tokio::test]
-async fn a_download_saved_inside_the_library_goes_after_the_answer_with_its_files_kept() {
+async fn a_download_saved_inside_the_library_goes_with_its_files_kept() {
     let world = World::new();
     let (engine, want_id) = fetching(&world, Setup::new(4, at_once())).await;
     let inside = world.path("films/incoming/Heron/heron.mkv");
@@ -779,10 +736,10 @@ async fn a_download_saved_inside_the_library_goes_after_the_answer_with_its_file
     world.client.complete(&id(), vec![file]);
     let start = common::now();
     engine.tick_at(start).await.unwrap();
-    assert_eq!(part(&world, &want_id).await.state, PartState::NeedsHelp);
-    assert_eq!(world.client.removed(), [], "the question is open");
+    assert_eq!(part(&world, &want_id).await.state, PartState::Missing);
+    assert_eq!(world.client.removed(), [], "the film is wanted");
 
-    answer(&world, &engine, &want_id).await;
+    cancel(&world, &want_id).await;
     engine.tick_at(start + HOUR).await.unwrap();
     assert_eq!(world.client.removed(), [id()]);
     assert_eq!(world.client.kept_files(), [id()]);
@@ -826,7 +783,7 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
         seeding_rules: at_once(),
         ..world.plugins()
     };
-    // Zero limits: a stuck pick needs help at the next round.
+    // Zero limits: a stuck pick is refused at the next round.
     let downloads = DownloadSettings {
         replace_not_started_after: Span::ZERO,
         replace_stalled_after: Span::ZERO,
@@ -868,43 +825,24 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
     (engine, want.id, start)
 }
 
-/// The pick's Download holds only a sample, so it is refused and the pick needs help (4.9).
-async fn refused_pick(world: &World) -> (Engine, WantId, i64) {
-    let (engine, want_id, start) = picked(world).await;
+/// The pick's Download holds only a sample, so it is refused.
+#[tokio::test]
+async fn a_refused_pick_under_a_seed_time_of_0s_goes_at_once() {
+    let world = World::new();
+    let (engine, _, start) = picked(&world).await;
     world.client.complete(&id(), sample());
     engine.tick_at(start).await.unwrap();
-    let cause = refusal_cause(world).await;
+    let cause = refusal_cause(&world).await;
     assert_eq!(cause.as_deref(), Some("no_video"), "refused");
-    let state = part(world, &want_id).await.state;
-    assert_eq!(state, PartState::NeedsHelp, "the pick needs help");
-    (engine, want_id, start)
-}
-
-/// Under a seed time of 0s a refused pick's Download waits for the answer, as 5.8 says.
-#[tokio::test]
-async fn a_refused_pick_under_a_seed_time_of_0s_waits_for_the_answer() {
-    let world = World::new();
-    let (engine, _, start) = refused_pick(&world).await;
-    assert_eq!(world.client.removed(), [], "the question is open");
-    engine.tick_at(start + HOUR).await.unwrap();
-    assert_eq!(world.client.removed(), [], "the question is open");
-}
-
-#[tokio::test]
-async fn a_refused_pick_under_a_seed_time_of_0s_goes_after_the_answer() {
-    let world = World::new();
-    let (engine, want_id, start) = refused_pick(&world).await;
-    answer(&world, &engine, &want_id).await;
     engine.tick_at(start + HOUR).await.unwrap();
     assert_eq!(world.client.removed(), [id()]);
 }
 
-/// A pick that needs help keeps only a Download that finished: one never finished cannot
-/// seed, so a stalled pick's goes at once, as 5.8 says.
+/// A Download that never finished cannot seed, so a stalled pick's goes at once, as 5.8 says.
 #[tokio::test]
-async fn a_stalled_pick_is_removed_at_once_though_it_needs_help() {
+async fn a_stalled_pick_is_removed_at_once() {
     let world = World::new();
-    let (engine, want_id, start) = picked(&world).await;
+    let (engine, _, start) = picked(&world).await;
     let figures = DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(50),
@@ -920,6 +858,5 @@ async fn a_stalled_pick_is_removed_at_once_though_it_needs_help() {
     engine.tick_at(start).await.unwrap();
     tokio::time::resume();
     assert_eq!(refusal_cause(&world).await.as_deref(), Some("stalled"));
-    assert_eq!(part(&world, &want_id).await.state, PartState::NeedsHelp);
     assert_eq!(world.client.removed(), [id()]);
 }

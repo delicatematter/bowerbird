@@ -11,7 +11,7 @@ use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::job::{self, NEEDS_HELP_STEP};
+use crate::job;
 
 // Decide matches it by name, not `release_id`: every Indexer that lists the same upload
 // names it alike.
@@ -28,7 +28,8 @@ pub struct Refusal {
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
-    /// Blocked: who canceled its Download. Best Release skips it, and a pick may still take it.
+    /// Blocked: who picked another over its Download. Best Release skips it, and a pick may
+    /// still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
     /// A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
@@ -147,93 +148,58 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
     Ok(refusals)
 }
 
-/// Puts back to work every Part a build before #1055 left `needs_help` because too many of
-/// its Releases were refused in a row: there is no such limit now. Such a Part's newest
-/// Refusal came from a Job that wrote a `needs help` step naming it, and no Job held the
-/// Part after. Answers how many went back to `missing`.
+/// Puts back to work every Part an earlier build left `needs_help`, a state no longer there:
+/// a query reads the stored word. Answers how many.
 pub(crate) fn back_to_work(connection: &mut Connection) -> Result<usize, StoreError> {
     let transaction = connection.transaction()?;
-    // The refusal path's `needs help` step carries the run's Release names, newest first;
-    // the step for a cause a person must fix carries none.
-    let stopped: Vec<PartId> = {
-        let mut statement = transaction.prepare(
-            "SELECT part.id FROM part JOIN refusal ON refusal.id = (
-                 SELECT max(id) FROM refusal WHERE refusal.part_id = part.id)
-             WHERE json_extract(part.body, '$.state') = ?1
-                 AND NOT EXISTS (SELECT 1 FROM job_part
-                     WHERE job_part.part_id = part.id AND job_part.job_id > refusal.job_id)
-                 AND EXISTS (SELECT 1 FROM step_result
-                     WHERE step_result.job_id = refusal.job_id
-                         AND json_extract(step_result.body, '$.step') = ?2
-                         AND lower(json_extract(step_result.body, '$.detail.release_names[0]'))
-                             = lower(json_extract(refusal.body, '$.release_name')))",
-        )?;
-        let rows = statement
-            .query_map((PartState::NeedsHelp.as_str(), NEEDS_HELP_STEP), |row| {
-                row.get(0)
-            })?;
+    let left: Vec<PartId> = {
+        let mut statement = transaction
+            .prepare("SELECT id FROM part WHERE json_extract(body, '$.state') = 'needs_help'")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<_, rusqlite::Error>>()?
     };
-    for part_id in &stopped {
+    for part_id in &left {
         job::settle(&transaction, part_id, PartState::Missing)?;
     }
     transaction.commit()?;
-    Ok(stopped.len())
+    Ok(left.len())
 }
 
 /// A logged Event and what it changed, in words.
 pub(crate) type ClearedLog = (LoggedEvent, String);
 
-/// Deletes one of the Part's Refusals, or all of them, and takes the Part out of
-/// `needs_help`; with `keep`, deletes none. Logs `refusal_cleared` with what changed in
-/// words unless nothing did; publish it after commit.
+/// Deletes one of the Part's Refusals, or all of them. Logs `refusal_cleared` with what
+/// changed in words unless nothing did; publish it after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
     part_id: &PartId,
     id: Option<&RefusalId>,
-    keep: bool,
     by: String,
 ) -> Result<(u32, Part, Option<ClearedLog>), StoreError> {
     let transaction = connection.transaction()?;
-    let before = want::part(&transaction, part_id)?;
-    let deleted = if keep {
-        0
-    } else {
-        transaction.execute(
-            "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
-            (part_id, id.map(RefusalId::as_str)),
-        )?
-    };
+    let part = want::part(&transaction, part_id)?;
+    let deleted = transaction.execute(
+        "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
+        (part_id, id.map(RefusalId::as_str)),
+    )?;
     if let Some(id) = id
         && deleted == 0
-        && !keep
     {
         return Err(StoreError::NotFound(format!(
             "refusal {id} of part {part_id}"
         )));
     }
-    let needed_help = before.state == PartState::NeedsHelp;
-    if needed_help {
-        job::settle(&transaction, part_id, PartState::Missing)?;
-    }
     let cleared = u32::try_from(deleted).unwrap_or(u32::MAX);
-    let part = want::part(&transaction, part_id)?;
-    let logged = if cleared > 0 || needed_help {
-        let mut change = Vec::new();
-        if cleared > 0 {
-            let s = if cleared == 1 { "" } else { "s" };
-            change.push(format!("{cleared} refusal{s} forgotten"));
-        }
-        if needed_help {
-            change.push("needs help → missing".to_owned());
-        }
+    let logged = if cleared > 0 {
+        let s = if cleared == 1 { "" } else { "s" };
         let event = Event::RefusalCleared {
             by,
             title: want::title(&transaction, &part.title_id)?,
             part: part.clone(),
             cleared,
         };
-        Some((event_log::append(&transaction, &event)?, change.join(" · ")))
+        let change = format!("{cleared} refusal{s} forgotten");
+        Some((event_log::append(&transaction, &event)?, change))
     } else {
         None
     };

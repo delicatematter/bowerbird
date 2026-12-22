@@ -10,7 +10,6 @@ import {
   PART_STATE_LABEL,
   UNCHECKED_WORD,
   WANT_STATE_LABEL,
-  helpLabel,
   filesNotFoundLabel,
   NO_MATCH_LABEL,
   notWhole,
@@ -101,9 +100,6 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
                 )}
             {title.locked && <span className="card-locked">Locked</span>}
           </span>
-          {!film && summary.parts_needs_help > 0 && (
-            <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
-          )}
           {summary.not_found > 0 && <span className="card-note">{filesNotFoundLabel(summary.not_found)}</span>}
           {!film && unreleased > 0 && (
             <span className="card-note">{unreleased} not out yet</span>

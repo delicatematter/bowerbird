@@ -458,9 +458,6 @@ struct Refusing {
     placed: Option<Transition>,
     /// The video too short or empty, by its name in the Download: a `file_incomplete`.
     incomplete: Option<(String, Incomplete)>,
-    /// Who canceled its Download: the Refusal blocks the Release, and an unreachable client
-    /// is retried rather than left holding it.
-    blocked_by: Option<String>,
     /// The refused video against the held file, for a cause one of its facts decides.
     /// Boxed: large, and most Refusings have none.
     compared: Option<Box<FileComparison>>,
@@ -676,7 +673,7 @@ enum Placing {
     Canceled,
     Done(Transition),
     /// Nothing placed, and not the Release's fault.
-    NeedsHelp(Vec<NewStepResult>),
+    Failed(Vec<NewStepResult>),
     Refuse(Refusing),
 }
 
@@ -1241,10 +1238,12 @@ impl Engine {
                 Ok(back) => {
                     self.inner.put_back.store(true, Ordering::Relaxed);
                     if back > 0 {
-                        tracing::info!(parts = back, "Parts stopped by refusals back to work");
+                        tracing::info!(parts = back, "Parts that needed help back to work");
                     }
                 }
-                Err(error) => tracing::error!(%error, "putting stopped Parts back to work"),
+                Err(error) => {
+                    tracing::error!(%error, "putting Parts that needed help back to work")
+                }
             }
         }
         if let Err(error) = self
@@ -1501,7 +1500,7 @@ impl Engine {
                 seeded,
                 indexer_id,
                 hold,
-                needs_help,
+                placeable,
                 removal_unanswered,
                 ..
             } = seeding;
@@ -1517,7 +1516,7 @@ impl Engine {
                 },
                 None => None,
             };
-            if needs_help && !removal_unanswered {
+            if placeable && !removal_unanswered {
                 continue;
             }
             let rule = indexer_id
@@ -1585,23 +1584,22 @@ impl Engine {
     /// decision behind every refusal and cancel (a Job that ends otherwise: `seed_out_ended`).
     /// A `complete` one seeds out under its
     /// Tracker's rule, as a placed one does, and goes in `end_seeding`; one the rule removes
-    /// at once (`seed_time: 0s`), or an incomplete one, is removed now. With `needs_help` the
-    /// Job ends asking a person, so a complete one seeds out even under `0s` and waits for the
-    /// answer (`job::Seeding::needs_help`). `Err` while the client is unreachable.
+    /// at once (`seed_time: 0s`), or an incomplete one, is removed now. `Err` while the client is
+    /// unreachable.
     async fn let_go(
         &self,
         job_id: &JobId,
         id: &ClientDownloadId,
         release: Option<&Release>,
         complete: bool,
-        needs_help: bool,
         stage: Stage,
     ) -> Result<LetGo, OperationError> {
         // Trackers count a snatch at completion: removing a complete one early is a
         // hit-and-run, and an incomplete one cannot seed what it lacks.
         let kept = release.filter(|_| complete).and_then(|release| {
             let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
-            (needs_help || seeding::removal(&rule, None, Duration::ZERO).is_none())
+            seeding::removal(&rule, None, Duration::ZERO)
+                .is_none()
                 .then_some((rule.managed, release))
         });
         tracing::debug!(
@@ -1619,6 +1617,7 @@ impl Engine {
                     indexer_id: release.indexer_id.clone(),
                     release_name: release.name.clone(),
                     removal_unanswered: false,
+                    unplaced: false,
                 }),
             });
         }
@@ -1631,12 +1630,18 @@ impl Engine {
         })
     }
 
-    /// `ended`, a Job that needs help or failed with nothing placed, lets go of its Download:
+    /// `ended`, a Job that failed with nothing placed, lets go of its Download:
     /// it seeds out under its Tracker's rule, as one `let_go` keeps does. The client is not
     /// asked, as it may be what failed, so one perhaps unfinished counts as complete: an early
-    /// removal would be a hit-and-run. One that needs help waits for the answer
-    /// (`job::Seeding::needs_help`), even under `0s`.
-    fn seed_out_ended(&self, job: &Job, release: &Release, ended: Transition) -> Transition {
+    /// removal would be a hit-and-run. With `unplaced` it stays while its files may still be
+    /// placed (`job::Seeding::placeable`), even under `0s`.
+    fn seed_out_ended(
+        &self,
+        job: &Job,
+        release: &Release,
+        ended: Transition,
+        unplaced: bool,
+    ) -> Transition {
         let Some(id) = &job.client_download_id else {
             return ended;
         };
@@ -1652,6 +1657,7 @@ impl Engine {
                 indexer_id: release.indexer_id.clone(),
                 release_name: release.name.clone(),
                 removal_unanswered: false,
+                unplaced,
             }),
             ..ended
         }
@@ -2757,7 +2763,6 @@ impl Engine {
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
                 job::forget_picks(&transaction, &title_id)?;
-                job::forget_stops(&transaction, &title_id)?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
                 let mut asked = Vec::new();
                 for row in job::running(&transaction)? {
@@ -2834,7 +2839,6 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 job::forget_picks(&transaction, &id)?;
-                job::forget_stops(&transaction, &id)?;
                 let title = want::title(&transaction, &id)?;
                 let groups = search_now(&transaction, &profiles, (&languages, when_done), &title)?;
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
@@ -3055,7 +3059,6 @@ impl Engine {
             .call(move |c| {
                 // As `search_title` searches; dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
-                job::forget_stops(&transaction, &title_id)?;
                 search_now(
                     &transaction,
                     &profiles,
@@ -5132,7 +5135,7 @@ impl Engine {
         let job = &running.job;
         let Some(client) = (self.inner.plugins.download_client)() else {
             return Some(ended_on(Stop {
-                part_state: PartState::NeedsHelp,
+                part_state: PartState::Missing,
                 step: NewStepResult::new(
                     Stage::Fetch,
                     "download client",
@@ -6292,8 +6295,7 @@ impl Engine {
     /// Records the Refusal, removes the Download when nothing was placed from it, and
     /// sends the Job back to Search at once for the Parts still wanted, however many
     /// Releases were refused before. With `placed` the Job ends: what it placed stays, and
-    /// the backlog search takes the rest. A person's cancel ends it, its Parts stopped: nothing
-    /// takes its place by itself (BEHAVIORS.md 5.15).
+    /// the backlog search takes the rest.
     async fn refuse(
         &self,
         job: &Job,
@@ -6310,7 +6312,6 @@ impl Engine {
             mut steps,
             placed,
             incomplete,
-            blocked_by,
             compared,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
@@ -6335,11 +6336,6 @@ impl Engine {
         if placed.is_none() {
             let let_go = match self.let_go_refused(job, release, cause, stage).await {
                 Ok(let_go) => let_go,
-                // The person asked for it gone: never leave it in the client.
-                Err(error) if blocked_by.is_some() => {
-                    tracing::warn!(%error, "download client unavailable; retrying");
-                    return None;
-                }
                 Err(error) => left_in_client(stage, job, release, &error),
             };
             steps.extend(let_go.step);
@@ -6348,16 +6344,14 @@ impl Engine {
         let mut step =
             NewStepResult::new(stage, job::REFUSE_STEP, StepOutcome::Failed, reason.clone());
         step.release_name = Some(release.name.clone());
-        step.detail = match (&blocked_by, &compared) {
-            (Some(by), _) => Some(Box::new(StepDetail::Canceled { by: by.clone() })),
-            (None, Some(compared)) => Some(Box::new(StepDetail::FileCompared {
+        step.detail = compared.as_ref().map(|compared| {
+            Box::new(StepDetail::FileCompared {
                 compared: (**compared).clone(),
-            })),
-            (None, None) => None,
-        };
+            })
+        });
         steps.push(step);
         let events = vec![Event::ReleaseRefused {
-            by: blocked_by.clone(),
+            by: None,
             job_id: job.id.clone(),
             title: title.clone(),
             want_id: job.want_id.clone(),
@@ -6377,7 +6371,7 @@ impl Engine {
             release_name: release.name.clone(),
             client_download_id: job.client_download_id.clone(),
             reason,
-            blocked_by: blocked_by.clone(),
+            blocked_by: None,
             unsure: cause == RefusalCause::Unsure,
             compared: compared.map(|compared| *compared),
         });
@@ -6390,29 +6384,14 @@ impl Engine {
                 ..placed
             });
         }
-        if blocked_by.is_some() {
-            return Some(Transition {
-                events,
-                refused,
-                seed_out,
-                warning,
-                stopped: true,
-                ..ended(stage, JobState::Failed, PartState::Missing, steps)
-            });
-        }
-        // A person's pick is never swapped for another Release: they choose what comes next.
+        // The next Release is chosen by the Profile, not picked: a Job of its own takes it.
         if parts.is_empty() || job.picked {
-            let part_state = if job.picked {
-                PartState::NeedsHelp
-            } else {
-                PartState::Missing
-            };
             return Some(Transition {
                 events,
                 refused,
                 seed_out,
                 warning,
-                ..ended(stage, JobState::Failed, part_state, steps)
+                ..ended(stage, JobState::Failed, PartState::Missing, steps)
             });
         }
         Some(Transition {
@@ -6448,8 +6427,7 @@ impl Engine {
             });
         };
         let complete = seeding::complete_when_refused(cause);
-        // A refused pick ends needing help (4.9).
-        self.let_go(&job.id, id, Some(release), complete, job.picked, stage)
+        self.let_go(&job.id, id, Some(release), complete, stage)
             .await
     }
 
@@ -6476,11 +6454,7 @@ impl Engine {
                 Stage::Process | Stage::Place => true,
                 Stage::Search | Stage::Decide | Stage::Move => false,
             };
-            let needs_help = false; // a canceled Job asks nobody
-            match self
-                .let_go(&job.id, id, release, complete, needs_help, job.stage)
-                .await
-            {
+            match self.let_go(&job.id, id, release, complete, job.stage).await {
                 Ok(let_go) => {
                     steps.extend(let_go.step);
                     seed_out = let_go.seed_out;
@@ -6649,9 +6623,9 @@ impl Engine {
     }
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,
-    /// and blocks its Release for the Job's Parts. The Job ends there ([`Engine::refuse`]):
-    /// Best Release skips a blocked Release, and a pick may still take it. `None` while the
-    /// client is unreachable.
+    /// and ends the Job. Its Release is not refused: the next backlog search or Feed may take
+    /// it again (BEHAVIORS.md 5.15). `None` while the client is unreachable: the person asked
+    /// it gone.
     async fn cancel_download(
         &self,
         job: &Job,
@@ -6667,12 +6641,42 @@ impl Engine {
             .remove(&cancel.client_download_id);
         // `complete_when_refused(Canceled)` is false: removed at once, even complete, unless
         // another hold remains.
-        let refused = (RefusalCause::Canceled, "download canceled".to_owned());
-        let refusing = Refusing {
-            blocked_by: Some(cancel.by.clone()),
-            ..refusing(job.stage, held, refused, Vec::new())
+        let cause = RefusalCause::Canceled;
+        let let_go = match self.let_go_refused(job, release, cause, job.stage).await {
+            Ok(let_go) => let_go,
+            Err(error) => {
+                tracing::warn!(%error, "download client unavailable; retrying");
+                return None;
+            }
         };
-        self.refuse(job, title, held, release, refusing).await
+        let reason = "download canceled".to_owned();
+        let mut step = NewStepResult::new(
+            job.stage,
+            job::REFUSE_STEP,
+            StepOutcome::Failed,
+            reason.clone(),
+        );
+        step.release_name = Some(release.name.clone());
+        step.detail = Some(Box::new(StepDetail::Canceled {
+            by: cancel.by.clone(),
+        }));
+        let steps = let_go.step.into_iter().chain([step]).collect();
+        let event = Event::ReleaseRefused {
+            by: Some(cancel.by.clone()),
+            job_id: job.id.clone(),
+            title: title.clone(),
+            want_id: job.want_id.clone(),
+            parts: held.to_vec(),
+            release_id: release.id.clone(),
+            release_name: release.name.clone(),
+            reason,
+            cause,
+        };
+        Some(Transition {
+            events: vec![event],
+            seed_out: let_go.seed_out,
+            ..ended(job.stage, JobState::Failed, PartState::Missing, steps)
+        })
     }
 
     /// Removes the Download unless a hold other than `letting_go` remains, its files with it
@@ -6921,7 +6925,7 @@ impl Engine {
     fn client(&self, stage: Stage) -> Result<Arc<dyn DownloadClient>, Lost> {
         (self.inner.plugins.download_client)().ok_or_else(|| {
             Lost::Stop(Stop {
-                part_state: PartState::NeedsHelp,
+                part_state: PartState::Missing,
                 step: NewStepResult::new(stage, "download client", StepOutcome::Failed, NO_CLIENT),
             })
         })
@@ -6940,7 +6944,7 @@ impl Engine {
         match lost {
             Lost::Stop(stop) => {
                 self.inner.watches.lock().await.remove(&job.id);
-                Some(self.seed_out_ended(job, release, ended_on(stop)))
+                Some(self.seed_out_ended(job, release, ended_on(stop), false))
             }
             Lost::Gone(reason) => {
                 self.refuse_all(
@@ -7066,10 +7070,10 @@ impl Engine {
         // A scan would adopt files saved inside a Media path, and removing the Download would
         // then delete Library files.
         if let Some(reason) = self.inside_library(files.clone()).await {
-            let needs_help = ended(
+            let failed = ended(
                 Stage::Process,
                 JobState::Failed,
-                PartState::NeedsHelp,
+                PartState::Missing,
                 vec![NewStepResult::new(
                     Stage::Process,
                     "download client",
@@ -7077,7 +7081,7 @@ impl Engine {
                     format!("{reason}; set its save path outside every Media path"),
                 )],
             );
-            return Some(self.seed_out_ended(job, release, needs_help));
+            return Some(self.seed_out_ended(job, release, failed, true));
         }
         // The old file goes only because Decide judged this one an upgrade over it, or a
         // person picked it to replace the old one.
@@ -7148,9 +7152,9 @@ impl Engine {
         match placing {
             Placing::Canceled => None,
             Placing::Done(transition) => Some(with_placed(transition)),
-            Placing::NeedsHelp(steps) => {
-                let needs_help = ended(Stage::Place, JobState::Failed, PartState::NeedsHelp, steps);
-                Some(self.seed_out_ended(job, release, needs_help))
+            Placing::Failed(steps) => {
+                let failed = ended(Stage::Place, JobState::Failed, PartState::Missing, steps);
+                Some(self.seed_out_ended(job, release, failed, true))
             }
             Placing::Refuse(refusing) => {
                 let refusing = Refusing {
@@ -7165,7 +7169,7 @@ impl Engine {
     /// Places each matched video once and records it for every Part it holds. Ends well
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
     /// for refuse the Release, as do bytes the Processor or Verify read and found wrong;
-    /// any other failure needs help, a file Bowerbird cannot read at all among them
+    /// any other failure ends the Job, a file Bowerbird cannot read at all among them
     /// ([`Blame`]). A video no better than its held file refuses only its own Parts
     /// ([`refuse_no_better`]).
     #[allow(
@@ -7193,7 +7197,7 @@ impl Engine {
                     StepOutcome::Failed,
                     why,
                 ));
-                return Placing::NeedsHelp(steps);
+                return Placing::Failed(steps);
             }
         };
         steps.push(NewStepResult::new(
@@ -7214,7 +7218,7 @@ impl Engine {
                 StepOutcome::Failed,
                 format!("no Media path {} in config", choice.media_path_id),
             ));
-            return Placing::NeedsHelp(steps);
+            return Placing::Failed(steps);
         };
         let media_path_id = choice.media_path_id;
         // A failed check refuses: placing where it may not is what it guards against.
@@ -7242,7 +7246,7 @@ impl Engine {
                     StepOutcome::Failed,
                     why,
                 ));
-                return Placing::NeedsHelp(steps);
+                return Placing::Failed(steps);
             }
         };
         // In the Media path, so moving what it made into place is a rename.
@@ -7308,7 +7312,7 @@ impl Engine {
                 }
                 Err(error) => {
                     steps.push(NewStepResult::failed(Stage::Process, step, error));
-                    return Placing::NeedsHelp(steps);
+                    return Placing::Failed(steps);
                 }
             }
         } else {
@@ -7336,7 +7340,7 @@ impl Engine {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
-                return Placing::NeedsHelp(steps);
+                return Placing::Failed(steps);
             }
         };
         let read_as = read_as(title, release, &held_ids, &all_parts, &orders, &files);
@@ -7418,7 +7422,7 @@ impl Engine {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
-                return Placing::NeedsHelp(steps);
+                return Placing::Failed(steps);
             }
         };
         let matching = self.inner.matching.get();
@@ -7610,7 +7614,7 @@ impl Engine {
                         StepOutcome::Failed,
                         cannot_read(&error),
                     ));
-                    return Placing::NeedsHelp(steps);
+                    return Placing::Failed(steps);
                 }
                 Some((index, Some(error))) => {
                     let path = &pieces[index].0;
@@ -8029,23 +8033,17 @@ impl Engine {
                         steps,
                         placed: None,
                         incomplete: None,
-                        blocked_by: None,
                         compared: None,
                     })
                 } else {
-                    Placing::NeedsHelp(steps)
+                    Placing::Failed(steps)
                 }
             } else {
                 // The placed Parts are recorded and go `available`.
-                let part_state = if unmatched {
-                    PartState::Missing
-                } else {
-                    PartState::NeedsHelp
-                };
                 let placed = Transition {
                     media_files,
                     events,
-                    ..ended(Stage::Place, JobState::Failed, part_state, steps)
+                    ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
                 if unmatched {
                     Placing::Refuse(Refusing {
@@ -8056,7 +8054,6 @@ impl Engine {
                         steps: Vec::new(),
                         placed: Some(placed),
                         incomplete: None,
-                        blocked_by: None,
                         compared: None,
                     })
                 } else {
@@ -10290,7 +10287,7 @@ pub(crate) fn search_asked_now(
 
 /// #2792: what the one search after an adoption or a tuning save starts: [`search_now`]'s
 /// missing Parts, and each held file a Feed Release could replace, by Level and then score,
-/// wanting better or not. Nothing for a Locked Title, a pick or a stopped upgrade: a person
+/// wanting better or not. Nothing for a Locked Title or a pick: a person
 /// settled those. The store's thread only.
 pub(crate) fn search_once(
     connection: &rusqlite::Connection,
@@ -10651,7 +10648,6 @@ fn ended(
         put_off: None,
         listed: false,
         torrent_name: None,
-        stopped: false,
         waits_with: None,
         owed: None,
     }
@@ -10788,7 +10784,6 @@ fn refuse_no_better(
                 steps: Vec::new(),
                 placed: Some(narrowed(placed)),
                 incomplete: None,
-                blocked_by: None,
                 compared: None,
             })
         }
@@ -10819,6 +10814,7 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
             indexer_id: release.indexer_id.clone(),
             release_name: release.name.clone(),
             removal_unanswered: true,
+            unplaced: false,
         }),
     }
 }
@@ -10842,7 +10838,6 @@ fn refusing(
         steps,
         placed: None,
         incomplete: None,
-        blocked_by: None,
         compared: None,
     }
 }

@@ -267,7 +267,7 @@ async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced
     h.feed(AGAIN, 2, "the first copy again").await;
     assert_eq!(h.taken(), [FIRST, AGAIN]);
     assert_eq!(h.on_disk(PLACED), "a person's own video");
-    assert_eq!(h.state().await, PartState::NeedsHelp);
+    assert_eq!(h.state().await, PartState::Missing);
     let refused = h.world.store.call(|c| {
         let reason = c.query_row(
             "SELECT json_extract(body, '$.reason') FROM step_result

@@ -377,7 +377,8 @@ pub enum Event {
         /// The Releases refused in a row, newest first.
         release_names: Vec<String>,
     },
-    /// A person or agent cleared the Part's Refusals, taking it out of `needs_help`.
+    /// A person or agent cleared the Part's Refusals. With none cleared, an earlier build took it
+    /// out of `needs_help`.
     RefusalCleared {
         /// The Caller, as `Caller` displays.
         by: String,

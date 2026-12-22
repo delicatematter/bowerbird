@@ -77,7 +77,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 |---|---|---|
 | Events | after `pruning.keep_activity` (`365d`) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
 | Finished Jobs, with their Parts and steps | after `pruning.keep_jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
-| A Part's latest Job's judged-Release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse, guard and needs help steps |
+| A Part's latest Job's judged-Release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse and guard steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |

@@ -307,7 +307,7 @@ export function Components() {
           <div className="part-line">
             <StatePill state="available" label="Available" />
             <StatePill state="searching" label="Searching" />
-            <StatePill state="needs_help" label="Needs help" />
+            <StatePill state="error" label="Error" />
             <StatePill state="skipped" label="Skipped" />
           </div>
         </Part>

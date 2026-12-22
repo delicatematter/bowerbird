@@ -3,7 +3,7 @@
 ### Entity ids: prefix plus time-sorted text
 **Chose:** every stored row gets `<entity>_<17 base-62 characters>` (`want_h9F30sfGp2yTnMpq0`) from one generator, `bowerbird_core::id`: 8 characters of milliseconds, then 9 random ones that count up within a millisecond. The alphabet is in ASCII order, so SQLite TEXT, Rust `Ord` and creation order agree. Things defined in config keep their names.
 **Over:** SQLite rowids; UUIDs; ULID's 26-character Crockford form.
-**Because:** invariant 2. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps its ids unique and ordered without a lock on the database. The event log orders by its own `seq`, not by id, so a Sink's cursor never skips an Event committed after one with a later id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as the last success for needs_help suffer.
+**Because:** invariant 2. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps its ids unique and ordered without a lock on the database. The event log orders by its own `seq`, not by id, so a Sink's cursor never skips an Event committed after one with a later id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as a Part's last suffer.
 
 ### A Release id is a hash of Tracker and name
 **Chose:** `ReleaseId::of`: SHA-256 of the Tracker's id and the file name as the site gives it, the first 101 bits in base 62. The Tracker is in the hash because a name is only unique on one Tracker: two Trackers can list different uploads under one name. So the same upload on two Trackers gets two ids, which is why Refusals still match by name across Trackers, plus the client's info hash; the row carries the Release id too.
@@ -50,7 +50,7 @@
 ### "Still wanted?" is a Warning, not a state
 **Chose:** after `schedules.ask_if_still_wanted_after` (default `180d`, counted in whole days) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead (library.md).
 **Over:** a `stuck` Want state, or a flag on the Want.
-**Because:** a Warning only asks; it has to outlive the thing it is about being looked at and be reusable (#190 raises one for files that disappeared). `needs_help` stays a fact about a Part.
+**Because:** a Warning only asks; it has to outlive the thing it is about being looked at and be reusable (#190 raises one for files that disappeared).
 **Revisit if:** Warnings pile up unanswered and need expiry.
 
 ### Removing a Title deletes its files by default
@@ -62,7 +62,7 @@
 ### Scope is stored as Part states
 **Chose:** Parts outside a Want's Scope are `skipped` in `part.state`; `Announced` only matters when a Part is added or the Scope changes, so it is never stored. Re-scoping recomputes the real state of a Part leaving `skipped` (a media file, else its release dates).
 **Over:** keeping the real state and filtering by Scope wherever Parts are read.
-**Because:** every reader (Want state, Search, upgrades) already ignores `skipped`; a filter has to be remembered in each. The cost: a Part's state before it was skipped is lost, so `needs_help` comes back as `missing`.
+**Because:** every reader (Want state, Search, upgrades) already ignores `skipped`; a filter has to be remembered in each.
 **Revisit if:** two Wants need to share one Title (see "One Want per Title").
 
 ### A Selection names whole seasons

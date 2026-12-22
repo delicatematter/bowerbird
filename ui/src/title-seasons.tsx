@@ -209,7 +209,7 @@ function PartWord({ part, download, gone, upgrade }: { part: DatedPart; download
   }
   return (
     <>
-      <PartPill part={part.state === "needs_help" ? { ...part, state: "missing" } : part} download={part.state === "downloading" ? download : undefined} />
+      <PartPill part={part} download={part.state === "downloading" ? download : undefined} />
       {part.unsure && part.state === "missing" && <span className={pillClass("off")}>{UNSURE_LABEL}</span>}
     </>
   );
