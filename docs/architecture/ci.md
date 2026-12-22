@@ -8,7 +8,7 @@
 
 ### Jobs run on Catflap, arm64, cold
 **Chose:** every job but two runs on `catflap`: one fresh arm64 Linux VM per job, nothing kept on the runner, destroyed at 30 minutes, at most four at once. `.github/catflap-setup.sh` installs the CI image's tools on each VM. Clippy and the tests run natively for `aarch64-unknown-linux-musl`. The shipped x86_64 binaries are cross-built: zig compiles the C deps and clang with lld links them against Rust's own musl, so they stay static-pie; and the job checks they are x86-64 and static, and that the image is `linux/amd64`, before it pushes. ci.yml is split into jobs that each fit 30 minutes cold; a Renovate PR runs all three, and no check is required.
-**Still on the server:** ci-image.yml, which builds the x86_64 CI image by running its installs, and image.yml's hardened-restart check, which runs the x86_64 image under rootless runc with the amd64 seccomp profile. On arm64 both would need full emulation.
+**Still on `CI_RUNNER`:** ci-image.yml, which builds the x86_64 CI image by running its installs, and image.yml's hardened-restart check, which runs the x86_64 image under rootless runc with the amd64 seccomp profile. On arm64 both would need full emulation.
 **Given up:** the tested binary is arm64 and the shipped one x86_64.
 **Fallback:** point a job back at `${{ vars.CI_RUNNER }}` with its CI-image container.
 
@@ -70,16 +70,19 @@
 ### Only Renovate's PRs run ci.yml; ours merge on the local gate
 **Chose:** ci.yml's jobs run on Renovate's PRs (`renovate`), on main once an hour (`schedule`, minute 17) and on `workflow_dispatch`. A PR by anyone else gets no job. No check is required: the local gate is the gate for dev work, and landers merge on it.
 **Over:** a run for every PR, as before 20 Dec.
-**Because:** the Mac that builds also hosts the Catflap VMs, so every PR was tested twice on it and overloaded it. A product decision.
+**Because:** the machine that builds also hosts the Catflap VMs, so every PR was tested twice on it and overloaded it. A product decision.
 **Revisit if:** a break reaches main that the local gate missed.
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
 | Renovate PR opened or pushed | checks, test, static link; retry if one failed | job runs if the inputs changed |
-| Other PR opened or pushed | no job | job runs if the inputs changed |
+| Other PR from this repository opened or pushed | no job | job runs if the inputs changed |
+| A fork's PR opened or pushed | no job | no job |
 | A PR closes | jobs skip, cancels the PR's run | job skips, cancels the PR's run |
 | Push to main | checks, test; one in progress, newest pending | — |
 | `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
+
+A fork's PR can edit these conditions, so they save runs and are no protection. The repository setting that makes outside contributors' runs wait for approval is (#1746).
 
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
 

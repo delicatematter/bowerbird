@@ -31,7 +31,8 @@ env:
 jobs:
   image:
     name: CI image
-    if: ${{ github.event.action != 'closed' }}
+    # Not for a fork's PR: CI_RUNNER is self-hosted (docs/architecture/ci.md).
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     container:

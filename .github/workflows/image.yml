@@ -154,15 +154,15 @@ jobs:
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile: the server, as
-  # a Catflap VM could only emulate it. After the push, as before; a failure fails the run.
+  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile, on
+  # CI_RUNNER: a Catflap VM could only emulate it. After the push, as before; a failure fails the run.
   hardened-restart:
     name: hardened restart
     needs: image
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:4a2b6438db2e152e@sha256:ad435794361b594d89c5ab4e4bc468c02da0061238e723d0192778fd0f714d81
+      image: ghcr.io/delicatematter/bowerbird-ci:d4c58074ffec2ffe@sha256:8ed2e20e7f9bbe388329aae91798710bc1f0f7983dba1cf1ad7f9419b96a28e6
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

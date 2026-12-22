@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Usage: catflap-setup.sh <tool>...   tools: node rust lint cross crane qemu
 # Installs on a cold Catflap VM (arm64, nothing kept between jobs) what the CI image gives
-# the server's jobs, at the versions in .github/ci-image/install.sh.
+# the CI_RUNNER jobs, at the versions in .github/ci-image/install.sh.
 #   rust: the pinned toolchain, plus musl-gcc for aarch64-unknown-linux-musl.
 #   lint: cargo-deny, cargo-machete.
 #   cross: for x86_64-unknown-linux-musl, zig compiles the C deps (it carries musl headers for
-#     every arch) and clang with lld links against Rust's own musl, as gcc does on the server:
+#     every arch) and clang with lld links against Rust's own musl, as gcc does in the CI image:
 #     the binary stays static-pie. zig as the linker makes it non-PIE.
 #   qemu: qemu-x86_64-static, to run an x86_64 binary's --version.
 set -euo pipefail

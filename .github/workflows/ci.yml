@@ -1,7 +1,7 @@
 name: ci
 
 on:
-  # Only Renovate's PRs run jobs; ours merge on the Mac's local gate (docs/architecture/ci.md).
+  # Only Renovate's PRs run jobs; ours merge on the local gate (docs/architecture/ci.md).
   # closed: cancels the PR's run; its jobs skip.
   pull_request:
     types: [opened, synchronize, reopened, closed]
