@@ -34,7 +34,7 @@
 **Chose:** one hash, `deploy/relay/release.sh id`, compiled into the binary and served at `/about`. GHCR holding `<build>-cloudflare` means built; `/about` naming the build means deployed.
 **Over:** `on.push.paths` in `relay.yml`; the commit as the build; asking Cloudflare's API for the deployed digest.
 **Because:** a path list is a second copy of the rule, and it misses a crate the relay comes to link; the hash follows `cargo metadata`. A commit would rebuild on every merge. `/about` is what clients reach, so it proves the deploy end to end and is checked offline.
-**Revisit if:** Renovate's weekly lock file refresh redeploys too often; then hash only the lock entries the relay resolves, which needs the registry index.
+**Revisit if:** Renovate's monthly lock file refresh redeploys too often; then hash only the lock entries the relay resolves, which needs the registry index.
 
 ### crane assembles the images, also from a laptop
 **Chose:** `release.sh` builds both images with crane in a registry inside the run, from cargo's binary in CI or the `Dockerfile`'s on a laptop. crane signs in to Cloudflare's registry with `wrangler containers registries credentials`.

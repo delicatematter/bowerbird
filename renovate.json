@@ -6,9 +6,12 @@
   "rebaseWhen": "conflicted",
   "automergeStrategy": "squash",
   "prHourlyLimit": 0,
+  "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["* * * * 1"]
+    "schedule": ["* * 1 * *"],
+    "automerge": false,
+    "prBodyNotes": ["An agent merges this one: no waiting period covers what a lock file refresh brings in. Read the lock file's diff, look up any version published in the last 7 days, and merge once CI is green (docs/architecture/ci.md)."]
   },
   "customManagers": [
     {
@@ -78,10 +81,10 @@
       "groupName": "pnpm"
     },
     {
-      "description": "Lock file maintenance is left out: it has no release dates, so its stability check would stay pending",
-      "matchManagers": ["npm"],
+      "description": "A hijacked release is usually found within days. A fix for a known vulnerability does not wait. Lock file maintenance is left out: it has no release dates, so its stability check would stay pending",
+      "matchManagers": ["cargo", "npm"],
       "matchUpdateTypes": ["!lockFileMaintenance"],
-      "minimumReleaseAge": "1 day"
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin, which an agent finishes and merges",
