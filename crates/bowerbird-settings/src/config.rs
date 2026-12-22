@@ -15,6 +15,7 @@ pub use items::{
     Written, move_before_load, rewrite_before_load, rewrite_each_before_load,
 };
 pub use operations::{
-    ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote, register, register_save,
+    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
+    SaveNote, register, register_save,
 };
 pub use secret_operations::{SecretEntry, SecretListOutput};

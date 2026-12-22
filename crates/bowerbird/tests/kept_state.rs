@@ -1740,7 +1740,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
     });
     bowerbird.call("release_explain", explain).await;
 
-    // #2839: its kept Tuner search is newer than the Job's, so `release_rank` ranks it.
+    // Its last search is newer than the Job's, so `release_rank` ranks it.
     let ranked = bowerbird
         .call("release_rank", json!({"title_id": title_id}))
         .await;
@@ -1748,6 +1748,14 @@ async fn decisions_stored_before_the_points_ranking_read() {
     assert_eq!(
         ranked["releases"][0]["name"], "Salt.Meridian.2021.2160p.WEB-DL-GRP",
         "{ranked}"
+    );
+    let search = bowerbird
+        .call("library_search_get", json!({"rows": true}))
+        .await;
+    assert_eq!(
+        (&search["state"], &search["not_searched"][0]["reason"]),
+        (&json!("searched"), &json!("example did not answer")),
+        "{search}"
     );
 }
 

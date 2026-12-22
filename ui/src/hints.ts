@@ -249,8 +249,8 @@ export const HINTS: Record<string, string> = {
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
   // Preview
-  "preview.searches": "One for each film or show these changes can affect.",
-  "preview.replacements": "Estimated from what each last search found.",
+  "preview.searches": "The Titles a Library search would ask about.",
+  "preview.replacements": "Estimated from each Title's last search.",
   "preview.ruled_out": "Running downloads the new Levels turn down.",
   // Compare
   "compare.matched": "Both chose the same Release.",

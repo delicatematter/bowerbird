@@ -1,16 +1,20 @@
-//! What a save starts: one that edits a Profile's Levels says how many running Downloads the
-//! edit rules out (#2777), one that changes a Profile, a point, a language, an upgrade
-//! threshold or a Tracker's points queues one search per Title it can judge anew (#2792), and
-//! one that adds a Media path has it scanned.
+//! What a save changes past itself: one that edits a Profile's Levels says how many running
+//! Downloads the edit rules out (#2777), one that changes a Profile, a point, a language, an
+//! upgrade threshold or a Tracker's points offers a search of the Titles it judges anew
+//! (#2792), refused while such a search runs, and one that adds a Media path has it scanned.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
-use bowerbird_core::{ConfigKind, Kind, Library, OperationError, Profile, Scoring};
-use bowerbird_engine::{Engine, EngineSettings, ScoringSettings, Tuning};
+use bowerbird_core::title::name_and_year;
+use bowerbird_core::{ConfigKind, Kind, Library, OperationError, Profile, Scoring, date};
+use bowerbird_engine::{Engine, EngineSettings, RankedRelease, ScoringSettings, Tuning};
 use bowerbird_indexers::{Indexers, Tracker};
 use bowerbird_settings::SettingsSection;
-use bowerbird_settings::config::{ItemNote, Joint, JointCheck, JointSave, SaveNote};
+use bowerbird_settings::config::{
+    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveNote,
+};
 use serde_json::{Map, Value};
 
 pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck {
@@ -21,9 +25,10 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             let mut tuning = Tuning {
                 engine: section(&save.after, EngineSettings::KEY),
                 scoring: section(&save.after, ScoringSettings::KEY),
-                numbers: numbers_changed(&save.before, &save.after),
                 ..Tuning::default()
             };
+            let mut changed = numbers_changed(&save.before, &save.after);
+            tuning.numbers = !changed.is_empty();
             for change in &save.changes {
                 if change.kind == Library::KEY {
                     if let Some(Ok(edited)) = change.item.clone().map(serde_json::from_value) {
@@ -41,6 +46,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                     let edited = points(after.as_ref());
                     if points(indexers.get(&id).as_ref()) != edited {
                         tuning.numbers = true;
+                        changed.insert(format!("{}.{id}", Tracker::KEY));
                         tuning.trackers.insert(id, edited);
                     }
                     continue;
@@ -60,6 +66,7 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                 if !engine.judges_anew(&id, &edited) {
                     continue;
                 }
+                changed.insert(format!("{}.{}", Profile::KEY, change.id));
                 let ruled_out = engine.ruled_out_by_edit(&id, &edited).await?;
                 tuning.profiles.insert(id, edited);
                 if ruled_out > 0 {
@@ -76,18 +83,36 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             if tuning.profiles.is_empty() && !tuning.numbers {
                 return Ok(joint);
             }
+            engine.library_search_lets_tune().await?;
             let work = engine.tuning_work(tuning, save.plan).await?;
             joint.searches = u32::try_from(work.searches.len()).unwrap_or(u32::MAX);
-            joint.replacements = work.replacements;
-            let by = save.caller.to_string();
+            joint.unknown = work.estimate.unknown;
+            joint.replacements = (work.estimate.replacements.into_iter())
+                .map(|one| LikelyReplacement {
+                    title_id: one.title.id.to_string(),
+                    title: name_and_year(&one.title.name, one.title.year),
+                    parts: one.parts,
+                    held: one.held.map(side),
+                    release: side(one.release),
+                    searched_at: date::timestamp(one.searched_at),
+                })
+                .collect();
             joint.then.push(Box::pin(async move {
-                if let Err(error) = engine.queue_searches(work.searches, &by).await {
-                    tracing::error!(%error, "queuing a tuning save's searches");
+                if let Err(error) = engine.offer_library_search(changed, work.searches).await {
+                    tracing::error!(%error, "offering a tuning save's search of the Library");
                 }
             }));
             Ok::<_, OperationError>(joint)
         })
     })
+}
+
+fn side(release: RankedRelease) -> ReplacementFile {
+    ReplacementFile {
+        name: release.name,
+        bytes: release.bytes,
+        score: release.score.total,
+    }
 }
 
 fn section(settings: &Map<String, Value>, key: &str) -> Map<String, Value> {
@@ -96,18 +121,20 @@ fn section(settings: &Map<String, Value>, key: &str) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// A point, an upgrade threshold or a language changed.
-fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
+/// The points, upgrade thresholds and languages that changed, as `scoring.hdr`.
+fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> BTreeSet<String> {
     let changed = |key: &str, name: &str| {
         let at = |settings| section(settings, key).get(name).cloned();
         at(before) != at(after)
     };
     let known = serde_json::to_value(Scoring::default()).unwrap_or_default();
-    let mut points = known.as_object().into_iter().flat_map(Map::keys);
-    points.any(|name| changed(ScoringSettings::KEY, name))
-        || ["languages", "upgrade_language_when_done"]
-            .into_iter()
-            .any(|name| changed(EngineSettings::KEY, name))
+    let points = known.as_object().into_iter().flat_map(Map::keys);
+    let languages = ["languages", "upgrade_language_when_done"];
+    (points.map(|name| (ScoringSettings::KEY, name.as_str())))
+        .chain(languages.map(|name| (EngineSettings::KEY, name)))
+        .filter(|(key, name)| changed(key, name))
+        .map(|(key, name)| format!("{key}.{name}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -169,15 +196,25 @@ mod tests {
             .expect("film added")
     }
 
-    /// The `title.search` Tasks waiting, by Title.
-    async fn searches(app: &crate::App) -> Vec<String> {
+    /// The Titles the saves offer to search, by name. No Task waits for any of them.
+    async fn offered(app: &crate::App) -> Vec<String> {
         let listed = call(app, "task_list", json!({})).await;
-        let items = listed["items"].as_array().expect("items").iter();
-        let searching = items.filter(|task| task["change"]["kind"] == "title.search");
-        let mut names: Vec<String> = searching
-            .map(|task| task["name"].as_str().expect("name").to_owned())
-            .collect();
-        names.sort();
+        assert_eq!(listed["queued"], 0, "a save queues nothing: {listed}");
+        let search = call(app, "library_search_get", json!({})).await;
+        let names: Vec<String> = (app.store)
+            .call(|c| {
+                Ok(c.prepare(
+                    "SELECT json_extract(title.body, '$.name') FROM library_search_title
+                     JOIN title ON title.id = title_id ORDER BY 1",
+                )?
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?)
+            })
+            .await
+            .expect("offered Titles");
+        assert_eq!(search["titles"], names.len(), "{search}");
+        let state = if names.is_empty() { "none" } else { "offered" };
+        assert_eq!(search["state"], state, "{search}");
         names
     }
 
@@ -215,13 +252,12 @@ mod tests {
         app
     }
 
-    /// #2792: a save that changes one Profile's Levels says, planned and saved, one search per
-    /// unlocked Title under it, and queues each once; another Profile's Title and a Locked one
-    /// get none, and a second save while they wait queues no second. Mutations: `reaches`
-    /// taking every Profile's Titles: Other Film is queued; `searching_titles` without its
-    /// waiting check: the second save counts 2.
+    /// A save that changes one Profile's Levels searches for nothing: it offers each unlocked
+    /// Title under it once, and names the Profile. Another Profile's Title and a Locked one are
+    /// not offered. Mutations: `reaches` taking every Profile's Titles: Other Film is offered;
+    /// queueing them in `then`: a Task waits.
     #[tokio::test]
-    async fn a_profile_save_queues_one_search_per_unlocked_title_under_it_once() {
+    async fn a_profile_save_searches_nothing_and_offers_each_unlocked_title_under_it_once() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = films(dir.path()).await;
 
@@ -229,9 +265,9 @@ mod tests {
         let planned = call(&app, "settings_save", edit).await;
         assert_eq!(planned["searches"], 2, "{planned}");
         assert_eq!(
-            searches(&app).await,
+            offered(&app).await,
             Vec::<String>::new(),
-            "a plan queues nothing"
+            "a plan offers nothing"
         );
 
         let saved = call(
@@ -241,11 +277,11 @@ mod tests {
         )
         .await;
         assert_eq!(saved["searches"], 2, "{saved}");
-        assert_eq!(searches(&app).await, ["Amber Field", "Birch Lane"]);
+        assert_eq!(offered(&app).await, ["Amber Field", "Birch Lane"]);
 
         let again = call(&app, "settings_save", json!({"config": [mine(&["2160p"])]})).await;
-        assert_eq!(again["searches"], Value::Null, "{again}");
-        assert_eq!(searches(&app).await, ["Amber Field", "Birch Lane"]);
+        assert_eq!(again["searches"], 2, "{again}");
+        assert_eq!(offered(&app).await, ["Amber Field", "Birch Lane"]);
     }
 
     fn release(tracker: &str, name: &str, gb: u64) -> Release {
@@ -313,13 +349,13 @@ mod tests {
         app
     }
 
-    /// A number searches only the films whose file a Release could not replace before and may
-    /// now, and none that holds nothing. The plan counts what the save then queues. Mutations:
+    /// A number offers only the films whose file a Release could not replace before and may
+    /// now, and none that holds nothing. The plan counts what the save then offers. Mutations:
     /// `opens_a_file` always true: the raised threshold searches both, and the raised Tracker
     /// points Elm Road; `most_gained` without the Tracker, or without the threshold: that
     /// line searches none.
     #[tokio::test]
-    async fn a_number_searches_only_the_films_whose_file_it_lets_be_replaced() {
+    async fn a_number_offers_only_the_films_whose_file_it_lets_be_replaced() {
         let value = |key: &str, to: i64| json!({"values": {key: to}, "config": []});
         let points = |to: i64| json!({"config": [tracker(to)]});
         let cases = [
@@ -368,24 +404,20 @@ mod tests {
             plan["plan"] = true.into();
             let planned = call(&app, "settings_save", plan).await;
             assert_eq!(planned["errors"], json!([]), "{what}: {planned}");
-            assert_eq!(
-                searches(&app).await,
-                Vec::<String>::new(),
-                "{what}: planned"
-            );
+            assert_eq!(offered(&app).await, Vec::<String>::new(), "{what}: planned");
             call(&app, "settings_save", save).await;
-            let queued = searches(&app).await;
-            assert_eq!(queued, expected, "{what}");
+            let offered = offered(&app).await;
+            assert_eq!(offered, expected, "{what}");
             let count = planned["searches"].as_u64().unwrap_or(0);
-            assert_eq!(count, queued.len() as u64, "{what}: {planned}");
+            assert_eq!(count, offered.len() as u64, "{what}: {planned}");
         }
     }
 
     /// A language with more points than the one a file is in makes the file want better, so
-    /// its film is searched; one it is not behind does not. Mutation: `opens_a_file` without
-    /// its wants-better check: none is searched.
+    /// its film is offered; one it is not behind does not. Mutation: `opens_a_file` without
+    /// its wants-better check: none is.
     #[tokio::test]
-    async fn a_language_searches_the_films_whose_file_now_wants_better() {
+    async fn a_language_offers_the_films_whose_file_now_wants_better() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = held_films(dir.path()).await;
         let listed = |german: i64| {
@@ -394,24 +426,23 @@ mod tests {
                 {"language": "german", "points": german}]}})
         };
         call(&app, "settings_save", listed(50)).await;
-        assert_eq!(searches(&app).await, Vec::<String>::new());
+        assert_eq!(offered(&app).await, Vec::<String>::new());
         let saved = call(&app, "settings_save", listed(200)).await;
         assert_eq!(saved["searches"], 2, "{saved}");
-        assert_eq!(searches(&app).await, ["Dun Hill", "Elm Road"]);
+        assert_eq!(offered(&app).await, ["Dun Hill", "Elm Road"]);
     }
 
-    /// A plan's replacements are the searched films whose last search holds a Release that now
-    /// replaces the file; a film never searched counts none. Mutations: `replacements` not
-    /// asking what won before: the second plan counts 1; `judge` under the saved numbers for
-    /// both: the first counts none.
+    /// A plan lists the held files a Release of their last search, however old, now replaces,
+    /// each with that search's date; a film never searched is counted apart. Mutations:
+    /// `estimated` judging by `before`: the first plan lists none; without its `unknown`: 0.
     #[tokio::test]
-    async fn a_plan_estimates_replacements_from_the_last_searches() {
+    async fn a_plan_lists_the_replacements_the_last_searches_hold() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = held_films(dir.path()).await;
         // The held file's name says English.
         let english = json!({"values": {"engine.languages": [{"language": "english"}]}});
         call(&app, "settings_save", english).await;
-        let search = json!({"part_ids": [], "releases": [
+        let search = json!({"part_ids": [], "answered": ["ok"], "releases": [
             release("ok", "Dun.Hill.2019.1080p.English.HDTV.x264-A", 8)]});
         (app.store)
             .call(move |c| {
@@ -423,9 +454,11 @@ mod tests {
                 let part_id = want::film_part(c, &title_id)?;
                 let mut search = search;
                 search["part_ids"] = json!([part_id]);
+                search["ids"] = json!(want::title(c, &title_id)?.ids);
                 c.execute(
-                    "INSERT INTO tuner_search (title_id, searched_at, body) VALUES (?1, 1, ?2)",
-                    (title_id, search.to_string()),
+                    "INSERT INTO last_search_result (title_id, asked_for, searched_at, body)
+                     VALUES (?1, ?2, 1, ?3)",
+                    (title_id, part_id, search.to_string()),
                 )?;
                 Ok(())
             })
@@ -433,9 +466,24 @@ mod tests {
             .expect("search kept");
         let plan = |points: i64| json!({"config": [tracker(points)], "plan": true});
         let enough = call(&app, "settings_save", plan(150)).await;
+        let listed = enough["replacements"].as_array().expect("replacements");
         assert_eq!(
-            (&enough["searches"], &enough["replacements"]),
-            (&json!(1), &json!(1)),
+            (&enough["searches"], listed.len()),
+            (&json!(1), 1),
+            "{enough}"
+        );
+        assert_eq!(listed[0]["searched_at"], "1970-01-01T00:00:01Z", "{enough}");
+        assert_eq!(
+            (
+                &listed[0]["title"],
+                &listed[0]["held"]["bytes"],
+                &listed[0]["release"]["name"]
+            ),
+            (
+                &json!("Dun Hill (2019)"),
+                &json!(8_000_000_000_u64),
+                &json!("Dun.Hill.2019.1080p.English.HDTV.x264-A")
+            ),
             "{enough}"
         );
         let short = call(&app, "settings_save", plan(50)).await;
@@ -444,6 +492,48 @@ mod tests {
             (&json!(1), &Value::Null),
             "{short}"
         );
+        let edit = json!({"config": [mine(&["2160p", "1080p"])], "plan": true});
+        let levels = call(&app, "settings_save", edit).await;
+        assert_eq!(
+            (&levels["searches"], &levels["unknown"]),
+            (&json!(4), &json!(3)),
+            "{levels}"
+        );
+    }
+
+    /// While the Library is searched no value it judges by is saved, and every other one is.
+    /// Mutation: `joint_check` without `library_search_lets_tune`: the Profile is saved.
+    #[tokio::test]
+    async fn no_tuning_value_is_saved_while_the_library_is_searched() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = films(dir.path()).await;
+        let edit = |levels: &[&str]| json!({"config": [mine(levels)]});
+        call(&app, "settings_save", edit(&["2160p", "1080p"])).await;
+        let started = call(&app, "library_search", json!({"action": "start"})).await;
+        assert_eq!(started["started"], 2, "{started}");
+
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let refused = (app.registry)
+            .call(context, "settings_save", edit(&["2160p"]))
+            .await
+            .expect_err("refused while it searches");
+        assert_eq!(
+            refused.kind,
+            bowerbird_core::ErrorKind::Conflict,
+            "{refused:?}"
+        );
+        let theme = json!({"values": {"appearance.theme": "classic"}});
+        let other = call(&app, "settings_save", theme).await;
+        assert_eq!(other["errors"], json!([]), "{other}");
+
+        call(&app, "library_search", json!({"action": "cancel"})).await;
+        assert_eq!(offered(&app).await, ["Amber Field", "Birch Lane"]);
+        let saved = call(&app, "settings_save", edit(&["2160p"])).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        call(&app, "library_search", json!({"action": "dismiss"})).await;
+        assert_eq!(offered(&app).await, Vec::<String>::new());
     }
 
     /// Adding a Media path to a Library scanned before says one scan; before the first scan it

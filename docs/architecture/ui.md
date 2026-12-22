@@ -637,7 +637,7 @@ A list of groups with one choice that must be given adds the same way, its other
 **Revisit if:** the row count hurts real use, or Apply's words need the room.
 
 ### The Tuner ranks through the engine, from stored searches
-**Chose:** each Title in Fitting calls `release_rank` with the whole draft once an edit settles (`EDIT_WAIT_MS`). The page lists the ten best scores (`topReleases`). The engine rebuilds the Title's last search from its stored `Judged` steps and ranks it twice: under what is tried and under what is saved. A step now keeps the whole size, publish time, Category language and ids, as optional fields (#2658).
+**Chose:** each Title in Fitting calls `release_rank` with the whole draft once an edit settles (`EDIT_WAIT_MS`). The page lists the ten best scores (`topReleases`). The engine reads the Title's last search (`last_search_result`, or its Job's `Judged` steps when none is kept) and ranks it twice: under what is tried and under what is saved. A step now keeps the whole size, publish time, Category language and ids, as optional fields (#2658).
 **Over:** ranking in the page (`model.js`), which would be a second copy of Decide's rules; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw search answers.
 **Because:** the page computes no score, and that opening it asks no Tracker. The Judged steps already hold one row per Release of each search.
 **Revisit if:** a search's step rows are pruned before a person tunes, or a rule reads a Release fact no step keeps. A step stored before #2658 has no whole size, so its Releases rank as size unknown until the Title is searched again.

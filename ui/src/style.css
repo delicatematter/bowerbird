@@ -4187,6 +4187,11 @@ button.help-mark:focus-visible {
   color: var(--ink);
 }
 
+/* Its tip still opens among fields that are off. */
+button.help-mark:disabled {
+  opacity: 1;
+}
+
 /* A value that is its own mark: plain text, its tip on hover. */
 button.tip-value {
   min-height: 0;
@@ -6498,6 +6503,77 @@ table.file-copies .file-copies-path {
   width: min(440px, 100%);
 }
 
+/* Wide enough for two Release names. */
+.preview-dialog.wide {
+  width: min(1040px, 100%);
+}
+
+.preview-dialog > p {
+  margin: 0;
+}
+
+.preview-replacements {
+  max-height: 310px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.preview-replacements > table {
+  table-layout: fixed;
+  margin: 0;
+}
+
+.preview-replacements :is(th, td):nth-child(1) {
+  width: 210px;
+}
+
+.preview-replacements :is(th, td):nth-child(3) {
+  width: 90px;
+}
+
+.preview-replacements :is(th, td):nth-child(4) {
+  width: 74px;
+}
+
+.preview-title,
+.preview-side {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  white-space: nowrap;
+}
+
+.preview-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-side > :first-child:not(:last-child) {
+  flex: 0 0 112px;
+}
+
+.preview-side > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* One line each, so a name stays level with its size and score. */
+.preview-side code.release {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A <wbr> breaks even a nowrap line. */
+.preview-side wbr {
+  display: none;
+}
+
+.preview-replacements .num .preview-side {
+  justify-content: flex-end;
+}
+
 /* As tall as the two rows that replace it, so no button moves (rule 34). */
 .preview-dialog > .loading {
   min-height: 72px;
@@ -7293,6 +7369,10 @@ button.bin-button:active {
   white-space: nowrap;
 }
 
+.release-state + code.release {
+  display: inline;
+}
+
 /* Room for `old → new`, so an edit moves no column. */
 .release-score {
   min-width: 8rem;
@@ -7324,4 +7404,72 @@ button.bin-button:active {
 .release-table-action {
   text-align: right;
   white-space: nowrap;
+}
+
+/* Library search: the Tuner's line for it, and its page. */
+.library-search-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-bottom: var(--space-7);
+}
+
+.library-search-line > p {
+  flex: 1;
+  margin: 0;
+}
+
+.tuner-fields {
+  min-width: 0;
+  /* A fieldset's margins do not collapse: takes back the one above it. */
+  margin: calc(-1 * var(--space-7)) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.search-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
+}
+
+.search-progress > .bar {
+  flex: 0 0 200px;
+}
+
+.search-wait {
+  margin: 0 0 var(--space-6);
+}
+
+.found-table {
+  table-layout: fixed;
+}
+
+.found-table > * > tr > :nth-child(2) {
+  width: 150px;
+}
+
+.found-table > * > tr > :is(:nth-child(3), :nth-child(4)) {
+  width: 210px;
+}
+
+.found-table > * > tr > :nth-child(5) {
+  width: 44px;
+}
+
+.found-table > tbody > tr:not(.more) {
+  cursor: pointer;
+}
+
+.found-open {
+  display: flex;
+  min-height: 0;
+  padding: var(--space-2);
+  background: none;
+  border: 0;
+}
+
+.found-open[aria-expanded="true"] .task-chevron {
+  transform: rotate(180deg);
 }

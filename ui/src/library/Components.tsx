@@ -15,7 +15,7 @@ import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead } from "../page-head";
-import { previewRows } from "../preview";
+import type { Plan } from "../preview";
 import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
@@ -113,6 +113,19 @@ const PLANNED = (kind: PlannedChoice["kind"], name: string, parts: string | null
   indexer_id: "example",
   replaced_bytes: replaced,
 });
+
+const PREVIEWED: Plan = {
+  searches: 263,
+  unknown: 12,
+  replacements: ["S01", "S02"].map((parts) => ({
+    title_id: parts,
+    title: "Glass Harbour",
+    parts,
+    held: { name: `Glass.Harbour.${parts}.1080p.WEB-DL.H.264-GRP`, bytes: 16_200_000_000, score: 1000 },
+    release: { name: `Glass.Harbour.${parts}.2160p.WEB-DL.DV.HDR.H.265-GRP`, bytes: 52_700_000_000, score: 6250 },
+    searched_at: "2026-12-18T20:00:00Z",
+  })),
+};
 
 const PLAN: ShadowPlanOutput = {
   choices: [
@@ -419,10 +432,10 @@ export function Components() {
         </Part>
         <Part name="PreviewDialog" from="preview-dialog.tsx">
           <button type="button" className="primary" onClick={() => setPreviewing(true)}>
-            Apply…
+            Preview
           </button>
           {previewing && (
-            <PreviewDialog rows={previewRows({ searches: 512, replacements: 38, ruled_out: 2 })} onApply={() => setPreviewing(false)} onCancel={() => setPreviewing(false)} />
+            <PreviewDialog plan={PREVIEWED} onSave={() => setPreviewing(false)} onCancel={() => setPreviewing(false)} />
           )}
         </Part>
       </Section>

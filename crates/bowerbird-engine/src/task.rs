@@ -5,7 +5,7 @@
 //! does. Why tasks are not Jobs: docs/architecture/engine.md.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -26,8 +26,9 @@ use serde_json::{Map, Value};
 
 use crate::engine::Engine;
 use crate::job;
+use crate::last_search;
 use crate::moving::MoveMethod;
-use crate::task_handlers::{HANDLERS, TITLE_SEARCH, TaskHandler, search_change};
+use crate::task_handlers::{HANDLERS, TITLE_PREVIEW, TITLE_SEARCH, TaskHandler, search_change};
 
 /// Titles marked by [`Engine::queuing`], until dropped.
 pub(crate) struct Queuing {
@@ -736,13 +737,13 @@ fn waits_behind(
     Ok(false)
 }
 
-/// The run's queued `title.search` Tasks.
+/// The run's queued Tasks that wait for their Trackers' limits.
 fn queued_searches(connection: &Connection, run: &TaskId) -> Result<Vec<TaskRecord>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
-             AND json_extract(body, '$.change.kind') = ?2",
+             AND json_extract(body, '$.change.kind') IN (?2, ?3)",
     )?;
-    decoded(statement.query_map(params![run.as_str(), TITLE_SEARCH], pair)?)
+    decoded(statement.query_map(params![run.as_str(), TITLE_SEARCH, TITLE_PREVIEW], pair)?)
 }
 
 /// Whether a stored wait still says what `now` does: a pause read again moves by a second.
@@ -921,6 +922,61 @@ pub(crate) fn set_waits(
     write(connection, &task)
 }
 
+/// The running Task owes just `owed`, and with `wait` goes back to waiting once it ends.
+pub(crate) fn set_owed(
+    connection: &Connection,
+    id: &TaskId,
+    owed: Vec<OwedSearch>,
+    wait: Option<SearchWait>,
+) -> Result<(), StoreError> {
+    let (_, mut task) = read(connection, id)?;
+    task.owed = owed;
+    task.waits = wait.map(TaskWait::from);
+    write(connection, &task)
+}
+
+/// The queued and running Tasks of `kind` in the waiting run, by Title.
+pub(crate) fn waiting_of_kind(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+) -> Result<HashMap<TitleId, TaskRecord>, StoreError> {
+    let Some(run) = waiting_run(connection, kinds)? else {
+        return Ok(HashMap::new());
+    };
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1
+             AND json_extract(body, '$.state') IN ('queued', 'running')
+             AND json_extract(body, '$.change.kind') = ?2",
+    )?;
+    let tasks = decoded(statement.query_map(params![run.as_str(), kind], pair)?)?;
+    Ok(tasks
+        .into_iter()
+        .filter_map(|task| Some((task.change.title_id.clone()?, task)))
+        .collect())
+}
+
+/// Cancels every queued Task of `kind`; a running one is not queued again.
+pub(crate) fn cancel_kind(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+) -> Result<(), StoreError> {
+    let now = date::timestamp(date::now_seconds());
+    for task in waiting_of_kind(connection, kinds, kind)?.into_values() {
+        let (run, mut task) = read(connection, &task.id)?;
+        if task.state == TaskState::Running {
+            task.waits = None;
+            write(connection, &task)?;
+            continue;
+        }
+        task.state = TaskState::Canceled;
+        task.ended_at = Some(now.clone());
+        set_state(connection, &run, &task, TaskState::Queued)?;
+    }
+    Ok(())
+}
+
 /// `search` is made: the Task owes it no more.
 pub(crate) fn settle_owed(
     connection: &Connection,
@@ -1017,7 +1073,7 @@ impl Engine {
         }
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         self.inner.task_clock.now()
     }
 
@@ -1265,6 +1321,12 @@ impl Engine {
         if let Err(error) = self.inner.store.call(move |c| prune(c, &kinds, now)).await {
             tracing::error!(%error, "deleting old Tasks");
         }
+        if let Err(error) = (self.inner.store)
+            .call(|c| last_search::forget_gone(c))
+            .await
+        {
+            tracing::error!(%error, "deleting gone Titles' searches");
+        }
     }
 
     /// The Task worker, for the life of the process.
@@ -1403,9 +1465,10 @@ fn list(
         };
         let searching = task.state == TaskState::Running
             && kinds.searching.contains(&task.change.kind.as_str())
-            && (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
-                crate::job::searching(connection, title_id)
-            })?;
+            && (task.change.kind == TITLE_PREVIEW
+                || (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
+                    crate::job::searching(connection, title_id)
+                })?);
         Ok(Task {
             id: task.id,
             searching,

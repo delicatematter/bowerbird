@@ -136,10 +136,37 @@ CREATE TABLE IF NOT EXISTS task_title_counts (
     PRIMARY KEY (run, title_id)
 ) STRICT;
 
--- A Tuner search of a Title (#2839), the newest only; `body` is its `TunerSearch`. No foreign
--- key: a row outlives no Title by more than 12 hours, as each write deletes the older ones.
+-- No longer read or written: `last_search_result` replaced it. Kept so a store that holds it opens.
 CREATE TABLE IF NOT EXISTS tuner_search (
     title_id TEXT PRIMARY KEY,
     searched_at INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- What the Trackers last answered for a Title, kept while the Title is (last_search.rs).
+-- `asked_for` is a season (`s3`) or a Part's id. `links` are the download links of `body`'s
+-- Releases, by id: set to null once 12 hours old, so an old row can never be acted on.
+CREATE TABLE IF NOT EXISTS last_search_result (
+    title_id TEXT NOT NULL,
+    asked_for TEXT NOT NULL,
+    searched_at INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    links TEXT CHECK (json_valid(links)),
+    PRIMARY KEY (title_id, asked_for)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS last_search_result_links ON last_search_result (searched_at)
+    WHERE links IS NOT NULL;
+
+-- The one search of the Library a tuning save offers (library_search.rs); no row, none is
+-- offered. `body` is its `LibrarySearchRecord`.
+CREATE TABLE IF NOT EXISTS library_search (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+-- Each Title of that search; `body` is its `TitleSearched`.
+CREATE TABLE IF NOT EXISTS library_search_title (
+    title_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;

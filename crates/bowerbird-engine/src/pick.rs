@@ -138,7 +138,7 @@ impl PickLists {
 }
 
 /// Some id both carry, and it is the same.
-fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
+pub(crate) fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
     a.tmdb_id.is_some() && a.tmdb_id == b.tmdb_id
         || a.tvdb_id.is_some() && a.tvdb_id == b.tvdb_id
         || a.imdb_id.is_some() && a.imdb_id == b.imdb_id
@@ -226,8 +226,8 @@ pub struct ListedRelease {
 /// What a list or a pick judges against.
 pub(crate) struct Subject {
     pub(crate) title: Title,
-    parts: Vec<Part>,
-    inputs: DecideInputs,
+    pub(crate) parts: Vec<Part>,
+    pub(crate) inputs: DecideInputs,
     /// Parts a running Job holds.
     pub(crate) elsewhere: HashSet<PartId>,
     /// The Title's Jobs downloading at Fetch.
@@ -276,13 +276,12 @@ const ALREADY_CHOSEN: &str = "already chosen";
 const DOWNLOAD_RUNNING: &str = "a download is already running for it";
 
 impl Subject {
-    /// What Decide judges a pick for `job_parts` by, a season pack read for `asked`
-    /// (`Wanted::pack_for`).
+    /// What Decide judges a pick or a Job for `job_parts` by.
     fn wanted<'a>(
         &'a self,
         read: &'a DecideSettings,
         orders: &'a Orders<'a>,
-        asked: &'a [PartId],
+        pack_for: Option<&'a [PartId]>,
         job_parts: &'a [PartId],
     ) -> Wanted<'a> {
         Wanted {
@@ -291,7 +290,7 @@ impl Subject {
             allow_unchecked_files: read.allow_unchecked_files,
             names: read.names,
             job_parts,
-            pack_for: Some(asked),
+            pack_for,
             parts: &self.parts,
             orders,
             on_disk: &self.inputs.on_disk,
@@ -407,7 +406,7 @@ impl Subject {
         }
     }
 
-    fn of(&self, ids: &[PartId]) -> Vec<Part> {
+    pub(crate) fn of(&self, ids: &[PartId]) -> Vec<Part> {
         (self.parts.iter())
             .filter(|part| ids.contains(&part.id))
             .cloned()
@@ -598,9 +597,31 @@ pub(crate) fn judge(
     job_parts: &[PartId],
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
+    judge_for(subject, profile, by, Some(asked), job_parts, releases)
+}
+
+/// [`judge`] as a Job for `job_parts` judges what its own search found.
+pub(crate) fn judge_as_job(
+    subject: &Subject,
+    profile: &CompiledProfile,
+    by: &RankedBy,
+    job_parts: &[PartId],
+    releases: Vec<Release>,
+) -> (Vec<Judged>, Option<usize>) {
+    judge_for(subject, profile, by, None, job_parts, releases)
+}
+
+fn judge_for(
+    subject: &Subject,
+    profile: &CompiledProfile,
+    by: &RankedBy,
+    pack_for: Option<&[PartId]>,
+    job_parts: &[PartId],
+    releases: Vec<Release>,
+) -> (Vec<Judged>, Option<usize>) {
     let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-    let wanted = subject.wanted(&by.read, &orders, asked, job_parts);
+    let wanted = subject.wanted(&by.read, &orders, pack_for, job_parts);
     let parser = bowerbird_rules::parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
@@ -869,7 +890,7 @@ fn explained(
         subject.unskip_asked(&asked);
         let job_parts = subject.job_parts(&asked);
         let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-        let wanted = subject.wanted(&read, &orders, &asked, &job_parts);
+        let wanted = subject.wanted(&read, &orders, Some(&asked), &job_parts);
         let judged =
             decide::judge_offered(parser, profile, &wanted, order, release, ListedBy::Nobody);
         decided.push(self::decided(judged));
@@ -1559,13 +1580,13 @@ impl Engine {
         })
     }
 
-    /// A Tuner search's Parts and Releases (#2839), asked as `release_list` asks: a film
-    /// whole, a show by its newest season with an episode out. None when nothing is out.
-    /// Last, the Trackers whose search failed.
+    /// A Tuner search (#2839), asked as `release_list` asks: a film whole, a show by its
+    /// newest season with an episode out; none when nothing is out. The Trackers whose search
+    /// failed.
     pub(crate) async fn tuner_answers(
         &self,
         title_id: TitleId,
-    ) -> Result<Option<(Vec<PartId>, Vec<Release>, Vec<IndexerId>)>, OperationError> {
+    ) -> Result<Vec<IndexerId>, OperationError> {
         let mut subject = self.stored(title_id).await?;
         let season = if subject.title.kind.is_show() {
             let newest = (subject.parts.iter())
@@ -1573,7 +1594,7 @@ impl Engine {
                 .filter_map(|part| part.season)
                 .max();
             if newest.is_none() {
-                return Ok(None);
+                return Ok(Vec::new());
             }
             newest
         } else {
@@ -1581,11 +1602,10 @@ impl Engine {
         };
         let asked = asked(&subject.title, &subject.parts, season, None)?;
         if !any_out(&subject, &asked) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         subject.unskip_asked(&asked);
-        let answers = self.ask_trackers(&subject, &asked).await?;
-        Ok(Some((asked, answers.releases, answers.unsearched)))
+        Ok(self.ask_trackers(&subject, &asked).await?.unsearched)
     }
 
     /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and

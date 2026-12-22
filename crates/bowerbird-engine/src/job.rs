@@ -960,6 +960,23 @@ pub(crate) fn start_in(
     Ok(jobs)
 }
 
+/// Starts a Job for `group` that judges `offered`, what a search it does not repeat found for
+/// it: it asks no Tracker and, unlike a Feed's, chooses at once.
+pub(crate) fn start_found(
+    transaction: &Connection,
+    title_id: &TitleId,
+    group: Vec<PartId>,
+    offered: &[Release],
+) -> Result<Vec<Job>, StoreError> {
+    let jobs = start_in(transaction, title_id, &[group], offered, None)?;
+    for job in &jobs {
+        let mut record = read(transaction, &job.id)?;
+        record.found_by = Some(job.id.clone());
+        write(transaction, &record)?;
+    }
+    Ok(jobs)
+}
+
 /// A Job for the Release a person picked, running at Fetch as if Decide had chosen it, for
 /// the Parts it holds, which a person picked for. `steps` say what the pick overrules. It
 /// takes its Parts from a Job that has not chosen ([`take_from`]): a person's pick wins over

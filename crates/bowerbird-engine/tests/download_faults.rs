@@ -1205,10 +1205,7 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     assert_eq!(searched.len(), 2, "{searched:?}");
     for (step, reason, feed) in searched {
         assert!(step.starts_with("job "), "{step}");
-        assert_eq!(
-            (reason.as_str(), feed),
-            ("3 Releases another Job found", false)
-        );
+        assert_eq!((reason.as_str(), feed), ("3 Releases found before", false));
     }
     tokio::time::resume();
 }

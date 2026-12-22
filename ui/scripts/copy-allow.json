@@ -263,5 +263,45 @@
     "file": "src/hard-errors.tsx",
     "text": "The download client is not answering, so nothing can be downloaded",
     "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Nothing is searched or replaced.",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Does not trigger downloads.",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Search library",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Library search is running",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Library search is done",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "x x . The search goes on by itself.",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "'s daily search limit is used up",
+    "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "x until x",
+    "reason": "The words of the Library search design."
   }
 ]

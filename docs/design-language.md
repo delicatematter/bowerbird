@@ -77,7 +77,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     The buttons of rule 10; `ResetIconButton` (icons.tsx), the one exception (rule 46).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
     `tbody tr:hover` (ui/src/style.css); a row opens by its name's link, never by a click on the row.
-38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.
+38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out, on the Tuner `Preview` then `Save`. Leaving the view drops them.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 39. A page uses no internal term.
     The words in ui/src/words.ts; `copy-check`.

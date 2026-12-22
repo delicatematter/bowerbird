@@ -55,6 +55,7 @@ use crate::job::{
     self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
     OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
+use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
@@ -1238,6 +1239,13 @@ impl Engine {
             .await
         {
             tracing::error!(%error, "forgetting collected Releases");
+        }
+        let task_now = self.now();
+        if let Err(error) = (self.inner.store)
+            .call(move |c| last_search::drop_old_links(c, task_now))
+            .await
+        {
+            tracing::error!(%error, "dropping old searches' links");
         }
         match self
             .inner
@@ -4442,7 +4450,7 @@ impl Engine {
             (configured.into_iter())
                 .filter(|(id, indexer)| {
                     let asked = match asker {
-                        Asker::Owed(trackers) => trackers.contains(id),
+                        Asker::Owed(trackers) | Asker::Preview(trackers) => trackers.contains(id),
                         Asker::Job | Asker::PickRelease => true,
                     };
                     asked && indexer.used_for(title)
@@ -4454,13 +4462,14 @@ impl Engine {
             BTreeMap::new()
         };
         let season_asked = match (&season, query.season) {
-            (Some(_), Some(number)) if asker != Asker::PickRelease => {
+            (Some(_), Some(number)) if matches!(asker, Asker::Job | Asker::Owed(_)) => {
                 self.season_asked(title, number, now).await
             }
             _ => HashSet::new(),
         };
         let mut answered = BTreeSet::new();
         let mut held_back = BTreeMap::new();
+        let searched_at = self.now();
         let asking = Asking {
             title,
             held,
@@ -4508,6 +4517,32 @@ impl Engine {
             unsearched = found.iter().filter(|found| found.is_err()).count(),
             "gathered Releases"
         );
+        // One whose later query was held back has not answered in full.
+        let in_full: BTreeSet<IndexerId> = (answered.iter())
+            .filter(|id| !held_back.contains_key(*id))
+            .cloned()
+            .collect();
+        if !in_full.is_empty() {
+            let (title, held) = (title.clone(), held.to_vec());
+            let releases = found.iter().filter_map(|found| found.as_ref().ok());
+            let releases = releases.cloned().collect();
+            let title_id = title.id.clone();
+            let kept = (self.inner.store)
+                .call(move |c| {
+                    let search = last_search::Search {
+                        title: &title,
+                        parts: &held,
+                        answered: in_full,
+                        releases,
+                        at: searched_at,
+                    };
+                    last_search::keep(c, search)
+                })
+                .await;
+            if let Err(error) = kept {
+                tracing::error!(%title_id, %error, "keeping what a search found");
+            }
+        }
         Gathered {
             found,
             answered,
@@ -8852,7 +8887,7 @@ fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult 
     let (step, reason) = match found_by {
         Some(job_id) => (
             format!("job {job_id}"),
-            format!("{} Releases another Job found", offered.len()),
+            format!("{} Releases found before", offered.len()),
         ),
         None => (
             format!("feed {}", from.join(", ")),
@@ -9065,6 +9100,8 @@ pub(crate) enum Asker<'a> {
     /// The search a Job owes these Trackers, whose limits held it back (#3179).
     Owed(&'a [IndexerId]),
     PickRelease,
+    /// The search of the Library after a tuning save, of these Trackers (library_search.rs).
+    Preview(&'a [IndexerId]),
 }
 
 /// What [`Engine::ask_owed`] found, and what is owed still.

@@ -1,25 +1,29 @@
-//! What a save of the Tuner's numbers, languages or Profiles starts (#2792): the Titles it can
-//! change the judgment of, one search each, read from the store before it is written. No
-//! Tracker is asked: only a search says what the Trackers list now, so the replacements are an
-//! estimate from each Title's last search.
+//! What a save of the Tuner's numbers, languages or Profiles can change (#2792): the Titles
+//! it judges anew, read from the store before it is written. The save searches for none: it
+//! offers to (library_search.rs). No Tracker is asked, so what would be replaced is an estimate
+//! from each Title's last search.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{OperationError, Profile, Scoring, Title};
+use bowerbird_core::{ErrorKind, OperationError, Profile, Release, Scoring, Title};
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Provenance};
 use bowerbird_wants::want;
+use futures::StreamExt;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use crate::engine::{Engine, HeldJudgment, Looking, held_on_disk};
-use crate::pick::{RankedBy, judge, stored};
-use crate::release_rank::{Searched, TrackerPoints, Tried, last_searched};
+use crate::pick::{RankedBy, stored};
+use crate::release_rank::{
+    RankedRelease, TrackerPoints, Tried, held_row, last_searched, ranked_row,
+};
+use crate::{last_search, library_search};
 
-/// At most this many Titles' last searches are judged for the estimate, spread over all.
-const SAMPLED: usize = 200;
+/// Titles judged at once for the estimate.
+const JUDGED_AT_ONCE: usize = 4;
 
 /// A save's values, whole, over what is saved now.
 #[derive(Debug, Default)]
@@ -37,13 +41,32 @@ pub struct Tuning {
     pub numbers: bool,
 }
 
-/// What a [`Tuning`] starts.
+/// What a [`Tuning`] changes.
 #[derive(Debug, Default)]
 pub struct TuningWork {
-    /// Searched once each.
+    /// The Titles a search of the Library would search.
     pub searches: Vec<TitleId>,
-    /// About how many of those a Release already known would now replace a held file of.
-    pub replacements: u32,
+    pub estimate: Estimate,
+}
+
+/// What the last searches say of the Titles.
+#[derive(Debug, Default)]
+pub struct Estimate {
+    /// Each held file a Release of its last search would now replace, by Title.
+    pub replacements: Vec<Replacement>,
+    /// Titles never searched.
+    pub unknown: u32,
+}
+
+#[derive(Debug)]
+pub struct Replacement {
+    pub title: Title,
+    /// `S03`, `S03E07`; none for a film.
+    pub parts: Option<String>,
+    pub held: Option<RankedRelease>,
+    pub release: RankedRelease,
+    /// Unix seconds: how old the answer is.
+    pub searched_at: i64,
 }
 
 type Judging = (CompiledProfile, RankedBy);
@@ -58,7 +81,7 @@ struct Reach {
 }
 
 impl Engine {
-    /// The searches `tuning` queues, and with `estimate` the replacements they may bring.
+    /// The Titles `tuning` judges anew, and with `estimate` the replacements a search may bring.
     pub async fn tuning_work(
         &self,
         tuning: Tuning,
@@ -78,17 +101,17 @@ impl Engine {
             .await?;
         let title_ids = affected.iter().map(|reach| reach.title.id.clone());
         let searches = self.searching_titles(title_ids.collect()).await?;
-        let mut replacements = 0;
+        let mut estimated = Estimate::default();
         if estimate {
             let searched: BTreeSet<&TitleId> = searches.iter().collect();
             let affected = (affected.into_iter())
                 .filter(|reach| searched.contains(&reach.title.id))
                 .collect();
-            replacements = self.replacements(affected).await?;
+            estimated = self.estimate(affected).await?;
         }
         Ok(TuningWork {
             searches,
-            replacements,
+            estimate: estimated,
         })
     }
 
@@ -157,44 +180,75 @@ impl Engine {
         Ok(reaches)
     }
 
-    /// About how many of the Titles hold a file that a Release of their last search replaces
-    /// under the new values. One it would have replaced before counts too: the search takes it.
-    async fn replacements(&self, affected: Vec<Reach>) -> Result<u32, OperationError> {
-        let all = affected.len();
-        let step = all.div_ceil(SAMPLED).max(1);
-        let (mut sampled, mut replaced) = (0_usize, 0_usize);
-        for reach in affected.into_iter().step_by(step) {
-            sampled += 1;
-            let title_id = reach.title.id.clone();
-            let read = move |c: &mut Connection| {
+    /// Each held file that a Release of the Titles' last searches replaces under the new values.
+    /// One it would have replaced before counts too: the search takes it.
+    async fn estimate(&self, affected: Vec<Reach>) -> Result<Estimate, OperationError> {
+        let judging = affected.into_iter().map(|reach| self.estimated(reach));
+        let mut judged = futures::stream::iter(judging).buffered(JUDGED_AT_ONCE);
+        let mut estimate = Estimate::default();
+        while let Some(replacements) = judged.next().await {
+            match replacements? {
+                Some(replacements) => estimate.replacements.extend(replacements),
+                None => estimate.unknown += 1,
+            }
+        }
+        Ok(estimate)
+    }
+
+    /// The Title's, or none when it was never searched.
+    async fn estimated(&self, reach: Reach) -> Result<Option<Vec<Replacement>>, OperationError> {
+        let title_id = reach.title.id.clone();
+        let read = move |c: &mut Connection| {
+            let mut searches: Vec<(i64, Vec<PartId>, Vec<Release>)> =
+                (last_search::of_title(c, &title_id)?.into_iter())
+                    .map(|row| (row.at, row.part_ids, row.releases))
+                    .collect();
+            if searches.is_empty() {
+                // One made before every search was kept: its Job's steps hold it.
                 let Some(last) = last_searched(c, &title_id)? else {
                     return Ok(None);
                 };
-                for part_id in &last.asked {
-                    if media_file::on_disk(c, part_id)?.is_some() {
-                        return Ok(Some((stored(c, &title_id, None)?, last)));
-                    }
-                }
-                Ok(None)
-            };
-            let Some((mut subject, last)) = self.inner.store.call(read).await? else {
-                continue;
-            };
-            let Searched {
-                asked, releases, ..
-            } = last;
-            // As `rank_releases` reads a Title.
-            subject.elsewhere.clear();
-            subject.unskip_asked(&asked);
-            let job_parts = subject.job_parts(&asked);
-            let (profile, by) = &reach.after;
-            let (_, best) = judge(&subject, profile, by, &asked, &job_parts, releases);
-            if best.is_some() {
-                replaced += 1;
+                searches.push((last.at, last.asked, last.releases));
             }
-        }
-        let estimate = (replaced * all).checked_div(sampled).unwrap_or(0);
-        Ok(u32::try_from(estimate).unwrap_or(u32::MAX))
+            // Newest first, each Part by its newest search.
+            let mut seen = HashSet::new();
+            for (_, part_ids, _) in &mut searches {
+                part_ids.retain(|id| seen.insert(id.clone()));
+                *part_ids = library_search::open_parts(c, part_ids)?;
+            }
+            Ok(Some((stored(c, &title_id, None)?, searches)))
+        };
+        let Some((subject, searches)) = self.inner.store.call(read).await? else {
+            return Ok(None);
+        };
+        let judge = move || {
+            let (profile, by) = &reach.after;
+            let mut picked = Vec::new();
+            for (searched_at, part_ids, releases) in searches {
+                let picks = library_search::picks(&subject, profile, by, &part_ids, releases);
+                let replacing = picks.into_iter().filter(|pick| !pick.compared.is_empty());
+                picked.extend(replacing.map(|pick| (searched_at, pick)));
+            }
+            (subject, reach.after, picked)
+        };
+        // Parses and judges every Release: CPU work.
+        let (subject, (profile, by), picked) = (tokio::task::spawn_blocking(judge).await)
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let read = move |c: &mut Connection| {
+            let mut replacements = Vec::new();
+            for (searched_at, pick) in picked {
+                replacements.push(Replacement {
+                    title: subject.title.clone(),
+                    parts: library_search::parts_label(&subject, &pick.held),
+                    held: held_row(c, &subject.title, &pick.held, (&profile, &by))?
+                        .map(|(row, _)| row),
+                    release: ranked_row(&pick, &profile, &subject, true, false),
+                    searched_at,
+                });
+            }
+            Ok(replacements)
+        };
+        Ok(Some(self.inner.store.call(read).await?))
     }
 }
 

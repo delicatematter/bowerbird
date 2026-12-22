@@ -156,10 +156,10 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 export const REMOVED_LABEL = "Removed";
 
 /** What a Save or Add button says once its save worked. */
-export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
 
 /** What the same button reads while its request runs. */
-export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
 
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
@@ -640,6 +640,7 @@ export function changeWords(change: TaskChange): string {
     case "title.refresh":
       return "Refresh";
     case "title.search":
+    case "title.preview":
       return "Search";
     case "media_path.scan":
       return "Scan";
@@ -2276,17 +2277,55 @@ export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
   their_nothing: "Only Bowerbird",
 };
 
-/** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
-/** The Preview dialog, before a save that starts work on many Titles. */
+/** The Preview dialog, before a save of the Tuner or one that starts work. */
 export const PREVIEW_WORDS = {
   title: "Preview",
   calculating: "Calculating…",
   about: "about",
   searches: "Searches",
   replacements: "Replacements",
+  unknown: "Never searched, not in this estimate",
   scans: "Scans",
+  nothing: "Nothing is searched or replaced.",
+  noDownloads: "Does not trigger downloads.",
+  files: "Existing file and likely replacement",
+  searched: "searched",
 };
 
+/** Library search: its page and its line on the Tuner. */
+export const LIBRARY_SEARCH_WORDS = {
+  title: "Library search",
+  start: "Search library",
+  cancel: "Cancel search",
+  changed: "Tuner values changed",
+  mayBeBetter: (titles: number) => `about ${countOf(titles, "Title")} may have a better fitting file`,
+  active: "Library search is running",
+  holds: "Cancel it to edit these values",
+  done: "Library search is done",
+  doneHolds: "Apply or cancel it to edit these values",
+  canceled: "Search canceled",
+  applied: "Started",
+  notSearched: "Not searched",
+  /** Why the rest waits: a daily limit used up, or a pause a site asked for. */
+  waitsFor: (trackers: string[], why: NotSearched) =>
+    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : " asked for a pause"}. The search goes on by itself.`,
+};
+
+/** "Waiting until 00:00", the day named when it is not today. */
+export function waitingUntilLabel(until: string, now: number): string {
+  const date = new Date(until);
+  const today = date.toDateString() === new Date(now).toDateString();
+  return `${WAITING_LABEL} until ${today ? clock(date) : dayTimeLabel(until, now)}`;
+}
+
+/** "about 12 mins left", at the pace so far; undefined before the first is done. */
+export function timeLeftLabel(startedAt: string | null, done: number, of: number, now: number): string | undefined {
+  if (!startedAt || done === 0 || done >= of) return undefined;
+  const each = Math.max(0, now - new Date(startedAt).getTime()) / 1000 / done;
+  return `about ${durationLabel(Math.max(60, each * (of - done)))} left`;
+}
+
+/** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
 export const GO_ACTIVE_WORDS = {
   title: "Go Active",
   storage: "Storage change",

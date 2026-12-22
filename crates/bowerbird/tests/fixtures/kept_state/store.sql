@@ -518,6 +518,25 @@ CREATE TABLE tuner_search (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO tuner_search VALUES('title_0VdiXxYJJoSKKTmfK',1797292800,'{"part_ids":["part_0VdiYHxNEmZX8k20o"],"releases":[{"id":"release_ZLqO4WSbJlRsRCeY3","indexer_id":"example","name":"Salt.Meridian.2021.2160p.WEB-DL-GRP","link":"http://127.0.0.1:9/download/43?key=⟦access:key⟧","bytes":16000000000,"seeders":12,"peers":null,"published_at":"2026-12-14T12:00:00Z","ids":{"tmdb_id":900001,"imdb_id":null,"tvdb_id":null},"info_url":"http://127.0.0.1:9/torrents/43","info_hash":null,"category_language":null}]}');
+CREATE TABLE last_search_result (
+    title_id TEXT NOT NULL,
+    asked_for TEXT NOT NULL,
+    searched_at INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    links TEXT CHECK (json_valid(links)),
+    PRIMARY KEY (title_id, asked_for)
+) STRICT;
+INSERT INTO last_search_result VALUES('title_0VdiXxYJJoSKKTmfK','part_0VdiYHxNEmZX8k20o',1797292800,'{"part_ids":["part_0VdiYHxNEmZX8k20o"],"ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"answered":["example"],"releases":[{"id":"release_ZLqO4WSbJlRsRCeY3","indexer_id":"example","name":"Salt.Meridian.2021.2160p.WEB-DL-GRP","link":"","bytes":16000000000,"seeders":12,"peers":null,"published_at":"2026-12-14T12:00:00Z","ids":{"tmdb_id":900001,"imdb_id":null,"tvdb_id":null},"info_url":"http://127.0.0.1:9/torrents/43","info_hash":null,"category_language":null}]}','{"release_ZLqO4WSbJlRsRCeY3":"http://127.0.0.1:9/download/43?key=⟦access:key⟧"}');
+CREATE TABLE library_search (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO library_search VALUES(1,'{"changed":["profile.1080p","scoring.hdr"],"changed_at":"2026-12-15T00:00:00Z","started_at":"2026-12-15T00:01:00Z"}');
+CREATE TABLE library_search_title (
+    title_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO library_search_title VALUES('title_0VdiXxYJJoSKKTmfK','{"done":true,"not_searched":"example did not answer","found":[],"answered_at":1797292800}');
 CREATE TABLE lets_encrypt_failure (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))

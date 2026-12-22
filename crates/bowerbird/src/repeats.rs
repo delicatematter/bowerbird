@@ -28,6 +28,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
             "import_run",
             "install_rotate",
             "library_scan",
+            "library_search",
             "schedule_run",
             "task_add",
             "title_refresh",

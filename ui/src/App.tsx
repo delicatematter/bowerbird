@@ -25,6 +25,8 @@ import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboardin
 import type { Mode, AppearanceSettings, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
+import { LIBRARY_SEARCH_PATH } from "./library-search";
+import { LibrarySearch } from "./pages/LibrarySearch";
 import { Preview } from "./preview-dialog";
 import { countOf } from "./words";
 import { followPageName } from "./page-name";
@@ -243,6 +245,7 @@ export function Page(props: {
   if (path === "/activity") return <Activity />;
   if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
   if (path === ADAPTERS) return <AdaptersAddress />;
+  if (path === LIBRARY_SEARCH_PATH) return <LibrarySearch />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = itemId(path, WARNINGS_PATH, "warning");

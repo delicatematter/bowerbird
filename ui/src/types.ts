@@ -1290,6 +1290,19 @@ export type Found = {
   title: TitleMetadata;
 };
 
+export type FoundRelease = {
+  /** Null for what is missing. */
+  held: RankedRelease | null;
+  /** `S03E07–E09`; null for a film. */
+  parts: string | null;
+  /** Why it betters the held file; null for what is missing. */
+  reason: ComparisonReason | null;
+  release: RankedRelease;
+  /** With its year. */
+  title: string;
+  title_id: TitleId;
+};
+
 export type Frequency = string;
 
 /** The files behind a `too_many_gone` or `empty` refusal. */
@@ -1745,6 +1758,23 @@ export type LevelSummary = {
 
 /** Relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
+
+export type LibrarySearchAction = "start" | "apply" | "cancel" | "dismiss";
+
+export type LibrarySearchState = "none" | "offered" | "searching" | "searched";
+
+/** A held file a known Release would replace. */
+export type LikelyReplacement = {
+  held: ReplacementFile | null;
+  /** `S03E07–E09`; null for a film. */
+  parts: string | null;
+  release: ReplacementFile;
+  /** RFC 3339, UTC: the search the Release is from. */
+  searched_at: string;
+  /** With its year. */
+  title: string;
+  title_id: string;
+};
 
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
@@ -3296,6 +3326,13 @@ export type ReplacedFile = {
   quality: Quality;
 };
 
+/** One side of a [`LikelyReplacement`]. */
+export type ReplacementFile = {
+  bytes: number | null;
+  name: string;
+  score: number;
+};
+
 /** The Adapter function whose Site request it answered. */
 export type RequestFunction = "feed_request" | "search_request" | "login";
 
@@ -4019,6 +4056,9 @@ export type TaskChange = {
   kind: "title.search";
   title_id: TitleId;
 } | {
+  kind: "title.preview";
+  title_id: TitleId;
+} | {
   /** The scan's `add_files_found_on_disk`, under the name stored Tasks hold. */
   auto_adopt?: boolean | null;
   confirm_gone?: boolean;
@@ -4265,6 +4305,12 @@ export type TitleMetadata = {
   /** A show's; `None` for a film or when the source does not say. */
   status: ShowStatus | null;
   year: number | null;
+};
+
+export type TitleNotSearched = {
+  reason: string;
+  title: string;
+  title_id: TitleId;
 };
 
 /** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
@@ -5110,6 +5156,39 @@ export type LibraryScanOutput = {
   started_at: string;
 };
 
+export type LibrarySearchOutput = {
+  /** With `start`, the Titles queued; with `apply`, the Jobs started. */
+  started: number;
+};
+
+export type LibrarySearchGetOutput = {
+  /** Releases found for what is missing. */
+  added: number;
+  /** What Apply downloads. */
+  bytes: number;
+  /**
+   * What the saves since the last search changed: `scoring.hdr`, `engine.languages`,
+   * `profile.hd`, `tracker.tracker_three`.
+   */
+  changed: string[];
+  /** RFC 3339, UTC: the last such save. */
+  changed_at: string | null;
+  found: FoundRelease[];
+  not_searched: TitleNotSearched[];
+  /** Held files something better was found for. */
+  replacements: number;
+  /** Those done. */
+  searched: number;
+  started_at: string | null;
+  state: LibrarySearchState;
+  /** The Titles it searches. */
+  titles: number;
+  /** When the first of them takes a search again; null while it searches. */
+  waits: TaskWait | null;
+  /** The Trackers its queued searches wait for. */
+  waits_for: IndexerId[];
+};
+
 export type LibraryUnmatchedOutput = {
   /** What library_ignore set aside, by Media path, whatever the filters. */
   ignored: Record<string, LibraryPath[]>;
@@ -5463,10 +5542,10 @@ export type SettingsSaveOutput = {
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
   /**
-   * With `plan`, an estimate: the Titles whose last search holds a Release that would now
-   * replace a held file. No Tracker is asked.
+   * With `plan`, an estimate from each Title's last search, however old: the held files a
+   * Release of it would now replace. No Tracker is asked.
    */
-  replacements?: number;
+  replacements?: LikelyReplacement[];
   /** Seconds until that restart begins; absent when `restarting` is false. */
   restart_in?: number | null;
   /** `serve` is restarting to apply the save; a new `system_info.started_at` says when done. */
@@ -5475,7 +5554,7 @@ export type SettingsSaveOutput = {
   ruled_out?: number;
   /** Media paths it adds or points elsewhere, each scanned. */
   scans?: number;
-  /** Searches queued, one per Title the save judges anew; with `plan`, those it would queue. */
+  /** Titles the save judges anew. It searches for none: `library_search` does. */
   searches?: number;
   /** The Secrets whose value changed. */
   secrets: SecretName[];
@@ -5484,6 +5563,8 @@ export type SettingsSaveOutput = {
    * reset of one it lacks, is left out.
    */
   settings: string[];
+  /** With `plan`, those of `searches` never searched. */
+  unknown?: number;
 };
 
 export type ShadowPlanOutput = {
@@ -6431,6 +6512,16 @@ export type LibraryScanInput = {
   media_path_id?: MediaPathId | null;
 };
 
+export type LibrarySearchInput = {
+  /** `apply` downloads; `dismiss` drops the offer. */
+  action: LibrarySearchAction;
+};
+
+export type LibrarySearchGetInput = {
+  /** Answer `found` and `not_searched` too. */
+  rows?: boolean;
+};
+
 export type LibraryUnmatchedInput = {
   /** The page's size. */
   limit?: number;
@@ -7181,6 +7272,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "jellyfin_test",
   "job_get",
   "job_list",
+  "library_search_get",
   "library_unmatched",
   "match_attempt_list",
   "media_path_check",

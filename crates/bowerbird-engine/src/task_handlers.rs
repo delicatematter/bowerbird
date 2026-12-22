@@ -23,6 +23,7 @@ use tokio::time::Instant;
 
 use crate::engine::Engine;
 use crate::job;
+use crate::library_search::TitlePreviewTask;
 use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
@@ -36,6 +37,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &FileKeep,
     &TitleRefreshTask,
     &TitleSearchTask,
+    &TitlePreviewTask,
     &MediaPathScanTask,
 ];
 
@@ -86,7 +88,7 @@ pub(crate) trait TaskHandler: Send + Sync {
 }
 
 /// The change as its kind's own type, which holds no `kind`.
-fn read<T: DeserializeOwned>(change: &TaskChange) -> Result<T, String> {
+pub(crate) fn read<T: DeserializeOwned>(change: &TaskChange) -> Result<T, String> {
     let mut fields = change.fields.clone();
     if let Some(title_id) = &change.title_id {
         fields.insert("title_id".into(), title_id.as_str().into());
@@ -96,7 +98,7 @@ fn read<T: DeserializeOwned>(change: &TaskChange) -> Result<T, String> {
 }
 
 /// `T`'s schema, with `kind` the one word.
-fn tagged<T: JsonSchema>(generator: &mut SchemaGenerator, kind: &str) -> Schema {
+pub(crate) fn tagged<T: JsonSchema>(generator: &mut SchemaGenerator, kind: &str) -> Schema {
     let mut schema = T::json_schema(generator);
     if let Some(properties) = (schema.ensure_object().entry("properties"))
         .or_insert_with(|| serde_json::json!({}))
@@ -131,7 +133,7 @@ const PACED_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// [`within`] for a change that searches: a minute spent on `paced`, waiting for a Tracker's
 /// turn, is not counted, as a Tracker of few calls an hour is slow, not stuck (#3179).
-async fn within_paced(
+pub(crate) async fn within_paced(
     limit: Duration,
     reason: &str,
     paced: impl Fn() -> bool,
@@ -786,6 +788,9 @@ impl TaskHandler for TitleRefreshTask {
 
 pub(crate) const TITLE_SEARCH: &str = "title.search";
 
+/// One Title of the search of the Library (library_search.rs).
+pub(crate) const TITLE_PREVIEW: &str = "title.preview";
+
 /// How long one Title's search may run: as for a Profile change, one still running after an
 /// hour is stuck.
 pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
@@ -793,7 +798,7 @@ pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Title's search quit.
 pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
 
-/// #2792: searches one Title once, after it is adopted or a tuning save, and waits for the
+/// #2792: searches one Title once, after it is adopted, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
 /// While its Trackers' limits take no search it is queued again and waits (#3179).
 pub(crate) struct TitleSearchTask;

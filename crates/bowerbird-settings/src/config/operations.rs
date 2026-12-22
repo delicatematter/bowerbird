@@ -56,10 +56,12 @@ pub struct Joint {
     pub refused: Vec<SaveFieldError>,
     /// Told beside an item the save writes.
     pub notes: Vec<ItemNote>,
-    /// The searches `then` queues.
+    /// [`SettingsSaveOutput::searches`].
     pub searches: u32,
     /// For a plan: [`SettingsSaveOutput::replacements`].
-    pub replacements: u32,
+    pub replacements: Vec<LikelyReplacement>,
+    /// For a plan: [`SettingsSaveOutput::unknown`].
+    pub unknown: u32,
     /// [`SettingsSaveOutput::scans`].
     pub scans: u32,
     /// Run once the save is written; never for a plan or a refused save.
@@ -279,6 +281,28 @@ impl SaveFieldError {
     }
 }
 
+/// One side of a [`LikelyReplacement`].
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ReplacementFile {
+    pub name: String,
+    pub bytes: Option<u64>,
+    pub score: i64,
+}
+
+/// A held file a known Release would replace.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LikelyReplacement {
+    pub title_id: String,
+    /// With its year.
+    pub title: String,
+    /// `S03E07–E09`; null for a film.
+    pub parts: Option<String>,
+    pub held: Option<ReplacementFile>,
+    pub release: ReplacementFile,
+    /// RFC 3339, UTC: the search the Release is from.
+    pub searched_at: String,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsSaveOutput {
     /// Nothing was written while any are here.
@@ -298,13 +322,16 @@ pub struct SettingsSaveOutput {
     /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
     /// nothing.
     pub change: Option<String>,
-    /// Searches queued, one per Title the save judges anew; with `plan`, those it would queue.
+    /// Titles the save judges anew. It searches for none: `library_search` does.
     #[serde(skip_serializing_if = "is_zero")]
     pub searches: u32,
-    /// With `plan`, an estimate: the Titles whose last search holds a Release that would now
-    /// replace a held file. No Tracker is asked.
+    /// With `plan`, an estimate from each Title's last search, however old: the held files a
+    /// Release of it would now replace. No Tracker is asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replacements: Vec<LikelyReplacement>,
+    /// With `plan`, those of `searches` never searched.
     #[serde(skip_serializing_if = "is_zero")]
-    pub replacements: u32,
+    pub unknown: u32,
     /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
@@ -440,7 +467,8 @@ impl Operation for SettingsSave {
             }));
         }
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
-        let (mut searches, mut replacements, mut scans) = (0_u32, 0_u32, 0_u32);
+        let (mut searches, mut unknown, mut scans) = (0_u32, 0_u32, 0_u32);
+        let mut replacements = Vec::new();
         if prepared.is_some() || !input.config.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
@@ -456,11 +484,13 @@ impl Operation for SettingsSave {
                     notes: said,
                     searches: queues,
                     replacements: replaces,
+                    unknown: unsearched,
                     scans: adds,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
-                replacements = replacements.saturating_add(replaces);
+                replacements.extend(replaces);
+                unknown = unknown.saturating_add(unsearched);
                 scans = scans.saturating_add(adds);
                 then.extend(after);
                 for refusal in refused {
@@ -496,6 +526,7 @@ impl Operation for SettingsSave {
             return Ok(SettingsSaveOutput {
                 searches: if input.plan { searches } else { 0 },
                 replacements,
+                unknown,
                 ruled_out: if input.plan { ruled_out } else { 0 },
                 scans: if input.plan { scans } else { 0 },
                 errors,
@@ -535,6 +566,7 @@ impl Operation for SettingsSave {
             secrets: saved.secrets,
             searches,
             replacements,
+            unknown,
             ruled_out,
             scans,
         })

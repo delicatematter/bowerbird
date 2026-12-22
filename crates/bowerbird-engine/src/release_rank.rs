@@ -2,9 +2,9 @@
 //! the points, Tracker numbers and Profiles a person is trying, beside what the saved ones pick.
 //! A ranking reads stored searches only, so an edit asks no Tracker. A card asks once with
 //! `search` (#2839): a Title with no search younger than 12 hours is searched then, in a task
-//! of its own that outlives the ask (#2845).
+//! of its own that outlives the ask (#2845). Every search is kept (last_search.rs).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::PoisonError;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
@@ -13,15 +13,17 @@ use bowerbird_core::{
     Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
     Release, RuledOut, Score, date,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::decide::Judged;
 use crate::engine::Engine;
 use crate::job::{self, JobState, Stage, StepDetail, StepResult};
-use crate::pick::{RankedBy, judge, ruled_out_words, ruling_rule, stored};
+use crate::last_search;
+use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored};
 use crate::{EngineSettings, ScoringSettings};
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Fit, Scored};
@@ -95,7 +97,7 @@ pub(crate) enum TunerSearching {
     Failed(SearchFailed),
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RankedRelease {
     /// A held file with no known Release is named by its file, or by the folder of several.
     pub name: String,
@@ -186,20 +188,12 @@ pub(crate) struct Tried {
     pub profiles: BTreeMap<ProfileId, Value>,
 }
 
-/// How long a search of a Title stands before a card's ask searches again.
-const TUNER_SEARCH_KEPT_FOR: i64 = 12 * 3600;
-
-/// A row of `tuner_search`.
-#[derive(Serialize, Deserialize)]
-struct TunerSearch {
-    part_ids: Vec<PartId>,
-    releases: Vec<Release>,
-}
-
 /// A Title's newest search, a Job's or the Tuner's: when, Unix seconds, the Parts it asked
 /// for, and its Releases.
 pub(crate) struct Searched {
-    at: i64,
+    pub(crate) at: i64,
+    /// The Trackers that answered; none known for a Job's.
+    answered: Option<BTreeSet<IndexerId>>,
     pub(crate) asked: Vec<PartId>,
     pub(crate) releases: Vec<Release>,
 }
@@ -211,53 +205,55 @@ pub(crate) fn last_searched(
     let by_job = match job::last_search(c, title_id)? {
         Some((job_id, at, steps)) => Some(Searched {
             at: date::seconds(&at).unwrap_or(0),
+            answered: None,
             asked: job::get(c, &job_id)?.job.part_ids,
             releases: newest_each(steps),
         }),
         None => None,
     };
-    let row: Option<(i64, String)> = c
-        .query_row(
-            "SELECT searched_at, body FROM tuner_search WHERE title_id = ?1",
-            [title_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    // A body another build wrote that does not read is no search: the next ask searches.
-    let by_tuner = row.and_then(|(at, body)| {
-        let kept: TunerSearch = serde_json::from_str(&body).ok()?;
-        Some(Searched {
-            at,
-            asked: kept.part_ids,
-            releases: kept.releases,
-        })
-    });
-    Ok(match (by_job, by_tuner) {
-        (Some(job), Some(tuner)) if tuner.at > job.at => Some(tuner),
+    let kept = (last_search::of_title(c, title_id)?.into_iter())
+        .next()
+        .map(|row| Searched {
+            at: row.at,
+            answered: Some(row.answered),
+            asked: row.part_ids,
+            releases: row.releases,
+        });
+    // A Job's steps also hold what a Feed offered since; one no Tracker answered holds nothing.
+    Ok(match (by_job, kept) {
+        (Some(job), Some(kept)) if kept.at > job.at || job.releases.is_empty() => Some(kept),
         (Some(job), _) => Some(job),
-        (None, tuner) => tuner,
+        (None, kept) => kept,
     })
 }
 
-/// Keeps a Tuner search, and deletes those past their 12 hours.
-fn keep(
-    c: &mut Connection,
-    title_id: &TitleId,
-    at: i64,
-    search: &TunerSearch,
-) -> Result<(), StoreError> {
-    let body = serde_json::to_string(search)?;
-    let transaction = c.transaction()?;
-    transaction.execute(
-        "DELETE FROM tuner_search WHERE searched_at <= ?1",
-        [at - TUNER_SEARCH_KEPT_FOR],
-    )?;
-    transaction.execute(
-        "INSERT OR REPLACE INTO tuner_search (title_id, searched_at, body) VALUES (?1, ?2, ?3)",
-        (title_id, at, body),
-    )?;
-    transaction.commit()?;
-    Ok(())
+/// `one`, judged for `subject` under `profile`, as a row.
+pub(crate) fn ranked_row(
+    one: &Judged,
+    profile: &CompiledProfile,
+    subject: &Subject,
+    best: bool,
+    held: bool,
+) -> RankedRelease {
+    // A row refused before its Profile read it still shows the Level its size meets.
+    let fit = one
+        .fit
+        .or_else(|| profile.fit(&one.quality, one.measured).ok());
+    RankedRelease {
+        name: one.release.name.clone(),
+        indexer_id: Some(one.release.indexer_id.clone()),
+        quality: one.quality,
+        bytes: one.release.bytes,
+        per_hour: one.measured.bytes_per_hour(),
+        seeders: one.release.seeders,
+        level: fit.map(|fit| fit.level + 1),
+        score: one.score.clone(),
+        best,
+        held,
+        ruled_out: ruled_out_words(one, subject),
+        cause: one.ruled_out,
+        rule: ruling_rule(one).map(str::to_owned),
+    }
 }
 
 fn invalid(message: String) -> OperationError {
@@ -319,6 +315,7 @@ impl Engine {
             at,
             asked,
             releases,
+            ..
         }) = last
         else {
             return Ok(answer);
@@ -350,26 +347,14 @@ impl Engine {
             if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {
                 continue;
             }
-            // A row refused before its Profile read it still shows the Level its size meets.
-            let fit = one
-                .fit
-                .or_else(|| profile.fit(&one.quality, one.measured).ok());
-            let level = fit.map(|fit| fit.level + 1);
-            answer.releases.push(RankedRelease {
-                name: name.clone(),
-                indexer_id: Some(one.release.indexer_id.clone()),
-                quality: one.quality,
-                bytes: one.release.bytes,
-                per_hour: one.measured.bytes_per_hour(),
-                seeders: one.release.seeders,
-                level,
-                score: one.score.clone(),
-                best: best == Some(index),
-                held: (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name)),
-                ruled_out: ruled_out_words(one, &subject),
-                cause: one.ruled_out,
-                rule: ruling_rule(one).map(str::to_owned),
-            });
+            let held = (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name));
+            (answer.releases).push(ranked_row(
+                one,
+                &profile,
+                &subject,
+                best == Some(index),
+                held,
+            ));
         }
         // Stable: each side keeps Decide's order.
         (answer.releases)
@@ -377,9 +362,7 @@ impl Engine {
         // A file a scan found has no Release name: it is still held, a row of its own, placed
         // as Decide ranks, by score, among the rows not ruled out.
         if !answer.releases.iter().any(|row| row.held)
-            && let Some(row) = self
-                .held_row(&subject.title, &asked, &profile, &by.read.languages)
-                .await?
+            && let Some((row, false)) = self.held(&subject.title, asked, (profile, by)).await?
         {
             let key = |row: &RankedRelease| (row.level.is_none(), -row.score.total);
             let at = (answer.releases.iter())
@@ -395,67 +378,19 @@ impl Engine {
         Ok(answer)
     }
 
-    /// The held files of `asked` that no Release name is known for, as one row scored under
-    /// `profile`: a film's file, or a show's files read as their first. None when a held file
-    /// names its Release, or nothing is held.
-    async fn held_row(
+    /// [`held_row`], read on the store's thread.
+    async fn held(
         &self,
         title: &bowerbird_core::Title,
-        asked: &[PartId],
-        profile: &CompiledProfile,
-        languages: &Languages,
-    ) -> Result<Option<RankedRelease>, OperationError> {
-        let (title_id, kind, asked) = (title.id.clone(), title.kind, asked.to_vec());
+        asked: Vec<PartId>,
+        judging: (CompiledProfile, RankedBy),
+    ) -> Result<Option<(RankedRelease, bool)>, StoreError> {
+        let title = title.clone();
         let read = move |c: &mut Connection| {
-            let running = want::running_minutes(c, &title_id)?;
-            let mut files = Vec::new();
-            for part_id in &asked {
-                let part = want::part(c, part_id)?;
-                for file in media_file::live(c, part_id)? {
-                    let held = held_on_disk(c, &part, &file, kind, &running)?;
-                    files.push((file, held));
-                }
-            }
-            Ok(files)
+            let (profile, by) = &judging;
+            held_row(c, &title, &asked, (profile, by))
         };
-        let files = self.inner.store.call(read).await?;
-        let Some((_, held)) = files.first() else {
-            return Ok(None);
-        };
-        if files.iter().any(|(file, _)| file.release_name.is_some()) {
-            return Ok(None);
-        }
-        let spoken = held.spoken(languages);
-        let fit = profile.fit(&held.quality, held.measured).ok();
-        // One meeting no Level is scored as Decide scores such a Release: below the last Level.
-        let scored_fit = fit.unwrap_or(Fit {
-            level: profile.level_count(),
-            on_target: false,
-            bytes_per_hour: held.measured.bytes_per_hour(),
-            hdr_preferred: false,
-        });
-        let score = profile.score(Scored {
-            quality: &held.quality,
-            fit: &scored_fit,
-            spoken,
-            full_season: false,
-            tracker: 0,
-        });
-        Ok(Some(RankedRelease {
-            name: held_name(files.iter().map(|(file, _)| file.path.as_str())),
-            indexer_id: None,
-            quality: held.quality,
-            bytes: Some(files.iter().map(|(file, _)| file.bytes).sum()),
-            per_hour: held.measured.bytes_per_hour(),
-            seeders: None,
-            level: fit.map(|fit| fit.level + 1),
-            score,
-            best: false,
-            held: true,
-            ruled_out: None,
-            cause: None,
-            rule: None,
-        }))
+        self.inner.store.call(read).await
     }
 
     /// Starts the Title's Tuner search as a task of its own, so it outlives the ask (#2845):
@@ -464,17 +399,23 @@ impl Engine {
         let now = self.inner.task_clock.now();
         let id = title_id.clone();
         let read = move |c: &mut Connection| {
-            let at = last_searched(c, &id)?.map(|last| last.at);
-            Ok((at, job::searching(c, &id)?))
+            let title = want::title(c, &id)?;
+            Ok((title, last_searched(c, &id)?, job::searching(c, &id)?))
         };
-        let (at, searching) = self.inner.store.call(read).await?;
+        let (title, last, searching) = self.inner.store.call(read).await?;
+        let used = self.used_trackers(&title);
+        // One a Tracker did not answer does not stand: its short list would for 12 hours.
+        let stands = last.is_some_and(|last| {
+            now - last.at < last_search::FRESH_FOR
+                && (last.answered).is_none_or(|answered| used.is_subset(&answered))
+        });
         {
             let mut all =
                 (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
             if matches!(all.get(title_id), Some(TunerSearching::Running)) {
                 return Ok(());
             }
-            if searching || at.is_some_and(|at| now - at < TUNER_SEARCH_KEPT_FOR) {
+            if searching || stands {
                 // A search since stands over an older failure.
                 all.remove(title_id);
                 return Ok(());
@@ -485,7 +426,7 @@ impl Engine {
         tokio::spawn(async move {
             // Run apart so a panic still clears `Running`; else the card spins until a restart.
             let (search, searched) = (engine.clone(), id.clone());
-            let ended = tokio::spawn(async move { search.tuner_search(&searched, now).await })
+            let ended = tokio::spawn(async move { search.tuner_search(&searched).await })
                 .await
                 .unwrap_or_else(|panicked| {
                     Err(SearchFailed {
@@ -506,35 +447,32 @@ impl Engine {
         Ok(())
     }
 
-    /// Asks the Trackers and keeps their answers, unless one failed: kept, the short list
-    /// would stand for 12 hours.
-    async fn tuner_search(&self, title_id: &TitleId, now: i64) -> Result<(), SearchFailed> {
-        let failed = |error: OperationError| SearchFailed {
-            indexer_ids: Vec::new(),
-            error,
-        };
-        let Some((part_ids, releases, unsearched)) =
-            self.tuner_answers(title_id.clone()).await.map_err(failed)?
-        else {
+    /// Asks the Trackers, whose answers are kept as every search's.
+    async fn tuner_search(&self, title_id: &TitleId) -> Result<(), SearchFailed> {
+        let unsearched = (self.tuner_answers(title_id.clone()).await).map_err(|error| {
+            let indexer_ids = Vec::new();
+            SearchFailed { indexer_ids, error }
+        })?;
+        if unsearched.is_empty() {
             return Ok(());
-        };
-        if !unsearched.is_empty() {
-            let names: Vec<&str> = unsearched.iter().map(IndexerId::as_str).collect();
-            let error = OperationError::new(
-                ErrorKind::Unavailable,
-                format!("not searched: {}", names.join(", ")),
-            );
-            return Err(SearchFailed {
-                indexer_ids: unsearched,
-                error,
-            });
         }
-        let id = title_id.clone();
-        let search = TunerSearch { part_ids, releases };
-        (self.inner.store)
-            .call(move |c| keep(c, &id, now, &search))
-            .await
-            .map_err(|error| failed(error.into()))
+        let names: Vec<&str> = unsearched.iter().map(IndexerId::as_str).collect();
+        let error = OperationError::new(
+            ErrorKind::Unavailable,
+            format!("not searched: {}", names.join(", ")),
+        );
+        Err(SearchFailed {
+            indexer_ids: unsearched,
+            error,
+        })
+    }
+
+    /// The Trackers used for the Title.
+    pub(crate) fn used_trackers(&self, title: &bowerbird_core::Title) -> BTreeSet<IndexerId> {
+        ((self.inner.plugins.indexers)().into_iter())
+            .filter(|(_, indexer)| indexer.used_for(title))
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.
@@ -589,6 +527,68 @@ fn overlaid<T: Serialize + DeserializeOwned>(
         section.extend(tried.clone());
     }
     serde_json::from_value(section).map_err(|error| invalid(format!("{key}: {error}")))
+}
+
+/// The held files of `asked` as one row scored under `profile`: a film's file, or a show's
+/// files read as their first. None when nothing is held. Named by their one Release, else by
+/// the file or its folder; whether a Release is known for any is the second answer. The
+/// store's thread only.
+pub(crate) fn held_row(
+    c: &Connection,
+    title: &bowerbird_core::Title,
+    asked: &[PartId],
+    (profile, by): (&CompiledProfile, &RankedBy),
+) -> Result<Option<(RankedRelease, bool)>, StoreError> {
+    let running = want::running_minutes(c, &title.id)?;
+    let mut files = Vec::new();
+    for part_id in asked {
+        let part = want::part(c, part_id)?;
+        for file in media_file::live(c, part_id)? {
+            let held = held_on_disk(c, &part, &file, title.kind, &running)?;
+            files.push((file, held));
+        }
+    }
+    let Some((first, held)) = files.first() else {
+        return Ok(None);
+    };
+    let spoken = held.spoken(&by.read.languages);
+    let fit = profile.fit(&held.quality, held.measured).ok();
+    // One meeting no Level is scored as Decide scores such a Release: below the last Level.
+    let scored_fit = fit.unwrap_or(Fit {
+        level: profile.level_count(),
+        on_target: false,
+        bytes_per_hour: held.measured.bytes_per_hour(),
+        hdr_preferred: false,
+    });
+    let score = profile.score(Scored {
+        quality: &held.quality,
+        fit: &scored_fit,
+        spoken,
+        full_season: false,
+        tracker: by.order.points(held.indexer_id.as_ref()),
+    });
+    let one_release = (files.iter()).all(|(file, _)| file.release_name == first.release_name);
+    let name = match &first.release_name {
+        Some(name) if one_release => name.clone(),
+        _ => held_name(files.iter().map(|(file, _)| file.path.as_str())),
+    };
+    let row = RankedRelease {
+        name,
+        indexer_id: held.indexer_id.clone(),
+        quality: held.quality,
+        bytes: Some(files.iter().map(|(file, _)| file.bytes).sum()),
+        per_hour: held.measured.bytes_per_hour(),
+        seeders: None,
+        level: fit.map(|fit| fit.level + 1),
+        score,
+        best: false,
+        held: true,
+        ruled_out: None,
+        cause: None,
+        rule: None,
+    };
+    let named = files.iter().any(|(file, _)| file.release_name.is_some());
+    Ok(Some((row, named)))
 }
 
 /// A held row's name: the one file's name, else the folder the files share.

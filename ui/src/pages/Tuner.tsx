@@ -20,6 +20,7 @@ import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
 import { previewed } from "../preview-dialog";
+import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
 import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
@@ -100,11 +101,13 @@ const EDIT_WAIT_MS = 400;
 type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> };
 
 function Board({ saved, fields, band, removeRefused }: BoardProps) {
+  const loadedSearch = useLibrarySearch(false);
+  const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
   const [edited, setEdited] = useState<Draft | null>(null);
   const draft = edited ?? saved.draft;
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
-  const saving = useSaving("Apply");
+  const saving = useSaving("Preview");
   const busy = saving.now === "running";
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
@@ -152,7 +155,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       return refused(failure.message);
     }
   };
-  // At once, not with Apply; the page's unsaved edits stay.
+  // At once, not with Save; the page's unsaved edits stay.
   // A renamed Profile's panel is the same panel, so its title's check outlives the new id.
   const panelKeys = useRef<Record<string, string>>({});
   const panelKey = (id: string) => {
@@ -186,22 +189,28 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   // The count covers the Titles whose Releases are known: a Title never searched has no pick to compare.
   const known = Object.values(ranked).filter((one) => one.known);
   const differing = known.filter((one) => one.differs).length;
+  const locked = search !== undefined && searchActive(search);
   const head = (
     <PageHead
       title="Tuner"
       summary={`${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
-          {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
+          {/* The count stands before Preview, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{changes} changed</span>}
-          <SaveButton submit="Apply" saving={saving} disabled={refused} idle={changes === 0} before={before} onSave={apply} />
-          <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
+          <SaveButton submit="Preview" saving={saving} disabled={refused || locked} idle={changes === 0} before={before} onSave={apply} />
+          {changes > 0 && (
+            <ButtonSecondary disabled={busy} onClick={reset}>
+              Cancel
+            </ButtonSecondary>
+          )}
         </>
       }
     />
   );
   const sections = (
-    <>
+    // While the Library is searched by these values none can be edited.
+    <fieldset className="tuner-fields" disabled={locked}>
       <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <SideBySide>
         <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
@@ -209,7 +218,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
-    </>
+    </fieldset>
   );
   // #2952: known before the sections render, so the top box holds only what no field shows.
   const shown = shownKeys(draft, fields);
@@ -218,15 +227,16 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     <section className="tuner-page" aria-label="Tuner">
       {head}
       {leaving}
+      {search && <LibrarySearchLine search={search} />}
       {failed && <ErrorBox error={failed} />}
       {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
       {sections}
       <Fitting
         draft={standing.current}
         saved={saved}
-        // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
+        // Its numbers are the pending ones: say so where they are read, with the page's Preview (nothing at rest).
         bar={
-          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} disabled={refused} before={before} onSave={apply} onCancel={reset} />
+          changes > 0 && <SaveBar where="head" submit="Preview" changes={changes} saving={saving} disabled={refused || locked} before={before} onSave={apply} onCancel={reset} />
         }
         onRanked={(id, one) =>
           setRanked((now) => {
@@ -489,7 +499,7 @@ function Profiles({
             refusalAt={refusalAt}
             onRemove={() =>
               edit((d) => {
-                // One never saved has nothing to remove on Apply.
+                // One never saved has nothing to remove on Save.
                 if (saved.draft.profiles[id] === undefined) delete d.profiles[id];
                 else d.profiles[id] = null;
               })
@@ -907,7 +917,7 @@ function TitleRow(props: {
     return () => {
       current = false;
     };
-    // An Apply moves what is saved, not what is tried: `differs` and the old scores follow it.
+    // A Save moves what is saved, not what is tried: `differs` and the old scores follow it.
   }, [asked, atRest, tick, asking]);
   // Opened the first time: one search ask (#2839), answered at once while the engine searches on (#2845).
   useEffect(() => {

@@ -21,6 +21,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "at most 20 problems, and one per response given",
     ),
     ("cache_stats", "one per registered cache"),
+    (
+        "library_search_get",
+        "the Titles a save judged anew, asked for with `rows`",
+    ),
     ("config_list", "Config, written by a person"),
     ("config_schema", "one per Config kind"),
     ("feed_list", "one per Tracker in Config"),
