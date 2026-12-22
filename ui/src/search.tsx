@@ -38,6 +38,7 @@ import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./sea
 import { Checkbox } from "./checkbox";
 import { useNoMatch } from "./unmatched";
 import { offers } from "./want-actions";
+import { STATES } from "./states";
 import type {
   ExternalIds,
   PartNumber,
@@ -59,8 +60,6 @@ import {
   RELEASE_CHOICE_LABEL,
   WANTED_LABEL,
   NO_MATCH_LABEL,
-  PART_STATE_LABEL,
-  WANT_STATE_LABEL,
   countOf,
   kindWord,
   errorWords,
@@ -409,12 +408,12 @@ function ResultRow(props: {
   // "No Tracker" says why nothing is searched, not what the Title is: the row names the Title's state.
   else if (wanted === "no_tracker")
     state = known?.held ? (
-      <StatePill state="available" label={PART_STATE_LABEL.available} />
+      <StatePill state="available" />
     ) : (
       <StatePill state="searching" label={WANTED_LABEL} />
     );
-  else if (wanted) state = <StatePill state={wanted} label={WANT_STATE_LABEL[wanted]} />;
-  else if (known?.held) state = <StatePill state="available" label={PART_STATE_LABEL.available} />;
+  else if (wanted) state = <StatePill state={wanted} />;
+  else if (known?.held) state = <StatePill state="available" />;
   else {
     addable = true;
     state = (known?.gone || known?.removed) && (
@@ -570,7 +569,7 @@ export function AddDialog(props: {
   const setsProfile = !!props.holdsFiles && chosen !== undefined && chosen !== props.profileId;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
-  const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? headWords(list) : null;
+  const nothing = notOut ? STATES.unreleased.word : asked === "pick" ? headWords(list) : null;
   // Drawn under every episode, so it scrolls into view.
   const drawn = asked === "pick" && (list.loaded.status === "failed" || (list.loaded.status === "ready" && !!list.loaded.value));
   const picker = useRef<HTMLDivElement>(null);

@@ -5,7 +5,7 @@ import { Confirm, useConfirm } from "./confirm";
 import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
 import type { DownloadCancelOutput, JobListOutput } from "./types";
-import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, sizeLabel } from "./words";
+import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, type DownloadWordOf, isMoving, sizeLabel } from "./words";
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
 type Figures = { bytes_done: number | null; bytes: number | null };
@@ -27,7 +27,7 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
 }
 
 /** With no Job there is nothing to cancel, and no button. */
-type CancelProps = { jobId?: string; titleId: string; download?: Figures & { stopping?: boolean } };
+type CancelProps = { jobId?: string; titleId: string; download?: Figures & DownloadWordOf };
 
 /** Cancel…, then the confirm in its place. */
 export function CancelDownload(props: CancelProps) {
@@ -67,8 +67,8 @@ export function useCancelDownload(props: CancelProps) {
     );
   const wantId = confirm.asking?.wantId;
   return {
-    // A Stopping Download leaves the client by itself.
-    opener: jobId !== undefined && !download?.stopping && (
+    // A Stopping Download leaves the client by itself; one moving into the Library goes on.
+    opener: jobId !== undefined && !(download && (download.stopping || isMoving(download))) && (
       <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>
         Cancel…
       </button>

@@ -12,6 +12,7 @@ import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { at, withAt } from "../tree";
 import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../tracker-names";
+import { type Tone } from "../states";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from "../types";
 import {
   holdWords,
@@ -22,7 +23,6 @@ import {
   trackerState,
   itemTroubleWord,
   type TrackerState,
-  type Tone,
   shownError,
 } from "../words";
 import { SavedCheckbox } from "../saved-checkbox";

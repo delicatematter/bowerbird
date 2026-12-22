@@ -1706,23 +1706,53 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     assert_eq!(refusals, forgotten, "{got:#}");
 }
 
-/// A complete Download is removed at once too: the cancel does not wait out its Tracker's
-/// rule, as a refused one does.
+impl Offered {
+    /// The client has all of the first Release.
+    fn complete_first(&self) {
+        let file = DownloadFile {
+            path: PathBuf::from(format!("/downloads/{}.mkv", self.names[0])),
+            bytes: 4 * GB,
+        };
+        self.world.client.complete(&id(1), vec![file]);
+    }
+
+    /// Whether the first Release was placed, with nothing removed or refused.
+    async fn placed_first(&mut self, of: Of) {
+        self.tick().await;
+        self.tick().await;
+        let job = self.newest_job().await;
+        assert_eq!(job["state"], "succeeded", "{of:?}: {job:#}");
+        assert_eq!(self.world.client.removed(), [], "{of:?}");
+        assert_eq!(self.refused(), [], "{of:?}");
+    }
+}
+
+/// BEHAVIORS.md 5.15: refused from the client's last byte, before the worker's next round.
 #[tokio::test]
-async fn a_canceled_complete_download_is_removed_at_once() {
+async fn a_complete_download_cannot_be_canceled_and_is_placed() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         offered.tick().await;
-        let file = DownloadFile {
-            path: PathBuf::from(format!("/downloads/{}.mkv", offered.names[0])),
-            bytes: 4 * GB,
-        };
-        offered.world.client.complete(&id(1), vec![file]);
-        offered.cancel_download().await.unwrap();
+        offered.complete_first();
+        let refused = offered.cancel_download().await.unwrap_err();
+        assert_eq!(
+            (refused.kind, refused.message.as_str()),
+            (ErrorKind::Conflict, want::MOVING),
+            "{of:?}"
+        );
+        offered.placed_first(of).await;
+    }
+}
+
+#[tokio::test]
+async fn a_download_completed_after_its_cancel_was_asked_is_placed() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
         offered.tick().await;
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        let causes: Vec<_> = offered.refused().into_iter().map(|(_, c, _)| c).collect();
-        assert_eq!(causes, [RefusalCause::Canceled], "{of:?}");
+        offered.cancel_download().await.unwrap();
+        offered.complete_first();
+        offered.tick().await;
+        offered.placed_first(of).await;
     }
 }
 

@@ -13,8 +13,8 @@ import {
   countsWords,
   daysAhead,
   differenceCell,
-  DOWNLOAD_WORDS,
   downloadWord,
+  downloadsLabel,
   episodeName,
   factCell,
   feedError,
@@ -27,7 +27,6 @@ import {
   inClientWords,
   isFrequency,
   JOB_OUTCOME_LABEL,
-  JOB_STATE_LABEL,
   jobWord,
   levelName,
   missedLead,
@@ -37,8 +36,7 @@ import {
   NOT_FOUND,
   notFoundLabel,
   outWords,
-  PART_STATE_LABEL,
-  partWord,
+  partState,
   percentValue,
   perHour,
   perHourWithin,
@@ -66,11 +64,9 @@ import {
   sizeTextLabel,
   spanMinutes,
   spanSeconds,
-  STAGE_LABEL,
   stateNote,
   subtitleFacts,
   titleState,
-  tone,
   trackerOn,
   trackersOnWords,
   trackerState,
@@ -80,12 +76,12 @@ import {
   undated,
   UPGRADING,
   videoFacts,
-  WANT_STATE_LABEL,
   wantLine,
   WARNING_KIND_LABEL,
   warningWord,
   withoutYear,
 } from "../src/words.ts";
+import { STATES } from "../src/states.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 test("a Span reads as the server reads it", () => {
@@ -134,10 +130,10 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
     upgrading: false,
     unchecked: null,
   };
-  assert.deepEqual(titleState(film), { word: PART_STATE_LABEL.available, tone: undefined });
+  assert.deepEqual(titleState(film), { word: STATES.available.word });
   assert.deepEqual(titleState({ ...film, upgrading: true }), { word: UPGRADING });
   const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof titleState>[0]["downloads"][number];
-  assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, `${DOWNLOAD_WORDS.downloading} 40%`);
+  assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, `${STATES.downloading.word} 40%`);
 });
 
 test("a Library card reads its Want's word, a film's too", () => {
@@ -150,17 +146,17 @@ test("a Library card reads its Want's word, a film's too", () => {
     upgrading: false,
     unchecked: null,
   };
-  assert.equal(titleState({ ...card, want_state: "available" }).word, WANT_STATE_LABEL.available);
-  assert.equal(titleState({ ...card, want_state: "off_target" }).word, WANT_STATE_LABEL.off_target);
-  assert.equal(titleState({ ...card, want_state: "canceled" }).word, WANT_STATE_LABEL.canceled);
-  assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, WANT_STATE_LABEL.may_return);
+  assert.equal(titleState({ ...card, want_state: "available" }).word, STATES.available.word);
+  assert.equal(titleState({ ...card, want_state: "off_target" }).word, STATES.off_target.word);
+  assert.equal(titleState({ ...card, want_state: "canceled" }).word, STATES.canceled.word);
+  assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, STATES.may_return.word);
 });
 
 test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
-  assert.equal(titleState({ ...show, want_state: "unreleased" }).word, WANT_STATE_LABEL.unreleased);
+  assert.equal(titleState({ ...show, want_state: "unreleased" }).word, STATES.unreleased.word);
   // A match kept apart from another Title waits on a person, not on a lookup.
-  assert.deepEqual(titleState({ ...show, want_state: "not_merged" }), { word: WANT_STATE_LABEL.not_merged, tone: "trouble" });
+  assert.deepEqual(titleState({ ...show, want_state: "not_merged" }), { word: STATES.not_merged.word, tone: "trouble" });
   assert.equal(titleState({ ...show, want_state: null }).tone, "off");
 });
 
@@ -177,8 +173,8 @@ test("a held film whose file is not whole reads why, not In Library (#1865)", ()
   };
   assert.deepEqual(titleState(film), { word: UNCHECKED_LABEL.unreadable, tone: "trouble" });
   assert.equal(titleState({ ...film, unchecked: "cut_short" }).word, UNCHECKED_LABEL.cut_short);
-  assert.equal(titleState({ ...film, want_state: "missing" }).word, WANT_STATE_LABEL.missing, "a Want's word first");
-  assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, PART_STATE_LABEL.available, "one episode is not the show");
+  assert.equal(titleState({ ...film, want_state: "missing" }).word, STATES.missing.word, "a Want's word first");
+  assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, STATES.available.word, "one episode is not the show");
 });
 
 const progress = (more: Partial<WantProgress>): WantProgress => ({
@@ -270,13 +266,13 @@ test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused
 });
 
 test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts (#827)", () => {
-  assert.equal(partWord({ state: "searching", choosing: true, queued: false }), WANT_STATE_LABEL.choosing);
-  assert.equal(partWord({ state: "searching", choosing: false, queued: true }), WANT_STATE_LABEL.queued);
-  assert.equal(partWord({ state: "searching", choosing: false, queued: false }), PART_STATE_LABEL.searching);
+  assert.equal(partState({ state: "searching", choosing: true, queued: false }), "choosing");
+  assert.equal(partState({ state: "searching", choosing: false, queued: true }), "queued");
+  assert.equal(partState({ state: "searching", choosing: false, queued: false }), "searching");
   const part = { state: "downloading", choosing: false, queued: true } as const;
-  assert.equal(partWord(part, { state: "downloading" }), PART_STATE_LABEL.downloading, "the stream is newer than the read");
+  assert.equal(partState(part, { state: "downloading" }), "downloading", "the stream is newer than the read");
   // #1055.
-  assert.equal(partWord(part, { state: "downloading", stuck: { kind: "stalled", since: "2026-12-13T05:00:00Z" } }), WANT_STATE_LABEL.stalled);
+  assert.equal(partState(part, { state: "downloading", stuck: { kind: "stalled", since: "2026-12-13T05:00:00Z" } }), "stalled");
 });
 
 test("an episode's percent rounds down, and shows only once the client reports any", () => {
@@ -289,12 +285,24 @@ const stuck = (kind: "not_started" | "stalled") => ({ kind, since: "2026-12-01T0
 // #1878.
 test("a running Download reads one word, from its state as served, in the Want's order", () => {
   const moving = { state: "downloading", stopping: false, stuck: null } as const;
-  assert.equal(downloadWord(moving), DOWNLOAD_WORDS.downloading);
+  assert.equal(downloadWord(moving), STATES.downloading.word);
+  const complete = { ...moving, state: "completed" } as const;
+  assert.equal(downloadWord(complete), STATES.processing.word);
+  assert.equal(downloadWord({ ...complete, moving: false }), STATES.completed.word, "no Job places it");
   for (const kind of ["not_started", "stalled"] as const) {
-    assert.equal(downloadWord({ ...moving, stuck: stuck(kind) }), WANT_STATE_LABEL[kind]);
+    assert.equal(downloadWord({ ...moving, stuck: stuck(kind) }), STATES[kind].word);
   }
-  assert.equal(downloadWord({ ...moving, state: "queued", stuck: stuck("stalled") }), DOWNLOAD_WORDS.queued);
-  assert.equal(downloadWord({ ...moving, stopping: true, stuck: stuck("stalled") }), DOWNLOAD_WORDS.stopping);
+  assert.equal(downloadWord({ ...moving, state: "queued", stuck: stuck("stalled") }), STATES.queued.word);
+  assert.equal(downloadWord({ ...moving, stopping: true, stuck: stuck("stalled") }), STATES.stopping.word);
+});
+
+test("several Downloads read as moving only once every one is complete", () => {
+  const one = (over: Partial<DownloadProgress>) =>
+    ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over }) as DownloadProgress;
+  const complete = one({ state: "completed", progress: 1 });
+  assert.equal(downloadsLabel([complete, complete]), STATES.processing.word);
+  assert.equal(downloadsLabel([complete, one({ state: "queued", progress: 0 })]), STATES.queued.word);
+  assert.equal(downloadsLabel([complete, one({})], false), STATES.downloading.word);
 });
 
 // #1878.
@@ -302,8 +310,8 @@ test("a running Job in Fetch reads its Download's word", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: null } as const;
   const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
   assert.equal(jobWord(job, download).word, downloadWord(download));
-  assert.equal(jobWord(job).word, STAGE_LABEL.fetch, "no Download read yet");
-  assert.equal(jobWord({ ...job, stage: "process" }, download).word, STAGE_LABEL.process, "a done Download stays in the client");
+  assert.equal(jobWord(job).word, STATES.fetch.word, "no Download read yet");
+  assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done Download stays in the client");
 });
 
 // #1878.
@@ -319,10 +327,10 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
     upgrading: false,
     unchecked: null,
   } as unknown as Parameters<typeof titleState>[0];
-  assert.equal(titleState(card).word, WANT_STATE_LABEL.not_started);
+  assert.equal(titleState(card).word, STATES.not_started.word);
   const both = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
-  assert.equal(titleState(both).word, WANT_STATE_LABEL.stalled, "the Want's order");
-  assert.equal(titleState({ ...card, want_state: "client_down" }).word, WANT_STATE_LABEL.client_down);
+  assert.equal(titleState(both).word, STATES.stalled.word, "the Want's order");
+  assert.equal(titleState({ ...card, want_state: "client_down" }).word, STATES.client_down.word);
 });
 
 // #1989.
@@ -338,11 +346,11 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
     upgrading: false,
     unchecked: null,
   } as unknown as Parameters<typeof titleState>[0];
-  assert.deepEqual(titleState(card), { word: WANT_STATE_LABEL.paused, tone: tone("paused") });
+  assert.deepEqual(titleState(card), { word: STATES.paused.word, tone: STATES.paused.tone });
   const stalled = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
-  assert.equal(titleState(stalled).word, WANT_STATE_LABEL.stalled, "the Want's order");
+  assert.equal(titleState(stalled).word, STATES.stalled.word, "the Want's order");
   const failed = { ...stalled, downloads: [...stalled.downloads, download({ state: "error" })] } as typeof card;
-  assert.deepEqual(titleState(failed), { word: WANT_STATE_LABEL.error, tone: tone("error") });
+  assert.deepEqual(titleState(failed), { word: STATES.error.word, tone: STATES.error.tone });
 });
 
 test("a Shadow choice's Job reads Shadowed, never Downloading (#1236)", () => {
@@ -354,10 +362,10 @@ test("a show's Episodes line leaves out the word its State says (#824)", () => {
   const show = { parts: 337, available: 0, downloading: 1 };
   const counts = (more: object, said?: string) => numbersIn(countsWords({ ...show, ...more }, "episode", said));
   assert.deepEqual(counts({}), ["0", "337", "1"]);
-  assert.deepEqual(counts({}, WANT_STATE_LABEL.downloading), ["0", "337"]);
-  assert.deepEqual(counts({ missing: 2 }, WANT_STATE_LABEL.downloading), ["0", "337", "2"]);
+  assert.deepEqual(counts({}, STATES.downloading.word), ["0", "337"]);
+  assert.deepEqual(counts({ missing: 2 }, STATES.downloading.word), ["0", "337", "2"]);
   const held = (said?: string) => countsWords({ parts: 337, available: 1 }, "episode", said);
-  assert.ok(held().length > held(PART_STATE_LABEL.available).length, "what is held is said once too");
+  assert.ok(held().length > held(STATES.available.word).length, "what is held is said once too");
 });
 
 test("a Title's Release line: which of its states wins, and what it counts", () => {
@@ -514,8 +522,8 @@ test("a Tracker's seeding rule reads as #1217's decision table decides it", () =
 
 test("an ended Job reads what became of its files (#906)", () => {
   const ended = (placed: "held" | "replaced" | "gone" | null) => jobWord({ state: "succeeded", stage: "place", placed }).word;
-  assert.equal(ended("held"), JOB_STATE_LABEL.succeeded);
-  assert.equal(ended(null), JOB_STATE_LABEL.succeeded);
+  assert.equal(ended("held"), STATES.available.word);
+  assert.equal(ended(null), STATES.available.word);
   assert.equal(ended("gone"), GONE_LABEL);
   assert.equal(new Set([ended("held"), ended("replaced"), ended("gone")]).size, 3);
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }).word, JOB_OUTCOME_LABEL.failed);

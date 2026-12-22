@@ -10,10 +10,10 @@ import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
 import { TrackerNames, useNames } from "./tracker-names";
+import { STATES } from "./states";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
   DECIDED_BY_WORDS,
-  WANT_STATE_LABEL,
   countOf,
   listWords,
   pointsLabel,
@@ -257,7 +257,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
               if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
               return (
                 <TableRow rowStyle="plain" key={index}>
-                  <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? WANT_STATE_LABEL.missing : words}</td>
+                  <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? STATES.missing.word : words}</td>
                   <td className={step.outcome === "ok" ? "tone-info" : undefined}>
                     <Outcome step={step} />
                   </td>

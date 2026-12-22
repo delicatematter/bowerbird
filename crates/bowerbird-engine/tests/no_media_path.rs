@@ -10,11 +10,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
-use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::id::{LibraryId, MediaPathId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, Kind, Library, PartState, PlacementRule, Registry,
-    Release, Tag, WarningKind,
+    Release, Tag, Want, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::LibraryConfig;
@@ -253,8 +253,8 @@ async fn a_film_with_files_in_a_media_path_raises_no_warning_whatever_the_rules_
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_download_finished_after_its_rule_went_waits_before_place() {
+/// A finished Download for a film whose rule went since.
+async fn finished_with_no_media_path() -> (World, LibrarySender, Engine, Want) {
     let (world, config) = world_taking(&[Kind::Film]);
     let feed = FakeFeed::finding(vec![release("Dune.2021.1080p.WEB-DL.x264-GRP")]);
     let engine = engine(&world, &feed);
@@ -263,7 +263,7 @@ async fn a_download_finished_after_its_rule_went_waits_before_place() {
         .await;
     engine.search(want.id.clone()).await.unwrap();
     engine.tick().await.unwrap();
-    assert_eq!(world.client.added().len(), 1);
+    assert_eq!(world.client.added().len(), 1, "grabbed");
 
     config.send_replace(taking(&world, &[Kind::Show]));
     let download = ClientDownloadId::new("fake-1");
@@ -274,11 +274,36 @@ async fn a_download_finished_after_its_rule_went_waits_before_place() {
     engine.tick().await.unwrap();
     engine.tick().await.unwrap();
     assert!(world.placer.destinations().is_empty(), "nothing placed");
-    assert_eq!(jobs(&world).await, 1);
+    assert_eq!(jobs(&world).await, 1, "still its one Job");
+    (world, config, engine, want)
+}
 
+#[tokio::test(start_paused = true)]
+async fn a_download_finished_after_its_rule_went_waits_before_place() {
+    let (world, config, engine, _) = finished_with_no_media_path().await;
     config.send_replace(taking(&world, &[Kind::Film]));
     engine.tick().await.unwrap();
     assert_eq!(world.placer.destinations().len(), 1, "placed once taken");
+}
+
+/// BEHAVIORS.md 5.15: it moves nowhere, so it reads why and can be canceled.
+#[tokio::test(start_paused = true)]
+async fn a_finished_download_no_media_path_takes_reads_no_place_and_can_be_canceled() {
+    let (world, _config, engine, want) = finished_with_no_media_path().await;
+    let registry = world.registry_with(&hd(), &engine);
+    let call = |name: &'static str, input: Value| {
+        let caller = Caller::User(UserId::generate());
+        registry.call(CallContext { caller }, name, input)
+    };
+    let got = call("want_get", json!({ "want_id": want.id })).await;
+    assert_eq!(got.unwrap()["want"]["state"], "no_place");
+    let running = call("job_list", json!({ "state": "running" })).await;
+    let job_id = running.unwrap()["items"][0]["id"].clone();
+    call("download_cancel", json!({ "job_id": job_id }))
+        .await
+        .unwrap();
+    engine.tick().await.unwrap();
+    assert_eq!(world.client.removed(), [ClientDownloadId::new("fake-1")]);
 }
 
 /// #2127: Media paths with their rules, and the two defaults. Each folder is made under the

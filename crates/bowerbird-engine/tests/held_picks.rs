@@ -574,10 +574,9 @@ async fn a_canceled_pick_on_a_held_film_leaves_its_file() {
     assert_eq!(read(&lib.old()), OLD);
 }
 
-/// A cancel read after Process placed the pick's file: the file is recorded (5.14), but
-/// it is no longer the person's choice.
+/// BEHAVIORS.md 5.15.
 #[tokio::test(start_paused = true)]
-async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
+async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
     let lib = lib(true).await;
     lib.pick(LOW).await;
     lib.engine.tick().await.unwrap();
@@ -592,12 +591,17 @@ async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
         assert!(std::time::Instant::now() < deadline, "never placed");
         tokio::time::advance(std::time::Duration::from_secs(60)).await;
     }
-    lib.cancel_download().await;
+    let jobs = lib.call("job_list", json!({ "state": "running" })).await;
+    let job_id = jobs.unwrap()["items"][0]["id"].clone();
+    let refused = lib
+        .call("download_cancel", json!({ "job_id": job_id }))
+        .await;
+    assert_eq!(refused.unwrap_err().message, want::MOVING);
     for _ in 0..3 {
         lib.engine.tick().await.unwrap();
     }
     assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
-    assert!(!lib.picked().await, "the pick was canceled");
+    assert!(lib.picked().await);
 }
 
 /// #1802: a Profile picked for a held film with no Want asks for what it holds, a Want done

@@ -1,20 +1,19 @@
 import { MAX_PAGE, call } from "../api";
-import { useLoad, ReleaseName, When } from "../common";
+import { useLoad, ReleaseName, StatePill, When } from "../common";
 import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TableRow } from "../table-row";
 import { TrackerName, useNames } from "../tracker-names";
+import { STATES } from "../states";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import {
   canceledByLabel,
   closestRelease,
   countOf,
-  pillClass,
   endedReason,
   episodesLabel,
   jobReleaseName,
   jobWord,
-  PART_STATE_LABEL,
   qualityLabel,
   sizeLabel,
   sizeTextLabel,
@@ -70,7 +69,7 @@ export function History({ title }: { title: Title }) {
 }
 
 function Row({ job }: { job: JobSummary }) {
-  const { word, tone, tip } = jobWord(job);
+  const said = jobWord(job);
   const release = jobReleaseName(job);
   const closest = closestRelease(job);
   const names = useNames();
@@ -83,8 +82,8 @@ function Row({ job }: { job: JobSummary }) {
         <When at={job.updated_at} />
       </td>
       <td data-label="State">
-        <span className={pillClass(tone)}>{word}</span>
-        {tip && <Help tip={tip} about={word} />}
+        <StatePill state={said} />
+        {said.tip && <Help tip={said.tip} about={said.word} />}
         {phrase && <span className="job-phrase"> · {phrase}</span>}
       </td>
       <td data-label="Release">
@@ -92,7 +91,7 @@ function Row({ job }: { job: JobSummary }) {
         {release ? <ReleaseName name={release} /> : closest ? (
           <>
             <ReleaseName name={closest.release_name} className="muted" />
-            {closest.held && <> <span className="pill">{PART_STATE_LABEL.available}</span></>}
+            {closest.held && <> <span className="pill">{STATES.available.word}</span></>}
           </>
         ) : <span className="muted">{lead}</span>}
       </td>

@@ -3016,26 +3016,35 @@ impl Rescoped {
 
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
 /// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
-/// nothing missing fulfills the Want once it cannot grow.
+/// nothing missing fulfills the Want once it cannot grow. Refused when it would stop a
+/// Download [`moving`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what a Re-scope sets, whether it is kept, and what it must not stop"
+)]
 pub fn rescope(
     connection: &mut Connection,
     bus: &EventBus,
+    unplaceable_of: &UnplaceableOf,
     id: &WantId,
     scope: Scope,
     today: &str,
     commit: Commit,
     by: &str,
 ) -> Result<Rescoped, StoreError> {
-    change_scope(
-        connection,
-        bus,
-        id,
-        |_| scope,
-        today,
-        commit,
-        Moves::Both,
-        by,
-    )
+    let transaction = connection.transaction()?;
+    let (rescoped, logged) =
+        change_scope_in(&transaction, id, |_| scope, today, Moves::Both, Some(by))?;
+    if rescoped.changed {
+        refuse_to_stop_moving(&transaction, unplaceable_of, &rescoped.want.title.id)?;
+    }
+    if !rescoped.changed || commit == Commit::Plan {
+        // Dropping the transaction rolls it back.
+        return Ok(rescoped);
+    }
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(rescoped)
 }
 
 /// [`rescope`] to the union of the Want's Scope and `asked`, which reopens it when done or
@@ -3048,17 +3057,11 @@ pub fn widen(
     today: &str,
     by: &str,
 ) -> Result<Rescoped, StoreError> {
-    let widened = |before: &Scope| before.widened(asked);
-    change_scope(
-        connection,
-        bus,
-        id,
-        widened,
-        today,
-        Commit::Apply,
-        Moves::Unskip,
-        by,
-    )
+    let transaction = connection.transaction()?;
+    let (rescoped, logged) = widen_in(&transaction, id, asked, today, Some(by))?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(rescoped)
 }
 
 /// Which way [`apply_scope`] may move a Part. [`set_scope`] takes `Both` on a canceled Want,
@@ -3067,31 +3070,6 @@ pub fn widen(
 pub(crate) enum Moves {
     Both,
     Unskip,
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "rescope and widen differ only in the Scope and the moves"
-)]
-fn change_scope(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-    scope_of: impl FnOnce(&Scope) -> Scope,
-    today: &str,
-    commit: Commit,
-    moves: Moves,
-    by: &str,
-) -> Result<Rescoped, StoreError> {
-    let transaction = connection.transaction()?;
-    let (rescoped, logged) = change_scope_in(&transaction, id, scope_of, today, moves, Some(by))?;
-    if !rescoped.changed || commit == Commit::Plan {
-        // Dropping the transaction rolls it back.
-        return Ok(rescoped);
-    }
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(rescoped)
 }
 
 /// [`widen`] in the caller's transaction, answering what it did and the Events to publish
@@ -3647,6 +3625,24 @@ pub(crate) fn let_go(
         }
     }
     Ok(logged)
+}
+
+/// [`cancel`], refused while its Download is [`moving`].
+pub fn cancel_unless_moving(
+    connection: &mut Connection,
+    bus: &EventBus,
+    unplaceable_of: &UnplaceableOf,
+    id: &WantId,
+    by: &str,
+) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    let (want, logged) = cancel_in(&transaction, id, by)?;
+    if !logged.is_empty() {
+        refuse_to_stop_moving(&transaction, unplaceable_of, &want.title.id)?;
+    }
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(want)
 }
 
 /// Withdraws a Want: it stays, reading Canceled, nothing more is searched or fetched for
@@ -5521,6 +5517,104 @@ pub fn is_canceled(connection: &Connection, title_id: &TitleId) -> Result<bool, 
         [title_id],
         |row| row.get(0),
     )?)
+}
+
+/// Why nothing cancels a Download between its last byte and its place in the Library.
+pub const MOVING: &str = "its download is moving into the Library";
+
+/// A running Job whose Download is complete and not placed yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moving {
+    pub job_id: JobId,
+    picked: bool,
+    part_ids: Vec<PartId>,
+}
+
+/// The Title's Jobs nothing may cancel (BEHAVIORS.md 5.15). None while no Media path takes the
+/// Title: such a Download moves nowhere until a person adds one, so it can still be canceled.
+pub fn moving(
+    connection: &Connection,
+    unplaceable_of: &UnplaceableOf,
+    title_id: &TitleId,
+) -> Result<Vec<Moving>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job.id, coalesce(json_extract(job.body, '$.picked'), 0),
+             json_group_array(part.id)
+         FROM job JOIN job_part ON job_part.job_id = job.id JOIN part ON part.id = job_part.part_id
+         WHERE job.title_id = ?1 AND json_extract(job.body, '$.state') = 'running'
+             AND json_extract(job.body, '$.client_download_id') IS NOT NULL
+         GROUP BY job.id
+         HAVING json_extract(job.body, '$.stage') IN ('process', 'place')
+             OR json_extract(job.body, '$.stage') = 'fetch'
+                 AND max(coalesce(json_extract(part.body, '$.download.state') = ?2
+                     AND json_extract(part.body, '$.download.client_download_id')
+                         = json_extract(job.body, '$.client_download_id'), 0))",
+    )?;
+    let rows = statement.query_map(
+        params![title_id, DownloadState::Completed.as_str()],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+    )?;
+    let mut moving = Vec::new();
+    for row in rows {
+        let (job_id, picked, part_ids) = row?;
+        moving.push(Moving {
+            job_id,
+            picked,
+            part_ids: serde_json::from_str(&part_ids)?,
+        });
+    }
+    if moving.is_empty() {
+        return Ok(moving);
+    }
+    if moves_nowhere(connection, unplaceable_of, &title(connection, title_id)?)? {
+        moving.clear();
+    }
+    Ok(moving)
+}
+
+/// Whether no Media path takes the Title, so its complete Download waits for a person.
+pub fn moves_nowhere(
+    connection: &Connection,
+    unplaceable_of: &UnplaceableOf,
+    title: &Title,
+) -> Result<bool, StoreError> {
+    let why = unplaceable_of(connection, &[title], None)?.remove(&title.id);
+    Ok(matches!(why, Some(Unplaceable::NoMediaPath(_))))
+}
+
+/// Refuses a change, in the transaction that made it, that leaves a [`moving`] Job nothing
+/// to place.
+pub fn refuse_to_stop_moving(
+    connection: &Connection,
+    unplaceable_of: &UnplaceableOf,
+    title_id: &TitleId,
+) -> Result<(), StoreError> {
+    let moving = moving(connection, unplaceable_of, title_id)?;
+    if moving.is_empty() {
+        return Ok(());
+    }
+    let title = title(connection, title_id)?;
+    let canceled = title.removed || is_canceled(connection, title_id)?;
+    let parts = parts(connection, title_id)?;
+    for job in moving {
+        let held = parts.iter().filter(|part| job.part_ids.contains(&part.id));
+        if canceled || wants_none(&title, job.picked, held) {
+            return Err(StoreError::Conflict(MOVING.into()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether none of a Job's Parts is wanted any more. A Re-scope leaving a Part out leaves it
+/// `skipped`, held or not (BEHAVIORS.md 1.28). A Locked Title wants no better file, unless a
+/// person `picked` one.
+pub fn wants_none<'a>(
+    title: &Title,
+    picked: bool,
+    mut held: impl Iterator<Item = &'a Part>,
+) -> bool {
+    let kept = |part: &Part| title.locked && !picked && part.state == PartState::Available;
+    held.all(|part| part.state == PartState::Skipped || kept(part))
 }
 
 fn wanted(
@@ -9983,6 +10077,7 @@ mod tests {
             let plan = rescope(
                 connection,
                 &bus,
+                &all_placeable(),
                 &want.id,
                 narrow.clone(),
                 TODAY,
@@ -10003,6 +10098,7 @@ mod tests {
             rescope(
                 connection,
                 &bus,
+                &all_placeable(),
                 &want.id,
                 narrow,
                 TODAY,
@@ -10024,6 +10120,7 @@ mod tests {
             let elsewhere = rescope(
                 connection,
                 &bus,
+                &all_placeable(),
                 &want.id,
                 chosen(&[1], false),
                 TODAY,
@@ -10045,6 +10142,7 @@ mod tests {
             let nothing = rescope(
                 connection,
                 &bus,
+                &all_placeable(),
                 &want.id,
                 chosen(&[2], false),
                 TODAY,
@@ -10200,6 +10298,7 @@ mod tests {
             rescope(
                 connection,
                 &bus,
+                &all_placeable(),
                 &want.id,
                 only,
                 TODAY,

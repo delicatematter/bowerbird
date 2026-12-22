@@ -3,8 +3,9 @@ import { Help } from "./help";
 import { Segment, Segmented } from "./segmented";
 import { chosenAs, chosenStart, seasonToggled } from "./scope-adding";
 import { Checkbox } from "./checkbox";
+import { STATES } from "./states";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
-import { PART_STATE_LABEL, countOf, dotJoined, episodeCount, newestFirst, seasonLabel } from "./words";
+import { countOf, dotJoined, episodeCount, newestFirst, seasonLabel } from "./words";
 
 /** `held`: in the Library. */
 export type Episode = PartNumber & { held?: boolean };
@@ -74,7 +75,7 @@ export function ScopePicker(props: {
                   <span>
                     {label}{" "}
                     <span className="muted">
-                      {dotJoined([countOf(row.episodes, "episode"), row.held > 0 && `${row.held} ${PART_STATE_LABEL.available.toLowerCase()}`])}
+                      {dotJoined([countOf(row.episodes, "episode"), row.held > 0 && `${row.held} ${STATES.available.word.toLowerCase()}`])}
                     </span>
                     {on && (
                       <>
@@ -105,7 +106,7 @@ export function ScopePreview(props: { wanted: { season: number | null }[]; skipp
   if (wanted.length === 0) return <p className="preview">{future ? "New episodes only" : "Nothing"}</p>;
   return (
     <p className="preview">
-      {dotJoined([`${episodeCount(wanted)} wanted`, skipped.length > 0 && `${episodeCount(skipped)} ${PART_STATE_LABEL.skipped.toLowerCase()}`])}
+      {dotJoined([`${episodeCount(wanted)} wanted`, skipped.length > 0 && `${episodeCount(skipped)} ${STATES.skipped.word.toLowerCase()}`])}
     </p>
   );
 }

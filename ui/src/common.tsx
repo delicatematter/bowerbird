@@ -5,6 +5,7 @@ import type { Frame } from "./frames";
 import { PageHead } from "./page-head";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
+import { STATES, type Said, type State } from "./states";
 import type {
   AttemptOutcome,
   ConfigListOutput,
@@ -12,25 +13,20 @@ import type {
   DownloadProgress,
   Kind,
   DatedPart,
-  PartState,
   ProfileListOutput,
   MediaPathId,
   SeedingRule,
   MediaPathListOutput,
   WantDetail,
   WantState,
-  NotSearched,
 } from "./types";
 import {
   capitalized,
   kindWord,
-  partWord,
   wantLine,
   wantStateTip,
   ATTEMPT_OUTCOME_LABEL,
-  WANT_STATE_LABEL,
-  QUOTA_SPENT_LABEL,
-  WAITING_LABEL,
+  partState,
   clientSays,
   momentLabel,
   COPY_WORDS,
@@ -44,7 +40,6 @@ import {
   timeLabel,
   itemTroubleWord,
   pillClass,
-  tone,
   shownError,
   withoutYear,
 } from "./words";
@@ -330,12 +325,12 @@ export function Joined({ parts }: { parts: ReactNode[] }) {
 
 /** What waits for a Tracker's spent daily quota, a search or a Feed, and the reset it waits for. */
 export function QuotaSpent({ resetsAt }: { resetsAt: string }) {
-  return <Joined parts={[QUOTA_SPENT_LABEL, <>resets <When at={resetsAt} due /></>]} />;
+  return <Joined parts={[STATES.quota_spent.word, <>resets <When at={resetsAt} due /></>]} />;
 }
 
 /** A search its Trackers' limits hold back, and when it goes on. */
 export function Waiting({ until }: { until: string }) {
-  return <Joined parts={[WAITING_LABEL, <When at={until} due />]} />;
+  return <Joined parts={[STATES.rate_limited.word, <When at={until} due />]} />;
 }
 
 const streamed = (download: DownloadShown): download is DownloadProgress => "part_ids" in download;
@@ -412,7 +407,7 @@ export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId
 
 export function PartPill({ part, download }: { part: DatedPart; download?: DownloadProgress }) {
   const live = download && liveDownload(download);
-  return <StatePill state={part.state} label={partWord(part, live)} />;
+  return <StatePill state={partState(part, live)} />;
 }
 
 /** What changes a Profile or which Titles have it. */
@@ -548,14 +543,16 @@ export function Spinner({ label }: { label?: string }) {
   return label ? <span className="spinner" role="status" aria-label={label} /> : <span className="spinner" aria-hidden="true" />;
 }
 
-export function StatePill({ state, label, to }: { state: PartState | WantState | NotSearched; label: string; to?: string }) {
-  const className = pillClass(tone(state));
+/** A state in its word and color (states.ts), or what `jobWord` or `titleState` says of a thing; `label` where the page has a narrower word. */
+export function StatePill({ state, label, to }: { state: State | Said; label?: string; to?: string }) {
+  const { word, tone } = typeof state === "string" ? STATES[state] : state;
+  const className = pillClass(tone);
   return to ? (
     <Link to={to} className={className}>
-      {label}
+      {label ?? word}
     </Link>
   ) : (
-    <span className={className}>{label}</span>
+    <span className={className}>{label ?? word}</span>
   );
 }
 
@@ -644,8 +641,8 @@ export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
 export function WantPill({ state, kind }: { state: WantState; kind: Kind | undefined }) {
   return (
     <>
-      <StatePill state={state} label={WANT_STATE_LABEL[state]} />
-      <Help tip={wantStateTip(state, kind)} about={WANT_STATE_LABEL[state]} />
+      <StatePill state={state} />
+      <Help tip={wantStateTip(state, kind)} about={STATES[state].word} />
     </>
   );
 }

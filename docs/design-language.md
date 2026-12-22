@@ -24,7 +24,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the `--dim` bin that turns `--error` on hover or press.
     `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `ButtonPrimary` (ui/src/button.tsx); `BinButton` (ui/src/bin.tsx). The bin is checked.
 11. A state is one capitalized word in plain text.
-    `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts.
+    `.pill`, `StatePill` (ui/src/common.tsx), the one component for the state of a film, show, episode, Job or Download; every word and its color in ui/src/states.ts.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
     `KindTag` and `.pill` (common.tsx) are plain text. Checked.
 13. Of the buttons with words, only one that deletes or destroys is filled `--red`. `--recommended` never means delete, even in a theme where the two look alike.

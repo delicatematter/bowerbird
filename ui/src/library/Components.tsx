@@ -25,6 +25,7 @@ import { Segment, Segmented } from "../segmented";
 import { SettingLine } from "../setting-line";
 import { SizePanel } from "../size-slider";
 import { Checkbox } from "../checkbox";
+import { STATES, type State } from "../states";
 import { TitlePreviewDialog } from "../title-preview";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
@@ -303,10 +304,9 @@ export function Components() {
       <Section title="Words and Tags">
         <Part name="StatePill" from="common.tsx">
           <div className="part-line">
-            <StatePill state="available" label="Available" />
-            <StatePill state="searching" label="Searching" />
-            <StatePill state="error" label="Error" />
-            <StatePill state="skipped" label="Skipped" />
+            {(Object.keys(STATES) as State[]).map((state) => (
+              <StatePill key={state} state={state} />
+            ))}
           </div>
         </Part>
         <Part name="KindTag" from="common.tsx">

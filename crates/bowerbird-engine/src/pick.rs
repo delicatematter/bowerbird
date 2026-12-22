@@ -1279,6 +1279,7 @@ impl Engine {
         } = chosen;
         let parts: Vec<PartId> = picked.iter().map(|part| part.id.clone()).collect();
         let by = caller.to_string();
+        let unplaceable_of = self.unplaceable_of();
         let (job, widened, logged) = self
             .inner
             .store
@@ -1296,6 +1297,10 @@ impl Engine {
                 // A Shadow choice gives its Parts up in `start_picked`, as a Job still
                 // searching does.
                 if let Some(Replaced::Download(replacing)) = &replacing {
+                    let moving = want::moving(&transaction, &unplaceable_of, &title_id)?;
+                    if moving.iter().any(|job| job.job_id == replacing.job_id) {
+                        return Err(StoreError::Conflict(want::MOVING.into()));
+                    }
                     let in_pick = |part: &PartId| parts.contains(part);
                     if replacing.part_ids.iter().all(in_pick) {
                         let pick = job::PickOver {

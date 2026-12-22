@@ -9,6 +9,7 @@ import { Link, redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
 import { TitleCard } from "../title-card";
 import { TrackerNames } from "../tracker-names";
+import { STATES, WANT_STATES } from "../states";
 import type {
   BestSeen,
   DownloadProgress,
@@ -21,7 +22,6 @@ import type {
 import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
 import {
-  WANT_STATE_LABEL,
   countOf,
   countOfWhole,
   dotJoined,
@@ -31,13 +31,10 @@ import {
   qualityLead,
   seasonLabel,
   sizeLabel,
-  tone,
 } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
-
-const EVERY = Object.keys(WANT_STATE_LABEL) as WantState[];
 
 /** The counts as `want_list` last served them, so they hold still while another filter loads. */
 const COUNTS = "want_list:counts";
@@ -46,13 +43,13 @@ type Counts = Pick<WantListOutput, "by_state" | "open">;
 
 export function Wants() {
   const { query } = useLocation();
-  const filter = filterOf(query, EVERY);
+  const filter = filterOf(query, WANT_STATES);
   const { name, shown, sort } = filter;
   const list = usePagedList<ListedWant, WantListOutput>({
     key: `want_list:${name}:${shown}:${sort}`,
     page: PAGE,
     read: (offset, limit): Promise<WantListOutput> => {
-      const states = statesOf(shown, EVERY);
+      const states = statesOf(shown, WANT_STATES);
       // Under a name, this read supplies only the tab counts, so a name never narrows them.
       const every: Promise<WantListOutput | undefined> =
         name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
@@ -134,7 +131,7 @@ function tabsOf({ by_state, open }: Counts): Tab[] {
     const state = TAB_OF[row.state] ?? row.state;
     const tab = states.get(state);
     if (tab) tab.wants += row.wants;
-    else states.set(state, { value: state, label: WANT_STATE_LABEL[state], wants: row.wants, trouble: tone(state) === "trouble" });
+    else states.set(state, { value: state, label: STATES[state].word, wants: row.wants, trouble: STATES[state].tone === "trouble" });
   }
   return [
     { value: "open", label: "Open", wants: open },
@@ -145,7 +142,7 @@ function tabsOf({ by_state, open }: Counts): Tab[] {
 
 /** A state no Want is in has no row, so no tab: it counts 0. Open and All always have one, so the fallback is a state. */
 function tabOf(counts: Counts, shown: Shown): Tab {
-  return tabsOf(counts).find((tab) => tab.value === shown) ?? { value: shown, label: WANT_STATE_LABEL[shown as WantState], wants: 0 };
+  return tabsOf(counts).find((tab) => tab.value === shown) ?? { value: shown, label: STATES[shown as WantState].word, wants: 0 };
 }
 
 /** The head's count (#2440). */

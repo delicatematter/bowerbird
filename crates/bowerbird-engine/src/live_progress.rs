@@ -90,7 +90,6 @@ impl Engine {
     /// from the store, so every read of the client moves it with the Download's word (#2429).
     pub(crate) async fn keep_states(&self, read: &[ClientDownload], now: i64) {
         let read: HashMap<ClientDownloadId, ClientDownload> = (read.iter())
-            .filter(|download| running(download.state))
             .map(|download| (download.client_download_id.clone(), download.clone()))
             .collect();
         if read.is_empty() {

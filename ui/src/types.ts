@@ -932,6 +932,8 @@ export type DownloadSummary = {
   leechers: number | null;
   /** A short word where the client says more than `state`, e.g. `stalled`; pages show it as is. */
   message: string | null;
+  /** Complete, and its running Job places it: nothing cancels it now. */
+  moving: boolean;
   /** The client's name for it, mostly the Release's. */
   name: string;
   /**

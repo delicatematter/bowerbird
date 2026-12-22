@@ -1885,14 +1885,15 @@ impl Engine {
         })
     }
 
+    pub(crate) fn unplaceable_of(&self) -> want::UnplaceableOf {
+        media_path_storage::unplaceable_of(self.inner.library_config.clone(), self.inner.mode)
+    }
+
     /// What every page's Want read serves a Want's state with (`want::with_state`).
     pub fn served(&self) -> want::Served {
         let plugins = &self.inner.plugins;
         want::Served {
-            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                self.inner.library_config.clone(),
-                self.inner.mode,
-            ),
+            unplaceable_of: self.unplaceable_of(),
             has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
             judged_of: judged_of(plugins.profiles.clone(), self.inner.settings.clone()),
         }
@@ -3290,6 +3291,7 @@ impl Engine {
         locked: Option<bool>,
         by: String,
     ) -> Result<(Title, Changed), OperationError> {
+        let unplaceable_of = self.unplaceable_of();
         let (title, change, events) = self
             .inner
             .store
@@ -3298,6 +3300,7 @@ impl Engine {
                 let before = want::title(&transaction, &title_id)?;
                 let (title, mut events) =
                     want::set_no_profile_in(&transaction, &title_id, locked, &by)?;
+                want::refuse_to_stop_moving(&transaction, &unplaceable_of, &title_id)?;
                 let said: Vec<String> = before
                     .profile_id
                     .iter()
@@ -3390,6 +3393,7 @@ impl Engine {
         let search = asked && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.listed_languages();
+        let unplaceable_of = self.unplaceable_of();
         let set = self
             .inner
             .store
@@ -3417,6 +3421,9 @@ impl Engine {
                     bowerbird_wants::recheck_profile(&profiles, to)?;
                 }
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
+                if change.locked == Some(true) {
+                    want::refuse_to_stop_moving(&transaction, &unplaceable_of, &title_id)?;
+                }
                 // A new Profile is an ask for the best again: picked files may be bettered.
                 if new_profile.is_some() {
                     job::forget_picks(&transaction, &title_id)?;
@@ -3733,7 +3740,7 @@ impl Engine {
                                 .await
                         }
                         None => {
-                            self.cancel_download(job, &title, &held, release, cancel)
+                            self.cancel_download(job, &title, &held, release, cancel, polled)
                                 .await
                         }
                     },
@@ -6605,7 +6612,8 @@ impl Engine {
     }
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,
-    /// and ends the Job. Its Release is not refused: the next backlog search or Feed may take
+    /// and ends the Job. One that completed since the cancel was asked is placed: the cancel is
+    /// forgotten. Its Release is not refused: the next backlog search or Feed may take
     /// it again (BEHAVIORS.md 5.15). `None` while the client is unreachable: the person asked
     /// it gone.
     async fn cancel_download(
@@ -6615,14 +6623,34 @@ impl Engine {
         held: &[Part],
         release: &Release,
         cancel: &DownloadCancel,
+        polled: &Polled,
     ) -> Option<Transition> {
-        self.inner
-            .stuck
-            .lock()
-            .await
-            .remove(&cancel.client_download_id);
-        // `complete_when_refused(Canceled)` is false: removed at once, even complete, unless
-        // another hold remains.
+        let id = &cancel.client_download_id;
+        let complete = job.stage != Stage::Fetch
+            || matches!(self.download(id, polled).await,
+                Ok(Some(status)) if status.state == DownloadState::Completed);
+        if complete {
+            let (job_id, title) = (job.id.clone(), title.clone());
+            let unplaceable_of = self.unplaceable_of();
+            let forgotten = (self.inner.store).call(move |c| {
+                if want::moves_nowhere(c, &unplaceable_of, &title)? {
+                    return Ok(false);
+                }
+                job::forget_cancel(c, &job_id)?;
+                Ok(true)
+            });
+            match forgotten.await {
+                Ok(false) => {}
+                Ok(true) => return None,
+                Err(error) => {
+                    tracing::warn!(job_id = %job.id, %error, "forgetting a cancel");
+                    return None;
+                }
+            }
+        }
+        self.inner.stuck.lock().await.remove(id);
+        // `complete_when_refused(Canceled)` is false: removed at once, unless another hold
+        // remains.
         let cause = RefusalCause::Canceled;
         let let_go = match self.let_go_refused(job, release, cause, job.stage).await {
             Ok(let_go) => let_go,
@@ -8080,7 +8108,8 @@ impl Engine {
     /// may not be mounted.
     /// A plan changes nothing and says what removing would do. In Shadow, a removal that would
     /// delete files is refused, plan too.
-    /// An apply given its plan's `deletes_files` refuses when deleting has changed since.
+    /// An apply given its plan's `deletes_files` refuses when deleting has changed since. Refused,
+    /// plan too, while a Download of it is moving into the Library.
     pub async fn remove_title(
         &self,
         title_id: TitleId,
@@ -8106,11 +8135,15 @@ impl Engine {
             Vec::new()
         };
         let library_config = self.inner.library_config.clone();
+        let unplaceable_of = self.unplaceable_of();
         let (title, files, cleared, kept, logged, removed) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
+                if !want::moving(&transaction, &unplaceable_of, &title_id)?.is_empty() {
+                    return Err(StoreError::Conflict(want::MOVING.into()));
+                }
                 // Read before want::remove_title so plan and apply count the same files;
                 // that holds only while canceling a Want leaves media_file rows alone.
                 let live = media_file::live_of_title(&transaction, &title_id)?;
@@ -10470,11 +10503,9 @@ impl Unwanted {
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
-/// it holds is still wanted. A Re-scope leaving a Part out leaves it `skipped`, held or not
-/// (BEHAVIORS.md 1.28). A `canceled` Want wants none: it leaves a Part with no file
-/// `skipped`, and a held one `available`, which an upgrade holds. A Locked Title
-/// wants no better file, unless a person picked one. A Want not matched searches nothing
-/// (1.2).
+/// it holds is still wanted ([`want::wants_none`]). A `canceled` Want wants none: it leaves a
+/// Part with no file `skipped`, and a held one `available`, which an upgrade holds. A Want not
+/// matched searches nothing (1.2).
 fn stop_reason(
     job: &Job,
     title: &Title,
@@ -10484,11 +10515,7 @@ fn stop_reason(
     if unwanted.not_matched {
         return Some("its Want is not matched");
     }
-    let kept = |part: &Part| title.locked && !job.picked && part.state == PartState::Available;
-    let unwanted = unwanted.canceled
-        || held
-            .iter()
-            .all(|part| part.state == PartState::Skipped || kept(part));
+    let unwanted = unwanted.canceled || want::wants_none(title, job.picked, held.iter());
     unwanted.then_some("no Part it holds is wanted any more")
 }
 

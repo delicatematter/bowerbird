@@ -9,8 +9,8 @@ use bowerbird_core::id::{
     WarningId,
 };
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, DownloadFile, EpisodeOrder, Rating,
-    ReleaseDates, Stuck,
+    ClientDownload, ClientDownloadId, ClientState, DownloadFile, DownloadState, EpisodeOrder,
+    Rating, ReleaseDates, Stuck,
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::want::season_airing;
@@ -186,6 +186,8 @@ pub struct DownloadSummary {
     /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
+    /// Complete, and its running Job places it: nothing cancels it now.
+    pub moving: bool,
     /// As its running Job's Parts last stored it.
     pub stuck: Option<Stuck>,
 }
@@ -227,6 +229,7 @@ impl Operation for DownloadList {
         // it stores only what the client already says.
         self.engine.keep_states(&listed, date::now_seconds()).await;
         let rules = Arc::clone(&self.engine.inner.plugins.seeding_rules);
+        let unplaceable_of = self.engine.unplaceable_of();
         // The client lists in no set order; pages need one.
         listed.sort_by(|a, b| {
             (&a.name, a.client_download_id.as_str()).cmp(&(&b.name, b.client_download_id.as_str()))
@@ -237,7 +240,7 @@ impl Operation for DownloadList {
             .engine
             .inner
             .store
-            .call(move |connection| held_by(connection, &*rules, listed))
+            .call(move |connection| held_by(connection, &*rules, &unplaceable_of, listed))
             .await?;
         Ok(DownloadListOutput {
             client: ClientState::Ready,
@@ -270,10 +273,9 @@ pub struct DownloadCancelOp {
 impl Operation for DownloadCancelOp {
     const NAME: &'static str = "download_cancel";
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
-        removes it from the client with its files, even a complete one. Nothing in the Library \
-        changes, and the next automatic search or Feed may take the same Release again: cancel \
-        the Want to stop that. Refused (a conflict) for a Job with no Download in the client: one \
-        seeding after placing, or ended. `change` is null when this cancel was asked already.";
+        removes it from the client with its files. Nothing in the Library changes, and the next automatic search or Feed may take the same Release again: cancel \
+        the Want to stop that. Refused (a conflict) for a complete one moving into the Library, \
+        and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
 
@@ -283,12 +285,19 @@ impl Operation for DownloadCancelOp {
         input: DownloadCancelInput,
     ) -> Result<DownloadCancelOutput, OperationError> {
         let by = context.caller.to_string();
+        self.read_state(input.job_id.clone()).await?;
+        let unplaceable_of = self.engine.unplaceable_of();
         let (job, asked) = self
             .engine
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
+                let title_id = job::get(&transaction, &input.job_id)?.job.title_id;
+                let moving = want::moving(&transaction, &unplaceable_of, &title_id)?;
+                if moving.iter().any(|job| job.job_id == input.job_id) {
+                    return Err(StoreError::Conflict(want::MOVING.into()));
+                }
                 let asked = job::ask_cancel(&transaction, &input.job_id, by)?;
                 transaction.commit()?;
                 Ok(asked)
@@ -304,10 +313,27 @@ impl Operation for DownloadCancelOp {
     }
 }
 
+impl DownloadCancelOp {
+    /// Stores what the client says now: the last read may be from before its last byte. A
+    /// client that does not answer leaves the stored state.
+    async fn read_state(&self, job_id: JobId) -> Result<(), OperationError> {
+        let inner = &self.engine.inner;
+        let job = inner.store.call(move |c| job::get(c, &job_id)).await?.job;
+        if let (Some(id), Some(client)) =
+            (job.client_download_id, (inner.plugins.download_client)())
+            && let Ok(read) = client.downloads(std::slice::from_ref(&id)).await
+        {
+            self.engine.keep_states(&read, date::now_seconds()).await;
+        }
+        Ok(())
+    }
+}
+
 /// Each Download with the running Job that holds it, or the placed one it seeds for.
 fn held_by(
     connection: &Connection,
     rules: &SeedingRules,
+    unplaceable_of: &want::UnplaceableOf,
     listed: Vec<ClientDownload>,
 ) -> Result<Vec<DownloadSummary>, StoreError> {
     struct Holder {
@@ -380,10 +406,15 @@ fn held_by(
                 seeding: None,
                 indexer_id: None,
                 stopping: false,
+                moving: false,
                 stuck: None,
             });
             continue;
         };
+        let moving = download.state == DownloadState::Completed
+            && holder.seeding_since.is_none()
+            && (want::moving(connection, unplaceable_of, &holder.title_id)?.iter())
+                .any(|job| job.job_id == holder.job_id);
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
@@ -392,6 +423,7 @@ fn held_by(
             seeding: holder.seeding,
             indexer_id: holder.indexer_id,
             stopping: holder.stopping,
+            moving,
             stuck: holder.stuck,
             download,
         });

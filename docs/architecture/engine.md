@@ -133,7 +133,7 @@
 **Revisit if:** a Processor needs to change a Download file rather than make new ones.
 
 ### Process and Place run apart from the round, one Job at a time ([#1465](https://github.com/delicatematter/bowerbird/issues/1465))
-**Chose:** a Job's Process and Place (unpack, Verify, a copy across file systems) runs in a task of its own, the file work, while the round goes on. One Job's file work runs at a time. Nothing about it is stored: a restart runs Process and Place again from the top. A cancel waits for the file work to end; what it placed by then is recorded.
+**Chose:** a Job's Process and Place (unpack, Verify, a copy across file systems) runs in a task of its own, the file work, while the round goes on. One Job's file work runs at a time. Nothing about it is stored: a restart runs Process and Place again from the top. Nothing cancels it (`want::MOVING`); a Title removed or a Want canceled just before still waits for the file work to end, and what it placed by then is recorded.
 **Over:** awaiting it in the round; any number at once; aborting the task on a cancel.
 **Because:** a large season pack unpacks for minutes, and every other Job stood still meanwhile. One at a time keeps two unpacks from both passing Unpack's free-space check and filling the disk together, and keeps the disk to one long writer. An abort cannot stop the blocking unpack thread, and it could cut a placement between its rename and its record.
 **Revisit if:** a Job with no archive waits long behind another's unpack.
@@ -311,6 +311,12 @@
 **Over:** the mark it used to leave on each Part, which held every search back until a person searched or picked (#1899), and the block on its Release.
 **Because:** a product decision. The Want is the one switch for what is fetched.
 **Revisit if:** people cancel to get another Release and the same one comes back; Select different Release is for that.
+
+### Nothing cancels a complete Download on its way into the Library
+**Chose:** each operation that could stop it (`download_cancel`, `want_cancel`, `want_rescope`, `title_save`, `title_set`, `title_remove`, a pick over it) makes its change, asks `want::refuse_to_stop_moving` in the same transaction and is refused with `want::MOVING`. `download_cancel` reads the client first, so the refusal starts at the last byte, not at the next round. The worker drops a cancel whose Download completed after it was asked.
+**Over:** a list of what each operation may do while a Job is in Process or Place.
+**Because:** a product decision. Asking after the change uses the worker's own rule (`want::wants_none`), so an operation and the worker never disagree.
+**Except:** no Media path takes the Title. It moves nowhere until a person adds one, so it reads No place and can be canceled.
 
 ### Stall clocks live in memory, their start in the stored progress
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.

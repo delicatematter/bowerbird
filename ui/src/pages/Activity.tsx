@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
-import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, Waiting } from "../common";
+import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
+import { STATES } from "../states";
 import type {
   ChangedValue,
   ConfigChange,
@@ -37,7 +38,6 @@ import {
   NOT_READ_LABEL,
   FEED_GAP_LABEL,
   changedValueWords,
-  WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   canceledByLabel,
   configItemWords,
@@ -51,7 +51,6 @@ import {
   jobWord,
   MOVED_LABEL,
   nameAndYear,
-  pillClass,
   RUN_CAUSE_LABEL,
   SCANNED_LABEL,
   partNumbers,
@@ -311,7 +310,7 @@ const EVENTS: Record<EventName, Described> = {
   want_matched: { label: "Matched", group: "wants" },
   want_rescoped: { label: "Want widened or narrowed", group: "wants" },
   want_changed: { label: "Want changed", group: "wants" },
-  want_fulfilled: { label: `Want ${WANT_STATE_LABEL.available}`, group: "wants" },
+  want_fulfilled: { label: `Want ${STATES.available.word}`, group: "wants" },
   want_canceled: { label: "Canceled", group: "wants" },
   title_changed: { label: "Updated", group: "library" },
   tag_added: { label: "Tagged", group: "library" },
@@ -533,11 +532,10 @@ function JobRow({ job }: { job: JobSummary }) {
   const download = job.download && liveDownload(job.download);
   const phrase = jobPhrase(job, useNames().tracker);
   const release = jobReleaseName(job);
-  const { word, tone } = jobWord(job, job.state === "running" ? download : undefined);
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={pillClass(tone)}>{word}</span>
+        <StatePill state={jobWord(job, job.state === "running" ? download : undefined)} />
         <span className="job-name">
           <TitleName title={job.title} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
@@ -664,7 +662,7 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "want_fulfilled":
-      return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available}</>;
+      return <><TitleName title={event.want.title} /> {STATES.available.word}</>;
     case "want_canceled":
       return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
     case "title_changed":

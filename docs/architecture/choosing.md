@@ -171,7 +171,7 @@ A cancel blocks nothing ([why](engine.md#a-canceled-download-refuses-nothing)). 
 | The block is a Refusal with `blocked_by` set; its cause is `canceled` | Decide, the stuck-Download replacement, `refusal_list`, `refusal_clear` and Compare already skip or show Refusals. A second table would need each of them taught again |
 | `download_cancel` only stores the ask on the Job (`JobRecord::cancel`); the worker removes the Download at its next round | the worker owns a running Job. Canceling from the operation would race its round and the file work. Stored, the ask survives a restart |
 | The ask names its Download; the Job ignores it once it holds another | a refusal between the ask and the round moves the Job on. The ask must not cancel the next Download |
-| The Download is removed with its files at once, even complete, and not seeded out | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
+| The Download is removed with its files at once and not seeded out. A complete one is refused ([why](engine.md#nothing-cancels-a-complete-download-on-its-way-into-the-library)) | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
 | Picking a Blocked Release by hand leaves the block | the issue says the block for Bowerbird's own choice stays. `refusal_clear` lifts it |
 | A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark (#1666) | the person turned it down. Best Release takes over, and its file must not read as their choice. An earlier pick of the held file was not turned down |
 

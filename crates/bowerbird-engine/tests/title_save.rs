@@ -508,3 +508,92 @@ async fn a_download_nothing_wants_any_more_is_named_as_canceled() {
     let other = page.plan(json!({"seasons_unwanted": [1]})).await;
     assert_eq!(other["canceled"], json!([]));
 }
+
+/// The show's one running Job, its Download complete, with `part` as what it is for.
+async fn moving(page: &Page, season: u32, number: u32) -> String {
+    let title = page.title.clone();
+    (page.world.store)
+        .call(move |c| {
+            let release = common::release_from("tracker", "Marrow.S03E01.1080p.WEB-DL-GRP");
+            let placing = json!({
+                "stage": "process", "client_download_id": "hash", "release": release,
+            });
+            let sql = "UPDATE job SET body = json_patch(body, ?1)";
+            assert_eq!(c.execute(sql, [placing.to_string()])?, 1, "one running Job");
+            let parts = want::parts(c, &title)?;
+            let part = (parts.iter())
+                .find(|part| part.season == Some(season) && part.number == Some(number))
+                .unwrap();
+            c.execute("UPDATE job_part SET part_id = ?1", [&part.id])?;
+            Ok(c.query_row("SELECT id FROM job", [], |row| row.get(0))?)
+        })
+        .await
+        .unwrap()
+}
+
+/// BEHAVIORS.md 5.15: nothing stops a complete Download before it is placed, whatever asks.
+#[tokio::test(start_paused = true)]
+async fn nothing_cancels_a_download_moving_into_the_library() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    let job_id = moving(&page, 3, 1).await;
+    let call = |name: &'static str, input: Value| {
+        let caller = Caller::User(UserId::generate());
+        page.registry.call(CallContext { caller }, name, input)
+    };
+    let title_id = &page.title;
+    let got = call("title_get", json!({"title_id": title_id}))
+        .await
+        .unwrap();
+    let want_id = &got["want"]["id"];
+    let scope = json!({"selection": {"seasons": [1]}, "future": false, "specials": false});
+    for (name, input) in [
+        ("download_cancel", json!({"job_id": job_id})),
+        ("want_cancel", json!({"want_id": want_id})),
+        ("want_rescope", json!({"want_id": want_id, "scope": scope})),
+        (
+            "title_set",
+            json!({"title_id": title_id, "profile_id": null}),
+        ),
+        ("title_remove", json!({"title_id": title_id})),
+        ("title_remove", json!({"title_id": title_id, "plan": true})),
+    ] {
+        let refused = call(name, input).await.unwrap_err();
+        assert_eq!(
+            (refused.kind, refused.message.as_str()),
+            (ErrorKind::Conflict, want::MOVING),
+            "{name}"
+        );
+    }
+    for (input, part) in [
+        (json!({"seasons_unwanted": [3]}), "wanted"),
+        (json!({"profile_id": null}), "profile"),
+    ] {
+        let plan = page.plan(input.clone()).await;
+        let refusal = json!([{"part": part, "cause": "conflict", "reason": want::MOVING}]);
+        assert_eq!(plan["refused"], refusal, "{plan}");
+        assert_eq!(plan["canceled"], json!([]));
+        page.save(input).await.unwrap_err();
+    }
+    let after = call("title_get", json!({"title_id": title_id}))
+        .await
+        .unwrap();
+    assert_eq!(after["want"]["scope"], got["want"]["scope"]);
+
+    // What does not stop it is saved.
+    page.save(json!({"seasons_unwanted": [1], "locked": true}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn locked_waits_for_a_better_file_moving_into_the_library() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    moving(&page, 1, 1).await;
+    let plan = page.plan(json!({"locked": true})).await;
+    let refusal = json!([{"part": "locked", "cause": "conflict", "reason": want::MOVING}]);
+    assert_eq!(plan["refused"], refusal, "{plan}");
+}

@@ -852,6 +852,7 @@ impl WantProgress {
                     (Some(StuckKind::Stalled), _) => &mut progress.stalled,
                     (None, Some(DownloadState::Paused)) => &mut progress.paused,
                     (None, Some(DownloadState::Error)) => &mut progress.error,
+                    (None, Some(DownloadState::Completed)) => &mut progress.processing,
                     (None, _) => &mut progress.downloading,
                 },
                 PartState::Processing => &mut progress.processing,
@@ -943,6 +944,7 @@ text_enum! {
 impl WantState {
     /// No Tracker, Read-only and No place only while it has something to search: a Want
     /// that only waits shows its waiting word. A done Want searches only for a file off target.
+    /// A complete Download waits for a place too.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);
         let either = |count: fn(&WantProgress) -> u32| count(p) + count(&f.upgrades) > 0;
@@ -963,7 +965,10 @@ impl WantState {
             ),
             (to_search && f.no_tracker, Self::NoTracker),
             (to_search && f.read_only, Self::ReadOnly),
-            (to_search && f.no_place, Self::NoPlace),
+            (
+                f.no_place && (to_search || either(|n| n.processing)),
+                Self::NoPlace,
+            ),
             (either(|n| n.stalled), Self::Stalled),
             (either(|n| n.not_started), Self::NotStarted),
             (either(|n| n.paused), Self::Paused),

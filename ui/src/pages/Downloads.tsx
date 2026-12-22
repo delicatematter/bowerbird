@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
-import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
+import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, StatePill, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -12,7 +12,7 @@ import { Link } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
 import { TableRow } from "../table-row";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, REMOVED_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, REMOVED_LABEL, clientTone, downloadState, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -163,8 +163,8 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
 type RowProps = { download: DownloadSummary; seeding: boolean };
 
 function Row(props: RowProps) {
-  const { title, job_id: jobId, seeding_since: since, stopping } = props.download;
-  return title && jobId && !since && !stopping ? (
+  const { title, job_id: jobId, seeding_since: since, stopping, moving } = props.download;
+  return title && jobId && !since && !stopping && !moving ? (
     <CancelableRow {...props} jobId={jobId} titleId={title.id} />
   ) : (
     <TableRow rowStyle="plain">
@@ -227,7 +227,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
         )}
       </td>
       <td data-label="State">
-        <span className={pillClass(downloadTone(download))}>{seeds ? DOWNLOAD_WORDS.seeding : downloadWord(download)}</span>
+        <StatePill state={seeds ? "seeding" : downloadState(download)} />
         <ClientWord download={download} />
       </td>
       <td data-label="Download">

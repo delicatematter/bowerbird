@@ -27,7 +27,8 @@ export function liveSummary(summary: DownloadSummary): DownloadSummary {
   const live = downloads.get(summary.client_download_id);
   if (!live || summary.state === "completed") return summary;
   const { client_download_id: _id, part_ids: _parts, reported_at: _at, stopping: _stopping, ...figures } = live;
-  return { ...summary, ...figures };
+  // The stream carries only what a running Job watches: complete, it is on its way into the Library.
+  return { ...summary, ...figures, moving: live.state === "completed" };
 }
 
 /** `download_list` asks the client, so it is re-read only when a Download may have come or gone, and on a `reload`:

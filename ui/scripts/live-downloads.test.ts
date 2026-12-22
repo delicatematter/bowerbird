@@ -4,7 +4,8 @@ import { test } from "node:test";
 import type { LiveMessage } from "../src/live-hub.ts";
 import { keepDownloads, liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "../src/live-downloads.ts";
 import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "../src/types.ts";
-import { DOWNLOAD_WORDS, downloadWords, reportAgeLabel } from "../src/words.ts";
+import { STATES } from "../src/states.ts";
+import { downloadWords, reportAgeLabel } from "../src/words.ts";
 import { numbersIn } from "./numbers-in.ts";
 
 const progress = (over: Partial<DownloadProgress> = {}): DownloadProgress => ({
@@ -71,6 +72,9 @@ test("the newest copy in a batch is drawn over a page's own, until a reload", ()
   // The client finished after the stream's last copy: its own row wins.
   const done = { ...row, state: "completed", progress: 1 } as DownloadSummary;
   assert.equal(liveSummary(done), done);
+  assert.equal(drawn.moving, false);
+  keepDownloads(batch([progress({ state: "completed", progress: 1 })]));
+  assert.equal(liveSummary(row).moving, true, "complete before the list is read again");
   keepDownloads({ kind: "reload" });
   assert.equal(liveDownload(stored), stored);
 });
@@ -93,14 +97,14 @@ test("a stuck Download leads with its word and how long, then its percent once i
 test("a bar that is not downloading leads with its one state word, never the client's own", () => {
   const lead = (over: Partial<DownloadProgress>) => downloadWords(progress(over), NOW).lead;
   // As qBittorrent reports each (torrent.rs `download_state`).
-  assert.deepEqual(lead({ state: "queued", progress: 0, reported_state: "queuedDL" }), [DOWNLOAD_WORDS.queued]);
+  assert.deepEqual(lead({ state: "queued", progress: 0, reported_state: "queuedDL" }), [STATES.queued.word]);
   // #1878: the client's own word sits behind the bar's question mark, never in it.
-  assert.deepEqual(lead({ state: "queued", reported_state: "checkingDL", message: "checking" }), [DOWNLOAD_WORDS.queued]);
-  assert.deepEqual(lead({ state: "paused", reported_state: "stoppedDL" }), [DOWNLOAD_WORDS.paused]);
-  assert.deepEqual(lead({ state: "error", reported_state: "missingFiles", message: "files missing" }), [DOWNLOAD_WORDS.error]);
+  assert.deepEqual(lead({ state: "queued", reported_state: "checkingDL", message: "checking" }), [STATES.queued.word]);
+  assert.deepEqual(lead({ state: "paused", reported_state: "stoppedDL" }), [STATES.paused.word]);
+  assert.deepEqual(lead({ state: "error", reported_state: "missingFiles", message: "files missing" }), [STATES.error.word]);
   assert.deepEqual(lead({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" }).map(numbersIn), [["25"], ["0"]]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });
-  assert.deepEqual(downloadWords(completed, NOW), { lead: [DOWNLOAD_WORDS.completed], rest: ["100 MB of 100 MB"] });
+  assert.deepEqual(downloadWords(completed, NOW), { lead: [STATES.processing.word], rest: ["100 MB of 100 MB"] });
 });
 
 test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {

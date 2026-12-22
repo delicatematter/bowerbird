@@ -73,7 +73,7 @@ Paths are under `ui/src/`.
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
 | Hint on a column | A column head's word on hover | `Th` (`tip`) from `columns.tsx` | as `Help` |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
-| State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; words in `words.ts` | `--type-s` `--ink` `--dim` `--error` |
+| State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` | `--type-s` `--ink` `--dim` `--error` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
 | Spinner | Something running where no word fits | `Spinner` from `common.tsx` | `--line` `--beam` |
 | Empty list | "No <things>" and at most one action | `Empty`, `NoMatches` from `common.tsx` | `--panel` `--line-faint` `--radius` `--dim` |

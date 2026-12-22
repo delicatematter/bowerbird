@@ -21,7 +21,7 @@ import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, 
 import { placesOf } from "./title-places";
 import { useNames } from "./tracker-names";
 import type { DatedPart, DownloadProgress, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
-import { METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
+import { METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
@@ -154,6 +154,7 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId:
   const plan = searched.status === "ready" ? searched.value : undefined;
   const refused = plan?.not_searched != null;
   const running = show ? undefined : downloads[0];
+  const moving = got.want_state === "processing" || (running && isMoving(liveDownload(running)));
   const job = running && jobs.find((one) => one.client_download_id === running.client_download_id);
   const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
@@ -166,8 +167,8 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId:
         <>
           {undo}
           {running ? cancel.opener : <SearchNow title={title} want={want} parts={parts} planned={plan?.part_ids ?? []} refused={refused} />}
-          {/* A better file on its way is replaced by canceling it first. */}
-          {!(running && files.length > 0) && !show && canPick(title, want, parts) && !refused && <ButtonSecondary onClick={() => onPanel({ pick: {} })}>{RELEASE_CHOICE_LABEL.pick}…</ButtonSecondary>}
+          {/* A better file on its way is replaced by canceling it first; one moving into the Library, not at all. */}
+          {!(running && files.length > 0) && !moving && !show && canPick(title, want, parts) && !refused && <ButtonSecondary onClick={() => onPanel({ pick: {} })}>{RELEASE_CHOICE_LABEL.pick}…</ButtonSecondary>}
         </>
       }
     >

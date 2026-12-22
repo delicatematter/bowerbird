@@ -4,16 +4,15 @@ import { Poster, ReleaseName } from "./common";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { Link } from "./router";
+import { STATES } from "./states";
 import type { DatedPart, TitleFile, TitleGetOutput } from "./types";
 import {
   GONE_LABEL,
   INCOMPLETE_WORD,
   LENGTH_LABEL,
   NOT_FOUND,
-  PART_STATE_LABEL,
   RECOGNIZED_BY,
   UNCHECKED_WORD,
-  WANT_STATE_LABEL,
   audioFacts,
   dateLabel,
   daysAhead,
@@ -66,10 +65,10 @@ function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
   const downloads = got.downloads.map(liveDownload);
   const { word, tone } =
     got.want_state === "may_return" || (got.want_state === "unreleased" && got.parts_available > 0) || upgradesOnly({ ...got, downloads })
-      ? { word: PART_STATE_LABEL.available }
+      ? { word: STATES.available.word }
       : titleState({ ...got, downloads }, false);
   const trouble = !!gone || tone === "trouble";
-  const stalled = !trouble && downloads.some((download) => download.stuck) && word === WANT_STATE_LABEL.stalled;
+  const stalled = !trouble && downloads.some((download) => download.stuck) && word === STATES.stalled.word;
   const note = !trouble && stateNote({ ...got, downloads }, got.seasons.flatMap((group) => group.parts ?? []), now);
   return (
     <div className="title-side-state">

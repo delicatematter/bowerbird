@@ -174,13 +174,13 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open in any Client state but `error`. |
 | No Tracker | `no_tracker` | It has something to search and no Tracker is used for it: none is set, every one is off, or no Used for takes it. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
-| No place | `no_place` | It has something to search and no Media path takes it. |
+| No place | `no_place` | It has something to search or a complete Download to place, and no Media path takes it. |
 | Stalled | `stalled` | A downloading Part's Download, or a held file's upgrade's, is Stuck, stalled. |
 | Not started | `not_started` | A downloading Part's Download, or a held file's upgrade's, is Stuck, not started. |
 | Paused | `paused` | A downloading Part's Download, or a held file's upgrade's, is paused in the client. |
 | Downloading | `downloading` | A Part, or a held file's upgrade, is downloading. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
-| Processing | `processing` | A Part, or a held file's upgrade, is processing. |
+| Moving… | `processing` | A Part, or a held file's upgrade, is processing, or its Download is complete. |
 | Choosing | `choosing` | A Job is choosing for a Part. |
 | Searching | `searching` | A Part is searching. Not a Tracker's `searching` section, which holds how it is searched. |
 | Missing | `missing` | A Part is missing. |
@@ -233,7 +233,7 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Processing, or Moving in Move; in Fetch its Download's word (Download words); on Activity, Shadowed while it holds a Shadow choice, and on a Title's page its Stage |
+| `running` | Its Stage's Want state: Searching, Choosing, Moving…, or Moving in Move; in Fetch its Download's word (Download words); on Activity, Shadowed while it holds a Shadow choice, and on a Title's page its Stage |
 | `succeeded` | In Library; Moved in Move |
 | `failed`, outcome `canceled` | Canceled, then who canceled |
 | `failed`, outcome `nothing_found` | Nothing found |
@@ -244,7 +244,7 @@ Rust `JobState`, column `state`.
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".
 
-**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Error, Not started, Stalled, Paused or Downloading (`WantProgress`), and the Want reads the same word, so a count never says another word than the state beside it. The client's own word (`message`) is never one; it sits behind the Download's question mark unless a Stuck Download's `stuck.reason` takes its place.
+**Download words** (`downloadState`, `STATES` in `states.ts`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Error, Not started, Stalled, Paused or Downloading (`WantProgress`), and the Want reads the same word, so a count never says another word than the state beside it. The client's own word (`message`) is never one; it sits behind the Download's question mark unless a Stuck Download's `stuck.reason` takes its place.
 
 | Download | Word |
 |---|---|
@@ -255,7 +255,7 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 | `downloading` | Downloading |
 | `paused` | Paused |
 | `error` | Error |
-| `completed` | Downloaded, or Seeding while it seeds for its Job |
+| `completed` | Moving… while its Job places it (`isMoving`), Seeding while it seeds for its Job, else Downloaded |
 
 A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's age reads "reported 26 s ago".
 

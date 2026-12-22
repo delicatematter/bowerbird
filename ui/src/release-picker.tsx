@@ -5,8 +5,9 @@ import { ButtonSecondary } from "./button";
 import { type Loaded, sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
+import { STATES } from "./states";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, ReleaseListOutput, Tag } from "./types";
-import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_ROW_LABEL, sizeLabel, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, RELEASE_ROW_LABEL, sizeLabel, sizeTextLabel } from "./words";
 import { listedOf, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
@@ -40,7 +41,7 @@ const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.co
 export function headWords(list: ReleaseList): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
   const { out, releases, running_release, singles } = list.loaded.value;
-  if (!out) return PART_STATE_LABEL.unreleased;
+  if (!out) return STATES.unreleased.word;
   if (releases.length === 0 && singles) return "No season pack";
   if (releases.length === 0) return JOB_OUTCOME_LABEL.nothing_found;
   const fits = (release: ListedRelease) =>

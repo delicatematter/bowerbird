@@ -2871,6 +2871,13 @@ pub(crate) fn ask_cancel(
     Ok((get(connection, job_id)?.job, true))
 }
 
+/// Drops a cancel whose Download completed before the worker read it.
+pub(crate) fn forget_cancel(connection: &Connection, job_id: &JobId) -> Result<(), StoreError> {
+    let mut record = read(connection, job_id)?;
+    record.cancel = None;
+    write(connection, &record)
+}
+
 /// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:
 /// what the Feed offered moves to `from_feed`, so it searches now and chooses at once among
 /// what it finds, the Feed's Releases and what it collected. A Tracker's search often does

@@ -14,6 +14,7 @@ import { Link } from "./router";
 import { TagsBox } from "./tags-box";
 import { useRoots } from "./title-dialogs";
 import { placesOf } from "./title-places";
+import { STATES } from "./states";
 import type {
   DatedPart,
   MatchAttemptListOutput,
@@ -38,7 +39,6 @@ import {
   durationLabel,
   episodesLabel,
   isShow,
-  notSearchedLabel,
   partNumbers,
   withoutYear,
 } from "./words";
@@ -113,7 +113,7 @@ export function useSearchPlan(title: Title) {
 
 /** Why a search started nothing; Already running only when no other cause holds. */
 export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string | undefined {
-  if (not_searched) return notSearchedLabel(not_searched);
+  if (not_searched) return STATES[not_searched].word;
   return jobs.length === 0 ? "Already running" : undefined;
 }
 

@@ -81,10 +81,12 @@ pub fn register(
         .register(WantRescope {
             store: store.clone(),
             bus: bus.clone(),
+            unplaceable_of: served.unplaceable_of.clone(),
         })?
         .register(WantCancel {
             store: store.clone(),
             bus: bus.clone(),
+            unplaceable_of: served.unplaceable_of.clone(),
         })?
         .register(WarningList {
             store: store.clone(),
@@ -920,6 +922,7 @@ pub struct WantRescopeOutput {
 pub struct WantRescope {
     store: Store,
     bus: EventBus,
+    unplaceable_of: want::UnplaceableOf,
 }
 
 impl Operation for WantRescope {
@@ -928,7 +931,7 @@ impl Operation for WantRescope {
         skipped, Parts back inside take their real state; media files, Jobs and history stay. A \
         Scope with nothing missing that cannot grow fulfills the Want. A Scope that moves no \
         Part changes nothing: `change` null. One that asks for nothing is refused: want_cancel \
-        withdraws a Want.";
+        withdraws a Want. Refused too while a Download it would stop is moving into the Library.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -938,7 +941,7 @@ impl Operation for WantRescope {
         input: WantRescopeInput,
     ) -> Result<WantRescopeOutput, OperationError> {
         check_asks_something(&input.scope)?;
-        let bus = self.bus.clone();
+        let (bus, unplaceable_of) = (self.bus.clone(), self.unplaceable_of.clone());
         let by = context.caller.to_string();
         let today = date::today();
         let commit = if input.plan {
@@ -952,6 +955,7 @@ impl Operation for WantRescope {
                 want::rescope(
                     connection,
                     &bus,
+                    &unplaceable_of,
                     &input.want_id,
                     input.scope,
                     &today,
@@ -980,15 +984,16 @@ pub struct WantCancelInput {
 pub struct WantCancel {
     store: Store,
     bus: EventBus,
+    unplaceable_of: want::UnplaceableOf,
 }
 
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
     const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and new episodes \
         are no longer taken. A running Job, an upgrade's included, stops at the worker's next \
-        round: an unfinished Download leaves the client with its files, a finished one follows \
-        its Tracker's seeding rule; until then it reads `stopping`. Files already in the Library \
-        stay. want_add for the Title widens it again.";
+        round: its Download leaves the client with its files and reads `stopping` until then. \
+        Refused (a conflict) while a complete one is moving into the Library. Files already in \
+        the Library stay. want_add for the Title widens it again.";
     type Input = WantCancelInput;
     type Output = Want;
 
@@ -997,11 +1002,13 @@ impl Operation for WantCancel {
         context: CallContext,
         input: WantCancelInput,
     ) -> Result<Want, OperationError> {
-        let bus = self.bus.clone();
+        let (bus, unplaceable_of) = (self.bus.clone(), self.unplaceable_of.clone());
         let by = context.caller.to_string();
         Ok(self
             .store
-            .call(move |connection| want::cancel(connection, &bus, &input.want_id, &by))
+            .call(move |connection| {
+                want::cancel_unless_moving(connection, &bus, &unplaceable_of, &input.want_id, &by)
+            })
             .await?)
     }
 }

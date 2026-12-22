@@ -503,8 +503,18 @@ impl Engine {
                 let running = running_of(&transaction, &asked.title_id)?;
                 let followed = follows(&transaction, &asked.title_id)?;
                 let (title_id, mut written) = write(&transaction, &asked, &saving)?;
-                let wider = part(&transaction, &mut written, SavePart::Profile, |c| {
-                    set_profile(c, &asked, &title_id, &saving.by)
+                let changes = if asked.profile_id.is_some() {
+                    SavePart::Profile
+                } else {
+                    SavePart::Locked
+                };
+                let wider = part(&transaction, &mut written, changes, |c| {
+                    let wider = set_profile(c, &asked, &title_id, &saving.by)?;
+                    if asked.profile_id == Some(None) || asked.locked == Some(true) {
+                        let unplaceable_of = saving.engine.unplaceable_of();
+                        want::refuse_to_stop_moving(c, &unplaceable_of, &title_id)?;
+                    }
+                    Ok(wider)
                 })?
                 .unwrap_or(false);
                 let title = want::title(&transaction, &title_id)?;
@@ -755,12 +765,16 @@ fn write(
             } else {
                 Scope::nothing()
             };
-            return want::ask_scope(c, &title_id, &scope, today, by);
+            let asked = want::ask_scope(c, &title_id, &scope, today, by)?;
+            want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
+            return Ok(asked);
         }
-        match input.seasons() {
-            Some(change) => want::change_seasons(c, &title_id, &change, today, by),
-            None => Ok((None, Vec::new())),
-        }
+        let Some(change) = input.seasons() else {
+            return Ok((None, Vec::new()));
+        };
+        let asked = want::change_seasons(c, &title_id, &change, today, by)?;
+        want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
+        Ok(asked)
     })?;
     if let Some((said, logged)) = asked {
         written.said.extend(said);

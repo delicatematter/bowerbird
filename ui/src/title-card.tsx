@@ -1,27 +1,22 @@
 // A Title's card, the one wherever a Title is shown as a poster.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { Bar, Frames, KindMark, Poster, Year } from "./common";
+import { Bar, Frames, KindMark, Poster, StatePill, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
 import { platesFor, type Plates } from "./plate-colors";
 import { Link } from "./router";
+import { STATES } from "./states";
 import type { TitleSummary, WantProgress } from "./types";
 import {
-  PART_STATE_LABEL,
   UNCHECKED_WORD,
-  WANT_STATE_LABEL,
   filesNotFoundLabel,
   NO_MATCH_LABEL,
   notWhole,
   outOf,
-  pillClass,
   sizeLabel,
   titleState,
-  tone,
   withoutYear,
 } from "./words";
-
-const HELD_WORDS = [PART_STATE_LABEL.available, WANT_STATE_LABEL.available];
 
 /**
  * `to`: where the card opens, the Title's page by default. `children`: a page's own lines under the card.
@@ -65,9 +60,9 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty", counted ? unreleased : 0);
-  const state = noMatch ? { word: NO_MATCH_LABEL, tone: tone("needs_pick") } : titleState(summary, counted === undefined);
+  const state = noMatch ? { word: NO_MATCH_LABEL, tone: STATES.needs_pick.tone } : titleState(summary, counted === undefined);
   // A Want's card: its Downloads' lines under it say the percent. Held goes unsaid in the Library; it always says its state, In Library too.
-  const pill = counted !== undefined || !HELD_WORDS.includes(state.word);
+  const pill = counted !== undefined || state.word !== STATES.available.word;
   const gate = useRef<HTMLDivElement>(null);
   const plates = usePlates(gate, film ? undefined : title.poster);
   return (
@@ -91,7 +86,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
             <Year year={title.year} />
           </span>
           <span className="card-state">
-            {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
+            {pill && <StatePill state={state} />}
             {film
               ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
               : out > 0 && (

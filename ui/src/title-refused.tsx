@@ -1,7 +1,7 @@
 // The Releases refused for a Title's Want, and Forget, which lets one be taken again.
 import { useState } from "react";
 import { call } from "./api";
-import { ErrorBox, ReleaseName, When, announceChange, toOperationError, useLoad } from "./common";
+import { ErrorBox, ReleaseName, StatePill, When, announceChange, toOperationError, useLoad } from "./common";
 import { FileCompared } from "./comparison";
 import { Confirm, useConfirm } from "./confirm";
 import { say, titleNamed } from "./notice";
@@ -9,7 +9,7 @@ import { TableRow } from "./table-row";
 import { searchedNotice } from "./title-head";
 import type { OperationError, Part, Refusal, RefusalClearInput, RefusalClearOutput, RefusalListOutput, Title, Want, WantSearchOutput } from "./types";
 import { offers } from "./want-actions";
-import { DOWNLOAD_WORDS, episodesLabel, partNumbers } from "./words";
+import { episodesLabel, partNumbers } from "./words";
 
 /** Clears each Refusal asked, one or every one of a Part, then searches the Want. */
 async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<string | undefined> {
@@ -97,7 +97,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
               <td data-label="Release">
                 <ReleaseName name={row[0].release_name} />
                 {row.some(({ client_download_id: id }) => id && seeding.includes(id)) && (
-                  <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
+                  <StatePill state="seeding" />
                 )}
               </td>
               <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : row[0].reason}</td>

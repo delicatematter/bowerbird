@@ -1426,7 +1426,17 @@ fn rescope(c: &mut rusqlite::Connection, title: &Title, scope: Scope) {
     let id = want::of_title(c, &title.id).unwrap().unwrap().id;
     let today = date::today();
     let bus = EventBus::default();
-    want::rescope(c, &bus, &id, scope, &today, want::Commit::Apply, "test").unwrap();
+    want::rescope(
+        c,
+        &bus,
+        &want::all_placeable(),
+        &id,
+        scope,
+        &today,
+        want::Commit::Apply,
+        "test",
+    )
+    .unwrap();
 }
 
 /// Why Bowerbird chose nothing on each row, newest first.

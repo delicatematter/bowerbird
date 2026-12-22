@@ -40,7 +40,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
-import { NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, WANT_STATE_LABEL, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
+import { NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
 import { History } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
@@ -296,7 +296,7 @@ function Unmatched({ title }: { title: Title }) {
   if (title.needs_pick) {
     return (
       <p className="want-line">
-        <StatePill state="needs_pick" label={WANT_STATE_LABEL.needs_pick} />
+        <StatePill state="needs_pick" />
       </p>
     );
   }

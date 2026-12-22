@@ -10,7 +10,7 @@ import { openingSeason, type PickAt } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
 import type { Picked } from "./title-draft";
 import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
-import { episodeCode, isShow, notSearchedLabel, seasonLabel, sizeTextLabel, withoutYear } from "./words";
+import { episodeCode, isShow, seasonLabel, sizeTextLabel, withoutYear } from "./words";
 
 /**
  * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. A show's season and episode
@@ -128,7 +128,7 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
           Choose
         </ButtonPrimary>
         <ButtonSecondary onClick={onClose}>Cancel</ButtonSecondary>
-        {refused && <StatePill state={refused} label={notSearchedLabel(refused)} />}
+        {refused && <StatePill state={refused} />}
       </div>
     </Modal>
   );

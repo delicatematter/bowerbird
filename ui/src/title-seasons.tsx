@@ -2,7 +2,7 @@
 import { Fragment, useState } from "react";
 import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
-import { ErrorBox, Loading, PartPill, ReleaseName } from "./common";
+import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
 import { Help } from "./help";
@@ -14,11 +14,11 @@ import { seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, t
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
+import { STATES } from "./states";
 import type { DatedPart, DownloadProgress, Job, TitleFile, TitleGetOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
   NOT_FOUND,
-  PART_STATE_LABEL,
   RELEASE_CHOICE_LABEL,
   UNCHECKED_WORD,
   UNSURE_LABEL,
@@ -64,7 +64,7 @@ export function SeasonTable(props: TableProps) {
           <th>{WANTED_LABEL}</th>
           <th>Season</th>
           <th>Aired</th>
-          <th>{PART_STATE_LABEL.available}</th>
+          <th>{STATES.available.word}</th>
           <th className="num">Size</th>
           <th aria-label="Release" />
         </TableRow>
@@ -209,8 +209,7 @@ function PartWord({ part, download, gone, upgrade }: { part: DatedPart; download
   useNow();
   if (upgrade) {
     const running = upgrade.download && liveDownload(upgrade.download);
-    const { word, tone } = jobWord(upgrade, running);
-    return <span className={pillClass(tone)}>{upgrade.stage === "fetch" && running ? downloadsLabel([running]) : word}</span>;
+    return <StatePill state={jobWord(upgrade, running)} label={upgrade.stage === "fetch" && running ? downloadsLabel([running]) : undefined} />;
   }
   if (gone && part.state === "skipped") {
     return (
