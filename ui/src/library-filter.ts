@@ -45,6 +45,9 @@ export const SORTS: { label: string; value: TitleSort }[] = [
 /** Where an address names no sort. */
 const DEFAULT_SORT: TitleSort = "added";
 
+/** The sort by the last play, only while watch data syncs. */
+export const WATCHED_SORT: { label: string; value: TitleSort } = { label: "Last watched", value: "watched" };
+
 /** The row's Library Doctor findings that count: those not ignored. */
 export const liveFindings = (row: ListedTitle) => row.findings.filter((finding) => !finding.ignored);
 
@@ -67,6 +70,8 @@ export type LibraryFilter = {
   year: string;
   locked: boolean;
   warned: boolean;
+  /** Only Titles never watched; only while watch data syncs. */
+  unwatched: boolean;
   sort: LibrarySort;
   /** The Organize mode: a mode, not a filter, so no chip. */
   organize: boolean;
@@ -98,7 +103,8 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     year: yearsOf(year) ? year : "",
     locked: query.has("locked"),
     warned: query.has("warned"),
-    sort: [...SORTS, FINDINGS_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
+    unwatched: query.has("unwatched"),
+    sort: [...SORTS, WATCHED_SORT, FINDINGS_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
     organize: query.has("organize"),
   };
 }
@@ -116,6 +122,7 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.year) query.set("year", filter.year);
   if (filter.locked) query.set("locked", "");
   if (filter.warned) query.set("warned", "");
+  if (filter.unwatched) query.set("unwatched", "");
   if (filter.sort !== DEFAULT_SORT) query.set("sort", filter.sort);
   if (filter.organize) query.set("organize", "");
   // `locked=` reads as `locked`; so `organize=`.
@@ -123,8 +130,8 @@ export function addressOf(filter: LibraryFilter): string {
   return search ? `/?${search}` : "/";
 }
 
-/** Each active filter as one chip, and the filter without it. The Media path is a tab, not a chip. */
-export function chipsOf(filter: LibraryFilter): { key: string; label: string; without: Partial<LibraryFilter> }[] {
+/** Each active filter as one chip, and the filter without it. The Media path is a tab, not a chip. `watching`: watch data syncs. */
+export function chipsOf(filter: LibraryFilter, watching = false): { key: string; label: string; without: Partial<LibraryFilter> }[] {
   const label = <V>(options: { label: string; value: V }[], value: V) =>
     options.find((option) => option.value === value)?.label ?? String(value);
   return [
@@ -137,11 +144,12 @@ export function chipsOf(filter: LibraryFilter): { key: string; label: string; wi
     filter.year && { key: "year", label: filter.year, without: { year: "" } },
     filter.locked && { key: "locked", label: "Locked", without: { locked: false } },
     filter.warned && { key: "warned", label: "Warning", without: { warned: false } },
+    watching && filter.unwatched && { key: "unwatched", label: "Never watched", without: { unwatched: false } },
   ].filter((chip) => !!chip);
 }
 
-/** Whether `row` passes every filter but the Media path tab. */
-function kept(row: ListedTitle, filter: LibraryFilter, name: string): boolean {
+/** Whether `row` passes every filter but the Media path tab. `watching`: watch data syncs. */
+function kept(row: ListedTitle, filter: LibraryFilter, watching: boolean, name: string): boolean {
   const { title } = row;
   const years = yearsOf(filter.year);
   return (
@@ -152,6 +160,7 @@ function kept(row: ListedTitle, filter: LibraryFilter, name: string): boolean {
     (!years || (title.year !== null && title.year >= years.min_year && title.year <= years.max_year)) &&
     (!filter.locked || title.locked) &&
     (!filter.warned || row.warned) &&
+    (!watching || !filter.unwatched || row.watched === null) &&
     (QUALITIES.find((q) => q.value === filter.quality)?.keeps(row) ?? true) &&
     (STATES.find((s) => s.value === filter.state)?.keeps(row) ?? true)
   );
@@ -172,19 +181,22 @@ const ORDERS: Partial<Record<LibrarySort, (a: ListedTitle, b: ListedTitle) => nu
     (a.title.year === null ? 1 : 0) - (b.title.year === null ? 1 : 0) || (b.title.year ?? 0) - (a.title.year ?? 0) || ORDERS.name!(a, b),
   added: (a, b) => newestFirst(a.added_at, b.added_at) || byText(b.title.id, a.title.id),
   size: (a, b) => b.bytes - a.bytes || ORDERS.name!(a, b),
+  // Watched with no date sorts after every dated one and before never watched.
+  watched: (a, b) => newestFirst(a.watched ? (a.watched.at ?? "") : null, b.watched ? (b.watched.at ?? "") : null) || ORDERS.name!(a, b),
   findings: (a, b) => Number(liveFindings(b).length > 0) - Number(liveFindings(a).length > 0) || ORDERS.added!(a, b),
 };
 
 /**
  * The Library's rows for `filter`, filtered and sorted in the page: `shown` in the tab picked, and how many each
- * Media path's tab and Everything would show.
+ * Media path's tab and Everything would show. `watching`: watch data syncs, so its filter and its sort exist.
  */
-export function libraryView(rows: ListedTitle[], filter: LibraryFilter) {
+export function libraryView(rows: ListedTitle[], filter: LibraryFilter, watching = false) {
   const name = comparable(filter.name);
-  const passing = rows.filter((row) => kept(row, filter, name));
+  const passing = rows.filter((row) => kept(row, filter, watching, name));
   const tabs = new Map<string, number>();
   for (const row of passing) if (row.media_path_id) tabs.set(row.media_path_id, (tabs.get(row.media_path_id) ?? 0) + 1);
-  const sort = filter.sort !== FINDINGS_SORT.value || filter.organize ? filter.sort : DEFAULT_SORT;
+  const asked = filter.sort === FINDINGS_SORT.value ? filter.organize : watching || filter.sort !== WATCHED_SORT.value;
+  const sort = asked ? filter.sort : DEFAULT_SORT;
   const shown = (filter.mediaPath ? passing.filter((row) => row.media_path_id === filter.mediaPath) : passing).sort(ORDERS[sort]);
   return { shown, tabs, all: passing.length };
 }

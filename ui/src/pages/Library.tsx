@@ -1,7 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
@@ -11,6 +11,7 @@ import {
   FINDINGS_SORT,
   SORTS,
   STATES,
+  WATCHED_SORT,
   addressOf,
   chipsOf,
   filterOf,
@@ -86,8 +87,10 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
+  // Never watched and Last watched exist only in Organize while a Jellyfin or Plex syncs (#2759).
+  const watching = useWatchSync() && filters.organize;
   // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
-  const chipped = chipsOf(filters).length > 0;
+  const chipped = chipsOf(filters, watching).length > 0;
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
@@ -99,11 +102,11 @@ export function Library() {
   const whole = listed.status === "ready" ? listed.value.rows : undefined;
   // Before the last page, only the Recently added order is true: the rows come in it.
   const rows = whole ?? (filters.sort === "added" ? arrived : undefined);
-  const view = useMemo(() => rows && libraryView(rows, filters), [rows, address]);
+  const view = useMemo(() => rows && libraryView(rows, filters, watching), [rows, address, watching]);
   const choices = useChoices();
   const total = whole && view?.shown.length;
   const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
-  const chips = chipsOf(filters).map((chip) => ({
+  const chips = chipsOf(filters, watching).map((chip) => ({
     key: chip.key,
     label: chip.label,
     remove: () => setFilters(chip.without),
@@ -168,8 +171,8 @@ export function Library() {
   // With no Title at all there is nothing to filter or sort (#2204).
   const none = total === 0 && !chipped;
   const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title");
-  // A sort only Organize has reads as the default without it.
-  const sortKept = filters.sort !== FINDINGS_SORT.value || filters.organize;
+  // A sort only Organize or watch data has reads as the default without it.
+  const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
   const sortShown = sortKept ? filters.sort : SORTS[0].value;
   const bar = (actions: ReactNode) =>
     !none && (
@@ -220,6 +223,12 @@ export function Library() {
                 <Checkbox type="switch" label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
                 Warning
               </label>
+              {watching && (
+                <label className="filter-check">
+                  <Checkbox type="switch" label="Never watched" on={filters.unwatched} onChange={(unwatched) => setFilters({ unwatched })} />
+                  Never watched
+                </label>
+              )}
             </>
           }
         >
@@ -227,7 +236,7 @@ export function Library() {
           <Choice
             label="Sort"
             value={sortShown}
-            options={[...SORTS, ...(filters.organize ? [FINDINGS_SORT] : [])]}
+            options={[...SORTS, ...(watching ? [WATCHED_SORT] : []), ...(filters.organize ? [FINDINGS_SORT] : [])]}
             onChange={(sort: LibrarySort) => setFilters({ sort })}
           />
         </FilterBar>
