@@ -1206,6 +1206,15 @@ mod tests {
     /// CRC-32 of [`LARGE`] zero bytes.
     const LARGE_CRC: u32 = 0xc544_b974;
 
+    /// The CRC-32 that zip and RAR use.
+    fn crc32(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(u32::MAX, |crc, byte| {
+            (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+                (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+            })
+        })
+    }
+
     /// A RAR 4 header, its CRC-16 (CRC-32's low half) filled in.
     fn rar4_block(kind: u8, flags: u16, fields: &[u8]) -> Vec<u8> {
         let size = u16::try_from(7 + fields.len()).unwrap();
@@ -1213,7 +1222,7 @@ mod tests {
         block.extend(flags.to_le_bytes());
         block.extend(size.to_le_bytes());
         block.extend(fields);
-        let crc = crc32fast::hash(&block[2..]) as u16;
+        let crc = crc32(&block[2..]) as u16;
         block[..2].copy_from_slice(&crc.to_le_bytes());
         block
     }
@@ -1228,7 +1237,7 @@ mod tests {
             file.extend(size); // packed
             file.extend(size); // unpacked
             file.push(3); // Unix
-            file.extend((crc32fast::hash(bytes) ^ u32::from(*damaged)).to_le_bytes());
+            file.extend((crc32(bytes) ^ u32::from(*damaged)).to_le_bytes());
             file.extend([0; 4]); // DOS time
             file.push(29); // unpack version
             file.push(0x30); // stored
@@ -1245,7 +1254,7 @@ mod tests {
     /// A stored zip whose central directory declares `declared` bytes for each member.
     fn zip_declaring(members: &[(&str, u64)]) -> Vec<u8> {
         let data = b"abcd";
-        let crc = crc32fast::hash(data);
+        let crc = crc32(data);
         let (mut out, mut central) = (Vec::new(), Vec::new());
         for (name, declared) in members {
             let offset = out.len() as u32;
@@ -1458,7 +1467,7 @@ mod tests {
     fn rar5_block(body: &[u8]) -> Vec<u8> {
         let mut sized = vint(body.len() as u64);
         sized.extend(body);
-        let mut block = crc32fast::hash(&sized).to_le_bytes().to_vec();
+        let mut block = crc32(&sized).to_le_bytes().to_vec();
         block.extend(sized);
         block
     }
@@ -1534,7 +1543,7 @@ mod tests {
             "same length"
         );
         volume[name..name + to.len()].copy_from_slice(to.as_bytes());
-        let crc = crc32fast::hash(&volume[header + 2..header + size]) as u16;
+        let crc = crc32(&volume[header + 2..header + size]) as u16;
         volume[header..header + 2].copy_from_slice(&crc.to_le_bytes());
         volume
     }
@@ -1551,7 +1560,7 @@ mod tests {
         assert!(name < end, "the name is in the file block");
         assert_eq!(to.len(), 8, "same length");
         archive[name..name + 8].copy_from_slice(to.as_bytes());
-        let crc = crc32fast::hash(&archive[body..end]);
+        let crc = crc32(&archive[body..end]);
         archive[file..body].copy_from_slice(&crc.to_le_bytes());
         archive
     }

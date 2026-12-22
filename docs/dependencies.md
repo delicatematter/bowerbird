@@ -18,7 +18,6 @@ The Risk column says who can publish it and how many other crates or packages it
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
 | `base64` | Session keys, PKCE, tokens | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
 | `bytes` | The body type in `instant-acme`'s client trait | The trait names this type, so ours would not fit | Tokio team. 0. axum links it already, so it adds nothing |
-| `crc32fast` | Tests only: checksums of hand-built RAR headers | A test should not check our code against our own checksum | One maintainer. 1, already linked by `zip` |
 | `flate2` | Gzip answers in the relay, and in tests | Compression is easy to get subtly wrong | Rust project. 6 |
 | `futures` | Streams, and waiting for many futures at once | Hand-written polling code is a source of hangs | Rust project. 15 |
 | `getrandom` | Random ids, keys and tokens | Asking each system for safe randomness differs by system | rust-random team. 3 |

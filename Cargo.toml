@@ -34,9 +34,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 base64 = "0.23"
 # Named only by `instant_acme::HttpClient`'s signature.
 bytes = "1"
-# Tests only: CRC of hand-built RAR headers.
-crc32fast = "1"
-# Tests only: gzip-encoded replay answers.
+# The relay's gzip answers, and replayed ones in tests.
 flate2 = "1"
 futures = "0.3"
 getrandom = "0.4"

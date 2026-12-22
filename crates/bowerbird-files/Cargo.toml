@@ -22,7 +22,6 @@ workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-crc32fast.workspace = true
 
 [features]
 testing = []
