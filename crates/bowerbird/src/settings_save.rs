@@ -3208,6 +3208,59 @@ fn sealed_before(dir: &Path, values: &[(&str, &str)]) {
     }
 }
 
+/// A deleted Tracker's own Secrets go with it and are named. One another item names stays, and
+/// so does one that is not its own, which only a hand edit can name.
+#[tokio::test]
+async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    sealed_before(
+        dir.path(),
+        &[
+            ("tracker.a.username", "u"),
+            ("tracker.a.password", "p"),
+            ("tracker.b.username", "u"),
+        ],
+    );
+    for (id, username, password) in [
+        ("a", "tracker.a.username", "tracker.a.password"),
+        ("b", "tracker.b.username", "tracker.a.password"),
+        ("c", "auth.session_signing_key", "tracker.b.username"),
+    ] {
+        let text = format!(
+            "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: {username}\npassword: {password}\n"
+        );
+        hand_written(dir.path(), "trackers", id, &text);
+    }
+    let app = start(dir.path());
+    let delete = async |id: &str| {
+        let gone = json!({"config": [{"kind": "tracker", "id": id, "item": null}]});
+        let answer = call(&app, "settings_save", gone).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let listed = call(&app, "secret_list", json!({})).await;
+        let left: Vec<String> = (listed["secrets"].as_array().expect("secrets").iter())
+            .filter_map(|secret| secret["name"].as_str().map(str::to_owned))
+            .collect();
+        (answer["secrets_removed"].clone(), left)
+    };
+
+    let (removed, left) = delete("a").await;
+    assert_eq!(removed, json!(["tracker.a.username"]));
+    let kept = [
+        "auth.session_signing_key",
+        "tracker.a.password",
+        "tracker.b.username",
+    ];
+    assert_eq!(left, kept);
+    let (removed, left) = delete("c").await;
+    assert_eq!(
+        (removed, left),
+        (Value::Null, kept.map(str::to_owned).to_vec())
+    );
+    let (removed, left) = delete("b").await;
+    assert_eq!(removed, json!(["tracker.b.username"]));
+    assert_eq!(left, ["auth.session_signing_key", "tracker.a.password"]);
+}
+
 /// #1852: a new Tracker saved with its access left empty takes the Secrets already set under
 /// its own names, and is ready with them.
 #[tokio::test]

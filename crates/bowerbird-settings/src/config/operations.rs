@@ -325,6 +325,9 @@ pub struct SettingsSaveOutput {
     pub config: Vec<Written>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
+    /// The Secrets deleted with a Tracker: those only it used.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secrets_removed: Vec<SecretName>,
     /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
     /// nothing.
     pub change: Option<String>,
@@ -405,7 +408,8 @@ impl Operation for SettingsSave {
         readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
         Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
         under its section (`qbittorrent.`). An address that moves to another scheme, host or \
-        port needs its Secrets given again in `secrets`. Only a person's Session changes who signs in \
+        port needs its Secrets given again in `secrets`. Deleting a Tracker deletes the Secrets \
+        only it used. Only a person's Session changes who signs in \
         or where: a Token is refused the keys and Secrets of `auth`, `server.public_url` and \
         `server.lets_encrypt_email`. A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
@@ -581,6 +585,7 @@ impl Operation for SettingsSave {
                 restart_in: None,
                 config: Vec::new(),
                 secrets: Vec::new(),
+                secrets_removed: Vec::new(),
                 change: None,
             });
         }
@@ -610,6 +615,7 @@ impl Operation for SettingsSave {
             restart_in: settings.restart_in(),
             config: written,
             secrets: saved.secrets,
+            secrets_removed: saved.secrets_removed,
             searches,
             replacements,
             unknown,

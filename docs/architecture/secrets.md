@@ -44,6 +44,11 @@ The deployer's key options:
 **Because:** `bowerbird secret set` before the first save, as this file describes, left every page reading the Secret as missing and a new Tracker unsaveable. Null stays none so Remove still lets `secret_remove` go through.
 **Given up:** a setting picks up a Secret set on the command line only at the next start or settings save.
 
+### A deleted Tracker takes its Secrets
+**Chose:** `ConfigKind::DELETES_SECRETS`, true for Trackers: the save that deletes the item then deletes the Secrets it named under `<kind>.<id>.`, except one another item still names or the same save sets. The answer lists them in `secrets_removed`.
+**Over:** leaving them for `secret_remove`; the page calling it, which an agent's delete would miss.
+**Because:** a dead key stayed stored with nothing using it. The prefix keeps a hand edit that names another's Secret, such as the Session signing key, from deleting it.
+
 ### A field names only a Secret under `<kind>.<id>.` or its section
 **Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting names only Secrets under its section (`qbittorrent.`): a save refuses another, and a start leaves it out ([settings.md](settings.md#a-secret-field-holding-no-name-is-left-out-at-start)). No Secret field is pinned and the environment sets none ([settings.md](settings.md#the-environment-sets-no-secret-field-2700)), so `settings_save` sets every Secret a setting names.
 **Over:** naming any Secret, or a list of Bowerbird's own that no field may name.

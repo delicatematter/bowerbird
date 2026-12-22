@@ -33,6 +33,7 @@ import {
   adapterSavedWords,
   trackerOn,
   trackerState,
+  TRACKER_SECRETS_GO,
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
@@ -525,7 +526,9 @@ function RemoveTracker({ id, name }: { id: string; name: string }) {
             Delete…
           </button>
         )}
-      />
+      >
+        <p>{TRACKER_SECRETS_GO}</p>
+      </AskDelete>
     </div>
   );
 }

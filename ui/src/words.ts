@@ -190,6 +190,9 @@ export const KEEP_LABEL = "Keep";
 export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…", Reset: "Resetting…" } as const;
 export type DeleteWord = keyof typeof DELETING_LABEL;
 
+/** In a Tracker's delete dialog. */
+export const TRACKER_SECRETS_GO = "Also deletes the Secrets only it uses";
+
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 

@@ -162,6 +162,8 @@ pub struct Saved {
     pub settings: Vec<String>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
+    /// The Secrets deleted with the items that named them.
+    pub secrets_removed: Vec<SecretName>,
 }
 
 /// One file as it is on disk.
@@ -960,7 +962,24 @@ impl Config {
             self.bus.publish(logged);
             saved_secrets.push(name);
         }
+        let mut orphaned = self.secrets_of_deleted(&writes)?;
         self.write(connection, &writes, by.clone())?;
+        if !orphaned.is_empty() {
+            for used in self.item_secrets()? {
+                orphaned.remove(&used.name);
+            }
+        }
+        orphaned.retain(|name| !setting.contains(name));
+        for name in &orphaned {
+            self.secrets.delete_blocking(name)?;
+            let event = Event::SecretRemoved {
+                by: by.clone(),
+                secret: name.to_string(),
+            };
+            let logged = event_log::append(connection, &event)?;
+            self.bus.publish(logged);
+        }
+        let secrets_removed: Vec<SecretName> = orphaned.into_iter().collect();
         if refresh {
             self.refresh()?;
         }
@@ -969,6 +988,7 @@ impl Config {
                 config: writes,
                 settings: Vec::new(),
                 secrets: saved_secrets,
+                secrets_removed,
             });
         };
         let (keys, values) = settings.commit(prepared)?;
@@ -985,7 +1005,28 @@ impl Config {
             config: writes,
             settings: keys,
             secrets: saved_secrets,
+            secrets_removed,
         })
+    }
+
+    /// The Secrets named by the items `writes` deletes, of the kinds that delete theirs. One
+    /// outside `<kind>.<id>.` is another's, named by a hand edit, and is left out. Blocks on
+    /// file I/O.
+    fn secrets_of_deleted(&self, writes: &[Written]) -> Result<BTreeSet<SecretName>, ConfigError> {
+        let mut deleted = BTreeSet::new();
+        for write in writes.iter().filter(|write| write.item.is_none()) {
+            if self.lookup(&write.kind)?.deletes_secrets() {
+                deleted.insert((write.kind.as_str(), &write.id));
+            }
+        }
+        if deleted.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let own = (self.item_secrets()?.into_iter()).filter(|used| {
+            deleted.contains(&(used.kind, &used.id))
+                && (used.name.as_str()).starts_with(&format!("{}.{}.", used.kind, used.id))
+        });
+        Ok(own.map(|used| used.name).collect())
     }
 
     /// Writes each file atomically and records a `config_applied` Event in the same
@@ -1113,6 +1154,7 @@ trait AnyKind: Send + Sync {
     fn has_secrets(&self) -> bool;
     /// [`ConfigKind::SECRETS_FIRST`].
     fn secrets_first(&self) -> bool;
+    fn deletes_secrets(&self) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
@@ -1224,6 +1266,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secrets_first(&self) -> bool {
         K::SECRETS_FIRST
+    }
+
+    fn deletes_secrets(&self) -> bool {
+        K::DELETES_SECRETS
     }
 
     fn settle(&self, item: &mut Value) {
