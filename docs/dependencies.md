@@ -17,7 +17,7 @@ The Risk column says who can publish it and how many other crates or packages it
 | `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
 | `base64` | Session keys, PKCE, tokens | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
-| `bytes` | The body type in `instant-acme`'s client trait | **unjustified: remove?** `axum::body::Bytes` is the same type | Tokio team. 0, already linked |
+| `bytes` | The body type in `instant-acme`'s client trait | The trait names this type, so ours would not fit | Tokio team. 0. axum links it already, so it adds nothing |
 | `clap` | Command-line flags, `--help`, `--version` | Flag parsing by hand gets errors and quoting wrong | clap team. 3. Runs only at start |
 | `crc32fast` | Tests only: checksums of hand-built RAR headers | A test should not check our code against our own checksum | One maintainer. 1, already linked by `zip` |
 | `flate2` | Gzip answers in the relay, and in tests | Compression is easy to get subtly wrong | Rust project. 6 |
@@ -25,7 +25,7 @@ The Risk column says who can publish it and how many other crates or packages it
 | `getrandom` | Random ids, keys and tokens | Asking each system for safe randomness differs by system | rust-random team. 3 |
 | `hmac` | Signs Sessions and Tokens (HS256) | Never write our own cryptography. A crate made for it is clearer than going through the TLS library | RustCrypto team. 8 |
 | `html5ever` | Parses tracker pages for Adapters | Sites send broken HTML. This reads it as a browser does | Servo project. 29 |
-| `http` | Request and response types `rmcp` and `instant-acme` hand us | **unjustified: remove?** `axum::http` is the same crate | hyper team. 2, already linked |
+| `http` | Request and response types `rmcp` and `instant-acme` hand us | They hand us these types, so ours would not fit | hyper team. 2. axum links it already, so it adds nothing |
 | `http-body-util` | Whole bodies in the relay and the Let's Encrypt client | hyper leaves these small body types to it | hyper's maintainer. 6 |
 | `hyper` | The relay's HTTP server | HTTP parsing faces the internet: use the tested one. Bare hyper keeps the relay small | hyper team. 39 |
 | `hyper-util` | Joins hyper to tokio, and a clean stop, in the relay | Glue that must follow hyper's own changes | hyper's maintainer. 50 |
