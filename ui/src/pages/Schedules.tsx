@@ -27,7 +27,7 @@ import { Link } from "../router";
 import { trackerPage, useFeeds } from "./Trackers";
 import { addressOf } from "../wants-filter";
 import { Help } from "../help";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { TableRow } from "../table-row";
 import { TrackerName, useTrackerList } from "../tracker-names";
 
@@ -107,7 +107,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         {schedule.follows ? (
           <span className={pillClass(schedule.on ? undefined : "off")}>{schedule.on ? "On" : "Off"}</span>
         ) : (
-          <Switch on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
+          <Checkbox type="inside-table-row" on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
         )}
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>

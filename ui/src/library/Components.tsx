@@ -4,7 +4,6 @@ import { useState, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
 import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
-import { Check } from "../check";
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
@@ -25,7 +24,7 @@ import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
 import { SettingLine } from "../setting-line";
 import { SizePanel } from "../size-slider";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { TitlePreviewDialog } from "../title-preview";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
@@ -261,14 +260,11 @@ export function Components() {
         <Part name="ResetIconButton" from="icons.tsx">
           <ResetIconButton />
         </Part>
-        <Part name="Switch" from="switch.tsx">
+        <Part name="Checkbox" from="checkbox.tsx">
           <div className="part-line">
-            <Switch on={on} label="On" onChange={setOn} />
-            <Switch on={false} label="Off" onChange={() => undefined} disabled />
+            <Checkbox type="switch" on={on} label="On" onChange={setOn} />
+            <Checkbox type="switch" on={false} label="Off" onChange={() => undefined} disabled />
           </div>
-        </Part>
-        <Part name="Check" from="check.tsx">
-          <Check label="Locked" on={checked} onChange={setChecked} />
         </Part>
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">
@@ -353,7 +349,10 @@ export function Components() {
             filters={
               <>
                 <Choice label="Kind" value="" options={[{ label: "Any kind", value: "" }]} onChange={() => undefined} />
-                <Check label="Locked" on={checked} onChange={setChecked} />
+                <label className="filter-check">
+                  <Checkbox type="switch" label="Locked" on={checked} onChange={setChecked} />
+                  Locked
+                </label>
               </>
             }
             actions={<button type="button">Scan</button>}

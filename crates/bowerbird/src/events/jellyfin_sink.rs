@@ -39,7 +39,7 @@ pub struct JellyfinSink {
     pub url: String,
     /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
-    /// Reads what was watched in Jellyfin, for the Watched column.
+    /// Reads what was watched in Jellyfin.
     ///
     /// The `watch_sync` Schedule reads every Jellyfin user's plays; any one counts.
     #[serde(default)]

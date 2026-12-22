@@ -7,7 +7,7 @@ import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { atFields, saveSettings } from "../settings-save";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
 import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
@@ -94,7 +94,7 @@ function Slots({ saved, kinds, onNext }: { saved: unknown; kinds: readonly strin
                   </h3>
                   {at > 0 && (
                     <label className="check">
-                      <Switch on={same[at] ?? false} label={`Same folder as ${kindsWord(first)}`} onChange={(on) => setSame(same.map((was, i) => (i === at ? on : was)))} />{" "}
+                      <Checkbox type="switch" on={same[at] ?? false} label={`Same folder as ${kindsWord(first)}`} onChange={(on) => setSame(same.map((was, i) => (i === at ? on : was)))} />{" "}
                       Same folder as {kindsWord(first)}
                     </label>
                   )}

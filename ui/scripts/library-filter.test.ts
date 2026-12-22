@@ -62,7 +62,7 @@ function row(id: string, over: Partial<ListedTitle> & { title?: Partial<ListedTi
   } as ListedTitle;
 }
 
-const shown = (rows: ListedTitle[], address: string, watching = false) => libraryView(rows, filter(address), watching).shown.map((r) => r.title.id);
+const shown = (rows: ListedTitle[], address: string) => libraryView(rows, filter(address)).shown.map((r) => r.title.id);
 
 test("a Library with no sort in the address is sorted Recently added", () => {
   assert.equal(filter("/").sort, "added");
@@ -79,13 +79,6 @@ test("each sort orders the rows as title_list orders them", () => {
   assert.deepEqual(shown(rows, "/?sort=name"), ["a", "c", "b"]);
   assert.deepEqual(shown(rows, "/?sort=year"), ["c", "b", "a"]);
   assert.deepEqual(shown(rows, "/?sort=size"), ["a", "b", "c"]);
-  const watched = [
-    row("never"),
-    row("undated", { watched: { at: null, parts: 1 } }),
-    row("dated", { watched: { at: "2026-01-01T00:00:00Z", parts: 1 } }),
-  ];
-  assert.deepEqual(shown(watched, "/?sort=watched", true), ["dated", "undated", "never"]);
-  assert.deepEqual(shown(watched, "/?sort=watched"), shown(watched, "/"), "no Watched sort without the column");
 });
 
 test("each filter keeps the rows title_list's filter of that name keeps, all together", () => {

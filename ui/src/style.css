@@ -385,7 +385,7 @@ textarea,
 .toolbar.add-item input,
 button.fold,
 .list-row > input,
-.field-value > input:not([type="checkbox"]),
+.field-value > input,
 .field-value > .secret,
 .secret input,
 .map-row input:not(.map-key),
@@ -636,12 +636,6 @@ textarea:focus {
   border-color: var(--dim);
 }
 
-/* A checked box or radio is selected. */
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--selected);
-}
-
 input[aria-invalid="true"],
 select[aria-invalid="true"] {
   border-color: var(--red);
@@ -686,7 +680,7 @@ textarea.prose {
   resize: vertical;
 }
 
-/* The one on/off control (#959): the button is the tap target, the track and knob are drawn inside it. */
+/* On or off (checkbox.tsx, rule 6): a switch, or a tick in a table row (#959). The button is the tap target, the track and knob are drawn inside it. */
 button.switch {
   position: relative;
   flex: none;
@@ -749,7 +743,61 @@ button.switch:hover:not(:disabled)::before {
   box-shadow: 0 0 0 2px var(--line-bright);
 }
 
-/* Busy, unlike disabled, stays at full strength: a Switch saving its click reads its new value. */
+button.tick {
+  position: relative;
+  flex: none;
+  width: 18px;
+  min-height: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  vertical-align: middle;
+}
+
+button.tick::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  border: 1px solid var(--faint);
+  border-radius: var(--radius-s);
+}
+
+button.tick[aria-checked="true"]::before {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+button.tick[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 6px;
+  box-sizing: border-box;
+  width: 6px;
+  height: 10px;
+  border: solid var(--white);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+button.tick:hover,
+button.tick:active,
+button.tick:disabled:hover {
+  background: none;
+  transform: none;
+}
+
+button.tick:hover:not(:disabled)::before {
+  box-shadow: 0 0 0 2px var(--line-bright);
+}
+
+button.tick.pending::before {
+  border-color: var(--pending);
+  box-shadow: 0 0 0 1px var(--pending);
+}
+
+/* Busy, unlike disabled, stays at full strength: one saving its click reads its new value. */
 button[aria-busy="true"] {
   cursor: progress;
 }
@@ -1713,6 +1761,28 @@ td .field-error {
     background: Canvas !important;
   }
 
+  button.tick::before,
+  button.tick::after {
+    forced-color-adjust: none;
+  }
+
+  button.tick::before {
+    border-color: CanvasText !important;
+    background: Canvas !important;
+  }
+
+  button.tick[aria-checked="true"]::before {
+    background: CanvasText !important;
+  }
+
+  button.tick::after {
+    border-color: Canvas !important;
+  }
+
+  button.tick:disabled::before {
+    border-color: GrayText !important;
+  }
+
   /* Its edge is a shadow, which color off drops. */
   .notice {
     outline: 1px solid CanvasText;
@@ -1951,18 +2021,6 @@ td .field-error {
   gap: var(--space-4);
   min-height: var(--control);
   cursor: pointer;
-}
-
-/* Undoes `.toolbar input`'s width. */
-.toolbar .filter-check input {
-  flex: none;
-  min-width: 0;
-  width: 16px;
-  min-height: 0;
-  height: 16px;
-  margin: 0;
-  padding: 0;
-  accent-color: var(--selected);
 }
 
 .grid {
@@ -4557,7 +4615,7 @@ button.tip-value:active {
   min-width: 0;
 }
 
-.field-value > input:not([type="checkbox"], .tuner-number),
+.field-value > input:not(.tuner-number),
 .field-value > .secret,
 .secret input,
 .map-row input:not(.map-key) {
@@ -4566,7 +4624,7 @@ button.tip-value:active {
   max-width: 560px;
 }
 
-.field-value > input:not([type="checkbox"], .text-long, .tuner-number),
+.field-value > input:not(.text-long, .tuner-number),
 .field-value > .secret {
   flex: 0 1 var(--text-box);
 }
@@ -5444,8 +5502,17 @@ table.account-list {
 }
 
 @media (max-width: 40rem) {
-  button.switch {
+  button.switch,
+  button.tick {
     height: 44px;
+  }
+
+  button.tick::before {
+    inset: 13px 0;
+  }
+
+  button.tick[aria-checked="true"]::after {
+    top: 16px;
   }
 
   /* Three choices pass 390 px: on one line they scrolled the table under them sideways. */
@@ -5592,8 +5659,8 @@ table.account-list {
     min-width: 0;
   }
 
-  /* A Switch has no text baseline: its label centers on it. */
-  .stack td:has(> button.switch) {
+  /* A tick has no text baseline: its label centers on it. */
+  .stack td:has(> button.tick) {
     align-items: center;
   }
 
@@ -6261,6 +6328,7 @@ td.row-actions {
 
 .organizer-row > .organizer-lock {
   display: flex;
+  align-items: center;
   justify-content: center;
   padding: 0;
 }
@@ -6584,7 +6652,7 @@ table.file-copies .file-copies-path {
   text-decoration-color: var(--pending);
 }
 
-.organizer-row[data-remove] .dot {
+.organizer-row[data-remove] :is(.dot, .tick) {
   opacity: 0.3;
 }
 

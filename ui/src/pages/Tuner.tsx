@@ -27,7 +27,7 @@ import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
 import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { TrackerNames, useNames } from "../tracker-names";
 import {
   changeCount,
@@ -678,7 +678,7 @@ function LevelRow(props: {
       {rate("target", "Target")}
       {rate("max", "Largest")}
       <td data-label={PREFER_HDR_WORD}>
-        <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
+        <Checkbox type="inside-table-row" label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
       </td>
       <td data-label="Range">
         <RangeTrack range={range} />

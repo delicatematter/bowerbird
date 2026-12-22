@@ -23,7 +23,7 @@ import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { saveSettings } from "../settings-save";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { TagsBox } from "../tags-box";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
@@ -439,7 +439,7 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
             {changed && <span className="visually-hidden"> changed</span>}
           </FieldKey>
           <div className="field-value">
-            <Switch
+            <Checkbox type="switch"
               on={on}
               label="Relay"
               onChange={(next) => {

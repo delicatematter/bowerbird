@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { call } from "../api";
 import { Bin } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
+import { Checkbox } from "../checkbox";
 import { sayScanEnded } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
@@ -40,7 +41,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -54,7 +55,7 @@ const KEYS = [
 /** A column: its CSS width, the least it takes in px, and whether it stays in place as the list scrolls sideways. */
 type Sized = { width: string; min: number; pinned?: boolean };
 type Column =
-  | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "hdr" | "size" | "target" | "watched" | "remove" })
+  | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "size" | "target" | "remove" })
   | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. The head row's 36px is in style.css. */
@@ -68,7 +69,7 @@ const BOX_MIN = 96;
 
 const trackOf = (values: string[]) => values.length * DOT;
 
-function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean): Column[] {
+function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
   // Every value keeps its own column, so each name stands over its dots: the list scrolls sideways, never a box (#3053).
   const box = (values: string[]) => {
     const width = values.length > 0 ? Math.max(BOX_MIN, trackOf(values)) : 0;
@@ -78,13 +79,11 @@ function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean):
     { key: "kind", width: "64px", min: 64, pinned: true },
     { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
     { key: "profile", values: profiles, ...box(profiles) },
-    { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
     { key: "locked", width: "72px", min: 72 },
-    { key: "resolution", width: "84px", min: 84 },
-    { key: "hdr", width: "104px", min: 104 },
+    { key: "resolution", width: "120px", min: 120 },
     { key: "target", width: "96px", min: 96 },
     { key: "size", width: "148px", min: 148 },
-    ...(watching ? [{ key: "watched" as const, width: "148px", min: 148 }] : []),
+    { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
     { key: "remove", width: "72px", min: 72 },
   ];
 }
@@ -100,10 +99,8 @@ const HEADS: Record<Column["key"], string> = {
   mediaPath: "Media path",
   locked: "Locked",
   resolution: "Res",
-  hdr: "HDR",
   size: "Size",
   target: "Target",
-  watched: "Watched",
   remove: "Remove",
 };
 
@@ -152,7 +149,6 @@ export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
 export function Organizer(props: {
   rows: ListedTitle[];
   shown: ListedTitle[];
-  watching: boolean;
   marks: MarksState;
   bar: (actions: ReactNode) => ReactNode;
   /** After Run Doctor queued its scans: the list sorts findings first. */
@@ -180,7 +176,6 @@ export function Organizer(props: {
       rows={props.rows}
       shown={props.shown}
       marks={props.marks}
-      watching={props.watching}
       deleting={settings.status === "ready" && deletesFiles(settings.value)}
       bar={props.bar}
       onDoctor={props.onDoctor}
@@ -221,7 +216,6 @@ function Board(props: {
   rows: ListedTitle[];
   shown: ListedTitle[];
   marks: MarksState;
-  watching: boolean;
   deleting: boolean;
   bar: (actions: ReactNode) => ReactNode;
   onDoctor: () => void;
@@ -230,7 +224,7 @@ function Board(props: {
   tasks: TitleTasks[];
   running: Task[];
 }) {
-  const { rows, shown, profiles, pathIds, tasks, running, watching, deleting } = props;
+  const { rows, shown, profiles, pathIds, tasks, running, deleting } = props;
   const [marks, setMarks] = props.marks;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
@@ -259,7 +253,7 @@ function Board(props: {
   const footer = useMemo(() => footerOf(rows, marks, profileIds, pathIds, deleting), [rows, marks, profileIds, pathIds, deleting]);
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
-  const columns = useMemo(() => columnsOf(profileIds, pathIds, watching), [profileIds, pathIds, watching]);
+  const columns = useMemo(() => columnsOf(profileIds, pathIds), [profileIds, pathIds]);
   const box = useRef<HTMLDivElement>(null);
   const heads = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
@@ -672,26 +666,19 @@ function Cell(props: {
       );
     }
     case "locked": {
-      // As a Profile dot: filled where it is Locked now, a red ring once marked off, red when marked on.
-      const to = mark.locked;
-      const state = title.locked ? (to === false ? "was" : "now") : to ? "to" : "";
+      // The list takes the click: a mark goes to every picked row.
       return (
-        <div className={`organizer-lock${group}`}>
-          <div
-            className={`dot${state ? ` dot-${state}` : ""}`}
-            data-mark="locked"
-            role="button"
-            aria-label="Locked"
-            aria-pressed={to ?? title.locked}
-            title="Locked"
-          />
+        <div className={`organizer-lock${group}`} data-mark="locked">
+          <Checkbox type="inside-table-row" label="Locked" on={mark.locked ?? title.locked} pending={mark.locked !== undefined} />
         </div>
       );
     }
     case "resolution":
-      return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? HDR_SHORT.unread) : ""}</div>;
-    case "hdr":
-      return <div className="organizer-dim">{row.hdr ? HDR_SHORT[row.hdr] : ""}</div>;
+      return (
+        <div className={`organizer-dim${group}`} title={row.hdr ? `HDR: ${HDR_SHORT[row.hdr]}` : undefined}>
+          {row.held ? heldPicture(row) : ""}
+        </div>
+      );
     case "target": {
       const bytes = targetBytes(row);
       return (
@@ -716,8 +703,6 @@ function Cell(props: {
         </div>
       );
     }
-    case "watched":
-      return <div className="organizer-dim">{watchedLabel(row)}</div>;
     case "remove":
       return (
         <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label={removeWord(deleting)} aria-pressed={!!mark.remove}>

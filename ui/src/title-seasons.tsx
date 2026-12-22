@@ -4,6 +4,7 @@ import { ButtonSecondary } from "./button";
 import { CancelDownload } from "./cancel-download";
 import { ErrorBox, Loading, PartPill, ReleaseName } from "./common";
 import { FieldError } from "./fields";
+import { Checkbox } from "./checkbox";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
@@ -90,7 +91,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
       <TableRow rowStyle={edit ? "changed" : "plain"}>
         <td>
           {season !== null && (
-            <input type="checkbox" aria-label={`${name} wanted`} checked={wanted} disabled={!wantable} onChange={(event) => onEdits(seasonSelected(got, edits, group, event.target.checked))} />
+            <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!wantable} onChange={(on) => onEdits(seasonSelected(got, edits, group, on))} />
           )}
         </td>
         <td>

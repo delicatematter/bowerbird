@@ -1,6 +1,6 @@
 // pnpm check
 // #1229: Settings > Trackers is rows. A Tracker is added and edited on its own page, so the list draws no input. Its
-// one Switch is a Tracker's `on` (#1523).
+// one tick is a Tracker's `on` (#1523).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,7 +10,7 @@ import { parseSync } from "vite";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 /** What edits a value: an element, or a component that draws one. */
-const EDITS = new Set(["input", "select", "textarea", "FieldEditor", "Switch", "SavedSwitch"]);
+const EDITS = new Set(["input", "select", "textarea", "FieldEditor", "Checkbox", "SavedCheckbox"]);
 
 type Node = { type?: string; [key: string]: unknown };
 
@@ -34,8 +34,8 @@ function editors(file: string, code: string): string[] {
   return found;
 }
 
-test("the Tracker list draws no input, select, textarea or field editor, and one Switch", () => {
-  assert.deepEqual(editors("Trackers.tsx", readFileSync(join(src, "pages", "Trackers.tsx"), "utf8")), ["SavedSwitch"]);
+test("the Tracker list draws no input, select, textarea or field editor, and one tick", () => {
+  assert.deepEqual(editors("Trackers.tsx", readFileSync(join(src, "pages", "Trackers.tsx"), "utf8")), ["SavedCheckbox"]);
 });
 
 test("the check finds an input drawn in a row", () => {

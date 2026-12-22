@@ -12,8 +12,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Checked.
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name. One exception: Matching's always-on checks are named as keys, like the settings beside them. A product decision.
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
-6. On or off is the `Switch`, the sliding switch filled `--red` when on ; a number is an input with its unit after it. A show's seasons are the one exception: a checkbox selects each row.
-   `Switch` (ui/src/switch.tsx). Checked.
+6. On or off in a table row is a tick; everywhere else it is a switch. Both are filled `--red` when on. A number is an input with its unit after it. A product decision.
+   `Checkbox` (ui/src/checkbox.tsx). Checked. What a row opens to, under it, is no row.
 7. An edited row carries the edited mark in `--pending`: a change that is pending and not applied is marked so on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the color is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
@@ -30,7 +30,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 13. Of the buttons with words, only one that deletes or destroys is filled `--red`. `--recommended` never means delete, even in a theme where the two look alike.
     `DeleteDialog` (ui/src/delete.tsx) and `Confirm` (ui/src/confirm.tsx) draw `button.danger`.
 14. A control that depends on a feature is drawn disabled and follows the feature.
-    `Switch` with `disabled`, its `?` saying why.
+    `Checkbox` with `disabled`, its `?` saying why.
 15. No dialog opens for a reversible action, other than a delete (rule 59), or for a single field; the field is edited in its row.
     `FieldEditor`.
 16. An explainer uses a fixed example that ships with the binary, never the Library.
@@ -245,7 +245,7 @@ The classes that change a thing's look. Rule 64.
 | On | States |
 |---|---|
 | `a` | `skip-link` `button` |
-| `button` | `primary` `danger` `pending` `link` `reset-button` `remove` `switch` `on` `media-default-pick` `fold` `help-mark` `tip-value` `organizer-finding-word` `organizer-dim` `organizer-planned` `bin-button` |
+| `button` | `primary` `danger` `pending` `link` `reset-button` `remove` `switch` `tick` `on` `media-default-pick` `fold` `help-mark` `tip-value` `organizer-finding-word` `organizer-dim` `organizer-planned` `bin-button` |
 | `.nav-count` | `alert` |
 | `.search-row` | `on` |
 | `.bar-fill` | `fetching` `queued` |
@@ -279,7 +279,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 |---|---|---|
 | `--ink` | `--selected-ink` | `button.primary` `.filters-open[aria-expanded="true"]` `.range-tick` |
 | `--white` | `--black` | `button.primary` `button.switch[aria-checked="true"]::after` |
-| `--red` | `--ink` | `button.danger` `button.switch[aria-checked="true"]::before` `.nav-count.alert` `.field.invalid::before` `.field::before` |
+| `--red` | `--ink` | `button.danger` `button.switch[aria-checked="true"]::before` `button.tick[aria-checked="true"]::before` `.nav-count.alert` `.field.invalid::before` `.field::before` |
 | `--error` | `--black` | `button.danger` |
 | `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
@@ -327,7 +327,7 @@ What `design-check` lets through, each with its reason.
 | `word` | `src/move-arrows.tsx (2)` | The order arrows (rule 36) |
 | `row` | `.organizer-row[data-odd]` | The alternating gray: the list draws only the rows in view, so CSS cannot count them |
 | `row` | `.organizer-row[data-keyed]` | The keyboard's place, an outline over any row style |
-| `row` | `.organizer-row[data-remove] (2)` | A mark on the name and dots, over any row style |
+| `row` | `.organizer-row[data-remove] (3)` | A mark on the name, dots and tick, over any row style |
 | `table` | `.rows (4)` | A list field's rows of inputs, no table to a reader |
 | `table` | `.stack (2)` | At a phone's width a row is a block of labeled lines |
 | `table` | `.tuner-levels (5)` | Too narrow for ten columns, a Level takes two lines |

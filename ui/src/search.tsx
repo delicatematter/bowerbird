@@ -35,7 +35,7 @@ import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf, offersNewEpisodes } from "./scope";
 import { scopeSplit } from "./scope-adding";
 import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
-import { Switch } from "./switch";
+import { Checkbox } from "./checkbox";
 import { useNoMatch } from "./unmatched";
 import { offers } from "./want-actions";
 import type {
@@ -698,7 +698,7 @@ export function AddDialog(props: {
                 {label} <Help tip={`tag.${tag}`} about={label} />
               </dt>
               <dd>
-                <Switch
+                <Checkbox type="switch"
                   on={checked}
                   label={label}
                   disabled={fixed}

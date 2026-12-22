@@ -26,7 +26,7 @@ import {
   type Tone,
   shownError,
 } from "../words";
-import { SavedSwitch } from "../saved-switch";
+import { SavedCheckbox } from "../saved-checkbox";
 import { saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
 
@@ -141,23 +141,23 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
         {adapter && adapter.origin !== "builtin" && <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
-      {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
+      {/* Its last poll, not on or off: beside the On tick, a plain "on" read as a second one. */}
       <td data-label="Feed">
         {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">{NOT_READ_LABEL}</span>}
       </td>
       <td data-label="On">
-        <OnSwitch file={file} name={names.tracker(file.id)} disabled={!runs} />
+        <OnTick file={file} name={names.tracker(file.id)} disabled={!runs} />
       </td>
     </TableRow>
   );
 }
 
 /** Saves the item at once with `on` switched. */
-function OnSwitch({ file, name, disabled }: { file: Item; name: string; disabled: boolean }) {
+function OnTick({ file, name, disabled }: { file: Item; name: string; disabled: boolean }) {
   const item = file.item;
   if (item === null || typeof item !== "object") return null;
   return (
-    <SavedSwitch
+    <SavedCheckbox
       on={switchedOn(item)}
       disabled={disabled}
       label={`${name} on`}

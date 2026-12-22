@@ -1,7 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad } from "../common";
 import { rereadsLibrary } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
@@ -11,7 +11,6 @@ import {
   FINDINGS_SORT,
   SORTS,
   STATES,
-  WATCHED_SORT,
   addressOf,
   chipsOf,
   filterOf,
@@ -30,7 +29,7 @@ import { IMPORT_STEP_PATH } from "../onboarding";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
 import type { Marks } from "../organizer";
-import { Check } from "../check";
+import { Checkbox } from "../checkbox";
 import { Organizer } from "./Organizer";
 
 const PAGE = 60;
@@ -87,10 +86,8 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
-  // The Watched column, its filter and its sort exist only in Organize while a Jellyfin or Plex syncs (#2759).
-  const watching = useWatchSync() && filters.organize;
   // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
-  const chipped = chipsOf(filters, watching).length > 0;
+  const chipped = chipsOf(filters).length > 0;
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
@@ -102,11 +99,11 @@ export function Library() {
   const whole = listed.status === "ready" ? listed.value.rows : undefined;
   // Before the last page, only the Recently added order is true: the rows come in it.
   const rows = whole ?? (filters.sort === "added" ? arrived : undefined);
-  const view = useMemo(() => rows && libraryView(rows, filters, watching), [rows, address, watching]);
+  const view = useMemo(() => rows && libraryView(rows, filters), [rows, address]);
   const choices = useChoices();
   const total = whole && view?.shown.length;
   const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
-  const chips = chipsOf(filters, watching).map((chip) => ({
+  const chips = chipsOf(filters).map((chip) => ({
     key: chip.key,
     label: chip.label,
     remove: () => setFilters(chip.without),
@@ -171,8 +168,8 @@ export function Library() {
   // With no Title at all there is nothing to filter or sort (#2204).
   const none = total === 0 && !chipped;
   const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title");
-  // A sort only Organize or the Watched column has reads as the default without it.
-  const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
+  // A sort only Organize has reads as the default without it.
+  const sortKept = filters.sort !== FINDINGS_SORT.value || filters.organize;
   const sortShown = sortKept ? filters.sort : SORTS[0].value;
   const bar = (actions: ReactNode) =>
     !none && (
@@ -215,9 +212,14 @@ export function Library() {
                 takes="a year or a decade"
                 suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
               />
-              <Check label="Locked" on={filters.locked} onChange={(locked) => setFilters({ locked })} />
-              <Check label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
-              {watching && <Check label="Never watched" on={filters.unwatched} onChange={(unwatched) => setFilters({ unwatched })} />}
+              <label className="filter-check">
+                <Checkbox type="switch" label="Locked" on={filters.locked} onChange={(locked) => setFilters({ locked })} />
+                Locked
+              </label>
+              <label className="filter-check">
+                <Checkbox type="switch" label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
+                Warning
+              </label>
             </>
           }
         >
@@ -225,7 +227,7 @@ export function Library() {
           <Choice
             label="Sort"
             value={sortShown}
-            options={[...SORTS, ...(watching ? [WATCHED_SORT] : []), ...(filters.organize ? [FINDINGS_SORT] : [])]}
+            options={[...SORTS, ...(filters.organize ? [FINDINGS_SORT] : [])]}
             onChange={(sort: LibrarySort) => setFilters({ sort })}
           />
         </FilterBar>
@@ -234,7 +236,7 @@ export function Library() {
     );
   const shared: Shared = { listed, view, whole, summary, tabRow, bar, mediaPath: filters.mediaPath, setFilters };
   return filters.organize && !none ? (
-    <OrganizeLibrary {...shared} watching={watching} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
+    <OrganizeLibrary {...shared} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
   ) : (
     <CardsLibrary {...shared} none={none} clear={chipped ? clear : undefined} address={address} noMatch={noMatch} />
   );
@@ -305,7 +307,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
 }
 
 /** Organize Library: the table, its marks and Apply; Back to Library drops the marks. */
-function OrganizeLibrary(props: Shared & { watching: boolean; onDoctor: () => void }) {
+function OrganizeLibrary(props: Shared & { onDoctor: () => void }) {
   const { listed, view, whole } = props;
   // Here, not in the Organizer, so the leave guard sees them; leaving the view drops them.
   const marks = useState<Marks>({});
@@ -328,7 +330,7 @@ function OrganizeLibrary(props: Shared & { watching: boolean; onDoctor: () => vo
       {listed.status === "failed" ? (
         <ErrorBox error={listed.error} />
       ) : whole && view ? (
-        <Organizer rows={whole} shown={view.shown} watching={props.watching} marks={marks} bar={props.bar} onDoctor={props.onDoctor} />
+        <Organizer rows={whole} shown={view.shown} marks={marks} bar={props.bar} onDoctor={props.onDoctor} />
       ) : (
         <Loading />
       )}

@@ -17,7 +17,7 @@ import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
 import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
 import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { saveSettings } from "../settings-save";
 import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
@@ -339,7 +339,7 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
           const word = capitalized(kindsWord(kind));
           return (
             <span key={kind} className="search-for-switch">
-              <Switch
+              <Checkbox type="switch"
                 on={said.on.includes(kind)}
                 label={word}
                 disabled={access.disabled || !served.includes(kind)}
@@ -350,7 +350,7 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
           );
         })}
         <span className="search-for-switch">
-          <Switch on={said.tags !== undefined} label={ONLY_TAGS} disabled={access.disabled} onChange={(on) => write({ on: said.on, ...(on && { tags: [] }) })} />
+          <Checkbox type="switch" on={said.tags !== undefined} label={ONLY_TAGS} disabled={access.disabled} onChange={(on) => write({ on: said.on, ...(on && { tags: [] }) })} />
           <span>
             {ONLY_TAGS} <Help tip="tracker.search_for.tags" about={ONLY_TAGS} />
           </span>

@@ -108,7 +108,7 @@ A refusal the page can know (`ui/src/refusals.ts`) holds the Save at once, and i
 **Because:** #2117: four rows each drew the pill flush against the name or state before it, so a Tracker read "Not set upignored".
 
 ### Red is a refusal; a state reads with color off
-**Chose:** the error tokens (`--red`, `--redhi`, `--red-dim`, `--red-ground`) draw only a refusal, trouble or danger, and a Switch that is on (rule 6 of the design language). A Draft's edit and a pressed filter are `--ink`; the current Settings entry, a held Release and every other selected thing are filled `--selected`, and no text is beige (rule 49); the current nav entry is underlined in `--ink`; the focus ring is `--beam`. A download in progress is `--beam`, a wanted frame's edge `--dim`, and a Level's target and a notice's edge (the Notice and a page's own notice line, such as Account's Revoked) `--ink`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape, fetching is striped, a target stands taller or is a diamond.
+**Chose:** the error tokens (`--red`, `--redhi`, `--red-dim`, `--red-ground`) draw only a refusal, trouble or danger, and a switch or tick that is on (rule 6 of the design language). A Draft's edit and a pressed filter are `--ink`; the current Settings entry, a held Release and every other selected thing are filled `--selected`, and no text is beige (rule 49); the current nav entry is underlined in `--ink`; the focus ring is `--beam`. A download in progress is `--beam`, a wanted frame's edge `--dim`, and a Level's target and a notice's edge (the Notice and a page's own notice line, such as Account's Revoked) `--ink`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape, fetching is striped, a target stands taller or is a diamond.
 **Over:** red for changed, pressed and current, fetching, wanted, target and a notice; a lighter shade for pressed; a new accent color, which waits on a theme.
 **Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: the current page read as a fault; #2977: the project wants an on Switch red. #2112, #2079: with color off the Switch and the kind mark were not drawn at all. #2154: a download in progress, a wanted episode and a saved form read as faults. #2198: with color off a caret drew as a bar, open or closed; the logo vanished; a held frame's number was Canvas on Canvas.
 **Revisit if:** the theme gains an accent; on, current and focus may take it, and still need their shape.
@@ -197,7 +197,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 
 ### A Schedule edits in its row
 **Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).
-**Over:** an Edit dialog per row; a Save per row; a checkbox, which the page rules leave to the Switch (#959).
+**Over:** an Edit dialog per row; a Save per row; a control of its own for on and off, which is the one `Checkbox` (#959).
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `schedules.search_every`.
 
 ### A Tracker opens on its own page
@@ -221,7 +221,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 ### A seeding condition is turned on with a Switch
 **Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value, and their own question mark.
 **Over:** a checkbox per condition.
-**Because:** every on/off on every page is the one `Switch` (#959). A Switch reads the same as `seeding.managed` above it.
+**Because:** every on/off on every page is the one `Checkbox` (#959). A switch reads the same as `seeding.managed` above it.
 **Revisit if:** the project asks for checkboxes here by name.
 
 ### The scan lives in the Library
@@ -521,7 +521,7 @@ A list of groups with one choice that must be given adds the same way, its other
 **Revisit if:** an operation tests unsaved client settings.
 
 ### A Switch reads its value at once, busy while it saves
-**Chose:** a Switch that saves on its click is `SavedSwitch`. It shows the new value at once and is `busy` until the save answers. `disabled` stays for a Switch that cannot change, such as a pinned key. Hover rings the track and never recolors it.
+**Chose:** a tick that saves on its click is `SavedCheckbox`. It shows the new value at once and is `busy` until the save answers. `disabled` stays for one that cannot change, such as a pinned key. Hover rings it and never recolors it.
 **Over:** disabling it while it saves; a lighter or grayer track under the pointer.
 **Because:** #2192: an on Switch under the pointer and a Switch disabled while saving were both drawn gray, which reads as disabled, until a reload.
 **Revisit if:** a save takes long enough that a person needs to see it waiting.

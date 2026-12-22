@@ -1208,12 +1208,10 @@ export const dayLabel = (value: string): string => dateLabel(value).replace(/ \d
 
 export const WANTED_LABEL = "Wanted";
 
-/** A Title's Watched cell: when last watched, a show's held episodes watched beside it; empty when never watched. */
-export function watchedLabel(row: Pick<TitleSummary, "watched" | "parts_available" | "title">): string {
-  const { watched } = row;
-  if (!watched) return "";
-  const when = watched.at ? dateLabel(watched.at) : "Watched";
-  return row.title.kind === "show" ? `${when} · ${watched.parts}/${row.parts_available}` : when;
+/** What the held file shows, in few letters: `1080p`, `2160p HDR`, for any HDR format. */
+export function heldPicture(row: Pick<TitleSummary, "resolution"> & { hdr: HdrSeen | null }): string {
+  const hdr = row.hdr !== null && row.hdr !== "sdr" && row.hdr !== "unread";
+  return `${row.resolution ?? HDR_SHORT.unread}${hdr ? " HDR" : ""}`;
 }
 
 /**

@@ -17,7 +17,7 @@ import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
 import { ScanHead } from "../scan";
 import { atFields, saveSettings } from "../settings-save";
-import { Switch } from "../switch";
+import { Checkbox } from "../checkbox";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
@@ -680,7 +680,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
         </label>
         {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
         <label className="check">
-          <Switch on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
+          <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
           {modeField && <HelpMark field={modeField} name="Start in Shadow" />}
         </label>
         {elsewhere.length > 0 && (

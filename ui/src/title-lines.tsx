@@ -14,7 +14,7 @@ import { asks } from "./scope-adding";
 import { SettingLine } from "./setting-line";
 import { against } from "./size-scale";
 import { sizesFor } from "./size-slider";
-import { Switch } from "./switch";
+import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
 import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, useWantDetail, type HeadPanel } from "./title-head";
@@ -59,7 +59,7 @@ export function TitleLines(props: {
       </SettingLine>
       {!show && got.media_files.length === 0 && isWantable(title) && (
         <SettingLine label={WANTED_LABEL} {...line("wanted")}>
-          <Switch label={WANTED_LABEL} on={edits.wanted ?? !asks(want)} onChange={(wanted) => onEdit({ wanted })} />
+          <Checkbox type="switch" label={WANTED_LABEL} on={edits.wanted ?? !asks(want)} onChange={(wanted) => onEdit({ wanted })} />
         </SettingLine>
       )}
       <ReleaseLine got={got} edits={edits} profileId={profileId} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
@@ -92,7 +92,7 @@ export function TitleLines(props: {
           }
           {...line("newEpisodes")}
         >
-          <Switch label="New episodes" on={newEpisodesOn(got, edits)} disabled={!isWantable(title)} onChange={(newEpisodes) => onEdit({ newEpisodes })} />
+          <Checkbox type="switch" label="New episodes" on={newEpisodesOn(got, edits)} disabled={!isWantable(title)} onChange={(newEpisodes) => onEdit({ newEpisodes })} />
         </SettingLine>
       )}
       <SettingLine
@@ -120,7 +120,7 @@ export function TitleLines(props: {
       </SettingLine>
       <SettingLine {...line("locked")}>
         <span className="locked-line">
-          <Switch label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
+          <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
           Locked <Help about="Locked" tip="title.locked" />
         </span>
         <ButtonSecondary onClick={() => onPanel({ remove: true })}>Remove…</ButtonSecondary>

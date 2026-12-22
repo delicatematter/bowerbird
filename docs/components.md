@@ -46,10 +46,9 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Toggle | Every on/off value | `Switch` from `switch.tsx` | `--red` `--line-hover` `--line-bright` `--radius-round` |
-| Toggle saved on flip | An on/off that saves at once, outside a draft | `SavedSwitch` from `saved-switch.tsx` | as `Switch` |
-| Filter checkbox | An on/off list filter (Locked, Warning) | `Check` from `check.tsx` | `--control` `--dim` `--selected` |
-| Season checkbox | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | `--selected` |
+| Checkbox | Every on/off value: a tick in a table row, a switch everywhere else | `Checkbox` from `checkbox.tsx`, its `type` `inside-table-row` or `switch` | `--red` `--white` `--faint` `--line-hover` `--line-bright` `--radius-s` `--radius-round` |
+| Tick saved on click | A row's on/off that saves at once, outside a draft | `SavedCheckbox` from `saved-checkbox.tsx` | as `Checkbox` |
+| Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | as `Checkbox` |
 | Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` | `--success` `--line` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |

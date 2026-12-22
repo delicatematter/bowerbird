@@ -4,7 +4,7 @@ import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HINTS } from "../src/hints.ts";
 import { ROW_STYLES } from "../src/row-styles.ts";
-import { type Node, type Rule, type Source, classesIn, compounds, docTable, names, read, rulesOf, sourceOf, spelled, splitTop, subject, tagOf } from "./design-rules.ts";
+import { type Node, type Rule, type Source, classesIn, compounds, docTable, names, read, rulesOf, type Element, sourceOf, spelled, splitTop, subject, tagOf } from "./design-rules.ts";
 
 /** Rule 42: each top-level name homed on two pages, with the reason a person using them would give. */
 const SPLITS: Record<string, string> = {};
@@ -370,7 +370,8 @@ const DRAWN: Record<string, { by: string; use: string }> = {
   "bin-button": { by: "src/bin.tsx", use: "rule 10: BinButton (bin.tsx)" },
   "help-mark": { by: "src/help.tsx", use: "rule 8: Help (help.tsx)" },
   tooltip: { by: "src/help.tsx", use: "rule 8: Help (help.tsx)" },
-  switch: { by: "src/switch.tsx", use: "rule 6: Switch (switch.tsx)" },
+  switch: { by: "src/checkbox.tsx", use: "rule 6: Checkbox (checkbox.tsx)" },
+  tick: { by: "src/checkbox.tsx", use: "rule 6: Checkbox (checkbox.tsx)" },
   "reset-button": { by: "src/icons.tsx", use: "rule 46: ResetIconButton (icons.tsx)" },
   dialog: { by: "src/modal.tsx", use: "Modal (modal.tsx)" },
   "save-bar": { by: "src/fields.tsx", use: "rule 57: SaveBar (fields.tsx)" },
@@ -382,8 +383,6 @@ const OWN = {
   button: ["src/button.tsx", "src/form-hold.tsx", "src/save-cancel.tsx"],
   h1: ["src/page-head.tsx"],
   password: ["src/secret-box.tsx"],
-  // `Check`, a list filter (docs/components.md); a season's box is an exception of rule 6 itself.
-  checkbox: ["src/check.tsx", "src/title-seasons.tsx"],
 };
 
 /** The words an element's own text says, tags and values left out. */
@@ -415,10 +414,11 @@ function sourceFaults(source: Source): Found[] {
     if (name === "details") add("fold", line, "rule 3: no section collapses");
     if (name === "h1" && !OWN.h1.includes(file)) add("heading", line, "rule 1: a page's name is PageHead's (page-head.tsx)");
     if (name === "form" && !/enterStays|formKeys/.test(JSON.stringify(attributes.get("onKeyDown") ?? null))) add("enter", line, "rule 62: Enter never saves a form; give it onKeyDown={enterStays} (modal.tsx)");
+    if (file !== "src/checkbox.tsx" && /^(switch|checkbox)$/.test(literal(attributes.get("role")) ?? "")) add("input", line, "rule 6: on or off is a Checkbox (checkbox.tsx)");
     if (name === "input") {
       const type = literal(attributes.get("type"));
-      const instead = { checkbox: "rule 6: on or off is a Switch (switch.tsx)", radio: "rule 6: a choice is Segmented (segmented.tsx) or a select", number: "rule 43: a number is UnitInput (fields.tsx)", range: "rule 6: a number is an input with its unit after it", color: "rule 53: colors come from the theme", password: "rule 19: a Secret is SecretBox (secret-box.tsx)" }[type ?? ""];
-      if (instead && !(type === "password" && OWN.password.includes(file)) && !(type === "checkbox" && OWN.checkbox.includes(file))) add("input", line, instead);
+      const instead = { checkbox: "rule 6: on or off is a Checkbox (checkbox.tsx)", radio: "rule 6: a choice is Segmented (segmented.tsx) or a select", number: "rule 43: a number is UnitInput (fields.tsx)", range: "rule 6: a number is an input with its unit after it", color: "rule 53: colors come from the theme", password: "rule 19: a Secret is SecretBox (secret-box.tsx)" }[type ?? ""];
+      if (instead && !(type === "password" && OWN.password.includes(file))) add("input", line, instead);
       const placeholder = literal(attributes.get("placeholder")) ?? "";
       if (/\d\s*(%|[TGMK]i?B(\/[hs])?|d|h|m|s|days?|hrs?|mins?|secs?)\b/.test(placeholder)) add("unit", line, `rule 43: "${placeholder}"; the unit stands after the field`);
     }
@@ -428,6 +428,54 @@ function sourceFaults(source: Source): Found[] {
   }
   return found;
 }
+
+/**
+ * Rule 6: a `Checkbox` is a tick in a table row and a switch everywhere else. A component drawn in a row counts as the
+ * row's (`Cell`, `OnTick`). One drawn in both takes `inRow`, given in a row and nowhere else.
+ */
+function checkboxFaults(sources: Source[]): string[] {
+  const drawn = new Map<string, { source: Source; element: Element }[]>();
+  for (const source of sources) for (const element of source.elements) drawn.set(element.name, [...(drawn.get(element.name) ?? []), { source, element }]);
+  // A name two files declare is each file's own.
+  const usesOf = (by: string, home: Source) => (drawn.get(by) ?? []).filter(({ source }) => source === home || !source.declares.has(by));
+  const places = (element: Element, home: Source, seen: string[] = []): boolean[] => {
+    if (element.inRow) return [true];
+    // A dialog leaves the row it was opened from, and a setting is a row of its own.
+    if (element.by === "" || element.by === "FieldEditor" || element.inside.includes("Modal")) return [false];
+    const name = `${home.file} ${element.by}`;
+    if (seen.includes(name)) return [];
+    const uses = usesOf(element.by, home);
+    return uses.length === 0 ? [false] : uses.flatMap((use) => places(use.element, use.source, [...seen, name]));
+  };
+  return (drawn.get("Checkbox") ?? []).flatMap(({ source, element }) => {
+    const at = `${source.file}:${element.line}`;
+    const type = element.attributes.get("type");
+    const said = literal(type);
+    if (said !== undefined) {
+      const wrong = places(element, source).some((inRow) => inRow !== (said === "inside-table-row"));
+      return wrong ? [`${at}: rule 6: in a table row a Checkbox is type="inside-table-row", everywhere else type="switch"`] : [];
+    }
+    if (!/"name":"inRow"/.test(JSON.stringify(type))) return [`${at}: rule 6: a Checkbox's type is written out, or read from \`inRow\``];
+    return usesOf(element.by, source)
+      .filter((use) => use.element.attributes.has("inRow") !== use.element.inRow)
+      .map((use) => `${use.source.file}:${use.element.line}: rule 6: give ${element.by} \`inRow\` in a table row and nowhere else`);
+  });
+}
+
+test("design-check: rule 6, on or off is a tick in a table row and a switch everywhere else", () => {
+  const of = (code: string) => checkboxFaults([sourceOf("x.tsx", code)]).length;
+  const tick = '<Checkbox type="inside-table-row" />';
+  const flip = '<Checkbox type="switch" />';
+  assert.equal(of(`const x = <><TableRow><td>${tick}</td></TableRow>${flip}</>;`), 0);
+  assert.equal(of(`const x = <><TableRow><td>${flip}</td></TableRow>${tick}</>;`), 2);
+  assert.equal(of(`const x = <TableRow rowStyle="more"><td>${flip}</td></TableRow>;`), 0, "what a row opens to is no row");
+  assert.equal(of(`function Cell() { return ${flip}; } const x = <GridRow><Cell /></GridRow>;`), 1, "through the component that draws it");
+  const both = 'function Input({ inRow }) { return <Checkbox type={inRow ? "inside-table-row" : "switch"} />; }';
+  assert.equal(of(`${both} const x = <><TableRow><td><Input inRow /></td></TableRow><Input /></>;`), 0);
+  assert.equal(of(`${both} const x = <TableRow><td><Input /></td></TableRow>;`), 1);
+  const found = checkboxFaults(SOURCES);
+  assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
+});
 
 const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit"];
 

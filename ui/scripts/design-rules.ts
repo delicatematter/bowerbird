@@ -118,10 +118,10 @@ export function subject(selector: string): string {
 }
 
 export type Node = { type: string; start: number; [key: string]: unknown };
-export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number };
+export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number; /** Drawn in a table row, not in what a row opens to nor in a dialog. */ inRow: boolean; /** The component that draws it. */ by: string };
 /** `prefixes`: the start of a class whose end is known only on the page, `task-${state}`. */
 export type Classes = { names: Set<string>; prefixes: Set<string>; /** Each string as written, `a b` as one. */ whole: Set<string> };
-export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; imports: string[] };
+export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; imports: string[]; /** The components and functions it declares. */ declares: Set<string> };
 
 export function sourceOf(file: string, code: string): Source {
   const { program, errors } = parseSync(file, code);
@@ -129,6 +129,7 @@ export function sourceOf(file: string, code: string): Source {
   const elements: Element[] = [];
   const strings: Source["strings"] = [];
   const imports: string[] = [];
+  const declares = new Set<string>();
   const constants = new Map<string, Node[]>();
   const starts = [...code.matchAll(/\n/g)].map((match) => match.index);
   const lineOf = (at: number) => {
@@ -142,10 +143,10 @@ export function sourceOf(file: string, code: string): Source {
     return low + 1;
   };
 
-  const walk = (node: unknown, inside: string[]) => {
+  const walk = (node: unknown, inside: string[], inRow: boolean, by: string) => {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) {
-      for (const one of node) walk(one, inside);
+      for (const one of node) walk(one, inside, inRow, by);
       return;
     }
     const n = node as Node;
@@ -160,6 +161,12 @@ export function sourceOf(file: string, code: string): Source {
     if (n.type === "Literal" && typeof n.value === "string") strings.push({ text: n.value, line: lineOf(n.start) });
     if (n.type === "TemplateElement") strings.push({ text: (n.value as { raw: string }).raw, line: lineOf(n.start) });
     let within = inside;
+    let row = inRow;
+    let owner = by;
+    if (n.type === "FunctionDeclaration") {
+      owner = (n.id as { name: string } | null)?.name ?? by;
+      declares.add(owner);
+    }
     if (n.type === "JSXElement") {
       const opening = n.openingElement as Node;
       const name = (opening.name as { name?: string }).name ?? "";
@@ -169,12 +176,14 @@ export function sourceOf(file: string, code: string): Source {
         if (one.type === "JSXAttribute") attributes.set((one.name as { name: string }).name, one.value as Node | null);
         else spread = true;
       }
-      elements.push({ name, node: n, attributes, spread, children: n.children as Node[], inside, line: lineOf(opening.start) });
+      elements.push({ name, node: n, attributes, spread, children: n.children as Node[], inside, line: lineOf(opening.start), inRow, by });
+      if (/^(TableRow|GridRow)$/.test(name)) row = (attributes.get("rowStyle") as Node | null | undefined)?.value !== "more";
+      if (name === "Modal") row = false;
       within = [...inside, name];
     }
-    for (const [key, child] of Object.entries(n)) if (key !== "type" && key !== "start" && key !== "end") walk(child, within);
+    for (const [key, child] of Object.entries(n)) if (key !== "type" && key !== "start" && key !== "end") walk(child, within, row, owner);
   };
-  walk(program, []);
+  walk(program, [], false, "");
 
   const classes = (value: Node | null | undefined): Classes => {
     const names = new Set<string>();
@@ -227,7 +236,7 @@ export function sourceOf(file: string, code: string): Source {
     read(value, "");
     return { names, prefixes, whole };
   };
-  return { file, elements, classes, strings, imports };
+  return { file, elements, classes, strings, imports, declares };
 }
 
 /** The rows of the table under `heading`, each cell as written; a cell's backticked names: `names`. */

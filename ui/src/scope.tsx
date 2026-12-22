@@ -2,7 +2,7 @@
 import { Help } from "./help";
 import { Segment, Segmented } from "./segmented";
 import { chosenAs, chosenStart, seasonToggled } from "./scope-adding";
-import { Switch } from "./switch";
+import { Checkbox } from "./checkbox";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
 import { PART_STATE_LABEL, countOf, dotJoined, episodeCount, newestFirst, seasonLabel } from "./words";
 
@@ -70,7 +70,7 @@ export function ScopePicker(props: {
             return (
               <li key={row.season}>
                 <label className="check">
-                  <Switch on={on} label={label} onChange={(on) => onChange(seasonToggled(scope, row.season, on))} />
+                  <Checkbox type="switch" on={on} label={label} onChange={(on) => onChange(seasonToggled(scope, row.season, on))} />
                   <span>
                     {label}{" "}
                     <span className="muted">
@@ -91,7 +91,7 @@ export function ScopePicker(props: {
       )}
       {offersNewEpisodes(status) && (
         <label className="check">
-          <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
+          <Checkbox type="switch" on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
           <span>New episodes</span>
         </label>
       )}

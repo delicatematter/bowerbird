@@ -33,7 +33,7 @@ pub struct PlexServer {
     pub url: String,
     /// The `X-Plex-Token` of the account to read plays from.
     pub token: SecretName,
-    /// Reads what was watched in Plex, for the Watched column.
+    /// Reads what was watched in Plex.
     ///
     /// The `watch_sync` Schedule reads the plays of the token's account: Plex keeps watched
     /// state per account.

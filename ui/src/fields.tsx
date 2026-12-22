@@ -10,7 +10,7 @@ import type { Submit } from "./notice";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { refusedFields, saveSettings } from "./settings-save";
-import { Switch } from "./switch";
+import { Checkbox } from "./checkbox";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
@@ -546,7 +546,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
-        {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled || check.disabled} onChange={check.onChange} />}
+        {check && <Checkbox type="switch" on={check.on} label={`Use ${name}`} disabled={disabled || check.disabled} onChange={check.onChange} />}
         {/* A pinned value reads whole: an input would clip it. */}
         {off ? null : field.pinned && pinnedText(field, value) !== undefined ? (
           <PinnedText name={name} text={pinnedText(field, value) ?? ""} />
@@ -842,6 +842,8 @@ export function Input(props: {
   /** As `Access.fresh`. */
   fresh?: boolean;
   media_paths?: string[];
+  /** In a table row, where on or off is a tick (rule 6). */
+  inRow?: boolean;
   onChange: (value: unknown) => void;
 }) {
   const { field, value, disabled, label, describedBy, errors, onChange } = props;
@@ -871,7 +873,7 @@ export function Input(props: {
       );
     }
     case "switch":
-      return <Switch on={value === true} label={label} describedBy={describedBy} disabled={disabled} onChange={onChange} />;
+      return <Checkbox type={props.inRow ? "inside-table-row" : "switch"} on={value === true} label={label} describedBy={describedBy} disabled={disabled} onChange={onChange} />;
     case "choice":
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(chosen(e.target.value))}>
@@ -1225,6 +1227,7 @@ function ListInput(props: {
                   {item.fields.map((column) => (
                     <td key={column.key}>
                       <Input
+                        inRow
                         field={column}
                         value={at(row, column.key)}
                         disabled={props.disabled}
