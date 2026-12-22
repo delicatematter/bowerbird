@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
 import { ButtonSecondary } from "../button";
@@ -6,13 +6,12 @@ import { MetadataCredits, MetadataInUse } from "../attribution";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
-import { useKeyColumn } from "../key-column";
 import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
-import { ConfigItems, KeyRuler, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { Warnings } from "./Warnings";
@@ -65,16 +64,9 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
   );
 }
 
-/** Where settings are drawn: every row's control starts at one x, on every page. */
+/** Where settings are drawn. */
 export function SettingsPane({ children }: { children: ReactNode }) {
-  const pane = useRef<HTMLDivElement>(null);
-  useKeyColumn(pane);
-  return (
-    <div className="settings-page" ref={pane}>
-      <KeyRuler />
-      {children}
-    </div>
-  );
+  return <div className="settings-page">{children}</div>;
 }
 
 /** Which Bowerbird is running. */

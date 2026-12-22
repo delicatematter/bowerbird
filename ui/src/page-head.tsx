@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useKeyColumn } from "./key-column";
 
 const drawn = (node: ReactNode) => node != null && node !== false && node !== "";
 
@@ -26,7 +27,7 @@ export function ListHead(props: { title: ReactNode; add?: ReactNode }) {
   );
 }
 
-/** A settings group: its head above, its rows in one panel, as Connections and the Tuner draw them. */
+/** A settings group: its head above, its rows in one panel, their values at one x: beside the group's own widest key. */
 export function SettingsGroup({
   title,
   add,
@@ -34,10 +35,12 @@ export function SettingsGroup({
   children,
   ...box
 }: { title: ReactNode; add?: ReactNode; className?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+  const rows = useRef<HTMLDivElement>(null);
+  useKeyColumn(rows);
   return (
     <>
       <ListHead title={title} add={add} />
-      <div className={className ? `panel settings-form ${className}` : "panel settings-form"} {...box}>
+      <div ref={rows} className={className ? `panel settings-form ${className}` : "panel settings-form"} {...box}>
         {children}
       </div>
     </>

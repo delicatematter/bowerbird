@@ -105,7 +105,7 @@ export function MetadataInUse() {
   const sources = useSources();
   if (!sources) return null;
   return (
-    <SettingsGroup title="Sources" className="one-column">
+    <SettingsGroup title="Sources">
       <PlainRow name="Films">{sourceWords(sources.films, "films")}</PlainRow>
       <PlainRow name="Shows">{sourceWords(sources.shows, "shows")}</PlainRow>
     </SettingsGroup>

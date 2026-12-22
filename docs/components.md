@@ -19,8 +19,8 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
 | Section head | The h2 over every block of a Settings page (rule 56), a list's `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
-| Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel; `one-column` keeps one setting a line | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
-| Settings pane | What Settings rows are drawn in: every control starts at one x, every Reset stands in one column | `SettingsPane` from `pages/Settings.tsx` | `--key-col` |
+| Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
+| Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 

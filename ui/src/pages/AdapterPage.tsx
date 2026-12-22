@@ -137,7 +137,6 @@ function AdapterForm({ id }: { id: string }) {
                   {section === "rate_limit" && sectionFields(fields, section).map((field) => <HelpMark key={field.key} field={field} name={field.key} />)}
                 </>
               }
-              className="one-column"
               data-section={section}
             >
               {sectionFields(fields, section).map((field) =>

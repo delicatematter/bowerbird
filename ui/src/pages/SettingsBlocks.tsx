@@ -401,7 +401,7 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
   };
   return (
     <>
-      <SettingsGroup title="Relay" className="one-column">
+      <SettingsGroup title="Relay">
         <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
           {/* One switch over two keys: a plain name says what it picks: two stacked keys read as two settings. */}
           <FieldKey plain name="Relay">
@@ -425,13 +425,13 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
       {!on && (
         <>
           {/* Each source reads nothing without its key. */}
-          <SettingsGroup title="TMDB" className="one-column">
+          <SettingsGroup title="TMDB">
             {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
             {show("tmdb.rate_limit.calls")}
             {show("tmdb.rate_limit.at_once")}
             {show("tmdb.rate_limit.daily", { example: null })}
           </SettingsGroup>
-          <SettingsGroup title="TheTVDB" className="one-column">
+          <SettingsGroup title="TheTVDB">
             {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}
             {show("tvdb.pin")}
           </SettingsGroup>
@@ -492,27 +492,6 @@ export async function saveItemsAsked(config: Parameters<typeof saveItems>[0]): P
   if (!(await previewed({ config }))) return false;
   await saveItems(config);
   return true;
-}
-
-/**
- * The longest key any Settings page draws, with its `?`, out of sight: `useKeyColumn` measures it with the page's own
- * keys, so every Settings page starts its controls at one x.
- */
-export function KeyRuler() {
-  const settings = useSettings();
-  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  if (settings.status !== "ready" || schema.status !== "ready") return null;
-  const keys = (fields: Field[], base = ""): string[] => fields.flatMap((field) => [`${base}${field.key}`, ...keys(field.fields, base)]);
-  const longest = [...keys(settings.value.fields), ...keys(schema.value.fields[LIBRARY] ?? [], `${LIBRARY}.`)].reduce((a, b) => (b.length > a.length ? b : a), "");
-  return (
-    <span className="visually-hidden key-ruler" aria-hidden="true">
-      <FieldKey name={longest}>
-        <button type="button" className="help-mark" tabIndex={-1}>
-          ?
-        </button>
-      </FieldKey>
-    </span>
-  );
 }
 
 /** The one Library item's fields; never removed whole (#1854). */

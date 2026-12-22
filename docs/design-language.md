@@ -90,11 +90,11 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per day` `per hr` `per min` `per sec`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`). A unit with no alternative (`%`, a daily quota) is plain text. A field opens in the unit its value is stored in, a duration in the largest that makes it a whole number (`3` `hrs`, never `0.12` `days`), and an empty field in the unit of its built-in value. The number may have decimals. A read-only value is written the same way: number, space, unit. A product decision.
     `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers.
 44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
-    `digitsOf` (ui/src/units.ts): widths of 4, 7 or 10 digits, so fields on a page line up, and never narrower than the placeholder. `textWidthOf`: a word short or mid, an address or a path wide; a settings column is at least a key and its control wide, and fills its box (#2988).
+    `digitsOf` (ui/src/units.ts): widths of 4, 7 or 10 digits, never narrower than the placeholder; in one group every number takes the widest. `textWidthOf`: a word short or mid, an address or a path wide; a settings column is at least a key and its control wide, and fills its box (#2988).
 45. Units are words: secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
     `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
 46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
-    `ResetIconButton` (ui/src/icons.tsx); on a Settings page every Reset stands in one column (`.field-value`, ui/src/style.css).
+    `ResetIconButton` (ui/src/icons.tsx); it sits right after its control (`.field-value`, ui/src/style.css).
 47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
     `ReleaseTable` (ui/src/release-table.tsx).
 48. A ruled-out row always shows its reason, a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
@@ -127,6 +127,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `BinButton` (ui/src/bin.tsx) opens it itself; any other button uses `AskDelete` (ui/src/delete.tsx). A Title's Remove… and the Organizer keep their plan as the question.
 60. A refused value says why under its own field, as soon as the page can know, and nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box. A product decision.
     `useRefusal` and `FormHold` (ui/src/form-hold.tsx): a drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value.
+61. A settings group is laid out by itself: its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that. A product decision.
+    `SettingsGroup` (ui/src/page-head.tsx) measures the key; `.settings-form` (ui/src/style.css) sets the columns.
 
 ## Tokens
 

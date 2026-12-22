@@ -9,7 +9,6 @@ import { AskDelete } from "../delete";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
 import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
-import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT, timeAmount } from "../units";
 import { ButtonSecondary } from "../button";
 import { levelRange, type LevelRange } from "../level-range";
@@ -334,22 +333,16 @@ function NumberBox({ label, value, signs, refused, onChange }: { label: string; 
   );
 }
 
-/** Two groups side by side, their key column their own widest key: the page-wide one leaves half a page no room. */
+/** Two groups side by side. */
 function SideBySide({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useKeyColumn(box);
-  return (
-    <div className="tuner-pair" ref={box}>
-      {children}
-    </div>
-  );
+  return <div className="tuner-pair">{children}</div>;
 }
 
 type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
 
 export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
   return (
-    <SettingsGroup title="Scoring" className="tuner-scoring">
+    <SettingsGroup title="Scoring">
       {(fieldAt(fields, "scoring")?.fields ?? []).filter(({ key }) => key !== WAIT).map(({ key: name }) => {
         const key = name.slice("scoring.".length);
         const refused = refusalAt(name);
@@ -429,7 +422,7 @@ function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionP
 function Languages(props: SectionProps & { fields: Field[] }) {
   return (
     <div className="tuner-group">
-      <SettingsGroup title="Languages" className="one-column">
+      <SettingsGroup title="Languages">
         {LANGUAGE_SETTINGS.map((name) => (
           <EngineSetting key={name} name={name} {...props} />
         ))}

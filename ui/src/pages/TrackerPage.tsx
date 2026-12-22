@@ -401,7 +401,7 @@ function RuleRows({ field, access, tags, empty }: { field: Field; access: Access
 
 function Panel({ section, help, children }: { section: Section; help?: ReactNode; children: ReactNode }) {
   return (
-    <SettingsGroup title={<>{TITLES[section]}{help}</>} className="one-column" data-section={section}>
+    <SettingsGroup title={<>{TITLES[section]}{help}</>} data-section={section}>
       {children}
     </SettingsGroup>
   );
