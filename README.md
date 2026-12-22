@@ -8,48 +8,89 @@ Bowerbird manages your film and show library. It is for people who run their own
 
 It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
-```mermaid
-flowchart LR
-  you([You]) -- web UI --> B[Bowerbird]
-  agent([Your agent]) -- MCP --> B
-  B -- search --> trackers[Trackers]
-  B -- download --> qb[qBittorrent]
-  B -- file --> lib[(Library)]
-  lib --> players[Jellyfin or Plex]
-```
-
 <!-- Library screenshot goes here. Save it as docs/library.png, then replace this comment with:
 ![The Library page](docs/library.png)
 -->
 
-## Try it
+## Install
 
-You need Docker with Compose, and an account on a site Bowerbird has an Adapter for. For any other site, your agent can [write an adapter](docs/adapters.md).
+Docker Compose:
 
-This builds Bowerbird and starts it beside its own qBittorrent. The first build takes about 10 minutes. Run it from a clone of this repo:
+```yaml
+services:
+  bowerbird:
+    image: ghcr.io/delicatematter/bowerbird:main
+    platform: linux/amd64
+    user: "0:0"
+    restart: unless-stopped
+    ports:
+      - "7979:7979"
+    volumes:
+      - state:/state
+      - secrets:/secrets
+      - cache:/cache
+      - key:/key
+      - /path/to/media:/media # films, shows and qBittorrent's downloads; use the same path in qBittorrent
 
-```sh
-mkdir -p ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent} ~/Downloads/library/{downloads,movies,series}
-chmod 700 ~/.config/bowerbird-local/{secrets,key}
-cp local/settings.example.yaml ~/.config/bowerbird-local/state/settings.yaml
-docker compose -f local/compose.yaml up -d --build
+volumes:
+  state:
+  secrets:
+  cache:
+  key:
 ```
 
-1. Open <http://127.0.0.1:7979> and create your account.
-2. Add `/library/movies` for films and `/library/series` for shows.
-3. Add your tracker in Settings > Trackers.
-4. Connect your agent to `http://127.0.0.1:7979/mcp`. In Claude Code:
+Or `docker run`:
 
 ```sh
-claude mcp add --transport http bowerbird http://127.0.0.1:7979/mcp
+docker run -d --name bowerbird --platform linux/amd64 --user 0:0 --restart unless-stopped \
+  -p 7979:7979 \
+  -v bowerbird-state:/state -v bowerbird-secrets:/secrets \
+  -v bowerbird-cache:/cache -v bowerbird-key:/key \
+  -v /path/to/media:/media \
+  ghcr.io/delicatematter/bowerbird:main
 ```
 
-To use other folders or ports, stop it or wipe it, see [local/README.md](local/README.md).
+## Agents
+
+MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a download failed.
+
+We recommend [Tailscale](https://tailscale.com). Install it on the machine that runs Bowerbird, your Mac and your phone. With MagicDNS on, the web UI is then at `http://<machine>:7979` on all of them.
+
+Claude calls MCP servers from Anthropic's servers, not from your phone or Mac, so it cannot reach an address inside your tailnet. [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives Bowerbird a public HTTPS address. Anyone can open that address, so create your account first and use a strong password.
+
+1. On the machine that runs Bowerbird, run `tailscale funnel --bg 7979`. It prints an address like `https://<machine>.<tailnet>.ts.net`.
+2. In Bowerbird, open Settings > Advanced and set `public_url` to that address. Save. Bowerbird restarts by itself.
+3. In the Claude app, open Connectors and add a custom connector. Its address is `https://<machine>.<tailnet>.ts.net/mcp`, with no port.
+4. Sign in to Bowerbird when Claude asks, and allow it.
+
+A connector you add once works in Claude on your phone and your Mac.
+
+## Importing your library
+
+Setup asks for the folders that hold your films and shows. Bowerbird scans them, lists what it recognizes and looks up the details. A scan never changes your files.
+
+Coming from Sonarr and Radarr? Give the Import step their addresses and API keys. Bowerbird takes in their films, shows and files where they are, and asks for what they monitor. It changes nothing in either one. To import later, ask your agent.
+
+To compare before you switch, turn on Start in Shadow in the Import step. Bowerbird then chooses releases but downloads nothing, and Compare shows its choices beside theirs.
+
+## Adding a tracker
+
+Open Settings > Trackers and press Add. Pick the site, fill in its key or sign-in, and save.
+
+For any other site, ask your agent to write an adapter. It can do this over MCP, with no new build: [docs/adapters.md](docs/adapters.md).
+
+## Tuning
+
+Settings > Tuner decides which release Bowerbird takes.
+
+- **Profiles** say what you accept. Each is a list of levels, best first. A level is a resolution and a size range per hour, with a target size if you want one.
+- **Points** pick between the releases a profile accepts. A higher level adds the most. Size near the target, HDR, language and tracker count too. The highest score wins.
+- **Preview** shows about how many files a change would replace, and with what, before you save. Saving downloads nothing by itself.
 
 ## Docs
 
 - [How it behaves](BEHAVIORS.md)
-- [Add a tracker](docs/adapters.md)
 - [Metrics and alerts](docs/metrics.md)
 - [Architecture notes](docs/architecture/README.md)
+- [Build and run from source](local/README.md)
 - [Working on Bowerbird](AGENTS.md)
