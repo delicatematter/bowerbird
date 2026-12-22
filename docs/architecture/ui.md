@@ -253,9 +253,9 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
 ### The Library is what is held; `title_list` lists it by default
-**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page opens whether Held or not; a Want's page and its Title's link to each other.
+**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page opens whether Held or not.
 **Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
-**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not. A Title page that redirected to the Want while nothing was held left the Want with no way to its Title's Tags, Media path and ids (#548).
+**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not.
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
 ### Five top-level pages; the rest under Settings
@@ -345,7 +345,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** the Media path choice reads something only a stored Title has.
 
 ### A film's Profile reads in GB for its running time
-**Chose:** where a film's running time is known (the add dialog, Want and Title pages), the numbers on its Profile's Level bars read in GB for that time (10.1GB, 22.7GB and 113GB for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
+**Chose:** where a film's running time is known (the add dialog), the numbers on its Profile's Level bars read in GB for that time (10.1GB, 22.7GB and 113GB for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles and beside the Title page's select, where the size bar already reads in GB for the film; a show, whose episodes differ in length, keeps GB/h too.
 **Over:** `profile_list` or `title_lookup` serving sizes for a running time.
 **Because:** a collector thinks in file sizes (#785). The server already serves the sizes for one running time; scaling them is a multiplication, not a rule, and a second call per dialog, or sizes for every Profile in `title_lookup`, buys nothing.
 **Revisit if:** a Level's size stops being linear in the running time.
@@ -363,8 +363,8 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** the page needs the judgment of a Profile the Title does not have.
 
 ### A show's page reads its seasons' Parts as they open
-**Chose:** `title_get` serves every season's counts and `bytes`, and Parts and their files only when asked: `seasons` reads just those seasons, `held_or_wanted` each season with a Part not `skipped`. The Title page asks `held_or_wanted`, folds two or more seasons served without Parts into one row, and reads a season's Parts when it opens.
-**Over:** every Part on every read (440 KB for a show of a thousand episodes); the page asking summaries only and then each open season.
+**Chose:** `title_get` serves every season's counts and `bytes`, and Parts and their files only when asked: `seasons` reads just those seasons, `held_or_wanted` each season with a Part not `skipped`. The Title page asks `held_or_wanted`, draws every season as its own row, and reads a season's Parts when it opens.
+**Over:** folding old seasons into one row ; every Part on every read (440 KB for a show of a thousand episodes); the page asking summaries only and then each open season.
 **Because:** an agent's first read stays small, and the page's first paint still needs every held or wanted Part in one call: the Want dialog marks the held ones and a new Download is matched to them. A season holding and wanting nothing is all `skipped`, so the dialog needs none of its Parts.
 **Revisit if:** a show holds or wants so many episodes that the `held_or_wanted` read is slow.
 
@@ -374,23 +374,30 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
 **Revisit if:** a state needs a word per Part the list cannot give.
 
-### A Title's page and its Want's page share one head
-**Chose:** one head component for both pages, with one row of actions each offered by the same rule on both. A button that opens a panel stays in the row, pressed, while the panel is open. The Unmatched tab's rows keep the same rule, the panel under its own row (#2080). The name's column keeps 48rem, room for six actions; from 901 to 1499 px the facts go under the name instead of beside it.
-**Over:** a head per page; hiding a panel's button while its panel is open; facts beside the name at every desktop width.
-**Because:** #2005: the same actions sat in a column on one page and in a row on the other, a wanted film's Title page lacked Search now and Cancel want, and buttons vanished on a click while the row reflowed. One component puts a new action on both pages. #2197: at 1440 the facts took 36rem first, and Remove… wrapped to a row of its own. Below 1500 px, the facts beside 48rem would cut a Profile's name and bars. #2191: at 1024 the name's column was 178 px, and a 50-character name took six lines.
-**Revisit if:** the two pages need actions the other must not offer, or the head offers more than six at once.
+### A Title has one page, by its own id
+**Chose:** `/titles/<title id>` is the only page of a film or show. The Library lists Held Titles, Wants the ones still pending, downloading or monitored, and both link there; `/wants/<id>` only redirects, keeping its query. What the Want page alone showed moved: its last search, why nothing was taken and its Download to the Release line, Refused under the lines.
+**Over:** a page per Want that shares the head (#2005); a Want id in any address.
+**Because:** a product decision. Two pages of one film showed different halves of it.
+**Dropped:** the Choosing table (the Job's story in Activity has it), the open Warnings but a gone or incomplete file (Settings > Warnings has them), the Needs help panel with Try again, Cancel Want (Wanted, the seasons or Profile None stop it) and the next search's time.
+**Revisit if:** one Title can have two Wants.
+
+### A Title's page is a draft until Save
+**Chose:** every setting on the page edits `TitleEdits` (`ui/src/title-draft.ts`) inside `DraftProvider`, whose `edits` counts and saves them with the look Settings has. The page's button reads Preview: `title_save` with `plan` answers, and the dialog lists only what will be done. Its Save sends the same input without `plan`. A refused part stands under the line it is about, and no dialog opens. Search now, Cancel… and Remove… act at once.
+**Over:** each control saving as it is changed; listing what stays as it is; searching the Trackers for the preview; a confirm per change.
+**Because:** a product decision.
+**Revisit if:** most saves are one change, so that the second click costs more than it tells.
 
 ### Move to opens with no Media path chosen
-**Chose:** Move to… and Remove… open a panel in one place, right under the head's buttons. Remove… stands apart at the row's far end. Move is the primary button and Cancel backs out; only Remove's confirm is red. A Remove its plan refuses (Shadow while removing deletes files) shows Remove off, the reason behind its `?`. Move to's Media path select starts on None, and Move stays off until a pick. Until then the panel shows only what holds for every pick: each file and its size. `title_move` itself still plans for the rules' pick when asked without one.
-**Over:** opening on the plan's own `to`, the rules' pick or the first other Media path.
-**Because:** #2194: the page chose a destination the person never picked, and the plan in the head's middle column wrapped each file path over several lines. An agent calling `title_move` asks for a plan it then reads, so a default there costs nothing.
+**Chose:** Move to… and Remove… open dialogs. Move to's Media path starts on none and its button stays off until a pick; until then the dialog shows only what holds for every pick. Choosing puts the plan in the page's draft. Remove acts at once, on its red confirm; one its plan refuses (Shadow while removing deletes files) is off, the reason behind its `?`. `title_move` itself still plans for the rules' pick when asked without one. Once the Tags match another Media path's rule, the page offers that move beside the path (`suggested_media_path_id`), and a click drafts it.
+**Over:** opening on the plan's own `to`, the rules' pick or the first other Media path; moving by itself after a change of Tags.
+**Because:** #2194: the page chose a destination the person never picked. An agent calling `title_move` asks for a plan it then reads, so a default there costs nothing. A product decision.
 **Revisit if:** people pick the rules' Media path almost every time.
 
-### A season's switch widens or narrows the Want in one click
-**Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
-**Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.
-**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a canceled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals.
-**Revisit if:** `title_get` serves the full `WantDetail`: drop the `want_get` read.
+### A season is wanted whole, by its checkbox
+**Chose:** a checkbox per season, on while the Want covers it; an episode row has none. Unchecked, the row offers Delete in place of Pick Release, itself an edit the save makes. Unchecking a season still airing (`airing`) turns New episodes off in the same draft; a finished one leaves it.
+**Over:** a want per episode; a Switch that saves at once; deleting with the uncheck.
+**Because:** a product decision. With New episodes on, an unchecked airing season would still take its later episodes, so the page shows both change. A checkbox and not a Switch (#959): it selects rows of a table.
+**Revisit if:** people uncheck the airing season only to skip its known episodes.
 
 ### A season's switch off takes out that season and nothing else
 **Chose:** off keeps an `all` Want's seasonless Parts through `seasonless`, and on the newest season turns `future` off. `seasonless` also takes seasonless Parts announced later, which `all` with `future` off did not: a slight widening.
@@ -423,23 +430,11 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
 **Revisit if:** a choice list's order matters, so an added choice must go somewhere other than the end.
 
-### Want on the Title page sends the whole Scope it means
-**Chose:** a season's or episode's Want opens the add dialog with a chosen Selection: every Part not `skipped`, plus the one asked for, whole seasons by number.
-**Over:** an operation that adds to a Want's Scope; sending only the season or episode.
-**Because:** `want_add` sets the Scope and skips every Part outside it, held ones included, so sending one season would mark the rest of the show Not wanted. The dialog shows the full Selection before anything is saved, and an agent calls the same `want_add`.
-**Revisit if:** agents add to Scopes often enough that each building the union becomes a bug source.
-
 ### A Title counts held Parts against out ones, specials once wanted
-**Chose:** the Library card, its Complete filter, the Title page's head and each season row show held episodes (`parts_available`) of `parts_out_all`, all from the server's `PartCounts`: every episode out (BEHAVIORS.md 6.2: out the day after it airs), wanted or not, and a special once wanted and out, or held. A season row words it as the head does ("4 of 14 episodes in library · 10 missing"); with none out, it says how many it has ("21 specials"). A folded row counts its specials apart from its episodes, and in full: unaired ones too, as a season with none out does.
+**Chose:** the Library card, its Complete filter, the Title page's head and each season row show held episodes (`parts_available`) of `parts_out_all`, all from the server's `PartCounts`: every episode out (BEHAVIORS.md 6.2: out the day after it airs), wanted or not, and a special once wanted and out, or held. A season with none out counts every Part it has.
 **Over:** wanted episodes (a Want's Parts in Scope, unreleased ones included); every Part the show has; a season row's own "4 in library · 14 of 20 out".
-**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (BEHAVIORS.md 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's. #1888: one page read four forms, and a folded "10 episodes" seemed to drop its specials. The Complete filter counts in Rust for the reason in [wants.md](wants.md#the-complete-filter-counts-in-rust). A held film counts the same in either base, so the card reads `parts_out_all` for both kinds. A Wants card is the exception: it reads held of its Want's Scope from `progress`, as the Want page does, without the Title's size (#2212). Both count only the Scope's Parts that are out; unaired ones show as upcoming frames and "not out yet", never in the "of" (#2865). A searching or missing Part a Shadow choice holds counts as missing, as it would with no choice: Shadow shows only on Compare (#3079).
+**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (BEHAVIORS.md 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's. The Complete filter counts in Rust for the reason in [wants.md](wants.md#the-complete-filter-counts-in-rust). A held film counts the same in either base, so the card reads `parts_out_all` for both kinds. A Wants card is the exception: it reads held of its Want's Scope from `progress`, without the Title's size (#2212). Both count only the Scope's Parts that are out; unaired ones show as upcoming frames and "not out yet", never in the "of" (#2865). A searching or missing Part a Shadow choice holds counts as missing, as it would with no choice: Shadow shows only on Compare (#3079).
 **Revisit if:** the Library is asked to count only what a Want covers.
-
-### A season's strip numbers its frames up to 13
-**Chose:** each frame shows its episode number at 12 px, at 4.5:1 on its frame, up to `LABELED_FRAMES` (13); past that, or in a strip under 300 px, the frames go unlabeled and the row's count carries it.
-**Over:** "E01" on every frame at 10 px; a smaller font for long seasons.
-**Because:** #1888: 20 labels in a 520 px strip were cut to slivers. A typical season of up to 13 still fits at a readable size.
-**Revisit if:** the strip gets wider or its frames wrap onto a second row.
 
 ### A card's count reads one way, its size drops to fit
 **Chose:** every show card reads "7 of 120"; `HeldOf` measures the line and drops the size before the count; with room for neither, the bar alone carries it.
@@ -448,9 +443,9 @@ A list of groups with one choice that must be given adds the same way, its other
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
 
 ### One Title, one card
-**Chose:** `TitleCard` draws a Title as a poster on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. A full-size `Poster` is drawn only by `TitleCard` and as a Title's or Want's own page head.
+**Chose:** `TitleCard` draws a Title as a poster on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. A full-size `Poster` is drawn only by `TitleCard` and on a Title's own page.
 **Over:** Wants' own card, the poster beside its facts (#1913); Wants reading progress from `job_list`'s running Jobs.
-**Because:** #1943: one film read differently on the two pages, with no kind mark, genre or rating on Wants. #1955: `job_list` left out a Download queued in the client, which the Want page showed. The cost: `want_list` serves the Title twice, and the card's state word has no question mark on Wants, as on the Library; the Want page has it.
+**Because:** #1943: one film read differently on the two pages, with no kind mark, genre or rating on Wants. #1955: `job_list` left out a Download queued in the client, which the Want page showed. The cost: `want_list` serves the Title twice, and the card's state word has no question mark on Wants, as on the Library.
 **Revisit if:** a Want's facts outgrow the card's width.
 
 ### One type scale; figures in the text's face
@@ -502,7 +497,7 @@ A list of groups with one choice that must be given adds the same way, its other
 **Revisit if:** a dialog's reads take long enough that an empty backdrop reads as broken.
 
 ### An action's sign is one notice in the app's frame, fading by CSS
-**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. `CancelWantConfirm` says Canceled. A Profile choice and a Take say what they started, from the operation's answer (`sayChanged`, `sayTaken`): Wanted with the Want a Profile made, Searching or why not, the episodes a Take widened the Want by (#2220). Scan answers as it starts, so `ScanButton` says Scanned with what the scan found once `media_path_list` shows each Media path it started ended, or Scan refused (#2463).
+**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. A Take says what it started, from the operation's answer (`sayTaken`). Scan answers as it starts, so `ScanButton` says Scanned with what the scan found once `media_path_list` shows each Media path it started ended, or Scan refused (#2463).
 **Over:** each page's own notice line; a timer in script; a React context; a `say` call left to each page.
 **Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
@@ -570,18 +565,14 @@ A list of groups with one choice that must be given adds the same way, its other
 **Over:** `overflow-wrap: anywhere`; breaking at `-` as a Release name does; the confirm in the actions cell; cutting the path in the middle with the whole in a `title`.
 **Because:** #2190: `anywhere` let the path column shrink to one letter at 768 and 1024, and the confirm in its cell took the path column's width at 1440. Short cells that always wrapped gave a long path their room even at 1440. A folder name is one name, and a cut path hides the part that tells two apart.
 
-### Pick Release groups its rows by the served verdict
-**Chose:** Best, then the rows with no `ruled_out`, then those ruled out, one `tbody` each. A ruled-out row is dimmed as in a Job's story (`tr.off`), under Ruled out, its reason's question mark holding `reason`. With no Best and no row that fits, the head reads None fits. The running Release counts as fitting, since Running hides its verdict (#2441).
-**Over:** a red pill for a reason a pick cannot overrule and a plain one for the rest; a verdict column.
-**Because:** #2019: a reason such as Hungarian read as the Release's language, and red means only an error. The groups read `best` and `ruled_out` as served, so the browser judges nothing beyond matching `running_release` by name.
-
-### Pick Release opens at its row, and a row's Take takes
-**Chose:** `PickPanel` (`ui/src/release-picker.tsx`) on a Title, a Want and a Warning: on a show's page it opens under the season head or episode row that asked, opening a closed season, and scrolls into view when it opens and when its list arrives. Its root takes focus as it opens, not its first control, which on a Want or Warning with no children would be Close (#2446). On a Title and a Want, its Episode select lists every episode of the season, Not wanted ones too, since a Pick may take a Release for an episode the Want leaves out (BEHAVIORS.md 1.13; #2449). A season served without Parts it reads as the season does on opening (#2522). Each row's Take takes its Release in one click; a ruled-out one reads Take anyway. Only a Take over a running Download asks (BEHAVIORS.md 1.24). The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430). Picking widens that dialog to 80rem, so a Release name takes one or two lines at 1440 (#2447). Each row reads `per_hour` beside its size.
-**Over:** one panel above every season; Pick to choose a row, then a separate Take.
-**Because:** #1885: the panel opened far from the row, sometimes below the fold, and a pick took two clicks under two names. A Take starts a Download a person can cancel, so it asks nothing.
+### Pick Release is a dialog in the Tuner's look
+**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `release_list` with the Tuner's `ReleaseTable`: a score per row, the highest first, rows prefixed Recommended or Current. The held file is the row of the Release it came from, else `held_file`, a row of its own scored the same way. Choose puts the pick in the page's draft; on a Warning, which has no draft, it takes it at once. The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430), and picking widens that dialog to 80rem (#2447). Each row reads `per_hour` beside its size.
+**Over:** a panel under the season that asked (#1885); groups for Best, fitting and ruled out (#2019); the browser scoring the held file.
+**Because:** a row can be checked by eye.
+**Revisit if:** the highest score is often a ruled-out Release, so the first row misleads.
 
 ### A Profile's Levels are a table of values
-**Chose:** `ProfileLevels` (`ui/src/profile-levels.tsx`) under every Profile select: `Level | Smallest | Target | Largest`, the values in force. A film reads sizes for its running time; a show reads per-hour Rates. A missing end reads None. Editing is the Tuner's number fields.
+**Chose:** `ProfileLevels` (`ui/src/profile-levels.tsx`) under every Profile select: `Level | Smallest | Target | Largest`, the values in force. A film reads sizes for its running time; a show reads per-hour Rates. A missing end reads None. Editing is the Tuner's number fields. The Title page's select says only the first Level in a line beside it (`levelBrief`), since its size bar shows Target and Allowed.
 **Over:** a bar per Level on a shared log scale (#1851, #2456).
 **Because:** #3079, a product decision.
 
@@ -618,12 +609,6 @@ A list of groups with one choice that must be given adds the same way, its other
 **Over:** a fixed number of minutes; a confirm before an entry far off; `bowerbird_library::runs_whole`'s three quarters, which asks whether one disc of several runs whole, not whether this is another cut.
 **Because:** a PAL speed-up runs 4% short and credits differ by a few minutes, while another cut or another film differs by far more (#2226). Choosing stays one click: a wrong pick is undone by another (BEHAVIORS 8.14).
 **Revisit if:** the right film often reads Shorter or Longer.
-
-### Change episodes opens under the head, in view
-**Chose:** on a Want's page the Episodes editor opens under the head, above Choosing, Downloads, Needs help and Refused. It takes focus on its first control and scrolls into view as it opens and once its first plan is in.
-**Over:** the editor last on the page; drawing it inside the facts grid beside its button.
-**Because:** #2431: it opened below the fold, so the button seemed to do nothing. Even straight under the head it can sit below the fold at 1440 x 900, so placing it alone is not enough. The facts grid is too narrow for a season list.
-**Revisit if:** the head shrinks enough that the editor always opens in view.
 
 ### The Organizer: an Organize mode of the Library, marks in the page
 **Chose:** the Organizer is the Library drawn as a table, behind an Organize button beside Scan, tinted red (`/?organize`, #2758, #2794). The Library's filters, search and sort choose its rows, so it has no filter line of its own. Rows use the product's ordinary list style (40 px rows in two barely different greys, 15 px type, card surface), and only the rows in view are drawn (#2695, #2795). Marks live in the Library page's state until Apply, which sends them as one `task_add`; turning Organize off drops them, and leaving the page with marks asks first, as the Tuner does. The Tuner draws the same way (#2701), so no page keeps a dense layout.

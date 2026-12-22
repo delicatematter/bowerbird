@@ -36,6 +36,7 @@ import type {
   Reached,
   ConfigAction,
   DatedPart,
+  TitleGetOutput,
   DecidedBy,
   DownloadProgress,
   DownloadState,
@@ -56,11 +57,9 @@ import type {
   ListedAdapter,
   ListedCheck,
   MetadataSourceName,
-  MoveMethod,
   MoveRefused,
   OperationError,
   Part,
-  PartGroup,
   PartState,
   Placed,
   ShowStatus,
@@ -74,7 +73,6 @@ import type {
   SeedingRule,
   Title,
   TitleFile,
-  TitleSeason,
   TitleSummary,
   Scope,
   Size,
@@ -104,10 +102,6 @@ export const NUMBERING_TAGS: Record<string, { label: string }> = {
 
 /** Pick Release's two answers: Bowerbird chooses, or the person does. */
 export const RELEASE_CHOICE_LABEL = { best: "Best Release", pick: "Pick Release" } as const;
-
-/** Want on an episode or a film; `asks` ends it in "…" where it opens the add dialog. A season's Switch: `WANTED_LABEL` (#2004). */
-export const wantLabel = (asks: boolean) => (asks ? "Want…" : "Want");
-export const WANTED_LABEL = "Wanted";
 
 /** A download cancel's two choices: both remove it; the first then opens Pick Release. */
 export const SELECT_DIFFERENT_LABEL = "Select different Release";
@@ -143,9 +137,6 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
-
-/** Among Change match's entries, the one the Title is matched to now. */
-export const CURRENT_MATCH_LABEL = "Current match";
 
 export const MATCH_LABEL = "Match";
 
@@ -281,23 +272,22 @@ export const dotJoined = (pieces: (string | false | null | undefined)[]) => piec
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Removing a Title asks this wherever it is offered, from `title_remove`'s plan (#1870). With no plan, no files sentence. */
-export function removeTitleQuestion(
-  title: { name: string; year?: number | null },
-  plan: { files: number; deletes_files: boolean } | undefined,
-  wanted: boolean,
-): string {
-  const files = !plan
-    ? undefined
-    : plan.files === 0
-      ? "No files on disk."
-      : plan.deletes_files
-        ? `Deletes ${countOf(plan.files, "file")} from disk.`
-        : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk, out of the Library.`;
-  return [`Remove ${nameAndYear(title.name, title.year)}?`, files, wanted && "Its Want is canceled."].filter(Boolean).join(" ");
+export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
+  const one = plan.files === 1;
+  const its = one ? "its file" : `its ${plan.files} files`;
+  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the Library`);
+  return capitalized([wanted && "its Want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
+/** "1 file, 4.75 GB. Same disk, nothing is copied": a move's files. */
+export const filesMoved = (files: number, bytes: number, copies: boolean): string =>
+  `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Another disk, so each file is copied" : "Same disk, so nothing is copied"}`;
+
+/** In Change match, the entry the Title has now. */
+export const MATCHED_NOW = "matched now";
+
 /**
- * What removals do to their files, as `removeTitleQuestion` words it, from the bytes their plans delete
+ * What removals do to their files, as `removeWords` words it, from the bytes their plans delete
  * and keep: "Deletes 297 MB", "files stay on disk", or nothing with no bytes.
  */
 export const removalFilesWords = (deleted: number, kept: number): string | undefined =>
@@ -377,6 +367,40 @@ export const QUOTA_SPENT_LABEL = "Quota spent";
 
 /** A search its Trackers' limits hold back until a time. */
 export const WAITING_LABEL = "Waiting";
+
+/** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
+const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error", "client_down", "no_tracker", "read_only", "no_place", "stopped", "choosing", "queued", "processing", "paused", "not_started"];
+
+export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
+
+/** A Title page's Release line with no Download: what is looked for. `smaller`: its files are over their target. */
+export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">, parts: DatedPart[], smaller: boolean, now: number): string {
+  const { title, want, want_state: state, media_files: files } = got;
+  const looking = !!want && want.state !== "canceled";
+  const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
+  const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching" || part.state === "needs_help").length : 0;
+  if (isShow(title.kind)) {
+    const asked = [missing > 0 && countOf(missing, "missing episode"), better > 0 && `better files for ${missing > 0 ? better : countOf(better, "episode")}`].filter(Boolean);
+    if (asked.length > 0) return `Looking for ${asked.join(", and ")}`;
+  } else if (files.length === 0) {
+    if (!looking) return NOT_LOOKING;
+    if (state === "searching") return "Searching your Trackers";
+    return state === "unreleased" ? outWords(parts[0], now) : "Nothing found yet";
+  } else if (better > 0) return `Looking for a ${smaller ? "smaller" : "better"} file`;
+  if (files.length > 0 && title.locked) return "Locked, not looking";
+  if (files.length > 0 && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
+  return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;
+}
+
+const NOT_LOOKING = "Not looking";
+
+/** "Digital release in 7 days", from the date it can first be had. */
+function outWords(part: DatedPart | undefined, now: number): string {
+  const { digital, physical } = part?.release_dates ?? {};
+  const [date, name] = digital ? [digital, "Digital release"] : physical ? [physical, "Disc release"] : [part?.out_date, "Out"];
+  const ahead = date && daysAhead(date, now);
+  return ahead ? `${name} ${ahead}` : PART_STATE_LABEL.unreleased;
+}
 
 /** Why a search started nothing: its Want state's word, Quota spent or Waiting. */
 export function notSearchedLabel(why: NotSearched): string {
@@ -487,32 +511,6 @@ export function wantLine(
 /** Whether `wantLine` names the out date: never for a canceled Want or one not matched (#1907). */
 export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
   return want.matched && want.state !== "canceled" && !!want.out_date;
-}
-
-/** What `countsWords` lists after held of out, from the server's counts. */
-export function restOf(counts: RestCounts) {
-  return {
-    missing: counts.parts_missing,
-    needs_help: counts.parts_needs_help,
-    processing: counts.parts_processing,
-    unreleased: counts.parts_unreleased,
-  };
-}
-
-type RestCounts = Pick<
-  PartGroup,
-  "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_unreleased"
->;
-
-/** A season's head, worded as the show's: held of out. With none out, how many it has. */
-export function seasonWords(
-  group: RestCounts & Pick<TitleSeason, "season" | "parts_available" | "parts_out_all" | "parts_total">,
-): string {
-  const unit = group.season === 0 ? "special" : "episode";
-  if (group.parts_out_all > 0) {
-    return countsWords({ ...restOf(group), available: group.parts_available, parts: group.parts_out_all }, unit);
-  }
-  return [countOf(group.parts_total, unit), ...restWords(restOf(group))].join(" · ");
 }
 
 /** A Part's word, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
@@ -666,7 +664,7 @@ export const FACT_LABEL: Record<Fact, string> = {
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
 /** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
-export const RELEASE_ROW_LABEL = { held: COMPARISON_COLUMN_LABEL.held, maybe: "Same file?", best: "Recommended" } as const;
+export const RELEASE_ROW_LABEL = { held: "Current", maybe: "Same file?", best: "Recommended" } as const;
 
 /** What told that an adopted file is a Release's. */
 export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
@@ -847,10 +845,6 @@ function sizeText(bytes: number): string {
   return `${Number((bytes / 10 ** power).toFixed(power))} ${unit}`;
 }
 
-export function fileLabel(file: TitleFile): string {
-  return qualityLabel({ ...file.quality, size: file.bytes });
-}
-
 /** "Proper" or "Repack" for a redone release; nothing for a first one. */
 export function revisionWord(revision: Revision): string | undefined {
   if (revision.version <= 1) return undefined;
@@ -1002,32 +996,91 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
   return lines;
 }
 
+/** A held file's quality in short words: "2160p WEB-DL DV HDR10". */
+export const shortQuality = (quality: Quality, revision?: Revision): string => {
+  const { resolution, source, modifier, hdr } = quality;
+  return [resolution, source && (SOURCE_WORDS[source] ?? source), modifier, hdr && HDR_SHORT[hdr], quality.upscaled && "upscaled", revision && revisionWord(revision)].filter(Boolean).join(" ");
+};
+
+/** "HEVC, 10-bit, 3840 px wide, 91.6 Mb/s": what a file's headers say of its picture. */
+export function videoFacts(file: Pick<TitleFile, "tracks" | "quality" | "width" | "bytes" | "running_seconds">): string {
+  const video = file.tracks?.video;
+  const codec = video?.codec ?? file.quality.codec;
+  return [
+    codec && CODEC_WORDS[codec],
+    video?.bit_depth != null && `${video.bit_depth}-bit`,
+    file.width && `${file.width} px wide`,
+    file.running_seconds && bitrateLabel((file.bytes * 8) / file.running_seconds),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** "DTS-HD MA 5.1, AC-3 5.1, English": each audio track, its language once where they share it. */
+export function audioFacts(tracks: Tracks | null | undefined): string {
+  const audio = tracks?.audio ?? [];
+  const languages = audio.map((track) => (track.language ? languageName(track.language) : undefined));
+  const shared = languages.every((language) => language === languages[0]) ? languages[0] : undefined;
+  const each = audio.map((track, index) =>
+    [track.codec && AUDIO_WORDS[track.codec], track.channels != null && channelsLabel(track.channels), track.atmos && "Atmos", !shared && languages[index], track.commentary && "commentary"]
+      .filter(Boolean)
+      .join(" "),
+  );
+  return [...each, shared].filter(Boolean).join(", ");
+}
+
+/** "3 English, one for the hard of hearing": how many subtitles in each language, the most first. */
+export function subtitleFacts(tracks: Tracks | null | undefined): string {
+  const subtitles = tracks?.subtitles ?? [];
+  const counts = new Map<string, number>();
+  for (const { language } of subtitles) {
+    const name = language ? languageName(language) : "of no stated language";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const deaf = subtitles.filter((track) => track.hearing_impaired).length;
+  const each = [...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => (counts.size === subtitles.length && count === 1 ? name : `${count} ${name}`));
+  return [...each, deaf > 0 && `${deaf === 1 ? "one" : deaf} for the hard of hearing`].filter(Boolean).join(", ");
+}
+
+/** The words several files share, once; past two different ones, Mixed. */
+export const sharedWords = (words: string[]): string => {
+  const distinct = [...new Set(words.filter(Boolean))];
+  return distinct.length > 2 ? "Mixed" : distinct.join(", ");
+};
+
+/** "7.13 to 80.2 GB": two sizes in the larger one's unit. */
+export function sizeSpan(min: number | null, max: number | null): string {
+  if (min == null || min <= 0 || max == null) return sizeRange(min, max);
+  const [, unit] = sizeLabel(max).split(" ");
+  const scale = SIZE_SCALE[unit];
+  return scale && min < max ? `${Number((min / scale).toPrecision(3))} to ${sizeLabel(max)}` : sizeRange(min, max);
+}
+
+const SIZE_SCALE: Record<string, number> = { MB: 1e6, GB: 1e9, TB: 1e12 };
+
+/** The size panel's headline: "73.4 GB, target 17.8 GB", "Episodes near 3 GB, target 2 GB", "A file near 64.5 GB is wanted". */
+export function sizeHeading({ show, held, target, wanted }: { show: boolean; held?: number; target: number | null; wanted: boolean }): string {
+  const aim = target === null ? undefined : sizeLabel(target);
+  if (held !== undefined) return [show ? `Episodes near ${sizeLabel(held)}` : sizeLabel(held), aim && `target ${aim}`].filter(Boolean).join(", ");
+  if (!aim) return "Any size in range";
+  return wanted ? `${show ? "Episodes" : "A file"} near ${aim} ${show ? "are" : "is"} wanted` : `Target ${aim}`;
+}
+
+/** "in 7 days", from the start of today; nothing for a day gone by. */
+export function daysAhead(date: string, now: number): string | undefined {
+  const [year, month, day] = date.split("-").map(Number);
+  const today = new Date(now);
+  const days = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
+  if (!(days >= 0)) return undefined;
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
 /** A held file's HDR: its HDR, SDR once its headers show none, absent while not known (#2391). */
 export const heldHdrLabel = (file: TitleFile) => hdrLabel(file.quality.hdr) ?? (file.hdr_unread ? undefined : SDR_WORD);
 
 /** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3 Mb/s". */
 export function bitrateLabel(bitsPerSecond: number): string {
   return `${Number((bitsPerSecond / 1e6).toPrecision(3))} Mb/s`;
-}
-
-/** "MKV": the file's extension. */
-export function containerLabel(path: string): string | undefined {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toUpperCase() : undefined;
-}
-
-/**
- * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
- * for, Top at the Profile's best. None without a Profile, set Locked,
- * or with nothing looked for (a canceled Want). `help` names its Level, or why it meets none.
- */
-export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; help: string } | undefined {
-  if (!profiled) return undefined;
-  const help = file.level != null ? `Level ${file.level}` : capitalized((file.unmet ?? "no Level").replace(/^of /, ""));
-  if (file.wants_better) return { word: "Upgrade", help };
-  if (file.level === 1) return { word: "Top", help };
-  return undefined;
 }
 
 export const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -1101,6 +1154,11 @@ export function dateLabel(value: string): string {
   if (Number.isNaN(date.getTime())) return value;
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
+
+/** "16 Nov": a day whose year is said already. */
+export const dayLabel = (value: string): string => dateLabel(value).replace(/ \d{4}$/, "");
+
+export const WANTED_LABEL = "Wanted";
 
 /** A Title's Watched cell: when last watched, a show's held episodes watched beside it; empty when never watched. */
 export function watchedLabel(row: Pick<TitleSummary, "watched" | "parts_available" | "title">): string {
@@ -1927,12 +1985,6 @@ const STAGE_LABEL: Record<Stage, string> = {
 /** A move that ended with the Title in its new Media path: its Event, or a Move to Job stored before #2685. */
 export const MOVED_LABEL = "Moved";
 
-/** How Move to takes each file: a rename on one filesystem, a checked copy to another. */
-export const MOVE_METHOD_LABEL: Record<MoveMethod, string> = {
-  rename: "Rename",
-  copy: "Copy",
-};
-
 /** Why Move to refuses, one word each; the served reason follows it. */
 export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   shadow: "Shadow",
@@ -1948,9 +2000,6 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   split: "Split",
   changed: "Changed",
 };
-
-/** The Media path the placement rules pick now, beside its name in Move to. */
-export const BY_RULES_LABEL = "By rules";
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the
@@ -2038,13 +2087,6 @@ export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">
 export function downloadTone(d: DownloadWordOf): Tone {
   if (d.stopping) return undefined;
   return d.state === "paused" || d.state === "error" ? tone(d.state) : undefined;
-}
-
-/** Canceling a Want: what happens to its running Downloads and to the Library's files. A completed one follows its seeding rule, so it is not counted. */
-export function cancelWantQuestion(downloads: DownloadProgress[]): string {
-  const running = downloads.filter((d) => !d.stopping && d.state !== "completed").length;
-  const deleted = running === 0 ? "" : running === 1 ? " Its download is deleted." : ` Its ${running} downloads are deleted.`;
-  return `Cancel the Want?${deleted} Library files stay.`;
 }
 
 /** The download client's state's tone: anything but working or not set up is trouble. */

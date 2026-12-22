@@ -1,10 +1,9 @@
 // The one Profile control.
 import { TUNER_PATH } from "./tuner";
-import { type ReactNode, useEffect, useState } from "react";
-import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
+import type { ReactNode } from "react";
+import { ErrorWords, Loading, useChoices } from "./common";
 import { Link } from "./router";
-import { ProfileLevels } from "./profile-levels";
-import { type Changed, type Titled, sayChanged } from "./notice";
+import { levelBrief, ProfileLevels } from "./profile-levels";
 import { DEFAULT_PROFILE_LABEL } from "./words";
 
 export function ProfileSelect(props: {
@@ -20,10 +19,12 @@ export function ProfileSelect(props: {
   minutes?: number | null;
   /** None stays a choice beside a chosen Profile. */
   none?: boolean;
+  /** What it aims for in a few words, in place of its Levels and the Tuner link. */
+  brief?: boolean;
   /** The empty choice's word. */
   empty?: string;
 }) {
-  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none, empty = "None" } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none, brief, empty = "None" } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
@@ -60,36 +61,9 @@ export function ProfileSelect(props: {
         ) : (
           beside
         )}
-        <Link to={TUNER_PATH}>Tuner</Link>
+        {brief ? chosen && <span className="type-small tone-info">{levelBrief(chosen.levels[0])}</span> : <Link to={TUNER_PATH}>Tuner</Link>}
       </span>
-      {chosen && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
+      {chosen && !brief && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>
-  );
-}
-
-/** A Profile saved as soon as it is picked, saying what it did; `current` null is none yet, and "" is None picked. */
-export function ProfileSetting(props: {
-  title: Titled;
-  current: string | null;
-  onChoose: (profileId: string) => Promise<Changed>;
-  beside?: ReactNode;
-  minutes?: number | null;
-  none?: boolean;
-}) {
-  const { title, onChoose, beside, minutes, none } = props;
-  const current = props.current ?? "";
-  const action = useAction();
-  const [picked, setPicked] = useState<string>();
-  // The pick shows at once; the server's value replaces it once it answers or refuses.
-  useEffect(() => setPicked(undefined), [current, action.error]);
-  const choose = (id: string) => {
-    setPicked(id);
-    action.run(() => onChoose(id), (changed) => sayChanged(title, changed));
-  };
-  return (
-    <>
-      <ProfileSelect value={picked ?? current} onChange={choose} disabled={action.pending} beside={beside} minutes={minutes} none={none} />
-      {action.error && <ErrorBox error={action.error} />}
-    </>
   );
 }

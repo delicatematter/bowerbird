@@ -12,7 +12,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Not checked.
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name. One exception: Matching's always-on checks are named as keys, like the settings beside them. A product decision.
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
-6. On or off is the `Switch`, the sliding switch filled `--red` when on ; a number is an input with its unit after it.
+6. On or off is the `Switch`, the sliding switch filled `--red` when on ; a number is an input with its unit after it. A show's seasons are the one exception: a checkbox selects each row.
    `Switch` (ui/src/switch.tsx).
 7. An edited row carries the edited mark in `--pending`: a change that is pending and not applied is marked so on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the color is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
@@ -123,7 +123,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     - A table row has at most 5 fields to edit, its order arrows and bin not counted.
     - A word that every row of a table repeats stands once, in the head; a field keeps its unit (rule 43).
     Not checked.
-59. Every delete and remove asks first, in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. Dismiss, Cancel and closing ask nothing.
+59. Every delete and remove asks first, in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
     `BinButton` (ui/src/bin.tsx) opens it itself; any other button uses `AskDelete` (ui/src/delete.tsx). A Title's Remove… and the Organizer keep their plan as the question.
 60. A refused value says why under its own field, as soon as the page can know, and nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box. A product decision.
     `useRefusal` and `FormHold` (ui/src/form-hold.tsx): a drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value.

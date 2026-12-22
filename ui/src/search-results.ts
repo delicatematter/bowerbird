@@ -80,9 +80,7 @@ export function apart(rows: Row[]): Map<string, string> {
   return facts;
 }
 
-/** Where a result Bowerbird holds or wants opens: the Library's page while held, else its Want. */
+/** Where a result Bowerbird holds or wants opens. */
 export function knownPath(known: Known): string | undefined {
-  if (!known.held && !known.want_id) return undefined;
-  if (!known.held && known.want_id) return `/wants/${known.want_id}`;
-  return `/titles/${known.title_id}`;
+  return known.held || known.want_id ? `/titles/${known.title_id}` : undefined;
 }

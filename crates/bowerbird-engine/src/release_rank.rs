@@ -385,7 +385,7 @@ impl Engine {
     }
 
     /// [`held_row`], read on the store's thread.
-    async fn held(
+    pub(crate) async fn held(
         &self,
         title: &bowerbird_core::Title,
         asked: Vec<PartId>,

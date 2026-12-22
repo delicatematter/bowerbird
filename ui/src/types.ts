@@ -1886,6 +1886,8 @@ export type ListedRelease = {
    * numbers read as several episodes, and a pick settles it for this one.
    */
   ruled_out: string | null;
+  /** Its points in all, as `release_rank` scores it, ruled out or not. */
+  score: number;
   seeders: number | null;
   /** Its whole size. */
   size: Size | null;
@@ -5585,6 +5587,11 @@ export type ReleaseExplainOutput = {
 };
 
 export type ReleaseListOutput = {
+  /**
+   * The held file as a row of its own, scored as the rest. Null when none is held, or a
+   * listed Release is the held one.
+   */
+  held_file: RankedRelease | null;
   /**
    * False when nothing asked for is out yet: no Tracker was asked, and there is nothing
    * to pick.

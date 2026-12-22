@@ -641,20 +641,20 @@ export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
 }
 
 /** `kind` is required, undefined included: a state's help may differ for a film and a show. */
-export function WantPill({ state, kind, to }: { state: WantState; kind: Kind | undefined; to?: string }) {
+export function WantPill({ state, kind }: { state: WantState; kind: Kind | undefined }) {
   return (
     <>
-      <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />
+      <StatePill state={state} label={WANT_STATE_LABEL[state]} />
       <Help tip={wantStateTip(state, kind)} about={WANT_STATE_LABEL[state]} />
     </>
   );
 }
 
-/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. */
+/** A Want's second line under its word. The refused count links to the Title's page, which lists them; on that page it is plain text. */
 export function WantLine({ want, linked = true }: { want: WantDetail; linked?: boolean }) {
   const { words, refused } = wantLine(want);
   if (words.length === 0 && refused === 0) return null;
-  const count = linked ? <Link to={`/wants/${want.id}`}>{refused} refused</Link> : `${refused} refused`;
+  const count = linked ? <Link to={`/titles/${want.title.id}`}>{refused} refused</Link> : `${refused} refused`;
   return (
     <span className="cell-note">
       <Joined parts={[...words, ...(refused > 0 ? [count] : [])]} />
@@ -811,8 +811,8 @@ export function Bar({ held, fetching }: { held: number; fetching: number }) {
   );
 }
 
-/** One cell per frame; `done` is how far the fetching frames are filled, when known; `tips`, each frame's on hover. */
-export function Frames({ frames, labels, done, tips }: { frames: Frame[]; labels?: string[]; done?: number; tips?: string[] }) {
+/** One cell per frame; `done` is how far the fetching frames are filled, when known. */
+export function Frames({ frames, done }: { frames: Frame[]; done?: number }) {
   return (
     <span className="frames" data-mark="track" aria-hidden="true">
       {frames.map((frame, at) => (
@@ -820,11 +820,8 @@ export function Frames({ frames, labels, done, tips }: { frames: Frame[]; labels
           key={at}
           className={`frame-${frame}`}
           data-mark={frame}
-          title={tips?.[at]}
           style={frame === "fetching" && done !== undefined ? ({ "--done": `${done * 100}%` } as CSSProperties) : undefined}
-        >
-          {labels?.[at] && <span>{labels[at]}</span>}
-        </i>
+        />
       ))}
     </span>
   );

@@ -10,7 +10,7 @@ import { TrackerName } from "./tracker-names";
 import type { DownloadCancelOutput, DownloadProgress, Job, JobListOutput } from "./types";
 import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, sizeLabel } from "./words";
 
-/** A Title's running Download on its Title and Want pages: its Release by name, its bar and Cancel. */
+/** A Title's running Download on its Title's page: its Release by name, its bar and Cancel. */
 export function RunningDownload(props: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
   const { titleId, jobs, download } = props;
   const job = jobs.find((one) => one.client_download_id === download.client_download_id);
@@ -98,7 +98,7 @@ export function useCancelDownload(props: CancelProps) {
         onBack={confirm.back}
         other={
           wantId && (
-            <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/wants/${wantId}?pick=1`))}>
+            <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/titles/${titleId}?pick=1`))}>
               {SELECT_DIFFERENT_LABEL}
             </button>
           )

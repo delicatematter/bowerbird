@@ -12,20 +12,6 @@ export function asks<W extends { state: WantState }>(
   return !want || want.state === "canceled";
 }
 
-/** What a click on a season or episode of a show with an open Want calls. */
-export function showClick(
-  scope: Scope,
-  seasons: { season: number | null }[],
-  target: { season: number; number?: number },
-): SeasonClick {
-  if (target.number !== undefined) return { operation: "want_add", scope: asked(target) };
-  return seasonClick(
-    scope,
-    target.season,
-    seasons.map((group) => group.season),
-  );
-}
-
 /**
  * Whether a known episode is in the Scope's Selection; `future` only reaches later ones. The
  * server's `Scope::includes` for a Part known now: both are tested on
@@ -44,13 +30,6 @@ export function inScope(scope: Scope, episode: PartNumber): boolean {
 export function scopeSplit<E extends PartNumber & { held?: boolean }>(scope: Scope, episodes: E[]): { wanted: E[]; skipped: E[] } {
   const open = episodes.filter((episode) => !episode.held);
   return { wanted: open.filter((episode) => inScope(scope, episode)), skipped: open.filter((episode) => !inScope(scope, episode)) };
-}
-
-/** Whether a season is in the Scope whole: its switch on a show's page reads on. */
-export function seasonInScope(scope: Scope, season: number): boolean {
-  const selection = scope.selection;
-  if (selection === "all") return season !== 0 || !!scope.specials;
-  return selection.seasons.includes(season);
 }
 
 /**
@@ -131,48 +110,3 @@ export function seasonOn(scope: Scope, season: number, episodes: EpisodeHeld[]):
   return open.length > 0 && open.every((e) => inScope(scope, e));
 }
 
-/** What a click on a show's season Switch does to its Want. */
-export type SeasonClick = { operation: "want_add" | "want_rescope"; scope: Scope } | { operation: "want_cancel" };
-
-/** The server's `Scope::is_empty`: narrowed to nothing, the Want reads Canceled. */
-export function scopeIsEmpty(scope: Scope): boolean {
-  const selection = scope.selection;
-  return (
-    !scope.future &&
-    selection !== "all" &&
-    selection.seasons.length === 0 &&
-    selection.parts.length === 0 &&
-    !selection.seasonless
-  );
-}
-
-/**
- * The call a click on a show's season makes on its Want. New episodes come to the newest
- * season, so turning it off turns `future` off. `seasons`: the show's season groups, null the
- * seasonless one.
- */
-export function seasonClick(scope: Scope, season: number, seasons: (number | null)[]): SeasonClick {
-  if (!seasonInScope(scope, season)) return { operation: "want_add", scope: asked({ season }) };
-  const numbered = seasons.filter((n): n is number => n != null);
-  const selection = scope.selection;
-  let narrowed: Scope["selection"];
-  if (selection !== "all") {
-    narrowed = {
-      ...selection,
-      seasons: selection.seasons.filter((n) => n !== season),
-      parts: selection.parts.filter((part) => part.season !== season),
-    };
-  } else if (season === 0) {
-    narrowed = "all";
-  } else {
-    const seasonless = seasons.includes(null) ? { seasonless: true } : {};
-    narrowed = { seasons: numbered.filter((n) => n !== season && seasonInScope(scope, n)), parts: [], ...seasonless };
-  }
-  const next: Scope = {
-    ...scope,
-    selection: narrowed,
-    future: scope.future && (season === 0 || (numbered.length > 0 && season !== Math.max(...numbered))),
-    ...(season === 0 ? { specials: false } : {}),
-  };
-  return scopeIsEmpty(next) ? { operation: "want_cancel" } : { operation: "want_rescope", scope: next };
-}

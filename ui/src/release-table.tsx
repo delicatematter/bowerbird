@@ -37,8 +37,9 @@ export type ReleaseRowView = {
 /** A list without scores: the engine's served order, the ruled out after. One with scores comes sorted by them. */
 const ordered = (rows: ReleaseRowView[]) => [...rows.filter((row) => !row.out), ...rows.filter((row) => row.out)];
 
-export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string }) {
-  const { rows, quality, score, action } = props;
+/** `picks`: a click on a row picks it, where it else opens what is under it. */
+export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string; picks?: boolean }) {
+  const { rows, quality, score, action, picks } = props;
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
   return (
     <table className="release-table" aria-label={props.label}>
@@ -56,7 +57,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
       <tbody>
         {(score ? rows : ordered(rows)).map((row) => (
           <Fragment key={row.name}>
-            <Row row={row} quality={quality} score={score} action={action !== undefined} />
+            <Row row={row} quality={quality} score={score} action={action !== undefined} picks={picks} />
             {row.extra && (
               <tr className="more">
                 <td colSpan={columns}>{row.extra}</td>
@@ -74,7 +75,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
   );
 }
 
-function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean }) {
+function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
   const look = row.selected ? "selected" : row.recommended ? "recommended" : row.out ? "off" : undefined;
   const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   return (
@@ -85,7 +86,8 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
           <button
             type="button"
             className="release-table-name"
-            aria-expanded={!!row.open}
+            aria-expanded={picks ? undefined : !!row.open}
+            aria-pressed={picks ? row.selected : undefined}
             onClick={(event) => {
               event.stopPropagation();
               row.onToggle?.();

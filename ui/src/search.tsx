@@ -5,7 +5,7 @@
 // an agent calls the same way.
 import { Segment, Segmented } from "./segmented";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AskAgain } from "./cancel-want";
+import { AskAgain } from "./ask-again";
 import { Dialog } from "./form";
 import { FieldError } from "./fields";
 import { call, type OperationError } from "./api";
@@ -222,7 +222,7 @@ export function SearchBar() {
   };
   const open_ = (pick: Pick) => {
     const done = added[keyOf(pick)];
-    if (done?.status === "added") go(`/wants/${done.want.id}`);
+    if (done?.status === "added") go(`/titles/${done.want.title.id}`);
     else if (done?.status !== "adding") {
       // A refusal answers the last try, not the next one.
       if (done) setAdded(({ [keyOf(pick)]: _, ...rest }) => rest);
@@ -451,7 +451,7 @@ function ResultRow(props: {
           </button>
         )}
         {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
-          <AskAgain want={{ id: known.want_id }} scope={known.ask_again} onAsked={() => props.onAsked(`/wants/${known.want_id}`)} />
+          <AskAgain want={{ id: known.want_id }} scope={known.ask_again} onAsked={() => props.onAsked(`/titles/${known.title_id}`)} />
         )}
       </div>
       {added?.status === "failed" && <ErrorBox error={added.error} />}
@@ -714,7 +714,7 @@ export function AddDialog(props: {
         <div ref={picker}>
           {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
           {list.loaded.status === "ready" && list.loaded.value && (
-            <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={(name) => setTaken({ listed, name })} />
+            <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={({ name }) => setTaken({ listed, name })} />
           )}
         </div>
       )}

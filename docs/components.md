@@ -22,7 +22,7 @@ Paths are under `ui/src/`.
 | Settings group | A group of settings: h2 above, its `add` or Save bar at the right, rows in one panel, values beside the group's own widest key, two rows to a line where they fit (rule 61) | `SettingsGroup` from `page-head.tsx` | `--key-col` `--value-col` `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Settings pane | What a Settings page's groups are drawn in | `SettingsPane` from `pages/Settings.tsx` | |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
-| Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
+| Toast | The word after an action is done | `say`, `sayDone`, `sayTaken` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
 ## Settings rows
 
@@ -35,6 +35,7 @@ Paths are under `ui/src/`.
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` `--chevron` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx`, which asks | `--dim` `--error` `--raised` |
+| Setting line | One setting of a Title's page, its buttons at the end of the line; `changed` marks an edit, `error` a refusal under it | `SettingLine` from `setting-line.tsx` | `--line-faint` `--pending` `--error` |
 | Plain row | A read-only fact in a group that is no setting (Version, Install ID, MCP) | `PlainRow` from `fields.tsx` | `--key-col` |
 | Error under a field | A refusal tied to one key; drawn, it turns off its form's Save (`FormHold`). `useRefusal` says when to draw one the page knows | `FieldError` from `fields.tsx`; `FormHold`, `useRefusal`, `SubmitButton` from `form-hold.tsx` | `--error` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
@@ -46,6 +47,8 @@ Paths are under `ui/src/`.
 | Toggle | Every on/off value | `Switch` from `switch.tsx` | `--red` `--line-hover` `--line-bright` `--radius-round` |
 | Toggle saved on flip | An on/off that saves at once, outside a draft | `SavedSwitch` from `saved-switch.tsx` | as `Switch` |
 | Filter checkbox | An on/off list filter (Locked, Warning) | `Check` from `check.tsx` | `--control` `--dim` `--selected` |
+| Season checkbox | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | `--selected` `--pending` |
+| Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` | `--success` `--line` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
 | Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` |
@@ -108,6 +111,7 @@ Paths are under `ui/src/`.
 | Agent Instructions | The text that tells an agent how to add or change an Adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` | as above |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved; it reads Calculating… until the numbers are known. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
+| Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |
 | Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |
 
 ## Duplicates to fold

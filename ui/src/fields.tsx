@@ -6,6 +6,7 @@ import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
+import type { Submit } from "./notice";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
@@ -83,6 +84,9 @@ type Draft = {
   written: Written[];
 };
 
+/** Edits a page keeps itself, counted and saved with the Draft's: its own `save` is false where any was refused. */
+export type HeldEdits = { changes: number; save: () => Promise<boolean>; cancel: () => void; /** What the Save button reads. */ submit?: Submit; /** Asked first; false stops there. */ before?: () => Promise<boolean> };
+
 /** An edit outside settings: `save` sends `value`, and throws if refused. Saved before the settings, in name order. */
 export type OwnEdit = { value: string; save: () => Promise<void> };
 
@@ -136,7 +140,7 @@ export function useLeaveGuard(held: boolean): ReactNode {
 /** Scrolls to the first refused field and focuses its input, else to the error: in the open dialog, as the page behind is inert. False when no field shows a refusal. */
 export function stopAt(): boolean {
   const where = document.querySelector("[role=dialog]") ?? document;
-  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
+  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, .setting-line, tr, .list-row");
   if (!field) {
     where.querySelector(".error-box")?.scrollIntoView?.({ block: "center" });
     return false;
@@ -151,7 +155,7 @@ export function stopAt(): boolean {
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
  * With `inHead`, its one Save bar stands on the heading line of the first group it saves (`Draft.bar`).
  */
-export function DraftProvider({ children, onSaved, inHead }: { children: ReactNode; onSaved?: () => void; inHead?: boolean }) {
+export function DraftProvider({ children, onSaved, inHead, edits }: { children: ReactNode; onSaved?: () => void; inHead?: boolean; edits?: HeldEdits }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
@@ -169,7 +173,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
   const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
-  const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length;
+  const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length + (edits?.changes ?? 0);
 
   const leaving = useLeaveGuard(changes > 0);
   const hold = useFormHold();
@@ -322,7 +326,8 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     try {
       const ownSaved = await saveOwn();
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
-      const worked = ownSaved && schedulesSaved && settingsSaved;
+      const editsSaved = edits && edits.changes > 0 ? await edits.save() : true;
+      const worked = ownSaved && schedulesSaved && settingsSaved && editsSaved;
       // The provider outlives a save: a field typed in next is judged once left again.
       if (worked) hold.attempt(false);
       // Once React has drawn the refusals. One that no field here shows is said in the form's error place.
@@ -341,7 +346,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   };
   // The page's own Save names nothing: the page it is on says what it holds.
   const savePage = () => save().then((worked) => worked && {});
-  const pageSaving = useSaving();
+  const pageSaving = useSaving(edits?.submit);
 
   /** Every field back to what is saved. */
   const cancel = () => {
@@ -356,9 +361,10 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     setErrors([]);
     setFailed(undefined);
     hold.attempt(false);
+    edits?.cancel();
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before} onSave={savePage} onCancel={cancel} />;
 
   // Escape in a Field or a Schedule's row cancels, as in a form; Enter saves nothing (rule 62). A key in a form of
   // its own, or an Add box, is not ours.

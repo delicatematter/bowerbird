@@ -1,20 +1,24 @@
 import { useState } from "react";
 import { call } from "./api";
-import { type Loaded, useLoad } from "./common";
+import { ButtonPrimary, ButtonSecondary } from "./button";
+import { ErrorBox, Loading, ReleaseName, StatePill, type Loaded, useAction, useLoad } from "./common";
+import { useClientDown } from "./hard-errors";
 import { touchesTitle } from "./live";
+import { Modal } from "./modal";
 import { sayTaken } from "./notice";
 import { openingSeason, type PickAt } from "./release-pick";
-import { PickPanel, useReleaseList } from "./release-picker";
-import type { DatedPart, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
-import { RELEASE_CHOICE_LABEL, episodeCode, isShow, seasonLabel } from "./words";
+import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
+import type { Picked } from "./title-draft";
+import type { DatedPart, ListedRelease, NotSearched, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
+import { episodeCode, isShow, notSearchedLabel, seasonLabel, sizeTextLabel, withoutYear } from "./words";
 
 /**
- * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. Taking a Release
- * replaces what is held. A show's season and episode start at `at`, else at `openingSeason`. Warnings pass
- * plain Parts, which carry no `out`, and set `at` themselves.
+ * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. A show's season and episode
+ * start at `at`, else at `openingSeason`; one opened at a season stays on it. Warnings pass plain Parts, which carry no
+ * `out`, and set `at` themselves. With `onChoose` the page takes the Release; else Choose asks for it at once.
  */
-export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at: PickAt; onClose: () => void }) {
-  const { title, parts, at, onClose } = props;
+export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at: PickAt; onClose: () => void; onChoose?: (picked: Picked, season?: number) => void }) {
+  const { title, parts, at, onClose, onChoose } = props;
   const show = isShow(title.kind);
   const wanted = parts.filter((part) => part.state !== "skipped" && part.season != null);
   const seasons = [...new Set([...wanted.map((part) => part.season as number), ...(at.season == null ? [] : [at.season])])].sort((a, b) => a - b);
@@ -40,34 +44,61 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
   ].sort((a, b) => a - b);
   const asked: PickAt | undefined = !show ? {} : season === undefined ? undefined : { season, episode };
   const list = useReleaseList({ title_id: title.id }, asked, true);
-  return (
-    <PickPanel
-      heading={RELEASE_CHOICE_LABEL.pick}
-      list={list}
-      take={(name) => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: name })}
-      onTaken={(answer) => {
+  const listKey = JSON.stringify(asked);
+  const [taken, setTaken] = useState<{ of: string; release: ListedRelease }>();
+  // A pick holds only for the list it was made in.
+  const picked = taken?.of === listKey ? taken.release : undefined;
+  const action = useAction();
+  const [refused, setRefused] = useState<NotSearched>();
+  // One rule for every row: with the client down nothing can be taken, and the cause shows once.
+  const clientDown = useClientDown();
+  const { loaded } = list;
+  const releases = loaded.status === "ready" ? loaded.value : undefined;
+  const choose = () => {
+    if (!picked) return;
+    if (onChoose) {
+      onChoose({ name: picked.name, sizeText: sizeTextLabel(picked.size) }, season);
+      onClose();
+      return;
+    }
+    setRefused(undefined);
+    void action.run(
+      () => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked.name }),
+      (answer) => {
+        if (answer.not_searched) return setRefused(answer.not_searched);
         sayTaken(title, answer);
         onClose();
-      }}
-      onClose={onClose}
-    >
+      },
+    );
+  };
+  const head = headWords(list);
+  const heading = `Pick a Release for ${withoutYear(title.name, title.year)}${at.season == null ? "" : `, ${seasonLabel(at.season).toLowerCase()}`}`;
+  return (
+    <Modal label={heading} className="pick-dialog" busy={loaded.status === "loading"} onClose={onClose}>
+      <div className="dialog-head">
+        <h2>{heading}</h2>
+      </div>
       {show && (
         <div className="pick-at">
-          <label htmlFor="pick-season">Season</label>
-          <select
-            id="pick-season"
-            value={season}
-            onChange={(e) => {
-              setSeason(Number(e.target.value));
-              setEpisode(ownEpisode(Number(e.target.value)));
-            }}
-          >
-            {seasons.map((one) => (
-              <option key={one} value={one}>
-                {seasonLabel(one)}
-              </option>
-            ))}
-          </select>
+          {at.season == null && (
+            <>
+              <label htmlFor="pick-season">Season</label>
+              <select
+                id="pick-season"
+                value={season}
+                onChange={(e) => {
+                  setSeason(Number(e.target.value));
+                  setEpisode(ownEpisode(Number(e.target.value)));
+                }}
+              >
+                {seasons.map((one) => (
+                  <option key={one} value={one}>
+                    {seasonLabel(one)}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <label htmlFor="pick-episode">Episode</label>
           <select id="pick-episode" value={episode ?? ""} onChange={(e) => setEpisode(e.target.value === "" ? undefined : Number(e.target.value))}>
             <option value="">Whole season</option>
@@ -79,7 +110,27 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
           </select>
         </div>
       )}
-    </PickPanel>
+      <div className="dialog-scroll">
+        {loaded.status === "loading" && <Loading />}
+        {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
+        {head && <p className="muted">{head}</p>}
+        {releases && <ReleasePicker list={releases} picked={picked?.name} onPick={(release) => setTaken({ of: listKey, release })} />}
+      </div>
+      {releases?.running_release && (
+        <p className="tone-info">
+          Replaces the running download <ReleaseName name={releases.running_release} />
+        </p>
+      )}
+      {clientDown && !!releases?.releases.length && <p className="trouble">{clientDown}</p>}
+      {action.error && <ErrorBox error={action.error} />}
+      <div className="actions">
+        <ButtonPrimary disabled={!picked || !!clientDown || action.pending} onClick={choose}>
+          Choose
+        </ButtonPrimary>
+        <ButtonSecondary onClick={onClose}>Cancel</ButtonSecondary>
+        {refused && <StatePill state={refused} label={notSearchedLabel(refused)} />}
+      </div>
+    </Modal>
   );
 }
 

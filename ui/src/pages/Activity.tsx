@@ -538,7 +538,7 @@ function JobRow({ job }: { job: JobSummary }) {
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={pillClass(tone)}>{word}</span>
         <span className="job-name">
-          <TitleName title={job.title} to={job.want_id ? `/wants/${job.want_id}` : undefined} />
+          <TitleName title={job.title} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           {phrase && <span className="job-phrase"> · {phrase}</span>}
           {release && <ReleaseName name={release} className="muted" />}
@@ -559,12 +559,8 @@ function JobRow({ job }: { job: JobSummary }) {
   );
 }
 
-function TitleName({ title, to }: { title: Title; to?: string }) {
-  return (
-    <Link to={to ?? `/titles/${title.id}`}>
-      {nameAndYear(title.name, title.year)}
-    </Link>
-  );
+function TitleName({ title }: { title: Title }) {
+  return <Link to={`/titles/${title.id}`}>{nameAndYear(title.name, title.year)}</Link>;
 }
 
 function Steps({ job }: { job: JobSummary }) {

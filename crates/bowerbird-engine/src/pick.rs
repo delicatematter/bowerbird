@@ -34,6 +34,7 @@ use crate::engine::{
 };
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 use crate::plugins::Indexers;
+use crate::release_rank::RankedRelease;
 use crate::{EngineSettings, MatchingSettings};
 
 /// How long a list's answers stay good. A pick in that time takes them with no second
@@ -183,6 +184,9 @@ pub struct ReleaseListOutput {
     pub out: bool,
     /// The Release a running Download holds everything asked for with: a pick replaces it.
     pub running_release: Option<String>,
+    /// The held file as a row of its own, scored as the rest. Null when none is held, or a
+    /// listed Release is the held one.
+    pub held_file: Option<RankedRelease>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -198,6 +202,8 @@ pub struct ListedRelease {
     /// judges it. Null without a size or a known running time.
     pub per_hour: Option<String>,
     pub seeders: Option<u32>,
+    /// Its points in all, as `release_rank` scores it, ruled out or not.
+    pub score: i64,
     /// The one Best Release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
@@ -1024,6 +1030,7 @@ impl Engine {
                 terms: Vec::new(),
                 out: false,
                 running_release: None,
+                held_file: None,
             });
         }
         let replaced = subject.free_for_pick(&asked, None)?;
@@ -1137,6 +1144,7 @@ impl Engine {
                     .filter(|_| !verdict.measured.running.assumed)
                     .map(|bytes| profile.per_hour(verdict.level(), bytes)),
                 seeders: one.release.seeders,
+                score: one.score.total,
                 best: best == Some(index) || shadow_choice,
                 ruled_out,
                 rule,
@@ -1147,12 +1155,18 @@ impl Engine {
                 compared: verdict.compared.clone(),
             });
         }
+        let held_file = if subject.saved && !rows.iter().any(|row| row.held) {
+            (self.held(&subject.title, asked, (profile, by)).await?).map(|(row, _)| row)
+        } else {
+            None
+        };
         Ok(ReleaseListOutput {
             releases: rows,
             unsearched,
             terms,
             out: true,
             running_release,
+            held_file,
         })
     }
 

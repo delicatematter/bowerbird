@@ -40,3 +40,10 @@ export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; min
     </table>
   );
 }
+
+/** "1080p near 3 GB/h": what a Profile's best Level aims for. */
+export function levelBrief(level: LevelSummary | undefined): string | undefined {
+  if (!level) return undefined;
+  const target = perHour(level.two_hours.target);
+  return target === null ? levelLabel(level) : `${levelLabel(level)} near ${rateLabel(target)}`;
+}

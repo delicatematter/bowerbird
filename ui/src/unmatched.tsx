@@ -539,12 +539,10 @@ export function TitleSearch(props: {
   busy?: boolean;
   /** Kept on screen between the search and its results, given the Kind searched for. */
   extra?: (kind: Kind) => ReactNode;
-  /** A matched Title whose match changes: its own entry reads Current match. */
-  matchedTitleId?: string;
   /** That film's running time by its headers, beside each entry's. */
   heldSeconds?: number;
 }) {
-  const { kinds, first, onPick, onClose, busy, extra, matchedTitleId, heldSeconds } = props;
+  const { kinds, first, onPick, onClose, busy, extra, heldSeconds } = props;
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
@@ -619,7 +617,7 @@ export function TitleSearch(props: {
       {results && results.length > 0 && !busy && (
         <>
           <p className="muted">Pick one</p>
-          <Candidates found={results} onPick={onPick} matchedTitleId={matchedTitleId} heldSeconds={heldSeconds} />
+          <Candidates found={results} onPick={onPick} heldSeconds={heldSeconds} />
         </>
       )}
     </div>

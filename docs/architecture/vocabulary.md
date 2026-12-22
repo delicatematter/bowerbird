@@ -279,7 +279,7 @@ A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's
 | `rules`, `title_match` | for another show or film | Other Title |
 | `rules`, `languages` | in other languages | Other language |
 
-A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`). A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
+A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads matched now. A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
 
 ## Stages
 
@@ -714,7 +714,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/trackers/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Modal | `Modal`, `ui/src/modal.tsx` (UI) | | The one shell over the page that every dialog opens in; it holds the keyboard until it closes. |
 | Confirm | `Confirm`, `useConfirm`, `KEEP_LABEL` (UI) | | The question a destructive action asks in place: the action, then Keep. |
-| Panel | `useFocusBack`, `ui/src/panel.ts`, `PickPanel`, `TitleSearch`, `ScopeEditor`, `RuleForm` (UI) | | What a button opens in the page, under it or in its place, not over it. Closing it gives focus back to its opener. Not a Modal. |
+| Panel | `useFocusBack`, `ui/src/panel.ts`, `TitleSearch`, `RuleForm` (UI) | | What a button opens in the page, under it or in its place, not over it. Closing it gives focus back to its opener. Not a Modal. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |

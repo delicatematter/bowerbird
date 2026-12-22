@@ -23,7 +23,10 @@ import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
+import { SettingLine } from "../setting-line";
+import { SizePanel } from "../size-slider";
 import { Switch } from "../switch";
+import { TitlePreviewDialog } from "../title-preview";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
 import { EditableTitle } from "../editable-title";
@@ -74,6 +77,19 @@ const LEVELS: LevelSummary[] = [
   { resolution: "2160p", prefer_hdr: true, two_hours: { min: "8GB", target: "20GB", max: "90GB", on_target_min: "16GB", on_target_max: "24GB" } },
   { resolution: "1080p", two_hours: { min: "2GB", target: "6GB", max: "12GB", on_target_min: "5GB", on_target_max: "7GB" } },
 ];
+
+const GB_BYTES = 1_000_000_000;
+
+const SIZES = { min: 8 * GB_BYTES, max: 90 * GB_BYTES, target: 20 * GB_BYTES, onTarget: { from: 16 * GB_BYTES, to: 24 * GB_BYTES } };
+
+const TITLE_SAVE = {
+  search: null,
+  move: null,
+  canceled: [],
+  release_names: [],
+  deleted: [{ season: 1, folder: "/media/shows/Glass Harbour/Season 01", files: 8, bytes: 24 * GB_BYTES }],
+  title: { name: "Glass Harbour", year: 2018 },
+};
 
 const RELEASES: ReleaseRowView[] = [
   { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, selected: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
@@ -149,6 +165,7 @@ export function Components() {
   const [sort, setSort] = useState("added");
   const [going, setGoing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
@@ -266,6 +283,16 @@ export function Components() {
         <Part name="RangeTrack" from="range-track.tsx">
           <RangeScale />
           <RangeTrack range={RANGE} />
+        </Part>
+        <Part name="SizePanel" from="size-slider.tsx" wide>
+          <SizePanel heading="24 GB, target 20 GB" sizes={SIZES} scale={90 * GB_BYTES} held={24 * GB_BYTES} label="This file, 24 GB" />
+        </Part>
+        <Part name="SettingLine" from="setting-line.tsx" wide>
+          <div className="setting-lines">
+            <SettingLine label="Media path" changed actions={<ButtonSecondary onClick={() => {}}>Move to…</ButtonSecondary>}>
+              Films
+            </SettingLine>
+          </div>
         </Part>
         <Part name="SizeFor" from="range-track.tsx">
           <SizeFor range={RANGE} minutes={90} />
@@ -438,6 +465,12 @@ export function Components() {
           {previewing && (
             <PreviewDialog plan={PREVIEWED} onSave={() => setPreviewing(false)} onCancel={() => setPreviewing(false)} />
           )}
+        </Part>
+        <Part name="TitlePreviewDialog" from="title-preview.tsx">
+          <button type="button" className="primary" onClick={() => setSaving(true)}>
+            Preview
+          </button>
+          {saving && <TitlePreviewDialog plan={TITLE_SAVE} settings={[{ name: "Season 1", now: "Wanted, 8 of 8", after: "Not wanted, 0 of 8" }]} onSave={() => setSaving(false)} onCancel={() => setSaving(false)} />}
         </Part>
       </Section>
 

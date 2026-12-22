@@ -403,6 +403,28 @@ async fn a_failed_pick_leaves_the_held_file_not_picked() {
     assert_eq!(upgradable, 1, "a Feed may upgrade it");
 }
 
+/// The dialog sorts by score and draws the held file once: as its listed Release, else as a
+/// row of its own.
+#[tokio::test]
+async fn a_list_scores_each_release_and_the_held_file() {
+    let lib = lib(true).await;
+    let listed = lib.list().await;
+    let score = |name: &str| {
+        (listed["releases"].as_array().unwrap().iter())
+            .find(|row| row["name"] == name)
+            .and_then(|row| row["score"].as_i64())
+            .unwrap()
+    };
+    assert!(score(HELD) > score(LOW), "{listed:#}");
+    assert_eq!(listed["held_file"], Value::Null, "{listed:#}");
+
+    let lib = self::lib(true).await;
+    lib.tracker.find(vec![release_from("tracker", LOW)]);
+    let listed = lib.list().await;
+    assert_eq!(listed["held_file"]["held"], true, "{listed:#}");
+    assert!(listed["held_file"]["score"]["total"].is_i64(), "{listed:#}");
+}
+
 /// #1774: listed as at a time before the file was recorded, the film reads as holding
 /// nothing then, so Best Release takes the 1080p it now holds.
 #[tokio::test]

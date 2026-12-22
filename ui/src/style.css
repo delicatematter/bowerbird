@@ -151,8 +151,7 @@ h3 {
   outline-offset: 2px;
 }
 
-main:focus,
-.pick-panel:focus {
+main:focus {
   outline: none;
 }
 
@@ -192,7 +191,7 @@ a.skip-link:focus-visible {
 /* ---- Styles: every text look is one type style and one tone (docs/design-language.md, Styles; drawn by `pnpm library`). */
 
 .type-display,
-.title-head h1 {
+.title-main header h1 {
   font-family: var(--display);
   font-size: var(--type-3xl);
   letter-spacing: -0.04em;
@@ -262,7 +261,8 @@ textarea,
 .notice,
 .filter-check,
 .meta,
-.season > summary .count,
+.seasons td,
+td button.season-open,
 .scope details,
 .story,
 .panel-head > .muted {
@@ -288,11 +288,7 @@ h3,
 .card-state,
 .card-note,
 .want-line > button,
-.tag-editor .toolbar input,
-.tag-editor .toolbar button,
 .tag,
-.episodes .act button,
-.season-pick,
 .cell-note,
 .events .when,
 .fields dt,
@@ -335,7 +331,6 @@ button.link.organizer-finding-word,
 
 .type-tiny,
 .nav-count,
-.strip .frames i,
 button.help-mark {
   font-family: var(--text);
   font-size: var(--type-xs);
@@ -377,8 +372,7 @@ button.fold,
 .token-dialog textarea,
 .map-key,
 .tuner-number,
-.unit-input input,
-.episodes .code {
+.unit-input input {
   font-family: var(--mono);
   font-size: var(--type-m);
   letter-spacing: normal;
@@ -453,9 +447,6 @@ textarea {
 .control-small,
 td button,
 .want-line > button,
-.tag-editor .toolbar button,
-.episodes .act button,
-.season-pick,
 .media-card .row-actions button,
 .media-default .row-actions button {
   min-height: var(--control-s);
@@ -1732,16 +1723,6 @@ td .field-error {
     forced-color-adjust: none;
   }
 
-  /* A frame's number in the frame's opposite color, not on a backplate. */
-  .strip .frames i > span {
-    forced-color-adjust: none;
-    color: CanvasText;
-  }
-
-  .strip .frames [data-mark="held"] > span {
-    color: Canvas;
-  }
-
   .card-show .gate::before,
   .card-show .gate::after {
     background: Canvas !important;
@@ -2224,26 +2205,542 @@ td .field-error {
 
 /* ---- Title page */
 
-/* Name, actions, Tags and facts share one left edge at every width above 900 px. The poster spans two rows:
- * the facts row takes its spare height, not the gap above it. */
-.title-head {
+/* The poster and the file's facts, then everything that can be set. */
+.title-page {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  gap: var(--space-8) var(--space-10);
+  grid-template-columns: 360px minmax(0, 1fr);
   align-items: start;
-  margin-bottom: var(--space-10);
+  gap: var(--space-10) calc(var(--space-10) + var(--space-7));
 }
 
-.title-head > .gate {
-  /* In the first row alone, a poster taller than the name and tags left a band above the facts (#2465). */
-  grid-row: span 2;
+.title-side {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.title-side-state,
+.title-side-facts {
+  margin: 0;
+}
+
+.title-side-facts {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.title-side-facts > div {
+  display: grid;
+  grid-template-columns: 4.75rem minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: baseline;
+}
+
+.title-side-facts dt,
+.setting-line-name {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.title-side-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.title-main {
+  position: relative;
+  min-width: 0;
+}
+
+/* The top save bar is out of the flow: its room is always held, so an edit moves nothing (rule 34). */
+.title-main header {
+  margin-bottom: var(--space-9);
+  padding-right: 17.5rem;
+}
+
+.title-page .save-bar.top.idle {
+  display: none;
+}
+
+.title-main header h1 {
+  margin: 0 0 var(--space-6);
+}
+
+.size-panel {
+  display: grid;
+  gap: var(--space-7);
+  margin-bottom: var(--space-9);
+  padding: var(--space-9);
+}
+
+.size-panel > h2,
+.size-panel > p {
+  margin: 0;
+}
+
+.size-legend,
+.size-legend > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.size-legend {
+  column-gap: var(--space-8);
+}
+
+.size-legend-mark {
+  width: 14px;
+  height: var(--space-3);
+  border-radius: var(--radius-round);
+}
+
+/* A file's size on its Level's range (size-slider.tsx): the range, the target in it, the file as a dot. */
+.size-slider {
+  display: block;
+}
+
+.size-slider-label {
+  position: relative;
+  /* Its middle over the dot, never past the track's ends. */
+  left: clamp(76px, var(--at), calc(100% - 76px));
+  display: inline-block;
+  margin-bottom: var(--space-3);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.size-slider-track {
+  position: relative;
+  display: block;
+  height: 14px;
+}
+
+.size-slider-track::before,
+.size-slider-track > .size-slider-range {
+  position: absolute;
+  top: 4px;
+  height: var(--space-3);
+}
+
+.size-slider-track::before {
+  content: "";
+  right: 0;
+  left: 0;
+  border-radius: var(--radius-round);
+  background: var(--line);
+}
+
+.size-slider.small .size-slider-track::before {
+  background: var(--line-strong);
+}
+
+.size-slider-range {
+  background: var(--line-bright);
+}
+
+.size-slider-target {
+  background: var(--success);
+}
+
+.size-slider-track > .size-slider-target {
+  position: absolute;
+  height: 100%;
+  min-width: var(--space-3);
+  border-radius: var(--radius-s);
+}
+
+.size-slider-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: var(--radius-round);
+  background: var(--selected);
+}
+
+/* One setting or action to a line (setting-line.tsx). */
+.setting-lines {
+  margin-bottom: var(--space-9);
+}
+
+.setting-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  min-height: calc(var(--control) + 2 * var(--space-6) + 1px);
+  padding-block: var(--space-6);
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.setting-line-name {
+  flex: 0 0 124px;
+  white-space: nowrap;
+}
+
+.setting-line-value {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-7);
+  min-width: 0;
+}
+
+.setting-line-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+/* The mark of a Settings row, in the gutter. */
+.setting-line.changed::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -10px;
+  width: 2px;
+  background: var(--pending);
+}
+
+.setting-line select {
+  width: 200px;
+}
+
+.setting-line.changed select {
+  border-color: var(--pending);
+}
+
+.setting-line-stack {
+  display: grid;
+  flex: 1;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.locked-line,
+.suggested {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.setting-line .toolbar {
+  margin: 0;
+}
+
+.setting-line .toolbar input {
+  width: 8rem;
+  min-height: var(--control-s);
+}
+
+.tag.edited {
+  border-color: var(--pending);
+  color: var(--pending);
+}
+
+/* From, as in the plan of a move: what it leaves reads fainter than where it goes. */
+.title-preview dd:first-of-type {
+  color: var(--dim);
+}
+
+/* A long name wraps here, where nothing beside it needs its column. */
+.title-main code.path > span,
+.dialog:is(.move-dialog, .remove-dialog, .title-preview) code.path > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.title-main s code {
+  text-decoration: line-through;
+}
+
+.file-gone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-7);
+}
+
+/* A show's seasons (title-seasons.tsx): set columns, so no season's figures move another's. */
+.seasons {
+  table-layout: fixed;
+  margin-bottom: var(--space-9);
+}
+
+.seasons th:nth-child(1) {
+  width: 8%;
+}
+
+.seasons th:nth-child(2) {
+  width: 30%;
+}
+
+.seasons th:nth-child(3),
+.seasons th:nth-child(5) {
+  width: 9%;
+}
+
+.seasons th:nth-child(4) {
+  width: 16%;
+}
+
+.seasons th:nth-child(6) {
+  width: 13%;
+}
+
+.seasons th:nth-child(7) {
+  width: 15%;
+}
+
+table.seasons:not(.rows) > tbody > tr:nth-child(n) {
+  --row-paint: var(--panel);
+}
+
+table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
+  --row-paint: var(--row-hover);
+}
+
+.seasons input {
+  display: grid;
+  place-items: center;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--faint);
+  border-radius: var(--radius-s);
+  background: none;
+  cursor: pointer;
+}
+
+.seasons input:checked {
+  border-color: var(--selected);
+  background: var(--selected);
+}
+
+.seasons input:checked::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--selected-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.seasons tr.episode > td:nth-child(2) {
+  padding-left: 34px;
+}
+
+.seasons > tbody > tr:not(.episode) > td {
+  height: 56px;
+  padding-block: var(--space-3);
+}
+
+.seasons tr.changed > td:first-child {
+  box-shadow: inset 2px 0 0 var(--pending);
+}
+
+.seasons tr.changed input {
+  border-color: var(--pending);
+}
+
+.seasons tr.changed input:checked {
+  background: var(--pending);
+}
+
+.seasons td:last-child {
+  text-align: right;
+}
+
+.season-open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+}
+
+.season-open:hover {
+  background: none;
+}
+
+.season-open .type-small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.season-open .chevron {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  background: var(--chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+}
+
+.season-open[aria-expanded="true"] .chevron {
+  transform: none;
+}
+
+/* The dialogs a Title's page opens. */
+.dialog.match-dialog {
+  width: min(560px, 100%);
+}
+
+.dialog.remove-dialog {
+  width: min(560px, 100%);
+}
+
+.dialog.pick-dialog {
+  width: min(1040px, 100%);
+}
+
+.dialog.title-preview {
+  width: min(720px, 100%);
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
+  gap: var(--space-8);
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) p {
+  margin: 0;
+}
+
+.field-over {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+
+.match-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.match-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-7);
+  height: auto;
+  padding: var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+}
+
+.match-row > span {
+  display: grid;
+}
+
+.match-row[aria-pressed="true"],
+.match-row[aria-pressed="true"] * {
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
+.from-to {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-7);
+  margin: 0;
+  padding: var(--space-7);
+  border: 1px solid var(--line-faint);
   border-radius: var(--radius);
-  box-shadow: 0 0 0 1px var(--line-faint);
+  background: var(--sunken);
 }
 
-.title-head h1 {
-  margin: var(--space-1) 0 var(--space-5);
+.from-to dd,
+.title-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.from-to dt,
+.title-preview dt {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.title-preview .dialog-scroll {
+  gap: 0;
+}
+
+.title-preview section {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+
+.title-preview h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-7);
+  margin: 0;
+  color: var(--ink);
+}
+
+.title-preview h3.tone-error {
+  color: var(--error);
+}
+
+.title-preview h3 > span {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.title-preview h3.tone-error > span {
+  color: inherit;
+}
+
+.title-preview p {
+  margin: 0;
+}
+
+.title-preview dl {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-7);
+  margin: 0;
+}
+
+.title-preview table {
+  table-layout: fixed;
+  border: 0;
+  background: none;
+}
+
+.title-preview :is(th, td) {
+  height: auto;
+  padding: var(--space-3) var(--space-7) var(--space-3) 0;
+  overflow-wrap: anywhere;
+}
+
+.title-preview table > thead th {
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.title-preview table:not(.rows) > tbody > tr:nth-child(n) {
+  --row-paint: transparent;
 }
 
 .meta {
@@ -2271,44 +2768,9 @@ td .field-error {
   gap: var(--space-4);
 }
 
-.title-head .facts {
-  grid-column: 2;
-  /* At least "New episodes ?" wide, so a film's and a show's values start at one edge. */
-  grid-template-columns: minmax(7.5rem, max-content) minmax(0, 1fr);
-  min-width: 15rem;
-  margin: var(--space-3) 0 0;
-}
-
-/* The facts, and the Profile with its Levels as a column beside them; they stack when the row runs out. */
-.title-head .title-facts {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 0 var(--space-10);
-}
-
-.title-facts > .facts:first-child {
-  flex: 1 1 22rem;
-}
-
-.title-facts > .facts + .facts {
-  flex: 0 1 auto;
-}
-
 /* Remove stands apart from the routine actions, at the row's far end. */
 .head-actions > .head-remove {
   margin-left: auto;
-}
-
-/* Change match, Move to and Remove open under the head's buttons. */
-.title-head > div > .panel {
-  margin: var(--space-6) 0 0;
-}
-
-/* A head label never wraps (#2005). */
-.title-head .facts dt {
-  white-space: nowrap;
 }
 
 /* A head or row button stays while its panel is open, pressed into the page. */
@@ -2322,46 +2784,6 @@ td .field-error {
 
 .facts button.link[aria-pressed="true"] {
   color: var(--ink);
-}
-
-/* A confirm opened in the head row takes a row of its own (#1870). */
-.title-head .head-actions > .confirm,
-.title-head .head-actions > .error-box {
-  flex-basis: 100%;
-}
-
-.tag-editor,
-.title-head > div > .tags {
-  margin-top: var(--space-8);
-  padding-top: var(--space-7);
-  border-top: 1px solid var(--line-faint);
-}
-
-.tag-editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.tag-editor .toolbar {
-  position: relative;
-  margin: 0;
-}
-
-/* Over the gap under the row: in the flow, it wrapped the box to a line of its own and moved the chips (#2461). */
-.tag-editor .toolbar > .field-error {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  margin-top: var(--space-1);
-}
-
-.tag-editor .toolbar input {
-  flex-basis: 150px;
-  min-width: 0;
-  min-height: var(--control-s);
 }
 
 .tags {
@@ -2435,24 +2857,6 @@ td .field-error {
   margin: 0;
 }
 
-/* Move to's pick, its plan, then Move and Cancel. */
-.move-to {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.move-to > .actions {
-  margin-top: 0;
-}
-
-/* Its Media path row is a facts row, not the head's facts column. */
-.title-head .move-to > .facts {
-  grid-column: auto;
-  justify-self: start;
-  min-width: 0;
-  margin: 0;
-}
-
 /* Collapsible items: a season, an Activity Job. */
 .season {
   margin-bottom: var(--space-4);
@@ -2519,173 +2923,15 @@ td .field-error {
   white-space: nowrap;
 }
 
-/* "Seasons 1, 3, 5, 7, …" can outrun its columns. */
-.season.folded > summary > h2 {
-  grid-column: 2 / 5;
-  white-space: normal;
-}
-
 .season > summary .count {
   grid-column: 5;
   color: var(--dim);
 }
 
-.season > summary .strip,
-.season > summary > .bar {
-  grid-column: 6;
-  justify-self: end;
-  width: 100%;
-  max-width: 520px;
-}
-
-.season:not([open]) > summary .strip,
-.season:not([open]) > summary > .bar {
-  display: none;
-}
-
-/* Inside the fold, its seasons sit flat: rows divided by a rule, not cards in a card. No side margin, so their
- * episodes keep the columns of the seasons outside the fold. */
-.season.folded > .season {
-  margin: 0;
-  border-top: 1px solid var(--line-faint);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.season.folded > .season:last-child {
-  margin-bottom: var(--space-2);
-}
-
-/* The season's filmstrip: sprockets above and below, one frame per episode. */
-.strip {
-  container-type: inline-size;
-  position: relative;
-  padding: var(--space-4) var(--space-2);
-  border-radius: var(--radius-s);
-  background: var(--black);
-  box-shadow: 0 0 0 1px var(--line-faint);
-}
-
-.strip::before,
-.strip::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  height: 3px;
-  background: repeating-linear-gradient(90deg, var(--line-strong) 0 5px, transparent 5px 11px);
-}
-
-.strip::before {
-  top: 2px;
-}
-
-.strip::after {
-  bottom: 2px;
-}
-
-.strip .frames {
-  gap: var(--space-2);
-  height: auto;
-  padding: 0;
-  background: none;
-  box-shadow: none;
-}
-
-/* Each number meets 4.5:1 on its frame: dark on the light ones. */
-.strip .frames i {
-  height: 18px;
-  overflow: hidden;
-  border-radius: var(--radius-s);
-  color: var(--selected-ink);
-  font-weight: 500;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  font-style: normal;
-  text-align: center;
-}
-
-.strip .frames .frame-held {
-  background: var(--selected);
-}
-
-.strip .frames .frame-wanted {
-  color: var(--ink);
-}
-
-.strip .frames .frame-upcoming,
-.strip .frames .frame-off {
-  color: var(--faint);
-}
-
 /* The size, not the color: each frame's color rule outranks this one. */
-@container (max-width: 300px) {
-  .strip .frames i {
-    font-size: 0;
-  }
-}
-
-
-.episodes td {
-  height: var(--row-height);
-  white-space: nowrap;
-}
-
-.episodes .state,
-.episodes .value {
-  white-space: normal;
-}
-
-.episodes .code {
-  font-weight: 500;
-  line-height: normal;
-}
-
-.episodes .name span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.episodes .value {
-  color: var(--dim);
-}
-
-.episodes tr.off td:not(.act),
-.episodes tr.upcoming td:not(.act) {
-  color: var(--faint);
-}
 
 /* One Pick Release per level in view: an episode's shows while its row is hovered or keyboard-focused, so a
    clicked one leaves no mark once the pointer goes (rule 37). */
-@media (hover: hover) {
-  .episodes tr:not(:hover, :has(:focus-visible)) .episode-pick {
-    opacity: 0;
-  }
-}
-
-/* Row height stays the table's. */
-
-.season-want {
-  display: inline-flex;
-  grid-column: 3;
-  align-items: center;
-}
-
-/* A confirm or an error needs the row. */
-.season-want:has(.confirm, .error-box) {
-  grid-column: 3 / -1;
-}
-
-.season-pick {
-  grid-column: 4;
-  justify-self: start;
-}
-
-.film-state button {
-  margin-left: var(--space-6);
-}
 
 .file {
   display: block;
@@ -2821,32 +3067,15 @@ table:not(.rows) > tbody > tr.more > td {
   padding-block: var(--space-6);
 }
 
-/* The File panel sits as History does: its head a season's height, its table flush with the frame. */
-.file-panel {
-  padding: 0;
-}
-
-.file-panel > h2:first-child {
-  display: flex;
-  align-items: center;
-  min-height: 60px;
-  margin: 0;
-  padding: var(--space-5) var(--space-7);
-}
-
-.file-panel > :not(h2, table) {
-  margin: 0 var(--space-7) var(--space-6);
-}
-
 /* A table that is a framed panel's body shares the panel's frame, so no frame stands inside a frame. */
-:is(.season > table, .season > .table-scroll > table, .file-panel > table, .tuner-table > table) {
+:is(.season > table, .season > .table-scroll > table, .tuner-table > table) {
   border: 0;
   border-top: 1px solid var(--line-faint);
   border-radius: 0 0 var(--radius) var(--radius);
   background: none;
 }
 
-:is(.season, .file-panel) table > :is(thead, tbody) > tr:first-child > * {
+.season table > :is(thead, tbody) > tr:first-child > * {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
@@ -2876,7 +3105,6 @@ table.config-rows td {
   overflow-wrap: normal;
 }
 
-
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -2885,18 +3113,6 @@ table.config-rows td {
 
 .table-scroll {
   overflow-x: auto;
-}
-
-.file-facts {
-  width: 100%;
-}
-
-.file-facts .file-path td,
-.file-facts .file-track td,
-.file-facts .file-origin td {
-  height: auto;
-  padding-top: 0;
-  border-top: 0;
 }
 
 .cell-note {
@@ -3153,12 +3369,6 @@ tr.arrived {
   margin-top: var(--space-4);
 }
 
-.state-lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 /* A Want's facts under its card, outside the card's link, so their links stay their own. The
    labels are one column, the values another. */
 .card-facts {
@@ -3203,23 +3413,6 @@ code.release {
 
 code.release.inline {
   display: inline;
-}
-
-.needs-help {
-  box-shadow:
-    inset 2px 0 0 var(--red),
-    0 0 0 1px var(--line-faint);
-}
-
-.needs-help h3 {
-  margin: var(--space-6) 0 var(--space-2);
-}
-
-.needs-help .causes {
-  margin: 0 0 var(--space-6);
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
 }
 
 .jobs {
@@ -5089,102 +5282,47 @@ table.account-list {
     white-space: normal;
   }
 
-  .title-head {
-    grid-template-columns: 96px minmax(0, 1fr);
-    grid-template-rows: none;
-    gap: var(--space-7);
+  .title-page {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .title-head > .gate {
-    grid-row: auto;
+  .title-side > .poster {
+    max-width: 240px;
   }
 
-  .title-head h1 {
-    font-size: var(--type-2xl);
+  .title-main header {
+    padding-right: 0;
   }
 
-  .title-head .facts {
-    grid-column: 1 / -1;
-    padding-left: 0;
-    border-left: 0;
+  .setting-line {
+    flex-wrap: wrap;
+  }
+
+  /* What a season's name, count and button leave no room for. */
+  .seasons :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) {
+    display: none;
+  }
+
+  .seasons th:nth-child(1) {
+    width: 56px;
+  }
+
+  .seasons th:nth-child(2) {
+    width: auto;
+  }
+
+  .seasons :is(th, td):nth-child(4) {
+    width: 92px;
+    white-space: nowrap;
+  }
+
+  .seasons th:nth-child(7) {
+    width: 134px;
   }
 
   .season > summary {
     display: flex;
     flex-wrap: wrap;
-  }
-
-  .season > summary .strip,
-  .season > summary > .bar {
-    flex-basis: 100%;
-    max-width: none;
-  }
-
-  /* Stacked wherever the season head is: below 900 px the set columns leave a name no room. */
-  .episodes,
-  .episodes tbody {
-    display: block;
-  }
-
-  /* Code and name, then state, date or file, and the buttons. The break is a full-width item, not the name's basis, so
-   * a long code (S2016E231) cannot push the name onto a third line. */
-  .episodes tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-5);
-    padding: var(--space-4) var(--space-5);
-    border-top: 1px solid var(--line-faint);
-  }
-
-  .episodes td {
-    display: block;
-    width: auto;
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-
-  .episodes td:empty {
-    display: none;
-  }
-
-  .episodes tr.pick-row > td {
-    flex: 1 1 100%;
-  }
-
-  .episodes tr::after {
-    content: "";
-    order: 1;
-    flex-basis: 100%;
-  }
-
-  .episodes .state,
-  .episodes .value {
-    order: 2;
-  }
-
-  .episodes .act {
-    order: 3;
-  }
-
-  .episodes .name {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .episodes .name,
-  .episodes .name span {
-    max-width: none;
-    white-space: normal;
-  }
-
-  /* Takes the room, so the buttons sit at the right. */
-  .episodes .value {
-    flex: 1 1 auto;
-    white-space: normal;
   }
 
   .grid {
@@ -5372,19 +5510,6 @@ table.account-list {
     content: attr(data-label);
     flex: 0 0 5.5rem;
     color: var(--faint);
-  }
-
-  /* `.stack tr` gives the row its own padding and rule; the path still joins the row above. */
-  .file-facts .file-path,
-  .file-facts .file-track,
-  .file-facts .file-origin {
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  .file-facts .file-path code,
-  .file-facts .file-origin code {
-    overflow-wrap: anywhere;
   }
 
   .story .stack tr,
@@ -5820,20 +5945,6 @@ td.row-actions {
 /* Pick Release: the list needs room for its six columns, taken once it is chosen so its answer resizes nothing. */
 .dialog.picking {
   width: min(80rem, 100%);
-}
-
-.episodes tr.pick-row > td {
-  height: auto;
-  padding: var(--space-4) 0 var(--space-7);
-  white-space: normal;
-}
-
-.pick-at {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-6);
-  margin-bottom: var(--space-6);
 }
 
 /* A long address wraps at the breaks AddressCell marks; a piece wider than the column still breaks. */
@@ -6352,7 +6463,6 @@ table.file-copies .file-copies-path {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 
 .organizer-row > .organizer-kind {
   display: flex;

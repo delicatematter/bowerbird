@@ -168,10 +168,10 @@ function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; 
   );
 }
 
-/** The Library's card, opening the Want, counting its Scope as the Want page does; its facts under it, outside the card's link. */
+/** The Library's card, counting the Want's Scope; its facts under it, outside the card's link. */
 function WantCard({ want }: { want: ListedWant }) {
   return (
-    <TitleCard summary={want.summary} to={`/wants/${want.id}`} counted={want.progress}>
+    <TitleCard summary={want.summary} to={`/titles/${want.title.id}`} counted={want.progress}>
       <div className="card-facts">
         {want.summary.downloads.map((download) => (
           <DownloadBar key={download.client_download_id} download={download} stated bar={false} />

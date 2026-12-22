@@ -30,44 +30,9 @@
     "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down (#1517)."
   },
   {
-    "file": "src/words.ts",
-    "text": "Cancel the Want? x Library files stay.",
-    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Its download is deleted.",
-    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Its x downloads are deleted.",
-    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
-  },
-  {
     "file": "src/unmatched.tsx",
     "text": "Say what it is…",
     "reason": "A button: an action, not an explanation."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "No files on disk.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Deletes x from disk.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "x x on disk, out of the Library.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Its Want is canceled.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
     "file": "src/pages/Warnings.tsx",
@@ -313,5 +278,35 @@
     "file": "src/hints.ts",
     "text": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
     "reason": "The project asked for this explanation beside the switch."
+  },
+  {
+    "file": "src/title-draft.ts",
+    "text": "Will search for x",
+    "reason": "The project's words for Preview."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "its Want is canceled",
+    "reason": "The project's mock says it so."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Another disk, so each file is copied",
+    "reason": "The project's mock says it so."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Same disk, so nothing is copied",
+    "reason": "The project's mock says it so."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Digital release",
+    "reason": "A film's release date, not a Release."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Disc release",
+    "reason": "A film's release date, not a Release."
   }
 ]

@@ -14,7 +14,6 @@ import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
 import { AdaptersAddress } from "./pages/Adapters";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
-import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
@@ -22,7 +21,7 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { Mode, AppearanceSettings, SystemInfoOutput, User } from "./types";
+import type { Mode, AppearanceSettings, SystemInfoOutput, User, WantGetOutput } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
@@ -257,8 +256,20 @@ export function Page(props: {
   const title = itemId(path, "/titles", "title");
   if (title) return <TitlePage key={title} titleId={title} onTab={onTitleTab} />;
   const want = itemId(path, "/wants", "want");
-  if (want) return <WantPage key={want} wantId={want} />;
+  if (want) return <WantAddress key={want} wantId={want} />;
   return <NotFound />;
+}
+
+/** A Want has no page of its own: its address opens its Title's. */
+function WantAddress({ wantId }: { wantId: string }) {
+  const { query } = useLocation();
+  const loaded = useLoad(`want_get:${wantId}`, () => call<WantGetOutput>("want_get", { want_id: wantId }), false);
+  const title = loaded.status === "ready" ? loaded.value.want.title.id : undefined;
+  useEffect(() => {
+    if (title) redirect(`/titles/${title}${query.size > 0 ? `?${query}` : ""}`);
+  }, [title]);
+  if (loaded.status !== "failed") return <Loading />;
+  return loaded.error.kind === "not_found" ? <NotFound back={{ to: "/wants", label: "Wants" }} /> : <ErrorBox error={loaded.error} />;
 }
 
 /** The id after `base`, shaped as the server makes them (`BODY_LENGTH` in `id.rs`): any other shape names nothing, so it is never asked for. */

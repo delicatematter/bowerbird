@@ -2,8 +2,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
 import {
+  audioFacts,
+  daysAhead,
+  sharedWords,
+  shortQuality,
+  sizeHeading,
+  sizeSpan,
+  subtitleFacts,
+  videoFacts,
   levelName,
   feedError,
   shownError,
@@ -22,7 +30,6 @@ import {
   CLIENT_STATE_WORDS,
   configItemWords,
   configKindMany,
-  containerLabel,
   countsWords,
   downloadWord,
   DECIDED_BY_WORDS,
@@ -46,7 +53,7 @@ import {
   perHourWithin,
   rateBytes,
   revisionWord,
-  seasonWords,
+  releaseWords,
   scanNews,
   scanWords,
   scopeLabel,
@@ -60,7 +67,6 @@ import {
   titleState,
   tone,
   momentLabel,
-  upgradeWord,
   wantLine,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
@@ -438,25 +444,24 @@ test("a show's Episodes line leaves out the word its State says (#824)", () => {
   assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in Library · 9 missing");
 });
 
-// #1888: one form on every season head, the show's own: held of out, then the rest.
-test("a season's head reads held of out, as the show's head does", () => {
-  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 20 };
-  const season = (more: object) => seasonWords({ ...counts, season: 2, parts_available: 0, parts_out_all: 0, ...more });
-  assert.equal(season({ parts_available: 7, parts_out_all: 8 }), "7 of 8 episodes in Library");
-  assert.equal(
-    season({ parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8 }),
-    "7 of 8 episodes in Library · 1 missing · 3 not out yet",
-  );
-  assert.equal(season({ parts_available: 7, parts_out_all: 20 }), "7 of 20 episodes in Library");
-  // None out to count against: how many it has, and how many are wanted but not out.
-  assert.equal(season({}), "20 episodes");
-  assert.equal(season({ parts_unreleased: 20 }), "20 episodes · 20 not out yet");
-});
-
-test("Specials count as specials, skipped ones only in their number", () => {
-  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 30 };
-  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 2, parts_out_all: 2 }), "2 of 2 specials in Library");
-  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 0, parts_out_all: 0 }), "30 specials");
+test("a Title's Release line says what is looked for, or that nothing is", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const film = (more: object) => ({ title: { kind: "film", locked: false, profile_id: "2160p" }, want: { state: "missing" }, want_state: "missing", media_files: [], ...more }) as unknown as Parameters<typeof releaseWords>[0];
+  const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Parameters<typeof releaseWords>[1][number];
+  const say = (got: object, parts = [part({})], smaller = false) => releaseWords(film(got), parts, smaller, now);
+  const held = { part_id: "part_1", level: 1, wants_better: true };
+  assert.equal(say({}), "Nothing found yet");
+  assert.equal(say({ want: null, want_state: null }), "Not looking");
+  assert.equal(say({ want_state: "searching" }), "Searching your Trackers");
+  assert.equal(say({ want_state: "unreleased" }, [part({ release_dates: { digital: "2026-12-29" } })]), "Digital release in 7 days");
+  assert.equal(say({ media_files: [held] }), "Looking for a better file");
+  assert.equal(say({ media_files: [held] }, [part({})], true), "Looking for a smaller file");
+  assert.equal(say({ media_files: [{ ...held, wants_better: false }] }), "On target, not looking");
+  const locked = { title: { kind: "film", locked: true, profile_id: "2160p" }, media_files: [held] };
+  assert.equal(say(locked), "Locked, not looking");
+  const show = { title: { kind: "show", locked: false, profile_id: "1080p" }, media_files: [held] };
+  assert.equal(say(show, [part({ id: "part_2" }), part({ id: "part_3" })]), "Looking for 2 missing episodes, and better files for 1");
+  assert.equal(say(show, []), "Looking for better files for 1 episode");
 });
 
 test("folded seasons read as runs, Specials last", () => {
@@ -474,8 +479,6 @@ test("a file's header facts: runtime, picture and overall bitrate, each absent u
     bitrate: "2.75 Mb/s",
   });
   assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
-  assert.equal(containerLabel("National Treasure (2004)/National Treasure (2004).mkv"), "MKV");
-  assert.equal(containerLabel("README"), undefined);
 });
 
 test("#2391: a held file's HDR has three readings, and not known is never SDR", () => {
@@ -489,19 +492,6 @@ test("Proper and Repack only for a redone release", () => {
   assert.equal(revisionWord({ version: 1, repack: false }), undefined);
   assert.equal(revisionWord({ version: 2, repack: false }), "Proper");
   assert.equal(revisionWord({ version: 2, repack: true }), "Repack");
-});
-
-test("a held file's upgrade word: none without a Profile, then Upgrade or Top", () => {
-  const file = (level: number | null, wants_better: boolean) => ({ level, wants_better }) as TitleFile;
-  assert.equal(upgradeWord(file(null, false), false), undefined);
-  assert.equal(upgradeWord(file(2, true), true)?.word, "Upgrade");
-  assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
-  assert.equal(upgradeWord(file(2, false), true), undefined, "a canceled Want's file is not Top");
-  assert.equal(upgradeWord(file(null, false), true), undefined, "nor one meeting no Level");
-  assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "meeting no Level");
-  const unmet = (words: string) => upgradeWord({ level: null, wants_better: true, unmet: words } as TitleFile, true)?.help;
-  assert.equal(unmet("of unknown size, and Level 2 has a size range"), "Unknown size, and Level 2 has a size range");
-  assert.equal(unmet("no Level for 720p"), "No Level for 720p");
 });
 
 test("a measured Rate rounds away from the end it misses (#1009)", () => {
@@ -694,8 +684,6 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.equal(w.notSearchedLabel("rate_limited"), "Waiting");
   assert.equal(w.notSearchedLabel("no_tracker"), "No Tracker");
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
-  assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
-  assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
 });
 
 // #2009 (ui.md, "One case rule on pages").
@@ -906,4 +894,47 @@ test("#3108: a Level stored by an older build reads capitalized; #3110: a Feed's
   assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
   assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
   assert.equal(feedError("tracker_three", "Tracker lantern: daily quota of 100 spent"), "daily quota of 600 spent");
+});
+
+test("a held file's facts on its Title's page", () => {
+  const tracks: Tracks = {
+    video: { codec: "h265", bit_depth: 10 },
+    audio: [
+      { codec: "dts_hd_ma", channels: 6, default: true, language: "en" },
+      { codec: "ac3", channels: 2, default: false, language: "en" },
+    ],
+    subtitles: [
+      { format: "srt", default: false, forced: false, language: "en" },
+      { format: "pgs", default: false, forced: false, language: "en", hearing_impaired: true },
+      { format: "srt", default: false, forced: false, language: "hu" },
+    ],
+  };
+  const quality = { resolution: "2160p", source: "web_dl", hdr: "dolby_vision_hdr10" } as Quality;
+  assert.equal(shortQuality(quality, { version: 2, repack: false }), "2160p WEB-DL DV HDR10 Proper");
+  assert.equal(videoFacts({ tracks, quality, width: 3840, bytes: 45e9, running_seconds: 3600 }), "HEVC, 10-bit, 3840 px wide, 100 Mb/s");
+  assert.equal(videoFacts({ tracks: null, quality, bytes: 1 }), "", "nothing read, nothing said");
+  assert.equal(audioFacts(tracks), "DTS-HD MA 5.1, AC-3 2.0, English");
+  assert.equal(audioFacts({ audio: [{ ...tracks.audio![0] }, { ...tracks.audio![1], language: "hu", commentary: true }] }), "DTS-HD MA 5.1 English, AC-3 2.0 Hungarian commentary");
+  assert.equal(subtitleFacts(tracks), "2 English, 1 Hungarian, one for the hard of hearing");
+  assert.equal(subtitleFacts(null), "");
+  assert.equal(sharedWords(["1080p", "1080p", ""]), "1080p");
+  assert.equal(sharedWords(["1080p", "720p", "2160p"]), "Mixed");
+});
+
+test("the size panel's words", () => {
+  assert.equal(sizeSpan(657e6, 6.57e9), "0.657 to 6.57 GB");
+  assert.equal(sizeSpan(null, 6.57e9), "up to 6.57 GB");
+  assert.equal(sizeSpan(1e9, null), "from 1 GB");
+  assert.equal(sizeHeading({ show: false, held: 73.4e9, target: 17.8e9, wanted: true }), "73.4 GB, target 17.8 GB");
+  assert.equal(sizeHeading({ show: true, held: 3e9, target: 2e9, wanted: true }), "Episodes near 3 GB, target 2 GB");
+  assert.equal(sizeHeading({ show: false, target: 64.5e9, wanted: true }), "A file near 64.5 GB is wanted");
+  assert.equal(sizeHeading({ show: false, target: 64.5e9, wanted: false }), "Target 64.5 GB");
+});
+
+test("a date to come, in days from today", () => {
+  const now = new Date(2026, 11, 22, 23, 30).getTime();
+  assert.equal(daysAhead("2026-12-29", now), "in 7 days");
+  assert.equal(daysAhead("2026-12-23", now), "tomorrow");
+  assert.equal(daysAhead("2026-12-22", now), "today");
+  assert.equal(daysAhead("2026-12-21", now), undefined);
 });

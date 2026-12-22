@@ -1,0 +1,112 @@
+// Preview on a Title's page: what Save will do by `title_save`'s plan, and nothing it will not.
+import type { ReactNode } from "react";
+import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
+import { PathName, ReleaseName } from "./common";
+import { Modal } from "./modal";
+import { searchLine, type SettingChange } from "./title-draft";
+import type { TitleSaveOutput } from "./types";
+import { PREVIEW_WORDS, countOf, sizeLabel } from "./words";
+
+const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
+
+type PreviewedSave = Pick<TitleSaveOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleSaveOutput["title"], "name" | "year"> };
+
+export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The one file a film's move takes, under both folders. */ film?: string; onSave: () => void; onCancel: () => void }) {
+  const { plan, settings, film, onSave, onCancel } = props;
+  const { move, deleted, canceled, release_names: releases } = plan;
+  const searches = searchLine(plan);
+  const deletes = deleted.length > 0;
+  const Save = deletes ? ButtonDanger : ButtonPrimary;
+  const at = (folder: string) => (film ? `${folder}/${film}` : folder);
+  return (
+    <Modal label={PREVIEW_WORDS.title} className="title-preview" onClose={onCancel}>
+      <div className="dialog-head">
+        <h2>{PREVIEW_WORDS.title}</h2>
+      </div>
+      <div className="dialog-scroll">
+        {searches && <Section name="Searches">{searches}</Section>}
+        {releases.length > 0 && (
+          <Section name="Downloads" figure={countOf(releases.length, "Release")}>
+            {releases.map((name) => (
+              <ReleaseName key={name} name={name} />
+            ))}
+          </Section>
+        )}
+        {move && (
+          <Section name="Moves" figure={filesOf(move)}>
+            <dl>
+              <dt>From</dt>
+              <dd>
+                <PathName path={at(move.from_folder)} />
+              </dd>
+              <dt>To</dt>
+              <dd>
+                <PathName path={at(move.to_folder)} />
+              </dd>
+            </dl>
+          </Section>
+        )}
+        {deletes && (
+          <Section
+            name="Deletes"
+            figure={filesOf({ files: deleted.reduce((sum, one) => sum + one.files, 0), bytes: deleted.reduce((sum, one) => sum + one.bytes, 0) })}
+            deletes
+          >
+            {deleted.map(({ season, folder }) => (
+              <PathName key={season} path={folder} />
+            ))}
+          </Section>
+        )}
+        {canceled.length > 0 && (
+          <Section name="Stops" figure={countOf(canceled.length, "download")}>
+            {canceled.map((job) => job.release_name && <ReleaseName key={job.job_id} name={job.release_name} />)}
+          </Section>
+        )}
+        {settings.length > 0 && (
+          <Section name="Settings" figure={`${settings.length} changed`}>
+            <Settings rows={settings} />
+          </Section>
+        )}
+      </div>
+      <div className="actions">
+        <Save onClick={onSave}>{deletes ? "Save and delete" : "Save"}</Save>
+        <ButtonSecondary onClick={onCancel}>Cancel</ButtonSecondary>
+      </div>
+    </Modal>
+  );
+}
+
+function Section({ name, figure, deletes, children }: { name: string; figure?: string; deletes?: boolean; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className={`type-control${deletes ? " tone-error" : ""}`}>
+        {name}
+        {figure && <span>{figure}</span>}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Settings({ rows }: { rows: SettingChange[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Setting</th>
+          <th>Now</th>
+          <th>After</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ name, now, after }) => (
+          <tr key={name}>
+            <td>{name}</td>
+            <td className="tone-info">{now}</td>
+            <td>{after}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

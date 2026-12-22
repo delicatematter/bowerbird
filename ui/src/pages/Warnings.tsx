@@ -209,9 +209,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   const trackers = useConfigList("tracker");
   const { title } = warning;
   if (title) {
-    return (
-      <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>{titleWords(warning)}</Link>
-    );
+    return <Link to={`/titles/${title.id}`}>{titleWords(warning)}</Link>;
   }
   if (warning.metadata_source) {
     return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
@@ -529,7 +527,7 @@ function useAnswers(warning: WarningDetail) {
   const pickable = warning.kind === "file_incomplete" && warning.title && isWantable(warning.title) ? warning.title : undefined;
   // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
   const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
-  const unmatched = warning.kind === "no_match" ? warning.want_id : undefined;
+  const unmatched = warning.kind === "no_match" ? warning.title?.id : undefined;
   const next = nextStep(warning);
   if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched && !next) return undefined;
   const episodes = episodesLabel(partNumbers(warning.parts));
@@ -570,7 +568,7 @@ function useAnswers(warning: WarningDetail) {
         )}
         {refusedPath && <ScanButton mediaPath={refusedPath} />}
         {unmatched && (
-          <Link className="button" to={`/wants/${unmatched}`}>
+          <Link className="button" to={`/titles/${unmatched}`}>
             {MATCH_BY_HAND_LABEL}
           </Link>
         )}
