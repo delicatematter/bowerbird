@@ -1,5 +1,5 @@
 // Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
-import type { OnboardingGetOutput } from "./types";
+import type { OnboardingGetOutput, WarningListOutput } from "./types";
 
 /** Media paths, the Profiles, a Tracker, an import from Radarr and Sonarr, the download client, the first scan, then an agent; `onboarding_get` sends a person here until a Media path exists. */
 export const ONBOARDING_PATH = "/start";
@@ -38,4 +38,9 @@ export function stepMark(index: number, at: number, done: boolean, skipped = fal
 /** Only the home page sends a person to onboarding, so every other page stays reachable. */
 export function opensOnboarding(state: OnboardingGetOutput, path: string): boolean {
   return state.unfinished && path === "/";
+}
+
+/** What Settings counts: in setup, not the download client's Warning while none is set, as its step line shows that (#3322). */
+export function countedWarnings({ total, items }: { total: number; items: Pick<WarningListOutput["items"][number], "client">[] }, path: string): number {
+  return path === ONBOARDING_PATH ? total - items.filter((warning) => warning.client === "off").length : total;
 }

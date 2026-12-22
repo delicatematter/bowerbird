@@ -1634,7 +1634,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The question goes away by itself if the film or episode turns up.
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part`
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
-- **7.6** Open questions and problems are Warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. No other header entry shows a number.
+- **7.6** Open questions and problems are Warnings, listed on Settings > Warnings. While at least one is open and not set aside, Settings in the header shows how many, in red, and opens the Warnings page. With none, Settings opens its first page and shows no number. In setup, the number leaves out a download client that is not set up (#3322). No other header entry shows a number.
   - You can set a Warning aside without answering it. Its × does that at once. Dismiss all sets every open Warning aside in one step.
   - A Warning set aside does not count and leaves the list. It returns when its problem comes back, changes or grows.
   - The Dismissed tab lists the Warnings set aside. Each one can be restored there.
