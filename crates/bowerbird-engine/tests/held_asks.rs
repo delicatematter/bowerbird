@@ -16,8 +16,7 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_compare::import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
+    EpisodeMonitoring, FoundFile, SeasonMonitoring, ShowMonitoring, SourceItem, import_item,
 };
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, UserId};
@@ -437,11 +436,9 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
         .store
         .call(move |connection| {
             let transaction = connection.transaction()?;
-            let mapped = Mapped {
-                profile_id: &ProfileId::new("two"),
-                upgrades: Upgrades::On,
-            };
-            let brought = import_item(&transaction, &item, &found, &[], mapped, Some("local"))?;
+            let profile_id = ProfileId::new("two");
+            let brought =
+                import_item(&transaction, &item, &found, &[], &profile_id, Some("local"))?;
             transaction.commit()?;
             Ok(brought)
         })

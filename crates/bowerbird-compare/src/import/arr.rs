@@ -548,7 +548,7 @@ mod tests {
     use bowerbird_core::id::{MediaPathId, ProfileId};
 
     use super::*;
-    use crate::import::import_item::{FoundFile, ImportCounts, Mapped, MediaPaths, Upgrades};
+    use crate::import::import_item::{FoundFile, ImportCounts, MediaPaths};
     use crate::import::root_folder::RootFolders;
     use axum::http::StatusCode;
     use axum::response::IntoResponse as _;
@@ -715,10 +715,7 @@ mod tests {
                         item,
                         &[],
                         &[],
-                        Mapped {
-                            profile_id: &profile,
-                            upgrades: Upgrades::On,
-                        },
+                        &profile,
                         Some("local"),
                     )?;
                     transaction.commit()?;
@@ -913,10 +910,7 @@ mod tests {
                 item,
                 &found,
                 &outside,
-                Mapped {
-                    profile_id: &profile,
-                    upgrades: Upgrades::On,
-                },
+                &profile,
                 Some("local"),
             )?;
             transaction.commit()?;

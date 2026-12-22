@@ -3735,7 +3735,7 @@ pub fn locked_chosen(connection: &Connection, id: &TitleId) -> Result<bool, Stor
 }
 
 /// Sets the Title's Locked and keeps its Profile, in the caller's transaction,
-/// logging nothing: an Import following its source's upgrades switch. Its held files are
+/// logging nothing: an Import, for what its source holds unmonitored. Its held files are
 /// then never replaced, while its missing Parts are still fetched under the Profile.
 pub fn set_locked_in(
     connection: &Connection,
@@ -6825,8 +6825,7 @@ pub(crate) struct TitleRecord {
     /// under its first name.
     #[serde(rename = "never_upgrade")]
     pub locked: bool,
-    /// A person set `locked`, on or off ([`set_title_in`]): an Import no longer follows its
-    /// source's upgrades switch for it.
+    /// A person set `locked`, on or off ([`set_title_in`]): an Import never sets it Locked.
     #[serde(
         rename = "never_upgrade_chosen",
         default,

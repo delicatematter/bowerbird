@@ -171,7 +171,7 @@
 ### A Job that stops mid-search ends; the start does not wait for the Import ([#1847](https://github.com/delicatematter/bowerbird/issues/1847))
 **Chose:** the transaction that writes a searched Job's Decide reads `stop_reason` again. When it now holds, nothing is written and the next advance ends the Job `canceled`.
 **Over:** a start that holds the worker until the first Import has run.
-**Because:** in Shadow the first Import waits for Sonarr and Radarr to answer, so holding the worker for it delays every Job. And only the start would be covered: the hourly Import can switch upgrades off mid-search too.
+**Because:** in Shadow the first Import waits for Sonarr and Radarr to answer, so holding the worker for it delays every Job. And only the start would be covered: a person can set Locked mid-search too.
 **Revisit if:** the worker comes to wait for the first Import for another reason.
 
 ### A complete Download nothing was placed from follows its Tracker's rule ([#990](https://github.com/delicatematter/bowerbird/issues/990), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))

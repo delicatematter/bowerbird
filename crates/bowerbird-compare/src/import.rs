@@ -11,8 +11,7 @@ mod source_profile;
 
 pub use arr::{ApiKey, Arr, ArrAccess};
 pub use import_item::{
-    Brought, FoundFile, ImportCounts, Mapped, MediaPaths, SkipReason, SkippedItem, Upgrades,
-    import_item,
+    Brought, FoundFile, ImportCounts, MediaPaths, SkipReason, SkippedItem, import_item,
 };
 pub use import_source::ImportSource;
 pub use monitored::{

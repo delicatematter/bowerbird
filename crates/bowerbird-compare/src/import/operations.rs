@@ -19,7 +19,7 @@ use tokio::sync::Mutex;
 
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
-    ImportCounts, Mapped, MediaPaths, SkippedItem, Upgrades, find_files, import_item, want_scope,
+    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
 };
 use crate::import::import_source::ImportSource;
 use crate::import::monitored::{FileCutoff, SourceFile, SourceItem};
@@ -417,17 +417,10 @@ impl Shared {
                         cutoffs.extend(FileCutoff::of(&item));
                         root_folders.pick_for(&mut item);
                         let source = item.quality_profile.and_then(|id| profiles.get(&id));
-                        let upgrades = match source {
-                            Some(source) if !source.upgrades => Upgrades::Off,
-                            _ => Upgrades::On,
-                        };
-                        let mapped = Mapped {
-                            profile_id: source
-                                .and_then(|source| source.profile_id.as_ref())
-                                .unwrap_or(profile_id),
-                            upgrades,
-                        };
-                        let brought = self.bring(item, media_paths, &absent, mapped, by);
+                        let profile_id = source
+                            .and_then(|source| source.profile_id.as_ref())
+                            .unwrap_or(profile_id);
+                        let brought = self.bring(item, media_paths, &absent, profile_id, by);
                         brought.await.map(|held| {
                             for media_path_id in held {
                                 *held_absent.entry(media_path_id).or_default() += 1;
@@ -450,7 +443,7 @@ impl Shared {
         item: SourceItem,
         media_paths: &MediaPaths,
         absent: &BTreeSet<MediaPathId>,
-        mapped: Mapped<'_>,
+        profile_id: &ProfileId,
         by: Option<&str>,
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, files) = (media_paths.clone(), item.files.clone());
@@ -462,7 +455,7 @@ impl Shared {
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
         let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();
-        let (profile_id, upgrades) = (mapped.profile_id.clone(), mapped.upgrades);
+        let profile_id = profile_id.clone();
         let by = by.map(str::to_owned);
         let (kind, name, year) = (item.kind, item.name.clone(), item.year);
         let paths = outside.iter().take(LISTED);
@@ -477,10 +470,7 @@ impl Shared {
                     &item,
                     &found,
                     &left_out,
-                    Mapped {
-                        profile_id: &profile_id,
-                        upgrades,
-                    },
+                    &profile_id,
                     by.as_deref(),
                 )?;
                 transaction.commit()?;
@@ -648,8 +638,8 @@ impl Operation for ImportRun {
         Library, writing nothing to them: each film and show becomes a Title with its ids and \
         tags, its files under a Media path are adopted where they lie (others are listed, never \
         moved), and each monitored one gets its Want, scoped to what the source monitors, under \
-        the Profile its quality profile maps to. A quality profile with upgrades off sets \
-        Locked, and back on clears it; an unmonitored held Title is set Locked. A Title with a \
+        the Profile its quality profile maps to; one with upgrades off there is still upgraded \
+        here. An unmonitored held Title is set Locked. A Title with a \
         Want widens it; a canceled one stays canceled. Under a Media path that may not be \
         mounted, files count as held, nothing is wanted, and a scan_refused Warning is raised. A \
         Title or file a scan already took in is matched to the imported ids, not doubled. \

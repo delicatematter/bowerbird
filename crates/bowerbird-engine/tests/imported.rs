@@ -9,8 +9,7 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_compare::import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
+    EpisodeMonitoring, FoundFile, SeasonMonitoring, ShowMonitoring, SourceItem, import_item,
 };
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaPathId, ProfileId};
@@ -108,10 +107,7 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
                 &sonarr_item(),
                 &found,
                 &[],
-                Mapped {
-                    profile_id: &profile_id,
-                    upgrades: Upgrades::On,
-                },
+                &profile_id,
                 Some("local"),
             )?;
             transaction.commit()?;

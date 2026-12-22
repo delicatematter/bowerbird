@@ -154,7 +154,7 @@ async fn imported(registry: &Registry) -> Value {
 /// in with their files where they lie, and the source's ids win over the scan's guesses.
 /// Each monitored one held inside the Library is asked for; one held only outside is not,
 /// and its files are counted, listed and left. One held but not monitored is
-/// Locked. The read is GETs only, nothing on disk changes, and the key is kept nowhere.
+/// Locked; one whose quality profile has upgrades off is not (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
 #[tokio::test]
 async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -240,6 +240,13 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     );
     assert_eq!(flatmates["locked"], true, "held, not monitored");
     assert_eq!(titles["Nosferatu (1922)"]["title"]["locked"], true);
+    let panel = &titles["Example Panel Show"];
+    assert_eq!(
+        (&panel["title"]["locked"], &panel["title"]["profile_id"]),
+        (&json!(false), &json!("any")),
+        "upgrades off there: {panel}"
+    );
+    assert_ne!(panel["want_state"], Value::Null, "monitored: asked for");
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);
     assert_eq!(
         film("Metropolis (1927)").0,

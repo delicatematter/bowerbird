@@ -10507,7 +10507,7 @@ fn stop_reason(
     unwanted.then_some("no Part it holds is wanted any more")
 }
 
-/// [`stop_reason`] read again in the writing transaction: an Import may set Locked
+/// [`stop_reason`] read again in the writing transaction: a person may set Locked
 /// while the Job searches.
 pub(crate) fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
     let title = want::title(connection, &job.title_id)?;

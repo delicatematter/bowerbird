@@ -20,7 +20,6 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::import::import_source::ImportSource;
 use crate::import::monitored::{SourceFile, SourceItem};
 
 /// What a run did, or has done so far.
@@ -265,10 +264,9 @@ pub fn import_item(
     item: &SourceItem,
     files: &[FoundFile],
     left_out: &[SourceFile],
-    mapped: Mapped<'_>,
+    profile_id: &ProfileId,
     by: Option<&str>,
 ) -> Result<Brought, StoreError> {
-    let profile_id = mapped.profile_id;
     let ids = &item.ids;
     if ids.is_empty() {
         return Ok(Brought::skipped(SkipReason::NoIds));
@@ -415,61 +413,7 @@ pub fn import_item(
             brought.counts.wants_added = 1;
         }
     }
-    let source = ImportSource::for_kind(item.kind);
-    follow_upgrades(connection, &title_id, source, mapped, by, &mut brought)?;
     Ok(brought)
-}
-
-/// Whether the source upgrades a file it holds under its quality profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Upgrades {
-    On,
-    Off,
-}
-
-/// What an item's quality profile maps to: the Profile it takes, and the source's upgrades.
-#[derive(Debug, Clone, Copy)]
-pub struct Mapped<'a> {
-    pub profile_id: &'a ProfileId,
-    pub upgrades: Upgrades,
-}
-
-/// Gives the Title the source's upgrades switch: off, Locked beside its Profile, so
-/// its missing Parts are still fetched under it; back on, upgrades again. A Profile other
-/// than the mapped one is someone's choice, and stays upgraded; so does a Locked a
-/// person set, either way.
-fn follow_upgrades(
-    connection: &Connection,
-    title_id: &TitleId,
-    source: ImportSource,
-    mapped: Mapped<'_>,
-    by: Option<&str>,
-    brought: &mut Brought,
-) -> Result<(), StoreError> {
-    if want::locked_chosen(connection, title_id)? {
-        return Ok(());
-    }
-    let title = want::title(connection, title_id)?;
-    let locked = match (&title.profile_id, mapped.upgrades) {
-        (Some(_), Upgrades::On) if title.locked => false,
-        (Some(own), Upgrades::Off) if !title.locked && own == mapped.profile_id => true,
-        _ => return Ok(()),
-    };
-    let title = want::set_locked_in(connection, title_id, locked)?;
-    brought.counts.locked = u32::from(locked);
-    let source = source.display_name();
-    let change = if locked {
-        format!("locked on: {source} does not upgrade it")
-    } else {
-        format!("locked off: {source} upgrades it")
-    };
-    let event = Event::TitleChanged {
-        by: by.map(str::to_owned),
-        title,
-        change,
-    };
-    brought.logged.push(event_log::append(connection, &event)?);
-    Ok(())
 }
 
 /// The Titles holding the files, removed ones included, in the files' order.
@@ -753,18 +697,8 @@ mod tests {
         for (item, files) in items {
             let transaction = connection.transaction().unwrap();
             let profile_id = ProfileId::new("1080p-compressed");
-            let brought = import_item(
-                &transaction,
-                item,
-                files,
-                &[],
-                Mapped {
-                    profile_id: &profile_id,
-                    upgrades: Upgrades::On,
-                },
-                Some("local"),
-            )
-            .unwrap();
+            let brought =
+                import_item(&transaction, item, files, &[], &profile_id, Some("local")).unwrap();
             transaction.commit().unwrap();
             total.add(&brought.counts);
         }
@@ -1867,17 +1801,7 @@ mod tests {
                 .collect();
             let profile_id = ProfileId::new("1080p-compressed");
             let transaction = connection.transaction()?;
-            let absent = import_item(
-                &transaction,
-                &item,
-                &[],
-                &item.files,
-                Mapped {
-                    profile_id: &profile_id,
-                    upgrades: Upgrades::On,
-                },
-                None,
-            )?;
+            let absent = import_item(&transaction, &item, &[], &item.files, &profile_id, None)?;
             transaction.commit()?;
             let title = want::find(
                 connection,
@@ -2072,17 +1996,7 @@ mod tests {
             let mut counts = ImportCounts::default();
             for (item, left_out) in &items {
                 let profile_id = ProfileId::new("1080p-compressed");
-                let brought = import_item(
-                    connection,
-                    item,
-                    &[],
-                    left_out,
-                    Mapped {
-                        profile_id: &profile_id,
-                        upgrades: Upgrades::On,
-                    },
-                    None,
-                )?;
+                let brought = import_item(connection, item, &[], left_out, &profile_id, None)?;
                 counts.add(&brought.counts);
             }
             assert_eq!(
@@ -2098,21 +2012,16 @@ mod tests {
         .await;
     }
 
-    /// One run of `item`, held at `path`, under `1080p`, its source's upgrades `upgrades`.
-    fn run_upgrading(
+    /// One run of `item`, held at `path`, under `1080p-compressed`.
+    fn run_held(
         connection: &mut Connection,
         item: &SourceItem,
         path: &str,
-        upgrades: Upgrades,
     ) -> Result<(Title, ImportCounts), StoreError> {
         let transaction = connection.transaction()?;
         let profile_id = ProfileId::new("1080p-compressed");
         let files = [found(path, &[])];
-        let mapped = Mapped {
-            profile_id: &profile_id,
-            upgrades,
-        };
-        let brought = import_item(&transaction, item, &files, &[], mapped, None)?;
+        let brought = import_item(&transaction, item, &files, &[], &profile_id, None)?;
         transaction.commit()?;
         let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
         Ok((title.expect("imported"), brought.counts))
@@ -2120,98 +2029,28 @@ mod tests {
 
     const TIDE_MILL: &str = "Tide Mill (1999)/Tide Mill (1999).mkv";
 
-    /// #1780: a held film whose source has upgrades off gets its Want under the mapped
-    /// Profile, set Locked. A second run changes nothing.
+    /// Locked beside a Profile stands at every run, whether an older build's import set it or
+    /// a person did; so does a person's off.
     #[tokio::test]
-    async fn a_film_its_source_does_not_upgrade_is_locked_under_its_profile() {
+    async fn an_import_changes_no_locked_beside_a_profile() {
         with_store(|connection| {
             let item = film("Tide Mill", 77, true);
-            let (title, first) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.locked, "{first:?}");
-            assert_eq!(title.profile_id, Some(ProfileId::new("1080p-compressed")));
-            assert_eq!((first.wants_added, first.locked), (1, 1));
-            let set = ["locked on: Radarr does not upgrade it"];
-            assert_eq!(changes(connection), set);
-            let (title, again) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.locked);
-            assert_eq!((again.wants_added, again.locked), (0, 0), "{again:?}");
-            assert_eq!(changes(connection), set, "nothing new");
-            Ok(())
-        })
-        .await;
-    }
-
-    /// A film imported while its source upgraded follows the switch at each later run: off,
-    /// Locked beside its Profile; on again, upgraded.
-    #[tokio::test]
-    async fn an_imported_film_follows_its_sources_upgrades_switch() {
-        with_store(|connection| {
-            let item = film("Tide Mill", 77, true);
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(!title.locked);
-            let (title, off) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.locked, "{off:?}");
-            assert_eq!(
-                title.profile_id,
-                Some(ProfileId::new("1080p-compressed")),
-                "kept"
-            );
-            assert_eq!(off.locked, 1);
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(!title.locked);
-            assert_eq!(
-                changes(connection),
-                [
-                    "locked on: Radarr does not upgrade it",
-                    "locked off: Radarr upgrades it"
-                ]
-            );
-            Ok(())
-        })
-        .await;
-    }
-
-    /// A Profile other than the mapped one is someone's choice: it stays upgraded.
-    #[tokio::test]
-    async fn a_profile_other_than_the_mapped_one_stays_upgraded() {
-        with_store(|connection| {
-            let item = film("Tide Mill", 77, true);
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            let change = want::TitleChange {
-                profile_id: Some(ProfileId::new("2160p-compressed")),
-                ..want::TitleChange::default()
-            };
-            want::set_title_in(connection, &title.id, &change)?;
-            let (title, counts) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(!title.locked, "{counts:?}");
-            assert_eq!(title.profile_id, Some(ProfileId::new("2160p-compressed")));
-            Ok(())
-        })
-        .await;
-    }
-
-    /// #1802: Locked a person set, on or off, stands against the source's switch,
-    /// under the mapped Profile too.
-    #[tokio::test]
-    async fn a_persons_locked_stands_against_the_sources_switch() {
-        with_store(|connection| {
-            let item = film("Tide Mill", 77, true);
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            let set = |locked| want::TitleChange {
-                locked: Some(locked),
-                ..want::TitleChange::default()
-            };
-            want::set_title_in(connection, &title.id, &set(true))?;
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(title.locked, "on stands");
-            assert_eq!(
-                title.profile_id,
-                Some(ProfileId::new("1080p-compressed")),
-                "kept"
-            );
-            want::set_title_in(connection, &title.id, &set(false))?;
-            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(!title.locked, "off stands");
+            let (title, _) = run_held(connection, &item, TIDE_MILL)?;
+            assert!(!title.locked, "comes in unlocked");
+            want::set_locked_in(connection, &title.id, true)?;
+            let (title, counts) = run_held(connection, &item, TIDE_MILL)?;
+            assert!(title.locked, "an older import's: {counts:?}");
+            for locked in [true, false] {
+                let change = want::TitleChange {
+                    locked: Some(locked),
+                    ..want::TitleChange::default()
+                };
+                want::set_title_in(connection, &title.id, &change)?;
+                let (title, counts) = run_held(connection, &item, TIDE_MILL)?;
+                assert_eq!(title.locked, locked, "a person's: {counts:?}");
+                assert_eq!(title.profile_id, Some(ProfileId::new("1080p-compressed")));
+            }
+            assert_eq!(changes(connection), Vec::<String>::new());
             Ok(())
         })
         .await;

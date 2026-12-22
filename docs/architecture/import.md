@@ -43,11 +43,11 @@
 **Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The shipped ones cover those shapes, and a person changes a Title's Profile afterwards.
 **Revisit if:** sources use profiles none of the shipped ones is near, or people rename those, and want a Profile picked at import.
 
-### Upgrades off at the source is Locked beside the mapped Profile
-**Chose:** a monitored item whose quality profile has upgrades off gets its Want under the mapped Profile, set Locked: held files stay, missing Parts are fetched under the Profile. Each run follows the switch. A source profile that maps to no Profile keeps its switch under `profile_id`. `import_check` gives `upgrades` per source profile.
-**Over:** a Profile capped at the cutoff; a Title field of its own for upgrades off; leaving the setting to a person after the Import.
-**Because:** many choices only Bowerbird made were upgrades of files the other side keeps (#1780). A capped Profile would also fetch missing episodes lower than the source does. Locked already means "keep what is held". A run never touches a Locked a person set through `title_set`, on or off (`locked_chosen`, #1802). The cost: a person's Profile equal to the mapped one cannot be told from the import's, so it follows the switch; another Profile stays upgraded.
-**Revisit if:** people set the mapped Profile by hand and find it stopped upgrading; record who set a Profile then.
+### Upgrades off at the source locks nothing
+**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. `import_check` still gives `upgrades` per source profile. A Locked an older build's Import set for it stays.
+**Over:** Locked beside the mapped Profile, following the source's switch at each run (#1780, #1802).
+**Because:** this is where Bowerbird differs, and upgrades are turned off there to stop churn. An older Import's Locked stays, since a person may since have come to rely on it; Organize unlocks many at once.
+**Revisit if:** people import and are surprised by the upgrades.
 
 ### A file under a Media path not mounted counts as held
 **Chose:** before its items, a run asks `absent` of each Media path, counting a file the source names there as recorded, so an empty folder is absent too. A file under one is held: a show's Want leaves out its episodes, as for a file outside, and a film held only there gets none. The run counts it (`files_absent`) and raises the scan's `scan_refused` Warning; a scan that succeeds closes it.
@@ -56,7 +56,7 @@
 **Revisit if:** a Media path is legitimately empty while Radarr or Sonarr name files in it. Until then such a Media path opens the Warning at each Shadow Import and a scan closes it; that churn is expected.
 
 ### A run only adds
-**Chose:** a Title's Profile or Locked stays, and its Want only widens. The one thing a run takes away is the Locked an Import keeps beside a Profile (see 'Upgrades off at the source is Locked beside the mapped Profile'). A path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, found by its ids or, for a scan's Title with none, by the files it holds. A monitored Title set Locked keeps its files and gets no Want and no Profile. Anything without a TMDB, TVDB or IMDb id is skipped. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
+**Chose:** a Title's Profile or Locked stays, and its Want only widens. A path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, found by its ids or, for a scan's Title with none, by the files it holds. A monitored Title set Locked keeps its files and gets no Want and no Profile. Anything without a TMDB, TVDB or IMDb id is skipped. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Over:** Takeover's re-run changing Wants and Profiles to match the source.
 **Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained. The Locked an import gives a held item the source does not monitor stands like a person's, since nothing records who set it. So a run asks nothing for such an item once the source monitors it. For that reason a run sets Locked with no Profile only where the source monitors nothing. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672).
 **Revisit if:** someone wants a second run to overwrite, or Titles held unmonitored at the first run are often monitored later.

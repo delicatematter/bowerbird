@@ -3053,7 +3053,7 @@ export type ProfileMapped = {
   titles: number;
   /** How the Profile differs from it, when it does. */
   unlike: string | null;
-  /** The source upgrades a file it holds. Off: its items are Locked here. */
+  /** The source upgrades a file it holds. Bowerbird upgrades its items either way. */
   upgrades: boolean;
 };
 

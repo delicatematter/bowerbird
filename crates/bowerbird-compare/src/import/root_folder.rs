@@ -109,7 +109,7 @@ pub(crate) mod tests {
     use bowerbird_wants::want;
 
     use super::*;
-    use crate::import::import_item::{Mapped, Upgrades, import_item};
+    use crate::import::import_item::import_item;
 
     /// Films at `/movies`, stand-up at `/standup`, and `/comedy` with no rule.
     pub(crate) fn library() -> Library {
@@ -165,17 +165,7 @@ pub(crate) mod tests {
                 for mut item in items {
                     folders.pick_for(&mut item);
                     let profile_id = ProfileId::new("1080p-compressed");
-                    import_item(
-                        connection,
-                        &item,
-                        &[],
-                        &[],
-                        Mapped {
-                            profile_id: &profile_id,
-                            upgrades: Upgrades::On,
-                        },
-                        Some("local"),
-                    )?;
+                    import_item(connection, &item, &[], &[], &profile_id, Some("local"))?;
                     let ids = &item.ids;
                     let title = want::find(connection, item.kind, &item.name, item.year, ids)?
                         .expect("imported");

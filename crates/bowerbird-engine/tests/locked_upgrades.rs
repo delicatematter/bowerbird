@@ -1,5 +1,5 @@
-//! A show brought in from a Sonarr whose quality profile has upgrades off (#1780): never
-//! upgraded here, while its missing episodes are still fetched under the mapped Profile.
+//! A show brought in from a Sonarr and set Locked: never upgraded, while its missing episodes
+//! are still fetched under its Profile.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -10,8 +10,7 @@ use crate::common;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_compare::import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
+    EpisodeMonitoring, FoundFile, SeasonMonitoring, ShowMonitoring, SourceItem, import_item,
 };
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
@@ -92,14 +91,14 @@ fn sonarr_item(held: &[u32]) -> SourceItem {
     }
 }
 
-/// The tracker, but its next search first runs `during`, as an Import committing while the
+/// The tracker, but its next search first runs `during`, as a change committing while the
 /// worker searches.
-struct ImportsMidSearch {
+struct ChangesMidSearch {
     feed: Arc<FakeFeed>,
     during: Mutex<Option<BoxFuture<'static, ()>>>,
 }
 
-impl IndexerProtocol for ImportsMidSearch {
+impl IndexerProtocol for ChangesMidSearch {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
@@ -145,7 +144,7 @@ struct Harness {
     world: World,
     engine: Engine,
     registry: Registry,
-    tracker: Arc<ImportsMidSearch>,
+    tracker: Arc<ChangesMidSearch>,
     held: Vec<u32>,
     /// False: Sonarr does not monitor the show, so it comes in Locked with no Profile
     /// and no Want.
@@ -161,7 +160,7 @@ impl Harness {
             bytes: None,
             ..common::release_from("tracker", name)
         });
-        let tracker = Arc::new(ImportsMidSearch {
+        let tracker = Arc::new(ChangesMidSearch {
             feed: FakeFeed::finding(found.collect()),
             during: Mutex::new(None),
         });
@@ -189,13 +188,7 @@ impl Harness {
         }
     }
 
-    /// An Import run with the source's upgrades switch at `upgrades`.
-    async fn import(&self, upgrades: Upgrades) {
-        self.importing(upgrades).await;
-    }
-
-    /// [`Harness::import`], run when awaited.
-    fn importing(&self, upgrades: Upgrades) -> BoxFuture<'static, ()> {
+    async fn import(&self) {
         let mut found = Vec::new();
         for &number in &self.held {
             let path = format!("Ember Cove/Season 1/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv");
@@ -211,30 +204,30 @@ impl Harness {
         }
         let mut item = sonarr_item(&self.held);
         item.monitored = self.monitored;
-        let store = self.world.store.clone();
-        async move {
-            store
-                .call(move |connection| {
-                    let transaction = connection.transaction()?;
-                    let profile_id = ProfileId::new("uhd");
-                    let brought = import_item(
-                        &transaction,
-                        &item,
-                        &found,
-                        &[],
-                        Mapped {
-                            profile_id: &profile_id,
-                            upgrades,
-                        },
-                        Some("local"),
-                    )?;
-                    transaction.commit()?;
-                    Ok(brought)
-                })
-                .await
-                .unwrap();
-        }
-        .boxed()
+        self.world
+            .store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let profile_id = ProfileId::new("uhd");
+                let by = Some("local");
+                let brought = import_item(&transaction, &item, &found, &[], &profile_id, by)?;
+                transaction.commit()?;
+                Ok(brought)
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn lock(&self) {
+        let title_id = self.title_id().await;
+        self.call("title_set", json!({ "title_id": title_id, "locked": true }))
+            .await;
+    }
+
+    /// The show imported and set Locked.
+    async fn import_locked(&self) {
+        self.import().await;
+        self.lock().await;
     }
 
     /// The engine at the backlog search's spacing for `hours` from `start`.
@@ -358,25 +351,25 @@ impl Harness {
 #[tokio::test(start_paused = true)]
 async fn a_locked_shows_held_files_do_not_want_better() {
     let h = Harness::new(&[1, 2, 3], &[]);
-    h.import(Upgrades::On).await;
+    h.import().await;
     let upgraded = (json!(3), vec![json!(true); 3], json!(1));
-    assert_eq!(h.wanting_better().await, upgraded, "upgrades on");
+    assert_eq!(h.wanting_better().await, upgraded, "not Locked");
 
-    h.import(Upgrades::Off).await;
+    h.lock().await;
     let kept = (json!(0), vec![json!(false); 3], json!(0));
     assert_eq!(h.wanting_better().await, kept, "Locked");
 }
 
-/// #1847: an upgrade Job started before the Import sets Locked, still waiting for its
-/// search, ends without one.
+/// #1847: an upgrade Job still waiting for its search when its show is set Locked ends
+/// without one.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches() {
+async fn an_upgrade_waiting_to_search_when_its_show_is_locked_never_searches() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
-    h.import(Upgrades::On).await;
+    h.import().await;
     h.want_search().await;
     assert_eq!(h.jobs().await.len(), 1, "an upgrade Job waits to search");
 
-    h.import(Upgrades::Off).await;
+    h.lock().await;
     h.run(now(), 1).await;
     let ended = (
         "canceled".into(),
@@ -386,16 +379,23 @@ async fn an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches
     assert_eq!(h.tracker.feed.searches(), 0, "never searched");
 }
 
-/// #1847: an Import that sets Locked while the upgrade Job searches ends the Job as
-/// above, not as a failed search judged against the Title it read before.
+/// #1847: a show set Locked while its upgrade Job searches ends the Job as above, not as a failed search judged against the Title it read before.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_searching_when_the_import_sets_locked_ends() {
+async fn an_upgrade_searching_when_its_show_is_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[]);
-    h.import(Upgrades::On).await;
-    *h.tracker.during.lock().unwrap() = Some(h.importing(Upgrades::Off));
+    h.import().await;
+    let (store, title_id) = (h.world.store.clone(), h.title_id().await);
+    let locking = store.call(move |c| {
+        let change = want::TitleChange {
+            locked: Some(true),
+            ..want::TitleChange::default()
+        };
+        want::set_title_in(c, &title_id, &change)
+    });
+    *h.tracker.during.lock().unwrap() = Some(async move { drop(locking.await.unwrap()) }.boxed());
     h.want_search().await;
     h.run(now(), 1).await;
-    assert_eq!(h.tracker.feed.searches(), 1, "the Import came mid-search");
+    assert_eq!(h.tracker.feed.searches(), 1, "Locked mid-search");
     let ended = (
         "canceled".into(),
         Some("no Part it holds is wanted any more".into()),
@@ -404,44 +404,43 @@ async fn an_upgrade_searching_when_the_import_sets_locked_ends() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_show_its_source_does_not_upgrade_takes_a_pack_only_for_what_is_missing() {
+async fn a_locked_show_takes_a_pack_only_for_what_is_missing() {
     let h = Harness::new(&[1], &[PACK]);
-    h.import(Upgrades::Off).await;
+    h.import_locked().await;
     h.run(now(), 6).await;
     assert_eq!(h.taken(), [PACK]);
     assert_eq!(h.held_by(PACK).await, [2, 3], "episode 1 keeps its file");
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_same_show_its_source_upgrades_takes_the_pack_for_every_episode() {
+async fn an_unlocked_show_takes_the_pack_for_every_episode() {
     let h = Harness::new(&[1], &[PACK]);
-    h.import(Upgrades::On).await;
+    h.import().await;
     h.run(now(), 6).await;
     assert_eq!(h.taken(), [PACK]);
     assert_eq!(h.held_by(PACK).await, [1, 2, 3]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
+async fn a_locked_show_held_whole_is_never_searched() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
-    h.import(Upgrades::Off).await;
+    h.import_locked().await;
     h.run(now(), 24).await;
     assert_eq!(h.jobs().await, [], "the backlog search");
     h.want_search().await;
     assert_eq!(h.jobs().await, [], "an ask");
 }
 
-/// An upgrade running when the next Import finds upgrades off ends as any Job whose Parts are
-/// no longer wanted, and lets go of its Download.
+/// An upgrade running when its show is set Locked ends as any Job whose Parts are no longer wanted, and lets go of its Download.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
+async fn an_upgrade_running_when_its_show_is_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
-    h.import(Upgrades::On).await;
+    h.import().await;
     h.run(now(), 6).await;
     assert_eq!(h.taken(), [SINGLE], "upgrading");
     assert_eq!(h.jobs().await[0].0, "running");
 
-    h.import(Upgrades::Off).await;
+    h.lock().await;
     h.run(now() + 6 * HOUR, 1).await;
     let jobs = h.jobs().await;
     let ended = (
@@ -459,7 +458,7 @@ async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_back_on_search_at_once() {
     let h = Harness::new(&[1, 2, 3], &[]);
-    h.import(Upgrades::Off).await;
+    h.import_locked().await;
     // Matched first: a Want not matched is never searched (#2904).
     h.engine.pace_at(now()).await;
     let title_id = h.title_id().await;
@@ -493,7 +492,10 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
     for monitored in [true, false] {
         let mut h = Harness::new(&[1, 2, 3], &[]);
         h.monitored = monitored;
-        h.import(Upgrades::Off).await;
+        h.import().await;
+        if monitored {
+            h.lock().await;
+        }
         let case = if monitored {
             "with a Want"
         } else {
@@ -546,7 +548,10 @@ async fn a_new_profile_answers_its_search_and_the_want_it_gave() {
     for monitored in [true, false] {
         let mut h = Harness::new(&[1, 2, 3], &[]);
         h.monitored = monitored;
-        h.import(Upgrades::Off).await;
+        h.import().await;
+        if monitored {
+            h.lock().await;
+        }
         h.run(now() - HOUR, 1).await;
         let title_id = h.title_id().await;
         let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });

@@ -457,6 +457,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The film or show stays Locked after each of these. It keeps its profile, and Bowerbird still fetches anything missing under that profile.
 
+  Locking stops an upgrade already under way. One waiting to search or searching ends, and does not count as failed. One downloading ends, and its download is let go.
+
   Unlocking lets upgrades start again and searches at once, as a profile change does (2.8).
 
   You set Locked in three places:
@@ -465,8 +467,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Through an agent.
 
   A Locked film or show says Locked on its card in the Library, and the Library can show only those. One that is not Locked shows no word.
-  - Tests: `locked_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `upgrades_turned_back_on_search_at_once`, #2163: `upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none` (`crates/bowerbird-engine/tests/source_upgrades.rs`); #2251: `one_broken_episode_of_a_locked_show_is_fetched_again_alone` (`crates/bowerbird-engine/tests/fetched_again.rs`); #2757: `a_locked_titles_file_is_kept_though_a_release_is_a_higher_level`, `a_locked_titles_file_is_kept_though_a_release_is_a_band_nearer`, `a_locked_titles_file_is_kept_though_a_smaller_copy_is_on_target` (`crates/bowerbird-engine/tests/choosing.rs`); `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned` (`crates/bowerbird-engine/tests/profile_searches.rs`); `an_old_stored_title_reads_locked` (`crates/bowerbird-wants/src/want.rs`); `an_old_stored_reason_reads_locked` (`crates/bowerbird-core/src/comparison.rs`); `a_locked_shows_held_files_do_not_want_better` (`crates/bowerbird-engine/tests/source_upgrades.rs`)
-  - Code: `want::set_title_in`; `Engine::set_title`, `Engine::locked_searches` (`bowerbird-engine/src/engine.rs`); `TitleSetLocked` (`bowerbird-engine/src/task_handlers.rs`); `TitleRecord::locked` (`bowerbird-wants/src/want.rs`); the Locked switch of `TitlePage` (`ui/src/pages/TitlePage.tsx`); `LOCKED_HELP` (`ui/src/words.ts`); `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`)
+  - Tests: `locked_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `upgrades_turned_back_on_search_at_once`, #2163: `upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); #2251: `one_broken_episode_of_a_locked_show_is_fetched_again_alone` (`crates/bowerbird-engine/tests/fetched_again.rs`); #2757: `a_locked_titles_file_is_kept_though_a_release_is_a_higher_level`, `a_locked_titles_file_is_kept_though_a_release_is_a_band_nearer`, `a_locked_titles_file_is_kept_though_a_smaller_copy_is_on_target` (`crates/bowerbird-engine/tests/choosing.rs`); `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned` (`crates/bowerbird-engine/tests/profile_searches.rs`); `an_old_stored_title_reads_locked` (`crates/bowerbird-wants/src/want.rs`); `an_old_stored_reason_reads_locked` (`crates/bowerbird-core/src/comparison.rs`); `a_locked_shows_held_files_do_not_want_better`, `a_locked_show_takes_a_pack_only_for_what_is_missing`, `an_unlocked_show_takes_the_pack_for_every_episode`, `a_locked_show_held_whole_is_never_searched`, `an_upgrade_waiting_to_search_when_its_show_is_locked_never_searches`, `an_upgrade_searching_when_its_show_is_locked_ends`, `an_upgrade_running_when_its_show_is_locked_ends` (`crates/bowerbird-engine/tests/locked_upgrades.rs`)
+  - Code: `want::set_title_in`; `Engine::set_title`, `Engine::locked_searches` (`bowerbird-engine/src/engine.rs`); `TitleSetLocked` (`bowerbird-engine/src/task_handlers.rs`); `TitleRecord::locked` (`bowerbird-wants/src/want.rs`); the Locked switch of `TitlePage` (`ui/src/pages/TitlePage.tsx`); `LOCKED_HELP` (`ui/src/words.ts`); `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`); `stop_reason`, `stops_now` (`bowerbird-engine/src/engine.rs`)
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it already holds, under that profile: the film, or each season of the show that is held whole. A show with no whole season is refused until you choose its seasons. Bowerbird then searches at once for what the profile wants better, as for any new profile (2.8).
 
   You can also set the profile back to None. That cancels the request, so Bowerbird searches for nothing more. The film or show then reads as one never asked for (1.29). A scan that gives every film and show one profile (8.8) leaves it alone. If you give it a profile again, it is asked for again on the same request (1.4).
@@ -1913,19 +1915,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Each episode that joins follows the request's choice of seasons. An episode outside that choice is not upgraded, and its file stays. An episode whose file is gone is not requested, and neither is one the source does not list.
   - Tests: `a_refresh_merges_the_title_that_holds_the_id`; `a_refresh_leaves_the_id_off_when_both_hold_the_same_episode`; `an_episode_only_the_merged_title_has_moves_with_its_part`; `a_later_refresh_raises_no_second_not_merged`; `not_merged_does_not_stop_the_merge_that_closes_it`; `removing_the_holder_closes_not_merged`; `an_adopted_title_whose_match_names_a_held_one_joins_it`; `an_adopted_title_stays_apart_when_both_hold_the_same_episode`; `an_adopted_title_a_person_chose_for_stays_apart`; `an_adopted_title_stays_apart_from_a_removed_one`; `an_adopted_title_kept_apart_gets_one_not_merged`; #3117: `a_not_merged_serves_its_reason_constant_and_an_older_row_kept_apart`; `the_join_closes_the_adopted_titles_not_merged`; `a_moved_episode_outside_the_wants_scope_is_skipped_with_its_file_kept`; `a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_skipped`; `a_moved_episode_whose_file_a_person_let_go_stays_skipped`; `a_moved_episode_counts_as_known_before_the_want`; `an_adopted_titles_episode_outside_the_wants_scope_is_skipped`; `an_aired_file_for_an_episode_the_held_title_has_keeps_them_apart`; `an_absolute_file_for_an_episode_the_held_title_has_keeps_them_apart`; `a_refresh_keeps_an_aired_file_apart_from_the_same_numbered_one`; `an_aired_file_joins_onto_the_numbered_episode`; `an_aired_file_for_another_episode_still_joins`; `a_joined_file_on_a_part_outside_the_scope_stays_skipped`; `a_merged_file_on_a_part_outside_the_scope_stays_skipped`; `an_episode_held_twice_keeps_the_adopted_title_apart`; `a_refresh_keeps_a_title_holding_an_episode_twice_apart`; `a_refused_match_names_the_title_it_already_is` (`crates/bowerbird-engine/tests/held_ids.rs`); `a_recorded_miss_joins_the_film_held_without_a_file` and `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged` (`crates/bowerbird-engine/tests/adopted.rs`); #2904: `a_match_refused_as_already_wanted_reads_refused` (`crates/bowerbird-engine/tests/no_match.rs`)
   - Code: `want::merge_holders`; `want::match_adopted`; `want::kept_apart_by`; `want::already_this`; `AttemptPick` (`ui/src/unmatched.tsx`); `warning::not_merged`, `warning::close_not_merged_of`; `want::settle_moved`
-- **8.20** An import sets a film or show Locked (2.10) in only two cases:
-  - Radarr or Sonarr holds it but monitors nothing of it.
-  - Its quality profile there has upgrades off. It is still requested, under the profile that one maps to (8.7). What it is missing is fetched at the best that profile takes.
+- **8.20** An import sets a film or show Locked (2.10) in only one case: Radarr or Sonarr holds it but monitors nothing of it.
+
+  A quality profile with upgrades off there locks nothing. Its films and shows come in unlocked, under the profile it maps to (8.7), and are upgraded like any other.
 
   An import never sets one Locked because it could not see its files.
 
-  Each import follows the upgrades switch, also for a film or show an earlier import brought in. Switched back on, the film or show is upgraded again. Two things you did stand against the switch:
-  - Locked you set yourself, on or off, stays as you set it.
-  - A profile you chose that is not the mapped one keeps its upgrades. If you chose the mapped one, Bowerbird cannot tell it from the import's, so it follows the switch.
-
-  When an import sets Locked, an upgrade already under way stops. One waiting to search or searching ends, and does not count as failed. One downloading ends, and its download is let go. A release you pick still replaces a Locked file.
-  - Tests: `a_show_its_source_does_not_upgrade_takes_a_pack_only_for_what_is_missing`; `the_same_show_its_source_upgrades_takes_the_pack_for_every_episode`; `a_held_show_its_source_does_not_upgrade_is_never_searched` (`crates/bowerbird-engine/tests/source_upgrades.rs`); `a_film_its_source_does_not_upgrade_is_locked_under_its_profile`; `an_imported_film_follows_its_sources_upgrades_switch`; `a_profile_other_than_the_mapped_one_stays_upgraded`; `a_persons_locked_stands_against_the_sources_switch`; `a_persons_off_stands_for_an_unmonitored_held_film`; `an_upgrade_running_when_the_source_turns_upgrades_off_ends`; `a_pick_on_a_title_with_no_want_makes_one_and_it_stays_locked`; `an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches`; `an_upgrade_searching_when_the_import_sets_locked_ends`
-  - Code: `follow_upgrades` (`bowerbird_compare::import`); `kept_as_is` in `want::available` and `want::available_done`; `looks_for_better`; `upgrade` (`bowerbird-engine/src/decide.rs`); `follow_upgrades`; `import_item` (`bowerbird_compare::import`); `stop_reason` (`bowerbird-engine/src/engine.rs`); `stop_reason`; `stops_now` (`bowerbird-engine/src/engine.rs`)
+  An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an older version's import did.
+  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
+  - Code: `import_item` (`bowerbird_compare::import`)
 - **8.27** The Library's Unmatched tab lists what waits on you: files a scan could not recognize (8.3), names that fit several films or shows, and films and shows with no match. The tab's count, its list and its filters count the same files.
 
   For a file, you can pick the film or show it is. Or you can ignore it, so no scan lists it again.
@@ -2609,12 +2607,12 @@ These numbers are never used again.
 - ~~**8.16** Import while not mounted.~~ Merged into 8.7 (#3307).
 - ~~**8.18** First read of a history.~~ Merged into 8.15 (#3307).
 - ~~**8.19** New films and shows each poll.~~ Merged into 8.15 (#3307).
-- ~~**8.21** Following the upgrades switch.~~ Merged into 8.20 (#3307).
-- ~~**8.22** Upgrades that stop at Locked.~~ Merged into 8.20 (#3307).
+- ~~**8.21** Following the upgrades switch.~~ Retired: an import follows no upgrades switch (8.20).
+- ~~**8.22** Upgrades that stop at Locked.~~ Merged into 2.10 (#3307).
 - ~~**8.23** What the import check lists.~~ Merged into 8.7 (#3307).
 - ~~**8.24** A media path added again.~~ Merged into 8.13 (#3307).
 - ~~**8.25** Locked files want nothing better.~~ Merged into 2.10 (#3307).
-- ~~**8.26** A waiting upgrade ends.~~ Merged into 8.20 (#3307).
+- ~~**8.26** A waiting upgrade ends.~~ Merged into 2.10 (#3307).
 - ~~**8.28** A placed film or show stays placed.~~ Merged into 8.13 (#3307).
 - ~~**8.30** Titles below.~~ Merged into 8.3 (#3307).
 - ~~**8.34** Save path apart from media paths.~~ Merged into 8.31 (#3307).

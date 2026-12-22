@@ -6,7 +6,7 @@
 
 use crate::common;
 
-use bowerbird_compare::import::{FoundFile, Mapped, SourceItem, Upgrades, import_item};
+use bowerbird_compare::import::{FoundFile, SourceItem, import_item};
 use bowerbird_core::id::{MediaPathId, ProfileId, UserId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, Registry};
 use common::World;
@@ -125,10 +125,7 @@ async fn an_import_racing_a_want_add_makes_one_title() {
                 &item,
                 &found,
                 &[],
-                Mapped {
-                    profile_id: &ProfileId::new("hd"),
-                    upgrades: Upgrades::On,
-                },
+                &ProfileId::new("hd"),
                 Some("local"),
             )?;
             transaction.commit()?;

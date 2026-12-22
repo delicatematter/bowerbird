@@ -738,7 +738,7 @@ async fn an_imported_upgrade_does_not_excuse_an_emptied_media_path() {
 /// As the Import takes in Radarr's upgrade of Brass Kite, with no scan: [`UPGRADE`] written
 /// and adopted for the film's Part.
 async fn import_upgrade(lib: &Lib) {
-    use bowerbird_compare::import::{FoundFile, Mapped, SourceFile, SourceItem, Upgrades};
+    use bowerbird_compare::import::{FoundFile, SourceFile, SourceItem};
     use bowerbird_core::{ExternalIds, Kind};
     lib.write("films", UPGRADE, &video(100.0, 999));
     let bytes = std::fs::metadata(lib.path("films").join(UPGRADE))
@@ -780,10 +780,7 @@ async fn import_upgrade(lib: &Lib) {
                 &item,
                 &[file],
                 &[],
-                Mapped {
-                    profile_id: &bowerbird_core::id::ProfileId::new("hd"),
-                    upgrades: Upgrades::On,
-                },
+                &bowerbird_core::id::ProfileId::new("hd"),
                 None,
             )?;
             tx.commit()?;
