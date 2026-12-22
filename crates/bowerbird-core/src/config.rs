@@ -41,6 +41,10 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     /// The item's id is its file name without `.yaml`.
     type Id: From<ConfigItemId> + Into<ConfigItemId> + Display + Clone + Ord + Send + Sync + 'static;
 
+    /// An agent may save a new item whose Secrets are stored already, as `docs/adapters.md` has
+    /// it do. Of any other kind, a Token's new item gives its Secrets in the same save.
+    const SECRETS_FIRST: bool = false;
+
     /// Checks the schema cannot express. `field` is a dotted path inside the item.
     fn validate(&self) -> Vec<ValidationError> {
         Vec::new()

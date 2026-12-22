@@ -17,7 +17,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Auth, AuthError};
-use crate::mcp_login::{self, Agent, McpLogin};
+use crate::credential::Claims;
+use crate::mcp_login::{self, Agent, McpLogin, TokenError};
 use crate::oidc::{self, Pending};
 use crate::operations;
 use crate::user::{Email, User};
@@ -498,7 +499,7 @@ pub struct Consented {
 async fn consenting<'a>(
     auth: &'a Auth,
     headers: &HeaderMap,
-) -> Result<(&'a McpLogin, bowerbird_core::id::UserId), ApiError> {
+) -> Result<(&'a McpLogin, Claims), ApiError> {
     let login = auth.mcp_login().ok_or_else(|| {
         OperationError::new(ErrorKind::NotFound, "MCP login is off")
             .with_hint("set server.public_url")
@@ -509,7 +510,7 @@ async fn consenting<'a>(
     };
     let claims =
         claims.ok_or_else(|| OperationError::new(ErrorKind::Unauthenticated, "sign in first"))?;
-    Ok((login, claims.sub().clone()))
+    Ok((login, claims))
 }
 
 fn login_refused(error: AuthError) -> ApiError {
@@ -538,9 +539,9 @@ async fn consent(
     bytes: Bytes,
 ) -> Result<Json<Consented>, ApiError> {
     let input: ConsentInput = body(&bytes)?;
-    let (login, user) = consenting(&auth, &headers).await?;
+    let (login, session) = consenting(&auth, &headers).await?;
     let redirect = login
-        .consent(&input.request, user, input.allow, auth.now())
+        .consent(&input.request, session, input.allow, auth.now())
         .await
         .map_err(login_refused)?;
     Ok(Json(Consented { redirect }))
@@ -555,32 +556,37 @@ struct Issued {
 }
 
 async fn token(State(auth): State<Auth>, bytes: Bytes) -> Response {
-    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    let no_store = || [(header::CACHE_CONTROL, "no-store")];
     let Some(login) = auth.mcp_login() else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let refused = |error: TokenError| {
+        tracing::warn!(
+            error = error.error,
+            description = error.error_description,
+            "MCP login token request refused"
+        );
+        (StatusCode::BAD_REQUEST, no_store(), Json(error)).into_response()
+    };
     let grant = match login.exchange(&bytes, auth.now()) {
         Ok(grant) => grant,
-        Err(error) => {
-            tracing::warn!(
-                error = error.error,
-                description = error.error_description,
-                "MCP login token request refused"
-            );
-            return (StatusCode::BAD_REQUEST, no_store, Json(error)).into_response();
-        }
+        Err(error) => return refused(error),
     };
     let name = grant.name.clone();
-    match auth.start_token(grant.user, grant.name).await {
-        Ok((value, expires_in)) => {
+    match auth.start_token(grant.session, grant.name).await {
+        Ok(Some((value, expires_in))) => {
             tracing::info!(name, "MCP login issued a Token");
             let issued = Issued {
                 access_token: value.into_exposed(),
                 token_type: "Bearer",
                 expires_in,
             };
-            (no_store, Json(issued)).into_response()
+            (no_store(), Json(issued)).into_response()
         }
+        Ok(None) => refused(TokenError::new(
+            "invalid_grant",
+            "the Session that allowed this code has ended",
+        )),
         Err(error) => failure(error.into()),
     }
 }
@@ -609,7 +615,6 @@ mod tests {
     use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 
     use crate::auth_settings::{AuthSettings, OidcSettings, PasswordSettings};
-    use crate::credential::Claims;
     use crate::session::{SigningKey, session_key};
     use crate::value::{base64url, from_base64url};
     use bowerbird_settings::SavedSettings;
@@ -1257,8 +1262,8 @@ mod tests {
         assert_eq!(state["user"]["email"], json!(ADA), "OIDC set up");
     }
 
-    const PUBLIC_URL: &str = "http://bowerbird.test";
-    const RESOURCE: &str = "http://bowerbird.test/mcp";
+    const PUBLIC_URL: &str = "http://localhost:7979";
+    const RESOURCE: &str = "http://localhost:7979/mcp";
     const REDIRECT: &str = "http://127.0.0.1:4567/callback";
     const VERIFIER: &str = "a-verifier-of-forty-three-or-more-characters-long";
 
@@ -2142,5 +2147,53 @@ mod tests {
             );
         }
         assert!(auth.mcp_login().is_none());
+    }
+
+    /// Removed, a person comes back through OIDC only once `user_add` adds them.
+    #[tokio::test]
+    async fn a_removed_oidc_user_stays_removed_until_added_again() {
+        let issuer = issuer("eve@example.com").await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let auth = oidc_auth(&dir, &url).await;
+        let app = app(&auth);
+        let owner = auth
+            .setup(ADA.parse().unwrap(), None, "correct horse".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let owner = auth.verify(&owner).await.unwrap().unwrap();
+        oidc_sign_in(&app, &issuer).await.session();
+        let by = owner.clone();
+        store(&dir)
+            .call(move |c| crate::user::remove(c, &"eve@example.com".parse().unwrap(), &by))
+            .await
+            .unwrap();
+        let back = oidc_sign_in(&app, &issuer).await;
+        assert_eq!(back.status, StatusCode::FORBIDDEN, "{}", back.body);
+        let added = json!({"email": "eve@example.com"});
+        let mut registry = Registry::default();
+        crate::operations::register(&mut registry, &auth).unwrap();
+        let context = bowerbird_core::CallContext { caller: owner };
+        registry.call(context, "user_add", added).await.unwrap();
+        oidc_sign_in(&app, &issuer).await.session();
+    }
+
+    /// A code allowed before a password change must not become a Token after it.
+    #[tokio::test]
+    async fn a_new_password_ends_codes_not_yet_redeemed() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let code = login.code().await;
+        let changed = login
+            .operation(
+                "user_set",
+                &login.session,
+                json!({"password": "new white horse"}),
+            )
+            .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+        let late = login.exchange(&code, VERIFIER, REDIRECT).await;
+        assert_eq!(late.status, StatusCode::BAD_REQUEST, "issued a Token");
     }
 }

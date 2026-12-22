@@ -49,7 +49,7 @@ markup5ever_rcdom = "0.40"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio", "server-graceful"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-graceful", "service"] }
 # Let's Encrypt for `server.lets_encrypt_email` (#2665). No `hyper-rustls`: requests go through our reqwest, so
 # no second TLS client; `aws-lc-rs` as rustls uses it.
 instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-rs"] }

@@ -60,6 +60,12 @@ The deployer's key options:
 **Over:** reqwest's default policy; a second client for requests without a Secret.
 **Because:** reqwest strips only Authorization and Cookie across hosts and re-sends a body on 307, so `X-Api-Key` and the qBittorrent login would reach the redirect's host (#855). A metadata API that moves host is fixed by its url.
 
+### A moved address needs its Secret again
+**Chose:** `settings_save` refuses, at the Secret's field, a save that would send a stored Secret to another scheme, host or port than before, unless the save gives it again (`config/secret_address.rs`). `indexer_test` refuses an unsaved address on another site than the saved Tracker's. A stored Secret with no address yet gets one from a person; a Token gives it again, but for a new Tracker (`ConfigKind::SECRETS_FIRST`).
+**Over:** clearing the Secret on a move; asking a Token alone.
+**Because:** whoever may save an address could have the stored Secret sent to theirs. [adapters.md](../adapters.md) has an agent add a Tracker whose keys are stored first. Not covered: an Adapter's `hosts` may get its Trackers' keys, and a Token may save one or add a removed Tracker again; Activity names the hosts a save adds.
+**Revisit if:** an agent's Adapter should wait for a person.
+
 ### Plaintext never reaches disk
 **Chose:** core dumps off for good at start, before any Secret is read: `RLIMIT_CORE` 0, hard limit included; on Linux also `PR_SET_DUMPABLE` 0, which a piped `core_pattern` needs.
 **Over:** `mlock`.

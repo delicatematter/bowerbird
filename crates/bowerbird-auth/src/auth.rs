@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
-use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
+use bowerbird_core::store::{Store, StoreError, event_log};
+use bowerbird_core::{Caller, ErrorKind, Event, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use tokio::sync::Semaphore;
@@ -334,30 +334,51 @@ impl Auth {
     }
 
     /// The OIDC user with this email, added on their first sign-in with the provider's name
-    /// for them.
+    /// for them. A removed one is refused until `user_add` adds them.
     pub(crate) async fn oidc_user(&self, vouched: Vouched) -> Result<UserId, AuthError> {
-        let user = self
+        let found = self
             .store()
-            .call(move |connection| match user::find(connection, &vouched.email)? {
-                Some(user) => Ok(user),
-                None => {
-                    tracing::info!(email = %vouched.email, "adding a user at their first OIDC sign-in");
-                    user::add(
-                        connection,
-                        NewUser {
-                            email: vouched.email,
-                            display_name: vouched
-                                .name
-                                .as_deref()
-                                .map(user::display_name_cut)
-                                .filter(|name| !name.is_empty()),
-                            password_hash: None,
-                        },
-                    )
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                if let Some(user) = user::find(&transaction, &vouched.email)? {
+                    return Ok(Some((user.id, None)));
                 }
+                if user::was_removed(&transaction, &vouched.email)? {
+                    return Ok(None);
+                }
+                tracing::info!(email = %vouched.email, "adding a user at their first OIDC sign-in");
+                let new = NewUser {
+                    email: vouched.email,
+                    display_name: vouched
+                        .name
+                        .as_deref()
+                        .map(user::display_name_cut)
+                        .filter(|name| !name.is_empty()),
+                    password_hash: None,
+                };
+                let user = user::add(&transaction, new)?;
+                let logged = event_log::append(
+                    &transaction,
+                    &Event::UserAdded {
+                        by: Caller::OidcUser(user.id.clone()).to_string(),
+                        user_id: user.id.clone(),
+                        user: user.email.to_string(),
+                        user_name: Some(user.name()),
+                    },
+                )?;
+                transaction.commit()?;
+                Ok(Some((user.id, Some(logged))))
             })
             .await?;
-        Ok(user.id)
+        let Some((user_id, logged)) = found else {
+            return Err(AuthError::Refused(
+                "this user was removed: a person signed in must add them again".into(),
+            ));
+        };
+        if let Some(logged) = logged {
+            self.bus().publish(logged);
+        }
+        Ok(user_id)
     }
 
     pub(crate) async fn hash_password(&self, password: String) -> Result<String, AuthError> {
@@ -408,12 +429,13 @@ impl Auth {
         Ok(TokenValue::new(jwt))
     }
 
-    /// A new Token's JWT for `user`, named for the agent, and its lifetime in seconds.
+    /// A new Token's JWT for the person whose `session` allowed it, named for the agent, and
+    /// its lifetime in seconds. None once that Session ended, as at a password change.
     pub(crate) async fn start_token(
         &self,
-        user: UserId,
+        session: Claims,
         name: String,
-    ) -> Result<(TokenValue, i64), AuthError> {
+    ) -> Result<Option<(TokenValue, i64)>, AuthError> {
         if self.mcp_login().is_none() {
             return Err(AuthError::Settings("MCP login needs public_url".into()));
         }
@@ -422,16 +444,24 @@ impl Auth {
         let id = TokenId::generate();
         let expires_at = now + lifetime;
         let jwt = self.key().mint(&Claims::Mcp {
-            sub: user.clone(),
+            sub: session.sub().clone(),
             jti: id.clone(),
             exp: expires_at,
         })?;
         let logged = self
             .store()
-            .call(move |connection| token::add(connection, &id, &user, &name, now, expires_at))
+            .call(move |connection| {
+                if !credential::valid(connection, &session)? {
+                    return Ok(None);
+                }
+                token::add(connection, &id, session.sub(), &name, now, expires_at).map(Some)
+            })
             .await?;
+        let Some(logged) = logged else {
+            return Ok(None);
+        };
         self.bus().publish(logged);
-        Ok((TokenValue::new(jwt), lifetime))
+        Ok(Some((TokenValue::new(jwt), lifetime)))
     }
 
     /// Sign-out: the Session's row goes. Anything but a valid Session is ignored.

@@ -232,7 +232,7 @@ pub enum Event {
         /// What Activity called them: their display name, else their email.
         user_name: String,
     },
-    /// `user_add` added a User.
+    /// `user_add` added a User, or OIDC did at their first sign-in: then `by` is that User.
     UserAdded {
         /// The Caller, as `Caller` displays.
         by: String,

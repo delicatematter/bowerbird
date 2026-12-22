@@ -184,7 +184,7 @@ impl Oidc {
                 .map(|domain| domain.trim().trim_start_matches('@').to_lowercase())
                 .collect(),
             redirect_url,
-            client: http_client(reqwest::redirect::Policy::default()).map_err(AuthError::Oidc)?,
+            client: http_client(|builder| builder).map_err(AuthError::Oidc)?,
         })
     }
 
@@ -320,12 +320,12 @@ impl Oidc {
 
 /// Its own client, not the shared `HttpClient`: a person waiting to sign in should wait 15 s at
 /// most.
-pub(crate) fn http_client(redirects: reqwest::redirect::Policy) -> Result<reqwest::Client, String> {
+pub(crate) fn http_client(
+    set: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+) -> Result<reqwest::Client, String> {
     bowerbird_http::client_builder()
         .and_then(|builder| {
-            builder
-                .timeout(Duration::from_secs(15))
-                .redirect(redirects)
+            set(builder.timeout(Duration::from_secs(15)))
                 .build()
                 .map_err(bowerbird_http::HttpError::Build)
         })

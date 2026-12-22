@@ -27,8 +27,8 @@ The Risk column says who can publish it and how many other crates or packages it
 | `html5ever` | Parses tracker pages for Adapters | Sites send broken HTML. This reads it as a browser does | Servo project. 29 |
 | `http` | Request and response types `rmcp` and `instant-acme` hand us | They hand us these types, so ours would not fit | hyper team. 2. axum links it already, so it adds nothing |
 | `http-body-util` | Whole bodies in the relay and the Let's Encrypt client | hyper leaves these small body types to it | hyper's maintainer. 6 |
-| `hyper` | The relay's HTTP server | HTTP parsing faces the internet: use the tested one. Bare hyper keeps the relay small | hyper team. 39 |
-| `hyper-util` | Joins hyper to tokio, and a clean stop, in the relay | Glue that must follow hyper's own changes | hyper's maintainer. 50 |
+| `hyper` | The HTTP server of the relay, and of `serve` under axum | HTTP parsing faces the internet: use the tested one. Bare hyper keeps the relay small | hyper team. 39 |
+| `hyper-util` | Joins hyper to tokio, and a clean stop, in the relay and `serve` | Glue that must follow hyper's own changes | hyper's maintainer. 50 |
 | `instant-acme` | Asks Let's Encrypt for certificates (ACME) | A signed protocol with many steps and failures | Two rustls maintainers, a small user base. 114, nearly all shared: 2 are its own |
 | `jiff` | Dates and time zones in Adapters | Time zone rules change and are easy to get wrong | One maintainer (BurntSushi). 4 |
 | `markup5ever_rcdom` | The tree `html5ever` builds | It is widely used and follows `html5ever`'s releases. We looked at `scraper`: a net 9 more crates, and 4 license exceptions (MPL-2.0) | One publisher. Upstream made it for its own tests and gives no support. We copy its tree at once, and refuse very deep pages before it sees them. 31 |

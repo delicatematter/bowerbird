@@ -7,6 +7,7 @@
 mod items;
 mod operations;
 mod schema_walk;
+mod secret_address;
 mod secret_fields;
 mod secret_operations;
 

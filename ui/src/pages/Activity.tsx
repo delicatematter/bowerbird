@@ -925,6 +925,13 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "user_added":
+      if (event.by === event.user_id) {
+        return (
+          <>
+            OIDC added User <b>{event.user_name ?? event.user}</b>
+          </>
+        );
+      }
       return (
         <>
           {who(event.by)} added User <b>{event.user_name ?? event.user}</b>

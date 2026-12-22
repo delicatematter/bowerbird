@@ -1630,6 +1630,22 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     assert!(events.try_recv().is_err(), "no Event");
 }
 
+/// BEHAVIORS 9.7: a test sends a saved Tracker's Secrets to its own site only.
+#[tokio::test]
+async fn a_test_sends_no_stored_secret_to_another_site() {
+    let run = Run::new(&[]).await;
+    let input = json!({
+        "indexer_id": "public",
+        "tracker": unsaved(&run, json!({
+            "url": "http://127.0.0.1:1/", "passkey": "tracker.public.passkey",
+        })),
+        "feed": true,
+    });
+    let answer = run.call("indexer_test", input).await.unwrap();
+    assert_eq!(answer["errors"][0]["field"], "tracker.url", "{answer}");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
+}
+
 /// `public` is saved with one call a day; the unsaved one's own Rate limit does not apply.
 #[tokio::test]
 async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {

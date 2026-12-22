@@ -18,6 +18,7 @@ tempfile = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["sync"] }
 rusqlite.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [features]
 testing = ["dep:tempfile"]

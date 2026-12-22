@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS user (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- Emails of removed users: OIDC adds none of them again. `user_add` takes the row out.
+CREATE TABLE IF NOT EXISTS removed_user (
+    email TEXT PRIMARY KEY
+) STRICT;
+
 -- Every Session and Token: valid while its row is there, not revoked and not expired.
 -- Sign-out and a password change delete Session rows; Revoke marks a Token's row, which
 -- keeps its name for Activity until retention forgets it. Times are Unix seconds.

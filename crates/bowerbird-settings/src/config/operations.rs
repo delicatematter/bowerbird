@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::config::items::{
-    Change, Config, ConfigError, KindItems, UNSET_SECRET, Written, fields_of_kind,
+    Change, Config, ConfigError, ItemError, KindItems, UNSET_SECRET, Written, fields_of_kind,
 };
+use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
 use crate::config::secret_operations::{SecretList, SecretRemove, Uses};
 
@@ -355,19 +356,23 @@ fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String>
 
 /// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
 /// there (#854). A page names a setting's Secret by its key, so it is under its section.
-fn foreign_setting_secret((field, name): &(String, SecretName)) -> Option<SaveFieldError> {
+/// Bowerbird's own is nobody's to send.
+fn foreign_setting_secret(
+    (field, name): &(String, SecretName),
+    kept: &[(SecretName, &'static str)],
+) -> Option<SaveFieldError> {
     let section = field
         .split_once('.')
         .map_or(field.as_str(), |(section, _)| section);
     let own = format!("{section}.");
-    (!name.as_str().starts_with(&own)).then(|| {
-        SaveFieldError::new(
-            None,
-            None,
-            field.clone(),
-            format!("Secret {name} is not this setting's: name one under {own}"),
-        )
-    })
+    let refuse = |message: String| SaveFieldError::new(None, None, field.clone(), message);
+    if !name.as_str().starts_with(&own) {
+        return Some(refuse(format!(
+            "Secret {name} is not this setting's: name one under {own}"
+        )));
+    }
+    (kept.iter().any(|(kept, _)| kept == name))
+        .then(|| refuse(format!("{name} is Bowerbird's own Secret: name another")))
 }
 
 pub struct SettingsSave(Uses);
@@ -393,7 +398,8 @@ impl Operation for SettingsSave {
         config_schema describes them); a new or moved Media path's folder must exist and be \
         readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
         Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
-        under its section (`qbittorrent.`). A save that changes nothing answers `change` null.";
+        under its section (`qbittorrent.`). An address that moves to another scheme, host or \
+        port needs its Secrets given again in `secrets`. A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -447,7 +453,23 @@ impl Operation for SettingsSave {
                     errors.extend(unset.into_iter().map(|(field, _)| {
                         SaveFieldError::new(None, None, field.clone(), UNSET_SECRET)
                     }));
-                    errors.extend(set.into_iter().filter_map(foreign_setting_secret));
+                    let foreign: Vec<SaveFieldError> = (set.into_iter())
+                        .filter_map(|named| foreign_setting_secret(named, own))
+                        .collect();
+                    // Refused once: a foreign Secret has no address to compare.
+                    let moved = moved(
+                        (&Value::Object(view.values.clone()), &named),
+                        (&Value::Object(prepared.values().clone()), &next),
+                        |name| setting.contains(name) || !secrets.is_set(name),
+                        &context.caller,
+                        false,
+                    );
+                    errors.extend(
+                        (moved.into_iter())
+                            .filter(|field| !foreign.iter().any(|error| error.field == *field))
+                            .map(|field| SaveFieldError::new(None, None, field, MOVED)),
+                    );
+                    errors.extend(foreign);
                     Some(prepared)
                 }
                 Err(refused) => {
@@ -462,7 +484,16 @@ impl Operation for SettingsSave {
         if !input.config.is_empty() {
             let refused = (config.refusals(input.config.clone(), setting.clone()).await)
                 .map_err(OperationError::from)?;
-            errors.extend(refused.into_iter().map(|error| {
+            let (items, changes) = (config.clone(), input.config.clone());
+            let (setting, by) = (setting.clone(), context.caller.clone());
+            let moved = blocking(move || items.moved_secrets(&changes, &setting, &by)).await?;
+            let told = |field: &ItemError| {
+                (refused.iter()).any(|error| {
+                    (&error.kind, &error.id, &error.field) == (&field.kind, &field.id, &field.field)
+                })
+            };
+            let moved: Vec<ItemError> = moved.into_iter().filter(|error| !told(error)).collect();
+            errors.extend(refused.into_iter().chain(moved).map(|error| {
                 SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
@@ -777,7 +808,10 @@ mod tests {
             assert_eq!(hooks_on_disk(fixture.dir.path()), Vec::<String>::new());
 
             let mine = json!({"X-A": "hook.leak.headers.x-a"});
-            let saved = call(&fixture, &caller, json!({"config": [hook("leak", mine)]})).await;
+            // Given again: a Token's new item takes no stored one (BEHAVIORS 9.7).
+            let secrets = json!({"hook.leak.headers.x-a": "v"});
+            let input = json!({"config": [hook("leak", mine)], "secrets": secrets});
+            let saved = call(&fixture, &caller, input).await;
             assert!(saved.errors.is_empty(), "{:?}", saved.errors);
             assert_eq!(hooks_on_disk(fixture.dir.path()), ["leak.yaml"]);
         }

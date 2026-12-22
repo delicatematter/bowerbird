@@ -5,13 +5,15 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use bowerbird_core::id::UserId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use url::{Url, form_urlencoded};
 
 use crate::auth::AuthError;
+use crate::credential::Claims;
+use crate::public_address::{self, PublicOnly};
+use crate::user::display_name_cut;
 use crate::value::{base64url, random};
 
 pub const MCP_PATH: &str = "/mcp";
@@ -37,6 +39,8 @@ pub struct McpLogin {
     /// The MCP endpoint: every Token's audience.
     resource: String,
     client: reqwest::Client,
+    /// Bowerbird itself is on loopback, so an agent beside it may be too.
+    local: bool,
     codes: Mutex<HashMap<String, Code>>,
 }
 
@@ -46,7 +50,8 @@ struct Code {
     client_name: String,
     redirect_uri: String,
     challenge: String,
-    user: UserId,
+    /// The Session that allowed it: the code ends with it.
+    session: Claims,
     expires: i64,
 }
 
@@ -94,7 +99,7 @@ pub struct TokenError {
 }
 
 impl TokenError {
-    fn new(error: &'static str, description: impl Into<String>) -> Self {
+    pub(crate) fn new(error: &'static str, description: impl Into<String>) -> Self {
         Self {
             error,
             error_description: description.into(),
@@ -102,21 +107,27 @@ impl TokenError {
     }
 }
 
-/// A redeemed code: whom to mint a Token for, and its name.
+/// A redeemed code: who allowed the Token to mint, and its name.
 pub struct Grant {
-    pub user: UserId,
+    pub session: Claims,
     pub name: String,
 }
 
 impl McpLogin {
     pub fn new(public_url: &Url) -> Result<Self, AuthError> {
         let issuer = public_url.as_str().trim_end_matches('/').to_owned();
+        let local = loopback(public_url);
         Ok(Self {
             resource: format!("{issuer}{MCP_PATH}"),
             issuer,
             // A document is at its client_id, nowhere it redirects to.
-            client: crate::oidc::http_client(reqwest::redirect::Policy::none())
-                .map_err(AuthError::Settings)?,
+            client: crate::oidc::http_client(|builder| {
+                builder
+                    .redirect(reqwest::redirect::Policy::none())
+                    .dns_resolver(PublicOnly { or_loopback: local })
+            })
+            .map_err(AuthError::Settings)?,
+            local,
             codes: Mutex::new(HashMap::new()),
         })
     }
@@ -163,7 +174,7 @@ impl McpLogin {
     pub async fn consent(
         &self,
         query: &str,
-        user: UserId,
+        session: Claims,
         allow: bool,
         now: i64,
     ) -> Result<String, AuthError> {
@@ -186,7 +197,7 @@ impl McpLogin {
                         client_name: agent.name,
                         redirect_uri: request.redirect_uri.clone(),
                         challenge: request.code_challenge,
-                        user,
+                        session,
                         expires: now + CODE_SECONDS,
                     },
                 );
@@ -253,7 +264,7 @@ impl McpLogin {
             ));
         }
         Ok(Grant {
-            user: code.user,
+            session: code.session,
             name: code.client_name,
         })
     }
@@ -272,7 +283,8 @@ impl McpLogin {
         {
             return Err(refused(format!("resource must be {}", self.resource)));
         }
-        let document_url = client_id_url(&request.client_id)?;
+        let redirect = redirect_url(&request.redirect_uri)?;
+        let document_url = client_id_url(&request.client_id, self.local)?;
         let metadata = self.fetch(&document_url).await?;
         if metadata.client_id != request.client_id {
             return Err(refused("the client's document names another client_id"));
@@ -286,7 +298,6 @@ impl McpLogin {
                 "only public clients (token_endpoint_auth_method none)",
             ));
         }
-        let redirect = redirect_url(&request.redirect_uri)?;
         if !metadata
             .redirect_uris
             .iter()
@@ -294,7 +305,7 @@ impl McpLogin {
         {
             return Err(refused("redirect_uri is not in the client's document"));
         }
-        let client_name = metadata.client_name.trim().to_owned();
+        let client_name = agent_name(&metadata.client_name);
         if client_name.is_empty() {
             return Err(refused("the client's document has no client_name"));
         }
@@ -355,14 +366,40 @@ pub(crate) fn loopback(url: &Url) -> bool {
     matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
-/// A Client ID Metadata Document's address: https with a path. Plain http only on loopback,
-/// as for the OIDC issuer.
-fn client_id_url(client_id: &str) -> Result<Url, AuthError> {
+/// What an agent's document calls it, as Bowerbird shows it: one line of at most
+/// `DISPLAY_NAME_MAX` characters, none of which hides or turns the text around it.
+fn agent_name(given: &str) -> String {
+    let shown: String = given
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| !c.is_control() && !invisible(*c))
+        .collect();
+    display_name_cut(&shown).trim_end().to_owned()
+}
+
+/// Zero-width, text-direction and other format characters.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// A Client ID Metadata Document's address: https with a path, on the public internet. On
+/// loopback, plain http too, only while Bowerbird itself is there (`local`). A name is
+/// checked as it is resolved, by [`PublicOnly`].
+fn client_id_url(client_id: &str, local: bool) -> Result<Url, AuthError> {
     let url = Url::parse(client_id).map_err(|error| refused(format!("client_id: {error}")))?;
     let secure = url.scheme() == "https" || (url.scheme() == "http" && loopback(&url));
     if !secure || url.path() == "/" || url.fragment().is_some() || !url.username().is_empty() {
         return Err(refused(
             "client_id must be the https address of the client's metadata document",
+        ));
+    }
+    if !(local && loopback(&url)) && !public_address::may_be_public(&url) {
+        return Err(refused(
+            "client_id must be on the public internet, or on this machine while server.public_url is",
         ));
     }
     Ok(url)
@@ -443,13 +480,38 @@ mod tests {
 
     #[test]
     fn client_ids_and_redirects_are_https_or_loopback() {
-        assert!(client_id_url("https://claude.ai/oauth/claude-code-client-metadata").is_ok());
-        assert!(client_id_url("https://claude.ai/").is_err(), "no path");
-        assert!(client_id_url("http://example.com/client.json").is_err());
-        assert!(client_id_url("http://127.0.0.1:9/client.json").is_ok());
-        assert!(client_id_url("claude-code").is_err(), "not a URL");
+        assert!(
+            client_id_url("https://claude.ai/oauth/claude-code-client-metadata", false).is_ok()
+        );
+        assert!(
+            client_id_url("https://claude.ai/", false).is_err(),
+            "no path"
+        );
+        assert!(client_id_url("http://example.com/client.json", true).is_err());
+        assert!(client_id_url("http://127.0.0.1:9/client.json", true).is_ok());
+        for private in [
+            "http://127.0.0.1:9/client.json",
+            "https://localhost/client.json",
+            "https://127.0.0.2/client.json",
+            "https://[fd00::1]/client.json",
+        ] {
+            assert!(client_id_url(private, false).is_err(), "{private}");
+        }
+        assert!(client_id_url("https://[fd00::1]/client.json", true).is_err());
+        assert!(client_id_url("claude-code", false).is_err(), "not a URL");
         assert!(redirect_url("http://evil.example.com/callback").is_err());
         assert!(redirect_url("http://[::1]:4000/callback").is_ok());
+    }
+
+    #[test]
+    fn an_agents_name_is_one_short_line() {
+        assert_eq!(agent_name(" Claude\n Code "), "Claude Code");
+        assert_eq!(
+            agent_name("Claude\u{202e}\u{200b}\u{7} Code"),
+            "Claude Code"
+        );
+        assert_eq!(agent_name("\u{200b}\u{202e}"), "");
+        assert_eq!(agent_name(&"é".repeat(500)).chars().count(), 64);
     }
 
     #[test]

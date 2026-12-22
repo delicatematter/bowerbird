@@ -246,6 +246,16 @@ impl Indexers {
                 (item.access.iter())
                     .map(|(access, name)| (format!("tracker.{access}"), name.as_str())),
             ));
+            // Its Secrets are the saved one's, which a test must not send elsewhere.
+            if !item.access.is_empty()
+                && let Some(saved) = &saved
+                && !same_site(saved, item)
+            {
+                errors.push(ValidationError::new(
+                    "tracker.url",
+                    "another site than the saved Tracker's: save it with its Secrets first",
+                ));
+            }
             if saved.is_none()
                 && let Some(other) = (self.items().keys())
                     .find(|other| nests(&ConfigItemId::from((*other).clone()), &config_id))
@@ -378,6 +388,17 @@ fn apply_rate_limits(
         http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), rate_limit);
     }
     items.keys().cloned().collect()
+}
+
+/// Whether two Trackers send their Secrets to one place: the scheme, host and port, and the
+/// proxy when nothing encrypts what it reads.
+fn same_site(one: &Tracker, other: &Tracker) -> bool {
+    match (url::Url::parse(&one.url), url::Url::parse(&other.url)) {
+        (Ok(to), Ok(and)) => {
+            to.origin() == and.origin() && (to.scheme() != "http" || one.proxy == other.proxy)
+        }
+        _ => one.url == other.url,
+    }
 }
 
 #[cfg(test)]

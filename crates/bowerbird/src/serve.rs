@@ -25,6 +25,8 @@ use tokio::signal::{self, unix::SignalKind};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::http_server;
+
 /// What runs in the background while `serve` does.
 pub struct Workers {
     pub engine: Engine,
@@ -80,18 +82,17 @@ pub async fn serve(
     // Held until the last answer is sent: while one is, a save answers `restarting`.
     let holder = saved.restart();
     let restart = Arc::new(AtomicBool::new(false));
-    axum::serve(listener, router)
-        .with_graceful_shutdown({
-            let until = until_shutdown(outlets, holder.clone());
-            let restart = Arc::clone(&restart);
-            let stopping = Arc::clone(&indexers);
-            async move {
-                let restarting = until.await;
-                stopping.stop();
-                restart.store(restarting, Ordering::Relaxed);
-            }
-        })
-        .await?;
+    let stop = {
+        let until = until_shutdown(outlets, holder.clone());
+        let restart = Arc::clone(&restart);
+        let stopping = Arc::clone(&indexers);
+        async move {
+            let restarting = until.await;
+            stopping.stop();
+            restart.store(restarting, Ordering::Relaxed);
+        }
+    };
+    http_server::serve(listener, router, http_server::REQUEST_WAIT, stop).await;
     drop(holder);
     indexers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {
@@ -140,8 +141,8 @@ async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
     }
 }
 
-/// Every route `serve` answers. Outside sign-in only the probes, `metrics`, the sign-in
-/// routes and the UI's files: a scraper and the kubelet have no credentials.
+/// Every route `serve` answers. Outside sign-in only the probes, the sign-in routes and the
+/// UI's files: the kubelet has no credentials.
 pub(crate) fn router(
     registry: Arc<Registry>,
     config_pointers: &ConfigPointers,
@@ -150,6 +151,10 @@ pub(crate) fn router(
     store: Store,
     metrics: Router,
 ) -> Router {
+    let metrics = metrics.layer(middleware::from_fn_with_state(
+        auth.clone(),
+        bowerbird_auth::authenticate,
+    ));
     surfaces(
         registry,
         config_pointers,
@@ -236,7 +241,7 @@ pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
     })
 }
 
-/// Outside auth, like `/metrics`: the kubelet has no credentials. Plain routes rather than
+/// Outside auth: the kubelet has no credentials. Plain routes rather than
 /// operations, because a probe needs a status code and no Caller.
 fn probes(store: Store) -> Router {
     Router::new()
@@ -324,7 +329,7 @@ pub(crate) mod tests {
         request.body(Body::from(call.to_string())).unwrap()
     }
 
-    /// A router with MCP login at `http://bowerbird.test`.
+    /// A router with MCP login on loopback.
     fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
         router_with(dir, crate::SourceConstants::default())
     }
@@ -351,6 +356,24 @@ pub(crate) mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_metrics_take_a_session_or_a_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let session = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &session).await;
+        for bearer in [session, token] {
+            let scrape = Request::get("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                send(&router, scrape).await,
+                (StatusCode::OK, "the metrics".into())
+            );
+        }
+    }
+
     /// Every operation over REST and MCP refuses a caller without credentials, before setup
     /// and after; setup works once. REST takes a Session or a Token, MCP a Token only.
     #[tokio::test]
@@ -374,6 +397,8 @@ pub(crate) mod tests {
                 .body(Body::empty())
                 .unwrap();
             refused("the live stream", send(&router, live).await);
+            let metrics = Request::get("/metrics").body(Body::empty()).unwrap();
+            refused("the metrics", send(&router, metrics).await);
             for name in &names {
                 refused(name, send(&router, operation(name, None)).await);
                 let (status, body) = send(&router, mcp_call(name, None)).await;

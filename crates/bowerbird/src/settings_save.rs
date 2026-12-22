@@ -2885,7 +2885,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("pruning.keep_activity", json!("30d")),
         ("pruning.keep_jobs", json!("30d")),
         ("compare.sonarr.url", json!("http://sonarr:8990")),
-        // A key's value names a Secret; swapping the two names is a change that needs no new one.
+        // A key's value names a Secret; swapping the two names is a change.
         ("compare.sonarr.api_key", json!("compare.radarr.api_key")),
         ("compare.radarr.url", json!("http://radarr:7879")),
         ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
@@ -2949,7 +2949,13 @@ async fn a_live_key_saved_restarts_nothing() {
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     for (key, value) in live {
-        let answer = call(&app, "settings_save", json!({"values": {key: value}})).await;
+        let mut input = json!({"values": {key: value}});
+        if key.starts_with("compare.") {
+            // Another address needs its Secrets again.
+            input["secrets"] =
+                json!({"compare.sonarr.api_key": "x", "compare.radarr.api_key": "x"});
+        }
+        let answer = call(&app, "settings_save", input).await;
         assert_eq!(answer["errors"], json!([]), "{key}: {answer}");
         assert_eq!(answer["restarting"], false, "{key}");
         assert!(serve.borrow().is_none(), "{key}");
@@ -3094,7 +3100,11 @@ async fn the_download_client_follows_its_saved_settings() {
     a.held.store(true, Ordering::SeqCst);
     let (held, ()) = tokio::join!(list(), async {
         a.entered.notified().await;
-        save(json!({"values": {"qbittorrent.url": b_url}})).await;
+        save(json!({
+            "values": {"qbittorrent.url": b_url},
+            "secrets": {"qbittorrent.password": STAND_IN_PASSWORD},
+        }))
+        .await;
         a.release.notify_one();
     });
     assert_eq!(held["client"], "ready", "{held}");
@@ -3386,4 +3396,85 @@ async fn a_tracker_switched_off_or_with_no_key_yet_is_no_hard_error() {
         assert_ne!(item["errors"], json!([]), "{item}");
     }
     assert_eq!(hard_errors(&app).await, Vec::<String>::new());
+}
+
+/// BEHAVIORS 9.7: a save that points an address elsewhere does not take the stored Secret
+/// along, nor does naming that Secret at another address.
+#[tokio::test]
+async fn a_moved_address_needs_its_secret_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let user = bowerbird_core::id::UserId::generate();
+    let token = Caller::Token {
+        user: user.clone(),
+        token: bowerbird_core::id::TokenId::generate(),
+    };
+    let person = Caller::User(user);
+    let save = async |caller: &Caller, input: Value| -> Vec<String> {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let answer =
+            (app.registry.call(context, "settings_save", input).await).expect("operation answers");
+        (answer["errors"].as_array().expect("errors").iter())
+            .map(|error| {
+                let message = error["message"].as_str().expect("message");
+                assert!(message.starts_with("the address changed"), "{error}");
+                error["field"].as_str().expect("field").to_owned()
+            })
+            .collect()
+    };
+    let sink = |url: &str| {
+        json!([{"kind": "jellyfin_sink", "id": "j",
+            "item": {"url": url, "api_key": "jellyfin_sink.j.api_key"}}])
+    };
+    let first = json!({
+        "values": {
+            "qbittorrent.url": "http://127.0.0.1:1/", "qbittorrent.username": "admin",
+            "qbittorrent.password": "qbittorrent.password",
+            "compare.sonarr.url": "http://127.0.0.1:2/", "compare.sonarr.api_key": "compare.sonarr.api_key",
+            "compare.radarr.url": "http://127.0.0.1:3/", "compare.radarr.api_key": "compare.radarr.api_key",
+        },
+        "config": sink("http://127.0.0.1:4/"),
+        "secrets": {"qbittorrent.password": "x", "compare.sonarr.api_key": "x",
+            "compare.radarr.api_key": "x", "jellyfin_sink.j.api_key": "x"},
+    });
+    assert_eq!(save(&person, first).await, [""; 0]);
+
+    let elsewhere = json!({"values": {"qbittorrent.url": "http://127.0.0.1:9/"}});
+    let swapped = json!({"values": {"compare.sonarr.api_key": "compare.radarr.api_key"}});
+    let moved = json!({"config": sink("http://127.0.0.1:9/")});
+    // Left out, the field still takes the stored Secret (BEHAVIORS 9.19).
+    let mut unnamed = moved.clone();
+    let item = unnamed["config"][0]["item"].as_object_mut().expect("item");
+    item.remove("api_key");
+    for caller in [&person, &token] {
+        assert_eq!(
+            save(caller, elsewhere.clone()).await,
+            ["qbittorrent.password"]
+        );
+        assert_eq!(
+            save(caller, swapped.clone()).await,
+            ["compare.sonarr.api_key"]
+        );
+        assert_eq!(save(caller, moved.clone()).await, ["api_key"]);
+        assert_eq!(save(caller, unnamed.clone()).await, ["api_key"]);
+    }
+    let path = json!({"values": {"qbittorrent.url": "http://127.0.0.1:1/qbt"}});
+    assert_eq!(save(&token, path).await, [""; 0]);
+
+    // Not in two steps either; a person's new item takes what is stored.
+    let gone = json!({"reset": ["qbittorrent.url"],
+        "config": [{"kind": "jellyfin_sink", "id": "j", "item": null}]});
+    assert_eq!(save(&token, gone).await, [""; 0]);
+    assert_eq!(
+        save(&token, elsewhere.clone()).await,
+        ["qbittorrent.password"]
+    );
+    assert_eq!(save(&token, moved.clone()).await, ["api_key"]);
+    assert_eq!(save(&person, moved).await, [""; 0]);
+
+    let mut given = elsewhere;
+    given["secrets"] = json!({"qbittorrent.password": "y"});
+    assert_eq!(save(&token, given).await, [""; 0]);
 }

@@ -1,6 +1,8 @@
 # Metrics
 
-`/metrics` serves Prometheus text, unauthenticated, beside `/livez` and `/health`, while `server.metrics` is on (the default). Off, it answers 404. Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
+`/metrics` serves Prometheus text to a signed-in caller, while `server.metrics` is on (the default). Off, it answers 404. Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
+
+A scraper sends a Token as `Authorization: Bearer <token>`: in Prometheus, `authorization: {credentials_file: /path/to/token}`. A Token comes from [MCP login](architecture/auth.md) and lasts `auth.token_lifetime`; the scraper needs a new one after that. Without one the answer is 401.
 
 | Metric | Labels | Answers |
 |---|---|---|

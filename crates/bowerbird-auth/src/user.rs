@@ -225,6 +225,10 @@ pub fn add(connection: &Connection, user: NewUser) -> Result<User, StoreError> {
         added_at: date::timestamp(date::now_seconds()),
     };
     write(connection, &user)?;
+    connection.execute(
+        "DELETE FROM removed_user WHERE email = ?1",
+        [user.email.as_str()],
+    )?;
     Ok(user.into())
 }
 
@@ -244,6 +248,15 @@ fn records(connection: &Connection) -> Result<Vec<UserRecord>, StoreError> {
 
 pub fn find(connection: &Connection, email: &Email) -> Result<Option<User>, StoreError> {
     Ok(read_by_email(connection, email)?.map(User::from))
+}
+
+/// Whether a person removed the user with this email and none added them again.
+pub(crate) fn was_removed(connection: &Connection, email: &Email) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM removed_user WHERE email = ?1)",
+        [email.as_str()],
+        |row| row.get(0),
+    )?)
 }
 
 pub fn get(connection: &Connection, email: &Email) -> Result<User, StoreError> {
@@ -328,7 +341,8 @@ pub fn rename_new_want_profile(
 
 /// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup
-/// lets anyone on the network take the instance.
+/// lets anyone on the network take the instance. The email is kept, so OIDC does not add
+/// them again.
 pub fn remove(
     connection: &mut Connection,
     email: &Email,
@@ -344,6 +358,10 @@ pub fn remove(
         ));
     }
     transaction.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO removed_user (email) VALUES (?1)",
+        [user.email.as_str()],
+    )?;
     let logged = event_log::append(
         &transaction,
         &Event::UserRemoved {

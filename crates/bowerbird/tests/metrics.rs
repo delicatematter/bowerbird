@@ -64,6 +64,7 @@ impl Run {
             .client
             .http
             .get(format!("{}/metrics", self.url))
+            .bearer_auth(&self.client.session)
             .send()
             .await
             .unwrap()

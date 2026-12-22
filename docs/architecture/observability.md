@@ -44,7 +44,7 @@ A panic while the hook formats aborts with no line.
 **Revisit if:** the callback shows in store latency.
 
 ### Probes are routes, not operations
-**Chose:** `/livez` and `/health` as plain routes outside auth, beside `/metrics`. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
+**Chose:** `/livez` and `/health` as plain routes outside auth. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
 **Over:** a `health` operation.
 **Because:** a probe needs a status code and no credentials; an operation answers through the error envelope, needs a Caller, and would add an MCP tool that `system_info` already covers.
 **Revisit if:** an agent needs health detail beyond the status code.
@@ -71,7 +71,13 @@ A panic while the hook formats aborts with no line.
 **Chose:** `server.metrics`, on by default. Off, `/metrics` answers 404 itself and reads no gauges. A save applies at the next scrape, with no restart.
 **Over:** leaving the route unmounted, which the UI's fallback would answer with the app and 200; a Restart key.
 **Because:** a scraper set up before the switch keeps working, and a 404 is what a scraper reads as off.
-**Revisit if:** a deployment wants `/metrics` behind sign-in rather than off.
+**Revisit if:** one scraper must see less than another.
+
+### `/metrics` needs a Session or a Token
+**Chose:** the `authenticate` layer REST has, with no setting to open it. The 404 of the switch comes after sign-in.
+**Over:** an open route; a scrape key of its own.
+**Because:** nobody is anonymous ([Invariant 3](../../INVARIANTS.md)), and the numbers name Trackers, Media paths and what is asked for.
+**Revisit if:** renewing a scraper's Token every `auth.token_lifetime` is a chore.
 
 ### DEBUG is one line per decision, held by a budget
 **Chose:** a DEBUG line where a fault is hard to explain from the store: a decision with several inputs, a pacer or Schedule deciding when, and a place where two things can cross. One line per decision, round or call, with counts. Never one per Release or per idle tick. Two tests hold the count: an idle hour (`debug_budget.rs`) and one Want from ask to placed (`debug_lines.rs`). Ids keep the names INFO lines use (`want_id`, `job_id`, `title_id`, `indexer_id`).

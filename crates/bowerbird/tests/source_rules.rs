@@ -941,6 +941,8 @@ const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
     (".github/workflows/ci-image.yml", "/home/runner"),
     // This file spells the patterns it checks.
     ("crates/bowerbird/tests/source_rules.rs", ""),
+    // Sample addresses of the private and special blocks it refuses.
+    ("crates/bowerbird-auth/src/public_address.rs", ""),
     // The local setup's own Docker network, not an address of the operator's.
     ("local/compose.yaml", "172.31.79."),
 ];

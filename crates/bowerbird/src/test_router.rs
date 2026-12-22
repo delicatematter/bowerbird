@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 /// The address MCP login names; the settings of a test that logs in must set it.
-pub(crate) const PUBLIC_URL_SETTING: &str = "server: {public_url: 'http://bowerbird.test'}\n";
+pub(crate) const PUBLIC_URL_SETTING: &str = "server: {public_url: 'http://localhost:7979'}\n";
 
-/// `app`'s router, as `serve` builds it. `/metrics` is left out: the observability module's
-/// one route, which needs the global recorder.
+/// `app`'s router, as `serve` builds it. `/metrics` is a stand-in: the observability
+/// module's own needs the global recorder.
 pub(crate) fn router_of(app: crate::App) -> (Router, Arc<Registry>) {
     let crate::App {
         registry,
@@ -32,12 +32,12 @@ pub(crate) fn router_of(app: crate::App) -> (Router, Arc<Registry>) {
         auth,
         &outlets,
         store,
-        Router::new(),
+        Router::new().route("/metrics", get(|| async { "the metrics" })),
     );
     (router, registry)
 }
 
-/// A router with MCP login at `http://bowerbird.test` and the Metadata sources at
+/// A router with MCP login on loopback and the Metadata sources at
 /// `sources`, such as recorded answers.
 pub(crate) fn router_with(
     dir: &tempfile::TempDir,

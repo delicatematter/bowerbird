@@ -4,6 +4,7 @@
 //! provider is gone. While both sign in, one `password_sign_in` Warning suggests turning the
 //! password off.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird::server_settings::ServerSettings;
@@ -29,8 +30,30 @@ fn has_public_url(values: &Map<String, Value>) -> bool {
     (values.get(ServerSettings::KEY)).is_some_and(|server| server["public_url"].is_string())
 }
 
-/// OIDC needs `server.public_url`. A way to sign in is never turned off by a Session made with it, nor by a Token: password
-/// sign-in goes off only from an OIDC Session, OIDC only from a password Session.
+/// The provider vouches for who signs in, so naming it is managing users (#856).
+const TOKEN_CHANGES: &str = "a Token cannot change who signs in: sign in to the web UI";
+
+/// The `auth.oidc` keys a save changes, or `auth.oidc` when it adds or drops the block.
+fn changed_oidc(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
+    let oidc = |values: &Map<String, Value>| {
+        (values.get(AuthSettings::KEY)).and_then(|section| section["oidc"].as_object().cloned())
+    };
+    match (oidc(before), oidc(after)) {
+        (None, None) => Vec::new(),
+        (Some(before), Some(after)) => {
+            let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+            (keys.into_iter())
+                .filter(|key| before.get(*key) != after.get(*key))
+                .map(|key| format!("auth.oidc.{key}"))
+                .collect()
+        }
+        _ => vec!["auth.oidc".to_owned()],
+    }
+}
+
+/// OIDC needs `server.public_url`. A way to sign in is never turned off by a Session made with
+/// it: password sign-in goes off only from an OIDC Session, OIDC only from a password Session.
+/// A Token changes neither.
 pub(crate) fn joint_check() -> JointCheck {
     Arc::new(|save: JointSave| {
         Box::pin(async move {
@@ -60,12 +83,18 @@ pub(crate) fn joint_check() -> JointCheck {
                 Caller::Token { .. } => {
                     if password_off {
                         refuse(KEY, "a Token cannot turn it off: sign in with OIDC");
+                    } else if before.password.enabled != after.password.enabled {
+                        refuse(KEY, TOKEN_CHANGES);
                     }
                     if oidc_off {
                         refuse(
                             OIDC_KEY,
                             "a Token cannot turn it off: sign in with a password",
                         );
+                    } else {
+                        for key in changed_oidc(&save.before, &save.after) {
+                            refuse(&key, TOKEN_CHANGES);
+                        }
                     }
                 }
                 _ => {}
@@ -387,5 +416,59 @@ mod tests {
         assert_eq!(save_off(&app, &caller).await, Vec::<String>::new());
         check.check().await.expect("checked");
         assert_eq!(open(&app).await, Vec::<Value>::new());
+    }
+
+    async fn planned(app: &crate::App, caller: &Caller, mut input: Value) -> Vec<String> {
+        input["plan"] = json!(true);
+        let answer = call(app, caller, "settings_save", input).await;
+        (answer["errors"].as_array().expect("errors").iter())
+            .map(|error| error["field"].as_str().expect("field").to_owned())
+            .collect()
+    }
+
+    /// As #856 for users: a Token names neither who vouches for them nor whom they may be. A
+    /// person signed in does.
+    #[tokio::test]
+    async fn a_token_does_not_change_who_signs_in() {
+        let user = UserId::generate();
+        let person = Caller::User(user.clone());
+        let token = Caller::Token {
+            user,
+            token: TokenId::generate(),
+        };
+        let dir = tempfile::tempdir().expect("temp dir");
+        let settings = format!("{OIDC}    allowed_domains: ['example.com']\n");
+        let app = with_settings(dir.path(), &settings).expect("starts");
+        for (key, value) in [
+            ("auth.oidc.issuer", json!("https://elsewhere.example.org")),
+            ("auth.oidc.client_id", json!("d")),
+            ("auth.oidc.allowed_domains", json!([])),
+        ] {
+            let input = json!({"values": {key: value}});
+            assert_eq!(planned(&app, &token, input.clone()).await, [key]);
+            assert_eq!(planned(&app, &person, input).await, [""; 0], "{key}");
+        }
+        let other = json!({"values": {"auth.token_lifetime": "30d"}});
+        assert_eq!(planned(&app, &token, other).await, [""; 0]);
+        drop(app);
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let settings = "server:\n  public_url: 'https://bowerbird.example.com'\n";
+        let app = with_settings(dir.path(), settings).expect("starts");
+        let on = json!({
+            "values": {"auth.oidc": {"enabled": true, "issuer": "https://elsewhere.example.org",
+                "client_id": "c", "client_secret": "auth.oidc.client_secret"}},
+            "secrets": {"auth.oidc.client_secret": "made-up"}});
+        assert_eq!(planned(&app, &token, on.clone()).await, ["auth.oidc"]);
+        assert_eq!(planned(&app, &person, on).await, [""; 0]);
+    }
+
+    #[tokio::test]
+    async fn the_signing_key_is_no_client_secret() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
+        let by = Caller::User(UserId::generate());
+        let input = json!({"values": {"auth.oidc.client_secret": "auth.session_signing_key"}});
+        assert_eq!(planned(&app, &by, input).await, ["auth.oidc.client_secret"]);
     }
 }

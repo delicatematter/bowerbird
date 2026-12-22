@@ -1135,6 +1135,7 @@ async fn after_a_round(bowerbird: &Bowerbird) {
     for _ in 0..300 {
         every.tick().await;
         let metrics = bowerbird.http.get(format!("{}/metrics", bowerbird.url));
+        let metrics = metrics.bearer_auth(&bowerbird.session);
         let text = metrics.send().await.unwrap().text().await.unwrap();
         let rounds = text
             .lines()

@@ -7,7 +7,7 @@
 **Revisit if:** a less trusted person or agent needs access.
 
 ### User management needs a Session
-**Chose:** `user_add`, `user_remove` and a password change need a person's Session; a Token is refused. Only a Session consents to a new Token.
+**Chose:** `user_add`, `user_remove` and a password change need a person's Session; a Token is refused. Only a Session consents to a new Token. A Token's save that changes `auth.oidc` or `auth.password` is refused too: the provider vouches for who signs in, so naming it manages users.
 **Over:** a Token calling them like any operation.
 **Because:** a Token could add a user, sign in as it and remove the owner, and with no reset that means a wipe (#856).
 **Revisit if:** an agent must onboard people.
@@ -17,6 +17,12 @@
 **Over:** anonymous access on loopback until the first user, or behind an SSO proxy.
 **Because:** the project wants nobody anonymous.
 **Revisit if:** a proxy's identity should become the Caller.
+
+### A request has 75 seconds to arrive
+**Chose:** `serve` runs hyper itself (`http_server.rs`), with 75 seconds for a request's head, idle time included, and for each part of its body. Answers have no limit.
+**Over:** `axum::serve`, which sets no timer; a limit on open connections.
+**Because:** a request sent halfway held its connection until the client left, and anyone may open one. Over a minute, so a client calling each minute keeps its connection.
+**Revisit if:** many slow connections at once still exhaust the server.
 
 ### First run is the one anonymous write
 **Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again after a wipe. Setup assumes an environment nobody else can reach; nothing defends the setup step.
@@ -71,9 +77,10 @@
 **Revisit if:** a provider gives users no stable verified email.
 
 ### OIDC adds its users, by verified email
-**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing with the `name` claim as display name. `auth.oidc.allowed_domains` limits which emails may.
+**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing with the `name` claim as display name. `auth.oidc.allowed_domains` limits which emails may. Adding one logs `user_added`. `user_remove` keeps the email in `removed_user`, and OIDC refuses it until `user_add` adds them. One removed before that table existed is added again.
 **Over:** linking each `sub` to a user by hand first.
 **Because:** the project wants OIDC users added automatically. The cost: with a public provider such as Google and no allowed domains, anyone with an account gets in; the provider's own access policy, or `allowed_domains`, is the gate.
+Without the kept email a removed person was back at their next sign-in.
 **Revisit if:** a public provider is used without `allowed_domains`.
 
 ### One table of credentials
@@ -169,13 +176,13 @@
 **Revisit if:** an agent needs less than everything.
 
 ### Agents named by Client ID Metadata Documents alone
-**Chose:** `client_id` is the https address of the agent's metadata document, fetched (5 KiB at most) at each authorization; `client_name` names the Token, and `redirect_uri` must be in `redirect_uris`, exactly, except a loopback address may use any port (RFC 8252 7.3). Public clients only. Plain http is accepted for a document on loopback, as for the OIDC issuer.
-**Over:** Dynamic Client Registration; caching documents.
-**Because:** 2026-07-28 deprecates registration, and Claude Code and the Claude apps both publish documents. With documents there is no client to store. Only a signed-in person's request makes Bowerbird fetch one, which bounds the fetches an outsider could cause; a login every 90 days does not need a cache.
-**Revisit if:** a client we need only registers.
+**Chose:** `client_id` is the https address of the agent's metadata document, fetched (5 KiB at most) at each authorization; `client_name` names the Token, as one line of at most 64 characters without control, zero-width or text-direction ones, and `redirect_uri` must be in `redirect_uris`, exactly, except a loopback address may use any port (RFC 8252 7.3). Public clients only. The document is on the public internet: its host is resolved once and only a public address is connected to. While `server.public_url` is on loopback, so may the document be, over plain http too.
+**Over:** Dynamic Client Registration; caching documents; a list of allowed hosts.
+**Because:** 2026-07-28 deprecates registration, and Claude Code and the Claude apps both publish documents. With documents there is no client to store. Only a signed-in person's request makes Bowerbird fetch one, which bounds the fetches an outsider could cause; a login every 90 days does not need a cache. A link can still make that person's browser ask, so nothing on Bowerbird's own network is fetched. The cost: an agent whose document only a private network serves cannot log in.
+**Revisit if:** a client we need only registers, or serves its document on a private network.
 
 ### Codes live in memory for a minute
-**Chose:** a code is 256 random bits held in memory for 60 seconds, bound to the client, the exact `redirect_uri`, the PKCE challenge and the user; the first redemption, right or wrong, uses it up. A bad authorization request is shown on the page rather than redirected with an error.
+**Chose:** a code is 256 random bits held in memory for 60 seconds, bound to the client, the exact `redirect_uri`, the PKCE challenge and the Session that allowed it; the first redemption, right or wrong, uses it up. A code whose Session ended, as at a password change, issues no Token. A bad authorization request is shown on the page rather than redirected with an error.
 **Over:** codes in the store; OAuth's error redirect.
 **Because:** a restart mid-login only makes the agent start again. Showing the error never sends the browser to an address that failed the check.
 **Revisit if:** two instances serve one `public_url`.

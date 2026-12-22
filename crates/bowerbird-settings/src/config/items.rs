@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 
 use crate::config::operations::SaveNote;
+use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
 
 const EXTENSION: &str = "yaml";
@@ -797,6 +798,48 @@ impl Config {
         Ok(checked?.1)
     }
 
+    /// Each Secret field `changes` would have sent to another address, by [`moved`].
+    /// Blocks on file I/O.
+    pub(crate) fn moved_secrets(
+        &self,
+        changes: &[Change],
+        setting: &BTreeSet<SecretName>,
+        by: &Caller,
+    ) -> Result<Vec<ItemError>, ConfigError> {
+        let mut errors = Vec::new();
+        for change in changes {
+            let (Some(item), Ok(any)) = (&change.item, self.lookup(&change.kind)) else {
+                continue;
+            };
+            if !any.has_secrets() {
+                continue;
+            }
+            let mut item = item.clone();
+            any.take_own_secrets(&change.id, &mut item, setting);
+            any.settle(&mut item);
+            let before = read_file(&self.path(any.as_ref(), &change.id))?
+                .and_then(|mut file| {
+                    file.settle(any.as_ref());
+                    file.content.ok()
+                })
+                .unwrap_or(Value::Null);
+            let fields = moved(
+                (&before, &any.secret_fields(&before)),
+                (&item, &any.secret_fields(&item)),
+                |name| setting.contains(name) || !self.secrets.is_set(name),
+                by,
+                any.secrets_first(),
+            );
+            errors.extend(fields.into_iter().map(|field| ItemError {
+                kind: change.kind.clone(),
+                id: change.id.clone(),
+                field,
+                message: MOVED.to_owned(),
+            }));
+        }
+        Ok(errors)
+    }
+
     /// Sets `secrets`, then writes `changes`, then the settings `prepared` checked, inside
     /// the store's call so saves run one at a time. Refuses the whole save, writing nothing,
     /// if any change has an error. Changes are checked, answered and logged in claim order,
@@ -1002,6 +1045,8 @@ trait AnyKind: Send + Sync {
     fn take_own_secrets(&self, id: &ConfigItemId, item: &mut Value, setting: &BTreeSet<SecretName>);
     /// Some field of the kind names a Secret, so its ids must not nest.
     fn has_secrets(&self) -> bool;
+    /// [`ConfigKind::SECRETS_FIRST`].
+    fn secrets_first(&self) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
@@ -1109,6 +1154,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             .get("$defs")
             .and_then(|definitions| definitions.get(SecretName::schema_name().as_ref()))
             .is_some()
+    }
+
+    fn secrets_first(&self) -> bool {
+        K::SECRETS_FIRST
     }
 
     fn settle(&self, item: &mut Value) {

@@ -18,7 +18,7 @@ use common::{Serving, serve, serves_again, write_settings};
 
 const EMAIL: &str = "test@example.com";
 /// MCP login's issuer; the test reaches the server at its real address.
-const PUBLIC_URL: &str = "http://bowerbird.test";
+const PUBLIC_URL: &str = "http://localhost:7979";
 /// A dummy, set through `settings_save`.
 const SECRET: &str = "dummy-secret-c0ffee";
 
@@ -125,8 +125,15 @@ impl Bowerbird {
         let path = "/api/v1/operations/event_list";
         let (status, body) = self.post(path, Some(session), json!({"limit": 500})).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let metrics = self.http.get(format!("{}/metrics", self.url)).send();
-        let metrics = metrics.await.unwrap().text().await.unwrap();
+        let metrics = self.http.get(format!("{}/metrics", self.url));
+        let metrics = metrics
+            .bearer_auth(session)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         assert!(!self.log.lock().unwrap().is_empty(), "no log was captured");
         let mut found: Vec<String> = Vec::new();
         let mut check = |place: &dyn Fn() -> String, text: &str| {

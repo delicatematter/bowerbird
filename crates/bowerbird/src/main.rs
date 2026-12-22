@@ -16,6 +16,7 @@ mod form_order;
 mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
+mod http_server;
 mod https;
 #[cfg(test)]
 mod import;
