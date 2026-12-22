@@ -91,26 +91,58 @@ pub struct ListingIds {
     pub tvdb_id: Option<i64>,
 }
 
-/// The only hosts an Indexer's requests and links may reach, lowercased.
+/// The only addresses an Indexer's requests and links may reach: its Adapter's hosts and its
+/// own `url`. The hosts are lowercased.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Hosts(Vec<String>);
+pub struct Hosts {
+    hosts: Vec<String>,
+    own: Option<Url>,
+}
 
 impl Hosts {
     pub fn new(hosts: impl IntoIterator<Item = String>) -> Self {
-        let mut all: Vec<String> = hosts.into_iter().map(|h| h.to_lowercase()).collect();
-        all.sort();
-        all.dedup();
-        Self(all)
+        let mut hosts: Vec<String> = hosts.into_iter().map(|h| h.to_lowercase()).collect();
+        hosts.sort();
+        hosts.dedup();
+        Self { hosts, own: None }
     }
 
-    /// An http(s) URL on one of the hosts.
+    /// Also `url`: its host, scheme and port.
+    pub fn with_own(self, url: Url) -> Self {
+        let own = url.host_str().map(str::to_owned);
+        Self {
+            own: Some(url),
+            ..Self::new(self.hosts.into_iter().chain(own))
+        }
+    }
+
+    /// The scheme, host and port of `url`: https on its usual port on any of the hosts, plain
+    /// http only where the Tracker's `url` is plain http, another port only as in that `url`.
+    ///
+    /// The address a host resolves to is not checked: a Tracker may sit at home, and over
+    /// https a name pointed at an inside machine fails the certificate check.
     pub fn allow(&self, url: &Url) -> bool {
+        let own = self.own.as_ref();
+        self.knows(url)
+            && (own.is_some_and(|own| own.origin() == url.origin())
+                || url.port().is_none()
+                    && (url.scheme() == "https" || own.is_some_and(|own| own.scheme() == "http")))
+    }
+
+    /// On one of the hosts, at any port. Enough for a magnet's tracker: announce ports vary,
+    /// and the Download client calls it, not Bowerbird.
+    fn knows(&self, url: &Url) -> bool {
         matches!(url.scheme(), "http" | "https")
-            && url
-                .host_str()
-                .is_some_and(|host| self.0.iter().any(|known| known.eq_ignore_ascii_case(host)))
+            && url.host_str().is_some_and(|host| {
+                (self.hosts.iter()).any(|known| known.eq_ignore_ascii_case(host))
+            })
     }
 }
+
+/// Far past any real release name, which is also a file name.
+const MAX_NAME_CHARS: usize = 1_000;
+/// Room for a magnet with dozens of trackers.
+const MAX_LINK_BYTES: usize = 8_192;
 
 /// What a page's Listings are checked against.
 pub struct Contract<'a> {
@@ -233,7 +265,13 @@ impl Contract<'_> {
         let mut checked = Checked::default();
         for listing in listings {
             let mut report = ListingReport {
-                name: listing.name.as_deref().map(|name| self.access.mark(name)),
+                name: (listing.name.as_deref()).map(|name| {
+                    self.access
+                        .mark(name)
+                        .chars()
+                        .take(MAX_NAME_CHARS)
+                        .collect()
+                }),
                 read: listing.read(),
                 dropped: None,
             };
@@ -270,7 +308,7 @@ impl Contract<'_> {
                 url::form_urlencoded::parse(filled.as_bytes())
                     .next()
                     .is_some_and(|(name, tracker)| {
-                        name == "tr" && Url::parse(&tracker).is_ok_and(|url| self.hosts.allow(&url))
+                        name == "tr" && Url::parse(&tracker).is_ok_and(|url| self.hosts.knows(&url))
                     })
             })
     }
@@ -282,11 +320,19 @@ impl Contract<'_> {
             .map(|name| name.trim().to_owned())
             .filter(|name| !name.is_empty())
             .ok_or_else(|| ListingDrop::new(DropReason::NoName, "name", None))?;
+        if name.chars().nth(MAX_NAME_CHARS).is_some() {
+            let why = format!("over {MAX_NAME_CHARS} characters");
+            return Err(ListingDrop::new(DropReason::BadName, "name", Some(why)));
+        }
         let link = listing
             .link
             .map(|link| link.trim().to_owned())
             .filter(|link| !link.is_empty())
             .ok_or_else(|| ListingDrop::new(DropReason::NoLink, "link", None))?;
+        if link.len() > MAX_LINK_BYTES {
+            let why = format!("over {MAX_LINK_BYTES} bytes");
+            return Err(ListingDrop::new(DropReason::BadLink, "link", Some(why)));
+        }
         let link = self.access.mark(&link);
         let (unlisted, names) = mark_unlisted(&link, self.plain_params);
         if !names.is_empty() {
@@ -307,7 +353,8 @@ impl Contract<'_> {
                 .and_then(|filled| Url::parse(&filled).ok())
                 .is_some_and(|url| self.hosts.allow(&url))
         };
-        if !allowed {
+        // qBittorrent takes one link per line.
+        if !allowed || link.contains(char::is_control) {
             return Err(ListingDrop::new(DropReason::BadLink, "link", marked(&link)));
         }
         let published_at = match listing.published_at {
@@ -349,6 +396,14 @@ impl Contract<'_> {
         let seeders = count("seeders", listing.seeders)?;
         let leechers = count("leechers", listing.leechers)?;
         let info_url = match listing.info_url.map(|url| self.access.mark(&url)) {
+            Some(url) if url.len() > MAX_LINK_BYTES => {
+                let why = format!("over {MAX_LINK_BYTES} bytes");
+                return Err(ListingDrop::new(
+                    DropReason::BadInfoUrl,
+                    "info_url",
+                    Some(why),
+                ));
+            }
             Some(url) => {
                 let (unlisted, names) = mark_unlisted(&url, self.plain_params);
                 if !names.is_empty() || !is_http(&url) {

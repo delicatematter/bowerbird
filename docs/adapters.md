@@ -253,7 +253,7 @@ The same for a built-in Adapter and an added one. The numbers are in the contrac
 
 | Limit | What happens |
 |---|---|
-| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`. A request follows no redirect: the 3xx reaches `parse`. |
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The Adapter sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |

@@ -77,10 +77,11 @@ pub fn run_recorded(
         .fold(Access::default(), |access, name| {
             access.with(name, &format!("recorded-{name}"))
         });
-    let response_host = Url::parse(&response.url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned));
-    let hosts = Hosts::new(adapter.hosts.iter().cloned().chain(response_host));
+    let hosts = Hosts::new(adapter.hosts.iter().cloned());
+    let hosts = match Url::parse(&response.url) {
+        Ok(url) => hosts.with_own(url),
+        Err(_) => hosts,
+    };
     let tested = |yields| TestedResponse {
         function: recorded.function,
         yields,

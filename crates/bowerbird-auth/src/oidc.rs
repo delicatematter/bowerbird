@@ -253,7 +253,7 @@ impl Oidc {
             .get(&self.client_secret, SecretUse::part("oidc"))
             .ok_or_else(|| AuthError::Oidc(format!("Secret {} is not set", self.client_secret)))?;
         let password: String = encode(secret.expose());
-        let response: TokenResponse = self
+        let response = self
             .client
             .post(discovery.token_endpoint)
             .basic_auth(user, Some(password))
@@ -265,10 +265,8 @@ impl Oidc {
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| AuthError::Oidc(format!("token: {}", error.without_url())))?
-            .json()
-            .await
-            .map_err(|error| AuthError::Oidc(format!("token: {error}")))?;
+            .map_err(|error| AuthError::Oidc(format!("token: {}", error.without_url())))?;
+        let response: TokenResponse = read_json(response, "token").await?;
         let jwks: Jwks = get_json(&self.client, discovery.jwks_uri.as_str(), "keys").await?;
         let claims = verified_claims(&response.id_token, &jwks)?;
         self.check(&claims, pending, now)?;
@@ -339,15 +337,26 @@ async fn get_json<T: serde::de::DeserializeOwned>(
     url: &str,
     what: &str,
 ) -> Result<T, AuthError> {
-    client
+    let response = client
         .get(url)
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| AuthError::Oidc(format!("{what}: {}", error.without_url())))?
-        .json()
+        .map_err(|error| AuthError::Oidc(format!("{what}: {}", error.without_url())))?;
+    read_json(response, what).await
+}
+
+/// A provider's document, keys and tokens each run to a few KB.
+const MAX_ANSWER_BYTES: usize = 1_000_000;
+
+async fn read_json<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+    what: &str,
+) -> Result<T, AuthError> {
+    let body = bowerbird_http::read_body(response, MAX_ANSWER_BYTES)
         .await
-        .map_err(|error| AuthError::Oidc(format!("{what}: {error}")))
+        .map_err(|error| AuthError::Oidc(format!("{what}: {error}")))?;
+    serde_json::from_slice(&body).map_err(|error| AuthError::Oidc(format!("{what}: {error}")))
 }
 
 /// The ID token's claims, once an RS256 signature by one of the provider's keys checks out.
@@ -557,6 +566,20 @@ mod tests {
             ..good()
         };
         assert!(oidc.vouched(elsewhere).is_err(), "domain not allowed");
+    }
+
+    #[tokio::test]
+    async fn an_answer_past_the_limit_is_refused() {
+        let answer = |bytes: usize| {
+            reqwest::Response::from(axum::http::Response::new(format!(
+                "\"{}\"",
+                "a".repeat(bytes - 2)
+            )))
+        };
+        let read = read_json::<String>(answer(MAX_ANSWER_BYTES), "keys").await;
+        assert_eq!(read.unwrap().len(), MAX_ANSWER_BYTES - 2);
+        let error = read_json::<String>(answer(MAX_ANSWER_BYTES + 1), "keys").await;
+        assert!(matches!(error, Err(AuthError::Oidc(_))), "{error:?}");
     }
 
     #[test]

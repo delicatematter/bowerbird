@@ -980,7 +980,7 @@ export type DownloadSummary = {
 };
 
 /** Why the contract check dropped a Listing. */
-export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash";
+export type DropReason = "no_name" | "bad_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash";
 
 /** Trimmed and lowercased. Nothing is ever sent to it. */
 export type Email = string;

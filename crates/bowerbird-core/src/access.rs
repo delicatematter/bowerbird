@@ -202,11 +202,7 @@ pub fn mark_unlisted(link: &str, plain: &[String]) -> (String, Vec<String>) {
                 {
                     None
                 }
-                Some(("tr", value))
-                    if magnet && mark_unlisted(&decode(value), plain).1.is_empty() =>
-                {
-                    None
-                }
+                Some(("tr", value)) if magnet && plain_tracker(&decode(value), plain) => None,
                 // An unlisted name with no value may be the key itself.
                 Some((_, "")) => Some((String::new(), "query")),
                 Some((name, _)) => Some((format!("{name}="), name)),
@@ -226,6 +222,12 @@ pub fn mark_unlisted(link: &str, plain: &[String]) -> (String, Vec<String>) {
     }
     out.push_str(fragment);
     (out, names)
+}
+
+/// A magnet's tracker that holds no key. A magnet is no tracker: refusing it here also keeps
+/// nested ones from recursing.
+fn plain_tracker(tracker: &str, plain: &[String]) -> bool {
+    !is_magnet(tracker) && mark_unlisted(tracker, plain).1.is_empty()
 }
 
 /// Where `head`'s userinfo lies: between `://` and the authority's last `@`.
@@ -334,13 +336,13 @@ impl fmt::Display for SecretMarker {
     }
 }
 
-/// The marker `text` starts with, whole.
+/// The marker `text` starts with, whole. One left open ends at the next bracket, so a text
+/// full of them is not read to its end for each.
 fn marker_at(text: &str) -> Option<&str> {
-    if !text.starts_with(OPEN) {
-        return None;
-    }
-    let end = text.find(CLOSE)?;
-    Some(&text[..end + CLOSE.len_utf8()])
+    let inner = text.strip_prefix(OPEN)?;
+    let end = inner.find(['⟦', CLOSE])?;
+    let marker = &text[..OPEN.len() + end + CLOSE.len_utf8()];
+    marker.ends_with(CLOSE).then_some(marker)
 }
 
 /// Every byte but RFC 3986's unreserved ones as `%XX`, as a URL component.
@@ -427,6 +429,28 @@ mod tests {
             assert_eq!(access.mark(marked), marked, "marking twice: {raw}");
             assert_eq!(access.fill(&link).unwrap().expose(), raw, "{raw}");
         }
+    }
+
+    #[test]
+    fn a_magnet_named_as_a_tracker_is_marked_however_deep() {
+        let nested = "magnet:?tr=".repeat(100_000);
+        let (link, names) = mark_unlisted(&nested, &[]);
+        assert_eq!(link, "magnet:?tr=⟦access:tr⟧");
+        assert_eq!(names, ["tr"]);
+    }
+
+    /// Reading on to the end for each open marker would take minutes here.
+    #[test]
+    fn markers_left_open_are_plain_text() {
+        let open = SecretMarker::PREFIX.repeat(300_000);
+        let access = access();
+        assert_eq!(access.mark(&open), open);
+        assert_eq!(access.fill_text(&open).unwrap(), open);
+        assert_eq!(
+            access.mark("⟦access:⟦access:passkey⟧pk"),
+            "⟦access:⟦access:passkey⟧⟦access:passkey⟧",
+            "the whole one after it still reads"
+        );
     }
 
     #[test]

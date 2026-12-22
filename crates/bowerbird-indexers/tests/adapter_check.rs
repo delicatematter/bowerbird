@@ -307,7 +307,8 @@ async fn a_login_request_off_the_hosts_is_an_error() {
     .await;
     let error = &answer["responses"][0]["yields"]["error"];
     assert_eq!(
-        error["message"], "the Adapter asked for elsewhere.example, which is not one of its hosts",
+        error["message"],
+        "the Adapter asked for https://elsewhere.example, which is not one of its hosts",
         "{answer}"
     );
 }

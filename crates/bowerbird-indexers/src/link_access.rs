@@ -10,6 +10,10 @@ use bowerbird_core::id::{AdapterId, IndexerId};
 /// Shorter values would mark unrelated text in every answer.
 const MIN_VALUE: usize = 8;
 
+/// A site has one or two under a name. Each one kept slows the marking of every later answer;
+/// a link holding one past these is dropped for its unmarked key.
+const MAX_VALUES: usize = 32;
+
 /// Each Indexer's Link Access.
 #[derive(Clone, Default)]
 pub(crate) struct LinkAccess(Arc<Mutex<HashMap<IndexerId, Learned>>>);
@@ -50,6 +54,7 @@ impl LinkAccess {
                 .clone()
                 .into_iter()
                 .flat_map(|text| values_in(text, name))
+                .take(MAX_VALUES)
                 .collect();
             if found.is_empty() {
                 continue;
@@ -101,7 +106,7 @@ fn with_values(config: &Access, values: &[(String, String)]) -> Access {
     })
 }
 
-/// Each value of `name=value` in `text`, `name` not the tail of a longer name.
+/// The first [`MAX_VALUES`] values of `name=value` in `text`, `name` not the tail of a longer name.
 fn values_in(text: &str, name: &str) -> Vec<String> {
     let pattern = format!("{name}=");
     let mut found = Vec::new();
@@ -122,6 +127,9 @@ fn values_in(text: &str, name: &str) -> Vec<String> {
         let value = &rest[..end];
         if value.len() >= MIN_VALUE && !found.iter().any(|known| known == value) {
             found.push(value.to_owned());
+            if found.len() == MAX_VALUES {
+                break;
+            }
         }
     }
     found
@@ -145,6 +153,14 @@ mod tests {
         assert!(values_in("myauthkey=0f3a9c27b1d8", "authkey").is_empty());
         assert!(values_in("authkey=abc", "authkey").is_empty());
         assert!(values_in("authkey=⟦access:authkey⟧", "authkey").is_empty());
+    }
+
+    #[test]
+    fn an_answer_full_of_values_gives_the_first_few() {
+        let text: String = (0..1_000).map(|n| format!("authkey={n:08}&")).collect();
+        let found = values_in(&text, "authkey");
+        assert_eq!(found.len(), MAX_VALUES);
+        assert_eq!(found[0], "00000000");
     }
 
     #[test]

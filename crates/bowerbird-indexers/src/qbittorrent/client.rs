@@ -320,6 +320,13 @@ impl Qbittorrent {
 
     async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
         let id = match &upload {
+            // Each line of `urls` is a download of its own.
+            FetchedLink::Magnet(magnet) if magnet.expose().contains(char::is_control) => {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "the magnet holds a line break or other control character",
+                ));
+            }
             FetchedLink::Magnet(magnet) => client_download_id::from_magnet(magnet.expose())
                 .ok_or_else(|| {
                     OperationError::new(ErrorKind::InvalidInput, "the magnet has no info hash")

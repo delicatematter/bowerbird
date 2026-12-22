@@ -756,7 +756,7 @@ impl HttpClient {
                     ErrorKind::InvalidInput,
                     format!(
                         "the Release link went to {}, which is not one of the Tracker's hosts",
-                        url.host_str().unwrap_or("no host")
+                        url.origin().ascii_serialization()
                     ),
                 ));
             }

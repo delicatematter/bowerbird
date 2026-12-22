@@ -20,6 +20,7 @@ pub struct ShowParser;
 
 impl Parser for ShowParser {
     fn parse(&self, name: &str) -> ParsedRelease {
+        let name = name::bounded(name);
         let cleaned = name::clean(name);
         let (leading_group, body) = name::split_leading_group(&cleaned);
         let body = body.trim_matches(['-', '_', ' ']);

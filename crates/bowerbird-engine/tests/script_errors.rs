@@ -27,13 +27,19 @@ const MINUTE: i64 = 60;
 
 const LATEST: &str = r#"[{"name": "Film.2024.1080p.WEB-DL-GROUP", "link": "magnet:?xt=urn:btih:1", "at": "2024-12-06T18:43:40Z"}]"#;
 
+/// Drops the connection with no answer.
+async fn gone() -> StatusCode {
+    panic!("no answer")
+}
+
 async fn site() -> String {
     let app = Router::new()
         .route("/api/latest", get(|| async { LATEST }))
         .route(
             "/api/down",
             get(|| async { (StatusCode::SERVICE_UNAVAILABLE, "down for maintenance") }),
-        );
+        )
+        .route("/api/gone", get(gone));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -282,9 +288,8 @@ async fn a_site_down_is_not_failing() {
             r#"fn feed_request(feed) { #{ url: url(feed.url, "api/down") } }"#,
             "HTTP 503",
         ),
-        // The Indexer's host, on a port nothing listens on.
         (
-            r#"fn feed_request(feed) { #{ url: "http://127.0.0.1:1/" } }"#,
+            r#"fn feed_request(feed) { #{ url: url(feed.url, "api/gone") } }"#,
             "",
         ),
     ];

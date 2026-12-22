@@ -360,6 +360,19 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     );
 }
 
+/// qBittorrent reads each line of `urls` as a download.
+#[tokio::test]
+async fn a_magnet_with_a_line_break_is_never_sent() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}&dn=a\nb");
+    let error = client
+        .add(&release(magnet.clone()), fetched(&magnet))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
+    assert!(fake.lock().unwrap().added.is_empty());
+}
+
 #[tokio::test]
 async fn a_magnet_is_followed_to_completion_on_5_0() {
     a_magnet_is_added_and_followed_to_completion(Answers::Text).await;

@@ -94,13 +94,7 @@ impl AdapterIndexer {
         })?;
         let url = Url::parse(&indexer.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
-        let hosts = Hosts::new(
-            adapter
-                .hosts
-                .iter()
-                .cloned()
-                .chain(url.host_str().map(str::to_owned)),
-        );
+        let hosts = Hosts::new(adapter.hosts.iter().cloned()).with_own(url);
         let access = config_access(&values);
         Ok(Self {
             signs_in: adapter.signs_in(),
@@ -949,10 +943,13 @@ pub(crate) fn request_url(
             ErrorKind::InvalidInput,
             format!(
                 "the Adapter asked for {}, which is not one of its hosts",
-                access.mark(url.host_str().unwrap_or("no host"))
+                access.mark(&url.origin().ascii_serialization())
             ),
         )
-        .with_hint("add the host to the Adapter's hosts, if it belongs to the site"));
+        .with_hint(
+            "add the host to the Adapter's hosts, if it belongs to the site; plain http or \
+             another port needs the Tracker's url to have it",
+        ));
     }
     Ok(url)
 }

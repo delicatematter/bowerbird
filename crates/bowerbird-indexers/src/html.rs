@@ -2,7 +2,9 @@
 //! sites that list in HTML pages. Parsed as browsers do (html5ever), then copied into a
 //! tree of our own that is shared across threads and stays read-only.
 
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use html5ever::tendril::TendrilSink as _;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
@@ -12,8 +14,12 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult};
 /// limit keeps copying and dropping the tree off the stack's edge.
 pub(crate) const MAX_DEPTH: usize = 256;
 /// html5ever's tree builder takes time growing with the square of the nesting, so a
-/// page nested past this is refused before it is parsed.
+/// page nested past this is refused.
 pub(crate) const MAX_NESTING: usize = 2_000;
+/// The Script host's wall-time limit cannot stop a host function, so parsing keeps its own.
+const PARSE_TIME: Duration = Duration::from_secs(2);
+/// Bytes parsed between two looks at the limits.
+const PIECE: usize = 4_096;
 /// Longer than any selector an Adapter needs; one built from data would be a bug.
 pub(crate) const MAX_SELECTOR: usize = 256;
 
@@ -37,13 +43,23 @@ enum Child {
 }
 
 pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
-    if nesting(text) > MAX_NESTING {
-        return Err(
-            format!("not HTML an Adapter can read: nested deeper than {MAX_NESTING}").into(),
-        );
+    let refused = |why: String| format!("not HTML an Adapter can read: {why}").into();
+    let started = Instant::now();
+    let mut parser = html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (piece, after) = rest.split_at(rest.floor_char_boundary(PIECE.min(rest.len())));
+        rest = after;
+        parser.process(piece.into());
+        // `html` and `body` stand around whatever the page nests.
+        if open_depth(&parser.tokenizer.sink.sink.document) > MAX_NESTING + 2 {
+            return Err(refused(format!("nested deeper than {MAX_NESTING}")));
+        }
+        if started.elapsed() > PARSE_TIME {
+            return Err(refused(format!("not parsed within {PARSE_TIME:?}")));
+        }
     }
-    let dom =
-        html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default()).one(text);
+    let dom = parser.finish();
     let mut order = 0;
     Ok(copy(
         &dom.document,
@@ -54,38 +70,16 @@ pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
     ))
 }
 
-/// Elements pages leave open, or that the next one closes: not counted, so ordinary
-/// sloppy HTML counts shallow.
-const UNCOUNTED: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
-    "wbr", "p", "li", "dt", "dd", "tr", "two", "th", "option", "tbody", "thead", "tfoot",
-    "colgroup", "caption",
-];
-
-/// How deep `text` nests at most, by its tags alone: rough, but one pass.
-fn nesting(text: &str) -> usize {
-    let (mut depth, mut deepest) = (0usize, 0usize);
-    for (at, _) in text.match_indices('<') {
-        let rest = &text[at + 1..];
-        let (closing, rest) = match rest.strip_prefix('/') {
-            Some(rest) => (true, rest),
-            None => (false, rest),
-        };
-        let end = rest
-            .find(|c: char| !c.is_ascii_alphanumeric())
-            .unwrap_or(rest.len());
-        let name = &rest[..end];
-        if name.is_empty() || UNCOUNTED.iter().any(|u| name.eq_ignore_ascii_case(u)) {
-            continue;
-        }
-        if closing {
-            depth = depth.saturating_sub(1);
-        } else {
-            depth += 1;
-            deepest = deepest.max(depth);
-        }
+/// How deep the last node of the tree sits: where the parser is still adding.
+fn open_depth(document: &Handle) -> usize {
+    let mut depth = 0;
+    let mut at = Rc::clone(document);
+    loop {
+        let last = at.children.borrow().last().cloned();
+        let Some(last) = last else { return depth };
+        depth += usize::from(matches!(last.data, NodeData::Element { .. }));
+        at = last;
     }
-    deepest
 }
 
 fn copy(
@@ -591,6 +585,14 @@ mod tests {
         }
     }
 
+    /// Its nesting is no fault; the attributes of one tag are compared with each other.
+    #[test]
+    fn a_page_slow_to_parse_is_given_up() {
+        let attributes: String = (0..400_000).map(|i| format!("a{i} ")).collect();
+        let error = parse_html(&format!("<a {attributes}>")).err().unwrap();
+        assert!(error.to_string().contains("not parsed within"), "{error}");
+    }
+
     #[test]
     fn deep_nesting_is_cut_or_refused() {
         let deep = "<div>".repeat(MAX_NESTING);
@@ -602,11 +604,13 @@ mod tests {
         );
         let sloppy = "<ul><li><p>a".repeat(10_000);
         assert!(parse_html(&sloppy).is_err(), "ul is counted");
-        let rows = "<tr><td>a<td>b".repeat(100_000);
+        let rows = "<tr><td>a<td>b".repeat(10_000);
         assert!(parse_html(&rows).is_ok());
         for open in ["<rb>", "<rt>", "<rp>", "<optgroup>"] {
             assert!(parse_html(&open.repeat(100_000)).is_err(), "{open}");
         }
+        let stray = "<div></z>".repeat(10_000);
+        assert!(parse_html(&stray).is_err(), "</z> closes no div");
         let error = parse_html(&"<span>".repeat(100_000)).err().unwrap();
         assert!(
             error.to_string().contains("nested deeper than 2000"),

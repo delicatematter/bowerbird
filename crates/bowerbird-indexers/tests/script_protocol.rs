@@ -29,6 +29,7 @@ use bowerbird_secrets::{Plaintext, SecretName};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
+use url::Url;
 
 const KEY: &str = "s3cret+key/=";
 
@@ -1146,8 +1147,10 @@ async fn a_link_redirect_off_the_hosts_is_not_followed() {
     let page = other.feed_page(None).await.unwrap();
     let away = other.fetch_link(&page.releases[0]).await.unwrap_err();
     assert!(
-        away.message
-            .contains("localhost, which is not one of the Tracker's hosts"),
+        away.message.contains("http://localhost:")
+            && away
+                .message
+                .contains("which is not one of the Tracker's hosts"),
         "{away:?}"
     );
     let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
@@ -1420,6 +1423,86 @@ fn a_link_off_the_hosts_is_dropped() {
     ]);
     assert_eq!(checked.releases.len(), 1);
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 1)]));
+}
+
+/// https on its usual port on any host; plain http or another port only as the Tracker's
+/// own `url` has it.
+#[test]
+fn hosts_hold_the_scheme_and_port() {
+    let hosts =
+        |own: &str| Hosts::new(["cdn.example".to_owned()]).with_own(Url::parse(own).unwrap());
+    for (own, url, allowed) in [
+        ("https://site.example/", "https://site.example/dl", true),
+        ("https://site.example/", "https://cdn.example/dl", true),
+        ("https://site.example/", "http://site.example/dl", false),
+        ("https://site.example/", "http://cdn.example/dl", false),
+        (
+            "https://site.example/",
+            "https://site.example:8443/dl",
+            false,
+        ),
+        (
+            "https://site.example:8443/",
+            "https://site.example:8443/dl",
+            true,
+        ),
+        (
+            "https://site.example:8443/",
+            "https://site.example/dl",
+            true,
+        ),
+        (
+            "https://site.example:8443/",
+            "https://cdn.example:8443/dl",
+            false,
+        ),
+        ("http://site.example/", "http://cdn.example/dl", true),
+        ("http://site.example/", "https://site.example/dl", true),
+        ("http://site.example:81/", "http://site.example:81/dl", true),
+        (
+            "http://site.example:81/",
+            "http://site.example:82/dl",
+            false,
+        ),
+        ("http://site.example/", "ftp://site.example/dl", false),
+    ] {
+        let url = Url::parse(url).unwrap();
+        assert_eq!(hosts(own).allow(&url), allowed, "{url} for {own}");
+    }
+}
+
+#[test]
+fn a_link_or_name_past_its_limits_is_dropped() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &hosts,
+        plain_params: &[],
+        added_dub: None,
+        feed: false,
+        counted: false,
+    };
+    let magnet = "magnet:?xt=urn:btih:000102030405060708090a0b0c0d0e0f10111213";
+    let listing = |name: &str, link: String| Listing {
+        name: Some(name.to_owned()),
+        link: Some(link),
+        ..Listing::default()
+    };
+    let checked = contract.check(vec![
+        listing(&"é".repeat(1_000), format!("{magnet}&dn=a b\n")),
+        listing(&"é".repeat(1_001), magnet.to_owned()),
+        listing("A", format!("{magnet}&dn=a\nb")),
+        listing("A", "https://tracker.example/a\rb".to_owned()),
+        listing("A", format!("{magnet}&dn={}", "a".repeat(8_192))),
+        listing("A", "magnet:?tr=".repeat(700)),
+    ]);
+    assert_eq!(checked.releases.len(), 1, "{:?}", checked.listings);
+    assert_eq!(
+        checked.dropped,
+        BTreeMap::from([(DropReason::BadName, 1), (DropReason::BadLink, 4)])
+    );
 }
 
 /// #936: a key under a name the Adapter's `plain_params` lacks is never stored; the drop
