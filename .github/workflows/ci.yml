@@ -60,6 +60,9 @@ jobs:
       - name: relay.yml builds the relay only when what it is made of changed
         run: deploy/relay/release-test.sh
 
+      - name: the page in site/ installs as the README does
+        run: .github/site-test.sh
+
       # The UI builds first: bowerbird-ui embeds ui/dist at compile time.
       # Type check, build, source lints and logic tests; no browser.
       - name: UI check

@@ -1,0 +1,54 @@
+name: pages
+
+# Publishes site/ to GitHub Pages. The job skips while the repository is private.
+# To turn it on: make the repository public, set Settings > Pages > Source to "GitHub Actions",
+# then run this workflow once by hand.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, docs/library.png, ui/public/**, README.md, .github/site-test.sh, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish site/
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    runs-on: catflap-linux
+    timeout-minutes: 10
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:40195180e7bde616@sha256:36d5a66fc243440b9018df3fa9285eb08ac6152c96609f24a1de40b7ca18e4c6
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: read
+      packages: read # the CI image
+      pages: write
+      id-token: write # deploy-pages proves which workflow it is
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: the page installs as the README does
+        run: .github/site-test.sh
+
+      - name: add the screenshot, once there is one
+        run: if [ -f docs/library.png ]; then cp docs/library.png site/; fi
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      # Follows the links in site/ to ui/public.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
