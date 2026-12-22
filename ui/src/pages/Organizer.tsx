@@ -81,7 +81,7 @@ function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean):
     { key: "locked", width: "72px", min: 72 },
     { key: "resolution", width: "84px", min: 84 },
     { key: "hdr", width: "104px", min: 104 },
-    { key: "target", width: "80px", min: 80 },
+    { key: "target", width: "96px", min: 96 },
     { key: "size", width: "148px", min: 148 },
     ...(watching ? [{ key: "watched" as const, width: "148px", min: 148 }] : []),
     { key: "remove", width: "72px", min: 72 },
