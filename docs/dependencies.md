@@ -31,7 +31,7 @@ The Risk column says who can publish it and how many other crates or packages it
 | `hyper-util` | Joins hyper to tokio, and a clean stop, in the relay | Glue that must follow hyper's own changes | hyper's maintainer. 50 |
 | `instant-acme` | Asks Let's Encrypt for certificates (ACME) | A signed protocol with many steps and failures | Two rustls maintainers, a small user base. 114, nearly all shared: 2 are its own |
 | `jiff` | Dates and time zones in Adapters | Time zone rules change and are easy to get wrong | One maintainer (BurntSushi). 4 |
-| `markup5ever_rcdom` | The tree `html5ever` builds | A tree builder of our own, about as large | **High.** One publisher. Upstream made it for its own tests and gives no support. 31 |
+| `markup5ever_rcdom` | The tree `html5ever` builds | It is widely used and follows `html5ever`'s releases. We looked at `scraper`: a net 9 more crates, and 4 license exceptions (MPL-2.0) | One publisher. Upstream made it for its own tests and gives no support. We copy its tree at once, and refuse very deep pages before it sees them. 31 |
 | `metrics` | Counters, gauges and histograms | Every crate records through it without knowing the exporter | Two maintainers. 2 |
 | `metrics-exporter-prometheus` | Serves `/metrics` as Prometheus text | Histograms and escaping must match what Prometheus reads | One maintainer. 38, of which 10 are its own |
 | `rar-reader` | Unpacks RAR archives | RAR decoding is large, and it reads files from the internet | **High.** One maintainer, one release, few users. It has no unsafe code and pulls in 0. About 8,000 lines, so we can take it in if abandoned |

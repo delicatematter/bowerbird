@@ -488,6 +488,94 @@ mod tests {
         assert!(!doc.text().contains("not text"));
     }
 
+    /// A tree in one line: `a[href=x]("text" b)`.
+    fn outline(node: &HtmlNode) -> String {
+        let inside: Vec<String> = node
+            .0
+            .children
+            .iter()
+            .map(|child| match child {
+                Child::Text(text) => format!("{text:?}"),
+                Child::Element(element) => outline(element),
+            })
+            .collect();
+        let attributes: String = node
+            .0
+            .attributes
+            .iter()
+            .map(|(k, v)| format!("[{k}={v}]"))
+            .collect();
+        let name = format!("{}{attributes}", node.0.name);
+        if inside.is_empty() {
+            name
+        } else {
+            format!("{name}({})", inside.join(" "))
+        }
+    }
+
+    /// What html5ever moves while it repairs a page lands where a browser puts it.
+    #[test]
+    fn broken_pages_are_repaired_as_a_browser_does() {
+        for (page, tree) in [
+            (
+                r#"<table><tr><td>1<td>2<tr><td>3</table>"#,
+                r#"html(head body(table(tbody(tr(td("1") td("2")) tr(td("3"))))))"#,
+            ),
+            (
+                r#"<table>lost<tr><td>1</td>more</tr></table>"#,
+                r#"html(head body("lostmore" table(tbody(tr(td("1"))))))"#,
+            ),
+            (
+                r#"<table><a href=x>A<tr><td>1</table>B"#,
+                r#"html(head body(a[href=x]("A") table(tbody(tr(td("1")))) a[href=x]("B")))"#,
+            ),
+            (
+                r#"<table><tr><div>row</div><td>1</table>"#,
+                r#"html(head body(div("row") table(tbody(tr(td("1"))))))"#,
+            ),
+            (
+                r#"<table><tr><td><table><tr><td>in</table>out</table>"#,
+                r#"html(head body(table(tbody(tr(td(table(tbody(tr(td("in")))) "out"))))))"#,
+            ),
+            (
+                r#"<table><form><input type=hidden name=t><tr><td>1</form></table>"#,
+                r#"html(head body(table(form input[type=hidden][name=t] tbody(tr(td("1"))))))"#,
+            ),
+            (
+                r#"<b>1<p>2</b>3</p>"#,
+                r#"html(head body(b("1") p(b("2") "3")))"#,
+            ),
+            (
+                r#"<a href=x>1<div>2<a href=y>3</div>4"#,
+                r#"html(head body(a[href=x]("1") div(a[href=x]("2") a[href=y]("3")) a[href=y]("4")))"#,
+            ),
+            (
+                r#"<b><table><td>1</b>2</table>3"#,
+                r#"html(head body(b(table(tbody(tr(td("12")))) "3")))"#,
+            ),
+            (r#"one<!-- c -->two"#, r#"html(head body("one" "two"))"#),
+            (
+                r#"<body id=a><body id=b class=c>1"#,
+                r#"html(head body[id=a][class=c]("1"))"#,
+            ),
+            (
+                r#"<template><p>1</template><p>2"#,
+                r#"html(head(template) body(p("2")))"#,
+            ),
+            (
+                r#"<select><option>1<option selected>2</select>"#,
+                r#"html(head body(select(option("1") option[selected=]("2"))))"#,
+            ),
+            (
+                r#"<svg><title>1</title><p>2"#,
+                r#"html(head body(svg(title("1")) p("2")))"#,
+            ),
+        ] {
+            let document = parse_html(page).unwrap();
+            assert_eq!(outline(&document), format!("#document({tree})"), "{page}");
+        }
+    }
+
     #[test]
     fn unsupported_selectors_say_why() {
         let doc = parse_html(PAGE).unwrap();
