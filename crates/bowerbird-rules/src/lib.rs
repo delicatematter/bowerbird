@@ -33,4 +33,6 @@ pub use rule_chain::{
     REJECT_HARDCODED_SUBS, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};
-pub use shipped_profiles::{DEFAULTS, RETIRED, Retired, older_profiles, shipped_profiles};
+pub use shipped_profiles::{
+    Asked, DEFAULTS, RETIRED, Retired, asked_at_setup, older_profiles, shipped_profiles,
+};

@@ -3762,6 +3762,16 @@ export type ServedUpstream = {
   terms: string;
 };
 
+export type SetupProfile = {
+  /** Whether it takes `lower` too. */
+  allow_lower: boolean;
+  id: ProfileId;
+  /** Its own Levels. */
+  levels: LevelSummary[];
+  /** The Levels a yes adds under them. */
+  lower: LevelSummary[];
+};
+
 /** What a Field holds, and so which input edits it. */
 export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
@@ -5469,6 +5479,28 @@ export type OnboardingGetOutput = {
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
+  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
+  profiles: SetupProfile[];
+  /** Whether onboarding_profiles was called. */
+  profiles_answered: boolean;
+  skipped: boolean;
+  /** Tracker items in Config that load, on or off. */
+  trackers: number;
+  /** No Media path and not skipped: the onboarding page asks for media paths next. */
+  unfinished: boolean;
+};
+
+export type OnboardingProfilesOutput = {
+  /** The Profiles written; null when each was so already. */
+  change: ProfileId[] | null;
+  /** Media paths the Library has in Config. */
+  media_paths: number;
+  /** Why no Title can be looked up yet, such as a missing key; none when one can. */
+  metadata: string | null;
+  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
+  profiles: SetupProfile[];
+  /** Whether onboarding_profiles was called. */
+  profiles_answered: boolean;
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
@@ -5483,6 +5515,10 @@ export type OnboardingSkipOutput = {
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
+  /** The Profiles onboarding_profiles may still write: each as setup saved it. */
+  profiles: SetupProfile[];
+  /** Whether onboarding_profiles was called. */
+  profiles_answered: boolean;
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
@@ -6817,6 +6853,14 @@ export type NewWantProfileSetInput = {
 };
 
 export type OnboardingGetInput = Record<string, never>;
+
+export type OnboardingProfilesInput = {
+  /**
+   * The ones that take the resolution below too, until their own is out. All others take
+   * their own only.
+   */
+  allow_lower?: ProfileId[];
+};
 
 export type OnboardingSkipInput = Record<string, never>;
 

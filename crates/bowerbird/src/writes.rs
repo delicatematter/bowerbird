@@ -30,6 +30,7 @@ const WRITES: &[&str] = &[
     "library_search",
     "settings_save",
     "onboarding_skip",
+    "onboarding_profiles",
     "schedule_set",
     "schedule_run",
     "import_run",

@@ -41,6 +41,7 @@ import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
 import { MediaPathsStep } from "./MediaPathsStep";
+import { ProfilesStep } from "./ProfilesStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { useKeyColumn } from "../key-column";
 import { TableRow } from "../table-row";
@@ -132,7 +133,8 @@ export function Onboarding({ mode }: { mode?: Mode }) {
           );
         })}
       </ol>
-      {step === "paths" && <MediaPathsStep onNext={() => go("tracker")} />}
+      {step === "paths" && <MediaPathsStep onNext={() => go("profiles")} />}
+      {step === "profiles" && <ProfilesStep onNext={() => go("tracker")} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep mode={mode} onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
@@ -161,6 +163,8 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
   const onboarding = state.status === "ready" ? state.value : undefined;
   return {
     paths: (onboarding?.media_paths ?? 0) > 0,
+    // An older install, or one whose Profiles were all edited, has nothing to answer.
+    profiles: onboarding !== undefined && (onboarding.profiles_answered || onboarding.profiles.length === 0),
     tracker: (onboarding?.trackers ?? 0) > 0,
     import: imported.status === "ready" && imported.value.finished_at !== null && imported.value.error === null,
     client: client === "ready",

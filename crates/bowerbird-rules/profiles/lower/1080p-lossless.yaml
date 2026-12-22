@@ -1,0 +1,4 @@
+# What setup adds under the Profile of this name when asked to.
+levels:
+  - {resolution: 1080p, compression: compressed, min: 800MB/h, max: 12GB/h, target: 3.3GB/h}
+  - {resolution: 720p, min: 600MB/h, max: 6GB/h, target: 1.7GB/h}

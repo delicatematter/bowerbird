@@ -275,6 +275,10 @@ CREATE TABLE onboarding_skipped (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
 INSERT INTO onboarding_skipped VALUES(1);
+CREATE TABLE onboarding_profiles_answered (
+    id INTEGER PRIMARY KEY CHECK (id = 1)
+) STRICT;
+INSERT INTO onboarding_profiles_answered VALUES(1);
 CREATE TABLE indexer_rate_limit (
     indexer_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

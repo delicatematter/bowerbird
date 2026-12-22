@@ -143,9 +143,15 @@
 
 `any` takes 0 to 200 with no target. The 2160p Levels prefer HDR.
 Each Profile has that one Level.
-**Over:** lower Levels under it, so a Title has a file until the first is out. That is a person's choice, not a default.
+**Over:** lower Levels under it by default. Setup asks instead.
 **Because:** the ranges come from 27,497 real releases and published disc bitrates. A product decision.
 **Revisit if:** the sizes of releases taken drift from these.
+
+### Setup asks which Profiles take the resolution below
+**Chose:** the first start writes each Profile with its own Level. `onboarding_profiles` adds the Levels in `profiles/lower/` to the ones allowed, or takes them off again, only while the Profile is as setup wrote it. In GB/h, min, target and max: `2160p-compressed` gets 1080p of both kinds, 0.8, 20 and 30; `2160p-lossless` gets 2160p compressed, 3, 9 and 23, then 1080p lossless, 7, 20 and 30; `1080p-lossless` gets 1080p compressed, 0.8, 3.3 and 12, then 720p, 0.6, 1.7 and 6; `1080p-compressed` gets that 720p.
+**Over:** waiting for the answers before any Profile is written, which leaves an install nobody walks through setup with none; asking again after an edit.
+**Because:** a product decision. The 1080p range runs from the compressed min to the lossless max. Its target is the lossless one. The 720p min and target are the 5th percentile and the median of 5,190 real 720p releases, 0.56 and 1.65 GB/h, 95% of them under 4.1. The max is near Radarr's default for 720p, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p releases reach.
+**Revisit if:** people miss the choice at setup and edit Levels to get it.
 
 ### Lossless is read from the name
 **Chose:** `Level.compression`: `lossless` takes the parser's `remux` and `disc`, `compressed` all else, and a Level without it both. A name that states no source is compressed. A held file goes by the name it is recognized by.

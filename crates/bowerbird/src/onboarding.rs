@@ -2,19 +2,22 @@
 //! download client and the first Library scan. The person is made by `bowerbird-auth`'s anonymous
 //! setup route; everything here needs sign-in.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bowerbird_core::id::{ConfigItemId, ProfileId};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
-    OperationError, Registry, RegistryError,
+    CallContext, Caller, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
+    OperationError, Profile, Registry, RegistryError,
 };
 use bowerbird_library::onboarding;
-use bowerbird_settings::config::{Config, ConfigError, Item};
+use bowerbird_rules::{Asked, LevelSummary, asked_at_setup};
+use bowerbird_settings::config::{Change, Config, ConfigError, Item};
 use schemars::JsonSchema;
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 pub const TABLES: Tables = Tables {
     area: "onboarding",
@@ -37,7 +40,8 @@ pub fn register(
     };
     registry
         .register(OnboardingGet(onboarding.clone()))?
-        .register(OnboardingSkip(onboarding))?;
+        .register(OnboardingSkip(onboarding.clone()))?
+        .register(OnboardingProfiles(onboarding))?;
     Ok(())
 }
 
@@ -60,27 +64,131 @@ pub struct OnboardingState {
     pub unfinished: bool,
     /// Why no Title can be looked up yet, such as a missing key; none when one can.
     pub metadata: Option<String>,
+    /// The Profiles onboarding_profiles may still write: each as setup saved it.
+    pub profiles: Vec<SetupProfile>,
+    /// Whether onboarding_profiles was called.
+    pub profiles_answered: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SetupProfile {
+    pub id: ProfileId,
+    /// Whether it takes `lower` too.
+    pub allow_lower: bool,
+    /// Its own Levels.
+    pub levels: Vec<LevelSummary>,
+    /// The Levels a yes adds under them.
+    pub lower: Vec<LevelSummary>,
 }
 
 impl Onboarding {
     async fn state(&self) -> Result<OnboardingState, OperationError> {
         let media_paths = self.media_paths().await?;
-        let (skipped, unfinished) = self
+        let (skipped, unfinished, profiles_answered) = self
             .store
             .call(move |c| {
+                let answered = c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM onboarding_profiles_answered)",
+                    [],
+                    |row| row.get(0),
+                )?;
                 Ok((
                     onboarding::skipped(c)?,
                     onboarding::unfinished(c, media_paths)?,
+                    answered,
                 ))
             })
             .await?;
+        let profiles = (self.as_set_up().await?.into_iter())
+            .map(|(asked, allow_lower)| {
+                let tolerance = asked.profile.tolerance();
+                let shown = |levels: &[bowerbird_core::Level]| {
+                    (levels.iter())
+                        .map(|level| LevelSummary::of(level, tolerance))
+                        .collect()
+                };
+                SetupProfile {
+                    allow_lower,
+                    levels: shown(&asked.profile.levels),
+                    lower: shown(&asked.lower),
+                    id: asked.id,
+                }
+            })
+            .collect();
         Ok(OnboardingState {
             media_paths: u32::try_from(media_paths.unwrap_or(0)).unwrap_or(u32::MAX),
             trackers: self.trackers().await?,
             skipped,
             unfinished,
             metadata: self.metadata_source.unusable().map(|error| error.message),
+            profiles,
+            profiles_answered,
         })
+    }
+
+    /// The Profiles still as setup wrote them, with the answer each was written for: one edited,
+    /// renamed or removed since is a person's own.
+    async fn as_set_up(&self) -> Result<Vec<(Asked, bool)>, OperationError> {
+        let config = self.config.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let mut found = Vec::new();
+            for asked in asked_at_setup() {
+                let item = match config.get(<Profile as ConfigKind>::KEY, asked.id.as_str()) {
+                    Ok(item) => item.item,
+                    Err(ConfigError::NotFound { .. }) => continue,
+                    Err(error) => return Err(error),
+                };
+                let saved: Option<Profile> = item.and_then(|i| serde_json::from_value(i).ok());
+                let answer = [false, true]
+                    .into_iter()
+                    .find(|answer| saved.as_ref() == Some(&asked.answered(*answer)));
+                found.extend(answer.map(|answer| (asked, answer)));
+            }
+            Ok(found)
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        Ok(read?)
+    }
+
+    /// Writes each Profile whose answer changed. Its ids name Profiles as setup wrote them.
+    async fn answer_profiles(
+        &self,
+        allow_lower: &[ProfileId],
+        by: &Caller,
+    ) -> Result<Vec<ProfileId>, OperationError> {
+        let found = self.as_set_up().await?;
+        let own = |id: &&ProfileId| !found.iter().any(|(asked, _)| asked.id == **id);
+        if let Some(id) = allow_lower.iter().find(own) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("allow_lower: {id} is not a Profile as setup saved it"),
+            )
+            .with_hint("onboarding_get lists them; edit any other with settings_save"));
+        }
+        let mut changes = Vec::new();
+        let mut changed = Vec::new();
+        for (asked, was) in found {
+            let now = allow_lower.contains(&asked.id);
+            if now == was {
+                continue;
+            }
+            let item_id = ConfigItemId::try_new(asked.id.as_str())
+                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+            changes.push(Change {
+                kind: <Profile as ConfigKind>::KEY.to_owned(),
+                id: item_id,
+                item: Some(json!(asked.answered(now))),
+                // One edited meanwhile is refused, not overwritten.
+                was: Some(json!(asked.answered(was))),
+                renamed_from: None,
+            });
+            changed.push(asked.id);
+        }
+        if !changes.is_empty() {
+            (self.config.save(changes, None, BTreeMap::new(), by)).await?;
+        }
+        Ok(changed)
     }
 
     /// The Tracker items that load: one Config ignores sets nothing up.
@@ -131,7 +239,7 @@ impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the Library has no \
         Media path and nobody skipped it. Its steps: Media paths (the library Config item's \
-        media_paths, with settings_save); Tracker (a tracker Config item and its access Secrets, \
+        media_paths, with settings_save); Profiles (onboarding_profiles); Tracker (a tracker Config item and its access Secrets, \
         with settings_save); Import (import_check, import_run); Download client \
         (qbittorrent.url, .username and .password, with settings_save; download_list's `client` \
         tests it); First scan (schedule_set or schedule_run on library_scan); Agent \
@@ -199,6 +307,57 @@ impl Operation for OnboardingSkip {
         Ok(OnboardingSkipOutput {
             state: self.0.state().await?,
             change: skipped.then(|| "skipped".to_owned()),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnboardingProfilesInput {
+    /// The ones that take the resolution below too, until their own is out. All others take
+    /// their own only.
+    #[serde(default)]
+    pub allow_lower: Vec<ProfileId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct OnboardingProfilesOutput {
+    #[serde(flatten)]
+    pub state: OnboardingState,
+    /// The Profiles written; null when each was so already.
+    pub change: Option<Vec<ProfileId>>,
+}
+
+pub struct OnboardingProfiles(Onboarding);
+
+impl Operation for OnboardingProfiles {
+    const NAME: &'static str = "onboarding_profiles";
+    const DESCRIPTION: &'static str = "Answer Onboarding's Profiles step: which of \
+        onboarding_get's `profiles` also take their `lower` Levels and upgrade once their own \
+        is out. One edited since setup is left as it is.";
+    type Input = OnboardingProfilesInput;
+    type Output = OnboardingProfilesOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: OnboardingProfilesInput,
+    ) -> Result<OnboardingProfilesOutput, OperationError> {
+        let changed = (self.0)
+            .answer_profiles(&input.allow_lower, &context.caller)
+            .await?;
+        (self.0.store)
+            .call(|c| {
+                c.execute(
+                    "INSERT OR IGNORE INTO onboarding_profiles_answered (id) VALUES (1)",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await?;
+        Ok(OnboardingProfilesOutput {
+            state: self.0.state().await?,
+            change: (!changed.is_empty()).then_some(changed),
         })
     }
 }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::Profile;
 use bowerbird_core::id::ProfileId;
+use bowerbird_core::{Level, Profile};
 
 /// What a new install is set up with, as Config items (docs/architecture/rules.md).
 const PROFILES: &[(&str, &str)] = &[
@@ -22,6 +22,26 @@ const PROFILES: &[(&str, &str)] = &[
         include_str!("../profiles/1080p-compressed.yaml"),
     ),
     ANY,
+];
+
+/// The Levels setup adds under a Profile when a person allows the resolution below it.
+const LOWER: [(&str, &str); 4] = [
+    (
+        "2160p-lossless",
+        include_str!("../profiles/lower/2160p-lossless.yaml"),
+    ),
+    (
+        "2160p-compressed",
+        include_str!("../profiles/lower/2160p-compressed.yaml"),
+    ),
+    (
+        "1080p-lossless",
+        include_str!("../profiles/lower/1080p-lossless.yaml"),
+    ),
+    (
+        "1080p-compressed",
+        include_str!("../profiles/lower/1080p-compressed.yaml"),
+    ),
 ];
 
 const ANY: (&str, &str) = ("any", include_str!("../profiles/any.yaml"));
@@ -84,6 +104,38 @@ pub fn shipped_profiles() -> BTreeMap<ProfileId, Profile> {
 /// Setup of an older install saves the ones it lacks: its Titles name them.
 pub fn older_profiles() -> BTreeMap<ProfileId, Profile> {
     all_parsed(OLDER)
+}
+
+/// A shipped Profile setup asks about: whether it takes the resolution below too.
+pub struct Asked {
+    pub id: ProfileId,
+    pub profile: Profile,
+    /// The Levels a yes adds, in order.
+    pub lower: Vec<Level>,
+}
+
+impl Asked {
+    /// The Profile setup writes for the answer.
+    pub fn answered(&self, lower: bool) -> Profile {
+        let mut profile = self.profile.clone();
+        if lower {
+            profile.levels.extend(self.lower.iter().cloned());
+        }
+        profile
+    }
+}
+
+/// In the order asked.
+pub fn asked_at_setup() -> Vec<Asked> {
+    let mut shipped = shipped_profiles();
+    (LOWER.iter())
+        .filter_map(|(id, yaml)| {
+            let id = ProfileId::new(*id);
+            let profile = shipped.remove(&id)?;
+            let lower = parsed(yaml).levels;
+            Some(Asked { id, profile, lower })
+        })
+        .collect()
 }
 
 fn all_parsed(profiles: &[(&str, &str)]) -> BTreeMap<ProfileId, Profile> {

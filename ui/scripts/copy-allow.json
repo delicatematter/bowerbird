@@ -313,5 +313,15 @@
     "file": "src/words.ts",
     "text": "The target is a file near x",
     "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/ProfilesStep.tsx",
+    "text": "Every film and show has a Profile, which says what to download for it. Each of these takes one resolution. Allow the one below it to have something to watch sooner: Bowerbird replaces it once the better one is out.",
+    "reason": "The project asked this step to explain more, still terse (BEHAVIORS.md 8.12)."
+  },
+  {
+    "file": "src/pages/ProfilesStep.tsx",
+    "text": "Allow x until x is out",
+    "reason": "The project asked this step to explain more, still terse (BEHAVIORS.md 8.12)."
   }
 ]

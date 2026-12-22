@@ -2,3 +2,8 @@
 CREATE TABLE IF NOT EXISTS onboarding_skipped (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
+
+-- At most one row: the step that asks about the Profiles was answered.
+CREATE TABLE IF NOT EXISTS onboarding_profiles_answered (
+    id INTEGER PRIMARY KEY CHECK (id = 1)
+) STRICT;

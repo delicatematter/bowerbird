@@ -5254,6 +5254,16 @@ table.account-list {
   margin: 0;
 }
 
+/* The size columns line up from one slot to the next. */
+.kind-slot .profile-levels {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.kind-slot .profile-levels th:first-child {
+  width: 44%;
+}
+
 .kind-slot .folder-name code {
   color: var(--ink);
 }
@@ -5280,6 +5290,14 @@ table.account-list {
   .kind-slots {
     display: flex;
     flex-direction: column;
+  }
+
+  .kind-slot .profile-levels :is(th, td) {
+    padding-inline: var(--space-4);
+  }
+
+  .kind-slot .profile-levels th:first-child {
+    width: 28%;
   }
 
   .placement-order {

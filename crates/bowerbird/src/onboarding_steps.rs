@@ -212,6 +212,89 @@ async fn onboarding_is_skipped_only_once_a_media_path_exists() {
     assert_eq!(again["change"], Value::Null, "{again}");
 }
 
+/// Every Profile's Levels, by resolution and compression.
+async fn levels(registry: &Registry) -> Value {
+    let listed = call(registry, "profile_list", json!({})).await;
+    let read = |profile: &Value| {
+        let levels: Vec<String> = (profile["levels"].as_array().unwrap().iter())
+            .map(|level| {
+                let compression = level["compression"].as_str().unwrap_or("both");
+                format!("{} {compression}", level["resolution"].as_str().unwrap())
+            })
+            .collect();
+        (profile["id"].as_str().unwrap().to_owned(), json!(levels))
+    };
+    Value::Object(
+        (listed["profiles"].as_array().unwrap().iter())
+            .map(read)
+            .collect(),
+    )
+}
+
+/// A product decision. Every answer
+/// is no until given, and a Profile a person edited is theirs.
+#[tokio::test]
+async fn setup_writes_the_profiles_from_its_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = crate::app_offline(dir.path());
+    let registry = &app.registry;
+    let own = json!({
+        "1080p-compressed": ["1080p compressed"], "1080p-lossless": ["1080p lossless"],
+        "2160p-compressed": ["2160p compressed"], "2160p-lossless": ["2160p lossless"],
+        "any": ["any both"],
+    });
+    assert_eq!(levels(registry).await, own, "one Level each");
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(state["profiles_answered"], false, "{state}");
+
+    let answered = call(registry, "onboarding_profiles", json!({})).await;
+    assert_eq!(answered["change"], Value::Null, "all no");
+    assert_eq!(answered["profiles_answered"], true);
+    assert_eq!(levels(registry).await, own);
+
+    let all = [
+        "2160p-lossless",
+        "2160p-compressed",
+        "1080p-lossless",
+        "1080p-compressed",
+    ];
+    let yes = json!({ "allow_lower": all });
+    let answered = call(registry, "onboarding_profiles", yes.clone()).await;
+    assert_eq!(answered["change"], json!(all));
+    let lower = json!({
+        "1080p-compressed": ["1080p compressed", "720p both"],
+        "1080p-lossless": ["1080p lossless", "1080p compressed", "720p both"],
+        "2160p-compressed": ["2160p compressed", "1080p both"],
+        "2160p-lossless": ["2160p lossless", "2160p compressed", "1080p lossless"],
+        "any": ["any both"],
+    });
+    assert_eq!(levels(registry).await, lower);
+    let again = call(registry, "onboarding_profiles", yes.clone()).await;
+    assert_eq!(again["change"], Value::Null, "as it was");
+
+    let mine = json!({"config": [{"kind": "profile", "id": "1080p-compressed",
+        "item": {"levels": [{"resolution": "sd"}]}}]});
+    call(registry, "settings_save", mine).await;
+    let state = call(registry, "onboarding_get", json!({})).await;
+    let asked: Vec<&Value> = (state["profiles"].as_array().unwrap().iter())
+        .map(|profile| &profile["id"])
+        .collect();
+    assert_eq!(asked, all[..3], "an edited one is not asked about");
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let refused = registry.call(context, "onboarding_profiles", yes).await;
+    let refused = refused.expect_err("one is a person's own").to_string();
+    assert!(refused.contains("1080p-compressed"), "{refused}");
+    call(registry, "onboarding_profiles", json!({})).await;
+    let left = levels(registry).await;
+    assert_eq!(left["1080p-compressed"], json!(["sd both"]), "{left}");
+    assert_eq!(
+        left["2160p-lossless"], own["2160p-lossless"],
+        "a no after a yes"
+    );
+}
+
 /// `onboarding_get` counts the Trackers that load: a saved one counts, a file Config ignores
 /// does not.
 #[tokio::test]

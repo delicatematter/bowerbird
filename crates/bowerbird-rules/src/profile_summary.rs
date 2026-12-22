@@ -63,6 +63,15 @@ impl TwoHours {
     }
 }
 
+impl LevelSummary {
+    pub fn of(level: &Level, tolerance: Percent) -> Self {
+        Self {
+            level: level.clone(),
+            two_hours: TwoHours::of(level, tolerance.value()),
+        }
+    }
+}
+
 impl ProfileSummary {
     /// Every Profile by id, as `profile_list` lists them.
     pub fn all(profiles: &Profiles) -> Vec<Self> {
@@ -75,10 +84,7 @@ impl ProfileSummary {
                     id,
                     tolerance,
                     levels: (profile.levels.iter())
-                        .map(|level| LevelSummary {
-                            level: level.clone(),
-                            two_hours: TwoHours::of(level, tolerance.value()),
-                        })
+                        .map(|level| LevelSummary::of(level, tolerance))
                         .collect(),
                     description: profile.description.clone(),
                     item: profile,

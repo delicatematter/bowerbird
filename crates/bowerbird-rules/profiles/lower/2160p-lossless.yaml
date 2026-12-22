@@ -1,0 +1,4 @@
+# What setup adds under the Profile of this name when asked to.
+levels:
+  - {resolution: 2160p, compression: compressed, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}
+  - {resolution: 1080p, compression: lossless, min: 7GB/h, max: 30GB/h, target: 20GB/h}

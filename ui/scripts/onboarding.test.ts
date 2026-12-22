@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STEPS, opensOnboarding, stepAt } from "../src/onboarding.ts";
 
-const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null });
+const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null, profiles: [], profiles_answered: false });
 
 test("only the home page opens onboarding, while it is unfinished", () => {
   assert.equal(opensOnboarding(state(true), "/"), true);

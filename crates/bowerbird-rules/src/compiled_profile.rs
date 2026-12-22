@@ -924,8 +924,12 @@ mod tests {
 
     #[test]
     fn shipped_profiles_compile() {
-        let profiles = shipped_profiles();
-        for (id, profile) in &profiles {
+        let answered = crate::asked_at_setup().into_iter().map(|asked| {
+            let profile = asked.answered(true);
+            (asked.id, profile)
+        });
+        for (id, profile) in shipped_profiles().into_iter().chain(answered) {
+            let (id, profile) = (&id, &profile);
             assert_eq!(profile.validate(), [], "{id}");
             let compiled = CompiledProfile::new(id, profile).unwrap();
             assert_eq!(compiled.unreachable(), Vec::<String>::new(), "{id}");
