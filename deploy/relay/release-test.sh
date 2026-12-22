@@ -28,7 +28,7 @@ expect new "a module of that crate" crates/bowerbird-upstream/src/metadata_types
 expect new "the lock file" Cargo.lock
 expect new "the workspace manifest" Cargo.toml
 expect new "the toolchain" rust-toolchain.toml
-expect new "the hosted entrypoint" deploy/relay/start.sh
+expect new "the hosted config" deploy/relay/cloudflare.toml
 expect new "the Worker" deploy/relay/worker/index.ts
 expect new "the workflow" .github/workflows/relay.yml
 expect same "the relay's tests" crates/bowerbird-relay/tests/about.rs

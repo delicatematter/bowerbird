@@ -6,6 +6,7 @@ pub mod clock;
 pub mod config;
 pub mod connections;
 pub mod encoding;
+pub mod hosted;
 pub mod limit;
 pub mod log;
 pub mod metrics;

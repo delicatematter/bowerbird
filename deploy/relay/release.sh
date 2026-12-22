@@ -109,10 +109,9 @@ publish() {
   rootfs="$work/root"
   mkdir -p "$rootfs/etc/ssl/certs" "$rootfs/config" "$rootfs/cache" "$rootfs/secrets"
   install -m 0755 "$dir/bowerbird-relay" "$rootfs/bowerbird-relay"
-  # rustls reads the system's roots; neither base has any.
+  # rustls reads the system's roots; an empty image has none.
   install -m 0644 "$dir/ca-certificates.crt" "$rootfs/etc/ssl/certs/ca-certificates.crt"
   install -m 0644 "$here/cloudflare.toml" "$rootfs/config/relay.toml"
-  install -m 0755 "$here/start.sh" "$rootfs/start.sh"
   chmod 0700 "$rootfs/cache" "$rootfs/secrets"
 
   crane registry serve --address "$LOCAL" 2>"$work/registry.log" &
@@ -131,13 +130,13 @@ publish() {
     --user 65534:65534 \
     -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird >&2
 
-  # Cloudflare: start.sh needs a shell to turn the keys it is handed into files.
-  layer "$work/cloudflare.tar" 0 bowerbird-relay etc config start.sh
+  # Cloudflare: FROM scratch too, with its config; `hosted` turns the keys it is handed into files.
+  layer "$work/cloudflare.tar" 0 bowerbird-relay etc config
   layer "$work/cloudflare.tar" 65534 cache secrets
-  crane append --platform linux/amd64 -b busybox:musl -f "$work/cloudflare.tar" -t "$build:cloudflare-layer" >&2
+  crane append --oci-empty-base -f "$work/cloudflare.tar" -t "$build:cloudflare-layer" >&2
   crane mutate "$build:cloudflare-layer" -t "$build:cloudflare" \
     --set-platform linux/amd64 \
-    --entrypoint /start.sh \
+    --entrypoint /bowerbird-relay,hosted,/config/relay.toml \
     --user 65534:65534 \
     -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird >&2
   DIGEST=$(crane digest "$build:cloudflare")

@@ -100,8 +100,7 @@ Actions are pinned to a commit. Downloaded tools are pinned to a version and a c
 | `gcc`, `musl-tools`, `clang`, `lld` | Compile and link the C parts (`aws-lc-rs`, SQLite) | They are the C toolchain | The distribution's packages |
 | `moby/profiles` (seccomp) | Docker's default limits, for the test that restarts the image under them | The test must use the limits people really have | Docker. A data file |
 | `ghcr.io/actions/actions-runner` | Base of the CI image | It carries the runner GitHub expects | GitHub. Pinned by digest |
-| `scratch` | Base of Bowerbird's image | It is empty | None |
+| `scratch` | Base of Bowerbird's image and both relay images | It is empty | None |
 | `rust:alpine` | Builds the local image and the relay's laptop build | Rust with musl, ready to use | Docker's official images. Not pinned |
 | `node:lts-alpine` | Builds the UI in the local image | Node, ready to use | Docker's official images. Not pinned |
-| `busybox:musl` | Base of the relay's Cloudflare image, which starts from a shell script | The script needs a shell | Docker's official images. Not pinned |
 | `lscr.io/linuxserver/qbittorrent` | A real download client for a local run | The point is to test against the real one | LinuxServer.io. Pinned by digest. Never shipped |

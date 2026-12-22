@@ -1,5 +1,5 @@
 # The hosted relay on Cloudflare Containers, baked into its image by release.sh.
-# start.sh writes the two key files from what the Worker passes at start.
+# `bowerbird-relay hosted` writes the two key files from what the Worker passes at start.
 # Its upstreams match relay.example.toml's but for TheTVDB's pin, which a project key has none of
 # (test `the_hosted_config_takes_the_examples_upstreams`).
 

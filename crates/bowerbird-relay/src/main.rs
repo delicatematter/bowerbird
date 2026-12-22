@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use bowerbird_relay::clock::{Clock as _, SystemClock};
 use bowerbird_relay::config::Startup;
 use bowerbird_relay::connections;
 use bowerbird_relay::log::{Log as _, Stderr};
-use bowerbird_relay::{Deps, Handler, server, tls};
+use bowerbird_relay::{Deps, Handler, hosted, server, tls};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -15,8 +16,17 @@ const SWEEP_EVERY: Duration = Duration::from_secs(3600);
 /// How late past its deadline an unread answer may be cut.
 const CUT_EVERY: Duration = Duration::from_secs(1);
 
+fn main() -> anyhow::Result<()> {
+    let mut arguments = std::env::args().skip(1);
+    if arguments.next().as_deref() == Some(hosted::MODE) {
+        let config = arguments.next().context("usage: hosted <config>")?;
+        return Err(hosted::start(Path::new(&config)).into());
+    }
+    serve()
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn serve() -> anyhow::Result<()> {
     bowerbird_upstream::metadata_types::build::stamp(
         option_env!("BOWERBIRD_VERSION"),
         option_env!("BOWERBIRD_COMMIT"),

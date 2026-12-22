@@ -18,10 +18,10 @@
 **Because:** a secret put changes the Worker but not the running container, and under steady traffic it never sleeps. A label goes to Cloudflare's container service with the container; the Durable Object's storage stays with the Worker.
 **Revisit if:** Cloudflare restarts a container when its Worker's secrets change.
 
-### A shell turns the keys into files on Cloudflare
-**Chose:** a `busybox` base for the hosted image, whose `start.sh` writes the keys to the relay's key files and starts it without them in its environment.
-**Over:** the relay reading keys from its environment.
-**Because:** Cloudflare hands a container only environment variables, and the relay keeps keys out of its environment so `ps` and crash reports cannot show them. The relay's code stays as it is.
+### The relay turns its keys into files on Cloudflare
+**Chose:** `bowerbird-relay hosted <config>`, only in the hosted image: it writes the keys from its environment to the key files and runs itself again without them. The image is from scratch.
+**Over:** a `busybox` base with a script doing the same; the relay reading keys from its environment.
+**Because:** Cloudflare hands a container only environment variables, and the serving relay keeps keys out of its own so `ps` and crash reports cannot show them. A second run, since a variable removed from a running process stays in `/proc`. No base image means nothing to pin or patch. A product decision.
 **Revisit if:** Cloudflare can mount files into a container.
 
 ### Answers vary on `User-Agent`

@@ -36,7 +36,7 @@ A client points its base address at the relay: `https://api.themoviedb.org/3` be
 | Image | Base | Config and keys | For |
 | --- | --- | --- | --- |
 | `ghcr.io/delicatematter/bowerbird-relay:<build>`, and `:main` | none | mounted, as in `compose.yaml` | your own server |
-| `bowerbird-relay:<build>` in Cloudflare's registry, also `ghcr.io/delicatematter/bowerbird-relay:<build>-cloudflare` | `busybox` | `cloudflare.toml` built in; `start.sh` writes the keys it is handed to files | the project's hosted relay |
+| `bowerbird-relay:<build>` in Cloudflare's registry, also `ghcr.io/delicatematter/bowerbird-relay:<build>-cloudflare` | none | `cloudflare.toml` built in; `bowerbird-relay hosted` writes the keys it is handed to files | the project's hosted relay |
 
 `<build>` is the Relay build: a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. These change it: the crates the relay links (not their tests or docs, nor the relay's dev-dependencies), `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, anything in `deploy/relay/`, and `.github/workflows/relay.yml`. `deploy/relay/release-test.sh` holds the cases.
 
@@ -69,7 +69,7 @@ flowchart LR
 - **One copy:** every miss goes to the Durable Object named `relay`, which runs the one container. The relay's budgets toward the sources live in its memory, so a second copy would double them.
 - **Size and sleep:** the `lite` instance, 1/16 vCPU, 256 MiB and 2 GB of disk. It sleeps after 10 idle minutes and wakes in 1 to 3 seconds by Cloudflare's docs; the first cold miss measured 8 seconds. Its disk is lost on sleep: the relay's own copies and the traffic count start again. `cache_max_bytes` is 1.5 GB, under the disk the image shares.
 - **Rollout:** a deploy brings a new image, or `wrangler secret put` a new key. The next miss finds the old container running, sends it SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one. Misses arriving together share that one start.
-- **Keys:** two Worker secrets, passed to the container as environment variables at start. `start.sh` writes them to the key files and starts the relay without them in its environment. A changed secret takes effect at the next request: the Durable Object keeps a hash of the keys the container started with and replaces the container when they differ.
+- **Keys:** two Worker secrets, passed to the container as environment variables at start. The image starts `bowerbird-relay hosted <config>`, which writes them to the key files and runs the relay again without them in its environment. A changed secret takes effect at the next request: the Durable Object keeps a hash of the keys the container started with and replaces the container when they differ.
 - **First deploy:** `./release.sh laptop --secrets-file <file>` with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose required secrets are unset, and `wrangler secret put` needs the Worker to exist. Keep the file at mode 0600 and delete it after. Later deploys need no file.
 - **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's own output is in the Cloudflare dashboard, under the container's logs.
 - **Installs:** the counts are not served. In the Cloudflare dashboard open Durable Objects, the `Relay` namespace, Data Studio, the object named `relay`, and run `SELECT day, total, versions FROM installs ORDER BY day DESC`. It needs Editor access to the Worker. Today's row is up to an hour behind.
@@ -102,7 +102,7 @@ The routing test runs without Docker or the network: `pnpm test` in `deploy/rela
 
 Own-format answers cached before #2517 are protobuf, which clients no longer read. Delete `cache_dir` when first deploying a relay built after it.
 
-Keys and certificates are files. They never go in arguments or the relay's environment, where `ps`, `docker inspect` and crash reports can show them. On Cloudflare they arrive as environment variables, and `start.sh` turns them into the files.
+Keys and certificates are files. They never go in arguments or the relay's environment, where `ps`, `docker inspect` and crash reports can show them. On Cloudflare they arrive as environment variables, and `bowerbird-relay hosted` turns them into the files. Without that word the relay never reads a key from its environment.
 
 **Network.** On one server the relay sits behind a tunnel with no open port: the example listens on `127.0.0.1:8080`. Binding to all addresses is a choice for the operator of another deployment. Behind a tunnel, the tunnel ends TLS. On Cloudflare the container has no public address, and the Worker reaches it on port 8080.
 
