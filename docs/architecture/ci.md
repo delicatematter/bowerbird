@@ -70,30 +70,36 @@
 **Because:** a build takes long enough that main has nearly always moved on, so on a busy day `:main` stayed on an old build.
 **Revisit if:** main's image runs stop being serialized by their concurrency group; the read-compare-copy then races.
 
-### A closed PR's runs are canceled; main's newest push waits
-**Chose:** ci.yml and ci-image.yml also run on `pull_request: closed`. That run joins the PR's concurrency group, which cancels the PR's queued or running run, and its job skips. Main's image runs keep GitHub's default (`cancel-in-progress: false`): one run in progress, one pending, and a newer push replaces only the pending one.
-**Over:** a workflow calling `gh run cancel` with an `actions: write` token; `queue: max` on main, which runs every push in turn and never catches up.
-**Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
+### No workflow runs on a pull request
+**Chose:** no workflow has a `pull_request` trigger, and the repository's Actions policy (Settings > Actions > Policies, "Only push, schedule and dispatch start a workflow") refuses every other event. Renovate's branches and the CI image build run on `push`, which needs write access. `.github/check-runs-on.sh` fails a workflow that names `pull_request`.
+**Over:** `if:` conditions on the PR's author. GitHub reads a PR's workflows from the PR itself, so a fork can delete a condition, or add a workflow with its own trigger. The policy is not in the repository's files, so a PR cannot change it.
+**Because:** the runners are our own machines. A fork can push only to itself, and its runs do not get our runners.
+**Watch for:**
+- A run waiting for approval is one a stranger's PR added. Nobody approves it, agents included.
+- A new event needs the policy changed first, or its runs fail with "Event ... is not allowed".
+
+### Main's newest push waits
+**Chose:** main's image runs keep GitHub's default (`cancel-in-progress: false`): one run in progress, one pending, and a newer push replaces only the pending one.
+**Over:** `queue: max` on main, which runs every push in turn and never catches up.
+**Because:** once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Main cannot go ahead of branch runs: GitHub has no priority between runs on one runner set.
+**Given up:** closing a PR no longer cancels its branch's run.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
 
-### Only Renovate's PRs run ci.yml; ours merge on the local gate
-**Chose:** ci.yml's jobs run on Renovate's PRs (`renovate`), on main once an hour (`schedule`, minute 17) and on `workflow_dispatch`. A PR by anyone else gets no job. No check is required: the local gate is the gate for dev work, and landers merge on it.
+### Only Renovate's branches run ci.yml; ours merge on the local gate
+**Chose:** ci.yml's jobs run on a push to `renovate/**`, on main once an hour (`schedule`, minute 17) and on `workflow_dispatch`. No check is required: the local gate is the gate for dev work, and landers merge on it.
 **Over:** a run for every PR, as before 20 Dec.
 **Because:** every PR was tested twice, by the local gate and by CI. A product decision.
 **Revisit if:** a break reaches main that the local gate missed.
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
-| Renovate PR opened or pushed | checks, test, static link; retry if one failed | job runs if the inputs changed |
-| Other PR from this repository opened or pushed | no job | job runs if the inputs changed |
-| A fork's PR opened or pushed | no job | no job |
-| A PR closes | jobs skip, cancels the PR's run | job skips, cancels the PR's run |
+| Push to a `renovate/**` branch | checks, test, static link; retry if one failed | job runs if the inputs changed |
+| Push to another branch | — | job runs if the inputs changed |
+| A PR opened, pushed or closed, a fork's too | — | — |
 | Push to main | — (hourly: checks, test) | — |
 | `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
 
-A fork's PR can edit these conditions, so they save runs and are no protection. The repository setting that makes outside contributors' runs wait for approval is (#1746).
-
-ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
+ci-image.yml runs on branches because the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it also forces a repin.
 
 ### The published image restarts in place under rootless runc, hardened
 **Chose:** image.yml's `hardened-restart` job, once the image is pushed, starts this machine's architecture of it by digest under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `server.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.

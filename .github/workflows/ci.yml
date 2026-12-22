@@ -1,10 +1,10 @@
 name: ci
 
 on:
-  # Only Renovate's PRs run jobs; ours merge on the local gate (docs/architecture/ci.md).
-  # closed: cancels the PR's run; its jobs skip.
-  pull_request:
-    types: [opened, synchronize, reopened, closed]
+  # Renovate's branches; ours merge on the local gate. Never on pull_request: a fork's PR could
+  # then run on our machines (docs/architecture/ci.md).
+  push:
+    branches: [renovate/**]
   # Main is tested hourly, not per push: merges come every few minutes and each push's run was
   # cancelled by the next, holding runner VMs the image build needs.
   schedule:
@@ -17,9 +17,8 @@ permissions:
   actions: write # prune-caches.sh
 
 concurrency:
-  # Keyed on the PR number: a merged PR's closed run has github.ref = refs/heads/main. A newer run
-  # cancels the older one, on main too. image.yml builds every main commit.
-  group: ci-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+  # A newer run cancels the older one, on main too. image.yml builds every main commit.
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 # A catflap-linux job lands on arm64 or x86_64. The CI image sets CARGO_BUILD_TARGET to that
@@ -36,11 +35,10 @@ defaults:
 jobs:
   checks:
     name: fmt, deny, clippy, UI
-    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:40195180e7bde616@sha256:36d5a66fc243440b9018df3fa9285eb08ac6152c96609f24a1de40b7ca18e4c6
+      image: ghcr.io/delicatematter/bowerbird-ci:73e24d321f5329c4@sha256:82f482079c4834070f0e197539c6b1877b9c0e20e1ec52d2961cfca2bf3808c4
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -127,7 +125,6 @@ jobs:
   test:
     name: test
     # 25 minutes measured on x86_64 with a cold cache.
-    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
     runs-on: catflap-linux
     timeout-minutes: 45
     container: *ci
@@ -161,11 +158,11 @@ jobs:
           .github/test.sh
 
   # The shipped architecture. On main, image.yml checks the release binary and relay.yml the
-  # relay, so this runs for Renovate's PRs and on dispatch only: image.yml's is the one deploys
+  # relay, so this runs for Renovate's branches and on dispatch only: image.yml's is the one deploys
   # wait for.
   static-link:
     name: static link (x86_64)
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: catflap-linux
     timeout-minutes: 28
     container: *ci
@@ -203,8 +200,7 @@ jobs:
     name: Renovate retries a red PR
     needs: [checks, test, static-link]
     if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed'
-      && github.event.pull_request.user.login == 'renovate' && !contains(github.head_ref, 'ci-image')
+      ${{ !cancelled() && github.event_name == 'push' && !contains(github.ref_name, 'ci-image')
       && (github.event.sender.login != 'renovate' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: catflap-linux
     timeout-minutes: 5
@@ -218,12 +214,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
           call() { curl -sS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
-          author=$(call -f "$api/commits/$HEAD" | jq -r '.author.login // empty')
+          PR=$(call -f -G "$api/pulls" --data-urlencode "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" | jq -r '.[0].number // empty')
+          [ -n "$PR" ] || { echo "$GITHUB_REF_NAME has no open PR"; exit 0; }
+          author=$(call -f "$api/commits/$GITHUB_SHA" | jq -r '.author.login // empty')
           if [ "$author" != 'renovate' ]; then
             status=$(call -o /dev/null -w '%{http_code}' -X DELETE "$api/issues/$PR/labels/rebase")
             [[ $status == 200 || $status == 404 ]] # 404: it has no such label

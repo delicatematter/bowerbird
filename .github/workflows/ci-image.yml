@@ -4,9 +4,9 @@ name: ci-image
 # runner image with the toolchain baked in, the job container of every other workflow. The PR that changes its
 # inputs builds it and pins the digest (docs/architecture/ci.md).
 on:
-  # closed: cancels the PR's run; its job skips.
-  pull_request:
-    types: [opened, synchronize, reopened, closed]
+  # Never on pull_request: a fork's PR could then run on our machines.
+  push:
+    branches-ignore: [main]
     paths:
       - .github/ci-image/**
       - .github/workflows/ci-image.yml
@@ -19,8 +19,7 @@ permissions:
   packages: write
 
 concurrency:
-  # Keyed on the PR number, as in ci.yml.
-  group: ci-image-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+  group: ci-image-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -30,8 +29,6 @@ jobs:
   # On catflap: catflap-linux has no Docker for steps. BuildKit runs the amd64 half under its own QEMU.
   image:
     name: CI image
-    # Not for a fork's PR: the runner is self-hosted (docs/architecture/ci.md).
-    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: catflap
     timeout-minutes: 28
     defaults:

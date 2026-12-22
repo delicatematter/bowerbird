@@ -7,11 +7,18 @@
 # `catflap-linux` or `catflap` (no other label, list, matrix or expression), and every
 # job needs one at its own key level, which also rejects reusable-workflow jobs (`uses:`
 # instead of `runs-on:`). Quoted `jobs` and `runs-on` keys fail too.
+#
+# Also fails on any mention of `pull_request` outside a comment: a fork's PR must never start a job
+# on these machines (docs/architecture/ci.md).
 set -euo pipefail
 cd "$(dirname "$0")/workflows"
 shopt -s nullglob
 files=(*.yml *.yaml)
 [ ${#files[@]} -gt 0 ] || { echo "no workflows found"; exit 1; }
+
+if grep -nE '^([^#]|#[^ ])*pull_request' "${files[@]}"; then
+  echo '::error::no workflow may run on a pull request: use push'; exit 1
+fi
 
 awk -v q="'" '
 function finish() {
