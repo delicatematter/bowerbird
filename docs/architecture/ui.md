@@ -46,8 +46,8 @@ The rules every page follows are in [design-language.md](../design-language.md).
 The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.
 
 ### Fonts ship in the binary
-**Chose:** Inter Tight, Inter and JetBrains Mono from the fontsource packages, the latin subset of each variable font only, in the binary. All three are under the SIL Open Font License 1.1, which allows bundling with any software.
-**Over:** a font CDN; the system font stack.
+**Chose:** Inter Tight, Inter and JetBrains Mono, the latin subset of each variable font only, in the binary. The three files and their licenses are in `ui/src/fonts/`, copied from fontsource 5.3. All three are under the SIL Open Font License 1.1, which allows bundling with any software.
+**Over:** a font CDN; the system font stack; the fontsource packages, for one file of each.
 **Because:** the look (#514) is set in these faces, and the UI fetches nothing from another host but posters. Latin only keeps the binary small; other Adapters fall back to the system font per glyph.
 **Revisit if:** titles in other Adapters look wrong beside the latin ones; add that subset's file.
 

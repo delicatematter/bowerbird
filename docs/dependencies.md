@@ -63,13 +63,10 @@ The Risk column says who can publish it and how many other crates or packages it
 
 ## npm packages
 
-The web UI (`ui/package.json`, 74 packages in its lock file) and the relay's deploy tool (`deploy/relay/package.json`, 138). Only React and the fonts reach a browser. The rest run while building, and npm packages that build can run any code on the build machine.
+The web UI (`ui/package.json`, 71 packages in its lock file) and the relay's deploy tool (`deploy/relay/package.json`, 138). Only React reaches a browser. The rest run while building, and npm packages that build can run any code on the build machine.
 
 | Package | For | Why not our own | Risk |
 |---|---|---|---|
-| `@fontsource-variable/inter` | The Inter font files | Fonts ship in the binary, so a page asks no other host. This keeps them versioned | Fontsource, two publishers. Files only. 0 |
-| `@fontsource-variable/inter-tight` | The Inter Tight font files, for headings | As above | As above. 0 |
-| `@fontsource-variable/jetbrains-mono` | The JetBrains Mono font files, for keys and code | As above | As above. 0 |
 | `@types/react` | React's types | Without them the type check cannot see React | DefinitelyTyped community. Types only. 1 |
 | `@types/react-dom` | React DOM's types | As above | As above. 0 |
 | `@vitejs/plugin-react` | JSX and live reload in Vite | It must follow both React and Vite | Vite team. Build only |
