@@ -94,7 +94,7 @@ impl Harness {
         let input = json!({
             "kind": "show", "name": "Lantern", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
-            "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
+            "scope": {"selection": {"seasons": [1]}, "future": false},
         });
         let added = self.call("want_add", input).await;
         let start = now();

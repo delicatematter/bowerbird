@@ -9,7 +9,7 @@ const season = (n: number, more: Partial<TitleSeason> = {}) => ({ season: n, wan
 // Season 13 airs, 12 is half held, 11 is not wanted.
 const show = {
   title: { id: "title_x", kind: "show", name: "Last Week Tonight with John Oliver", year: 2014, tags: ["latenight"], profile_id: "1080p", locked: false },
-  want: { state: "searching", scope: { future: true, selection: { seasons: [12, 13], parts: [] } } },
+  want: { state: "searching", scope: { future: true, selection: { seasons: [12, 13] } } },
   seasons: [season(13, { airing: true, parts_total: 34 }), season(12, { parts_available: 15 }), season(11, { wanted: false })],
   media_files: [],
   downloads: [],

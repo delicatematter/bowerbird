@@ -1,10 +1,10 @@
 //! An older store's Titles get their one Want: each Title body still holding the removed
 //! `follow` key is handled once, then the key goes. Why: [wants.md](../../../docs/architecture/wants.md).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use bowerbird_core::id::TitleId;
-use bowerbird_core::{Event, Part, Scope, date};
+use bowerbird_core::id::{PartId, TitleId};
+use bowerbird_core::{Event, Scope, date};
 use rusqlite::Connection;
 
 use crate::want::{
@@ -82,7 +82,8 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
             if held.is_empty() && !future {
                 Scope::nothing()
             } else {
-                held_scope(title.kind, &held, future)
+                let listed = parts(connection, &title_id)?;
+                held_scope(&title, &listed, future, |part| held.contains(&part.id))
             }
         };
         let canceled = scope == Scope::nothing();
@@ -130,11 +131,11 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
 }
 
 /// The Title's Parts with a live file.
-fn held(connection: &Connection, title_id: &TitleId) -> Result<Vec<Part>, StoreError> {
-    let mut held = Vec::new();
+fn held(connection: &Connection, title_id: &TitleId) -> Result<HashSet<PartId>, StoreError> {
+    let mut held = HashSet::new();
     for part in parts(connection, title_id)? {
         if has_file(connection, &part.id)? {
-            held.push(part);
+            held.insert(part.id);
         }
     }
     Ok(held)

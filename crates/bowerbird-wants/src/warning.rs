@@ -19,8 +19,8 @@ use bowerbird_core::id::{
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::{
-    Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartNumber, PartState, Scope,
-    Selection, Title, Warning, WarningAnswer, WarningKind, Word, date,
+    Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
+    WarningAnswer, WarningKind, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -1667,7 +1667,7 @@ pub fn want_parts_again(
     ask_for_parts(connection, title, parts, asked)
 }
 
-/// A new Want for just the Warning's Parts, or the Title's Want widened to them, with
+/// A new Want for the Warning's film or seasons, or the Title's Want widened to them, with
 /// `profile_id`, else the Title's Profile, else `fallback` (BEHAVIORS 1.9).
 fn ask_for_parts(
     connection: &Connection,
@@ -1683,35 +1683,13 @@ fn ask_for_parts(
     let profile_id = profile_id
         .or_else(|| title.profile_id.clone())
         .unwrap_or(fallback);
-    let parts: BTreeSet<PartNumber> = parts
-        .iter()
-        .filter_map(|part| {
-            Some(PartNumber {
-                season: part.season?,
-                number: part.number?,
-            })
-        })
-        .collect();
-    let selection = if title.kind.is_show() && !parts.is_empty() {
-        Selection::Chosen {
-            seasons: BTreeSet::new(),
-            parts,
-            seasonless: false,
-        }
-    } else {
-        Selection::All
-    };
     let input = want::NewWant {
         kind: title.kind,
         name: title.name.clone(),
         year: title.year,
         ids: title.ids.clone(),
-        scope: Scope {
-            selection,
-            // Wanting again what was lost does not follow the show.
-            future: false,
-            specials: false,
-        },
+        // Wanting again what was lost does not follow the show.
+        scope: want::asked_scope(title.kind, parts),
         profile_id,
     };
     want::add_in(

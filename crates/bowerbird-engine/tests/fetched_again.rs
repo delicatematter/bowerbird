@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ShowStatus};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
@@ -151,6 +151,26 @@ impl Library {
             })
             .await
             .unwrap()
+    }
+
+    /// The show's Want matched to a season of two episodes, both out, and searched, as the
+    /// worker does.
+    async fn matched(&self, title_id: &TitleId) {
+        let id = title_id.clone();
+        let want = (self.world.store)
+            .call(move |c| want::of_title(c, &id))
+            .await
+            .unwrap()
+            .unwrap();
+        let metadata = common::show(
+            "Copper Kettle",
+            common::matched_id(),
+            ShowStatus::Ended,
+            &[(1, 1, "2024-01-01"), (1, 2, "2024-01-08")],
+        );
+        let both = [(1, 1), (1, 2)];
+        self.world.match_keeping(&want.id, metadata, &both).await;
+        self.engine.search_title(title_id.clone()).await.unwrap();
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
@@ -386,6 +406,7 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
         .imported(Kind::Show, "Copper Kettle", 2024, Some("hd"))
         .await;
     library.want_it_again().await;
+    library.matched(&title_id).await;
     library
         .download(
             0,

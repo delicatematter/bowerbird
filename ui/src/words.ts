@@ -1109,21 +1109,6 @@ export function seasonLabel(season?: number | null): string {
   return season === 0 ? "Specials" : `Season ${season}`;
 }
 
-/** "Seasons 1–40, 42–51, Specials": runs of numbers, Specials last. */
-export function seasonsLabel(seasons: number[]): string {
-  const runs: { first: number; last: number }[] = [];
-  for (const season of [...seasons].filter((s) => s !== 0).sort((a, b) => a - b)) {
-    const run = runs[runs.length - 1];
-    if (run && run.last + 1 === season) run.last = season;
-    else runs.push({ first: season, last: season });
-  }
-  const numbered = runs.map((run) => (run.last > run.first ? `${run.first}–${run.last}` : `${run.first}`)).join(", ");
-  const several = runs.length > 1 || runs.some((run) => run.last > run.first);
-  return [numbered && `${several ? "Seasons" : "Season"} ${numbered}`, seasons.includes(0) && "Specials"]
-    .filter(Boolean)
-    .join(", ");
-}
-
 export const SHOW_STATUS_LABEL: Record<ShowStatus, string> = {
   continuing: "Continuing",
   ended: "Ended",
@@ -1133,11 +1118,9 @@ export function scopeLabel(scope: Scope, kind: Kind): string {
   if (!isShow(kind)) return "";
   const future = scope.future ? ", and new episodes" : "";
   if (scope.selection === "all") return `Every episode${future}`;
-  const { seasons, parts, seasonless } = scope.selection;
+  const { seasons, seasonless } = scope.selection;
   const pieces = [
     ...seasons.map((s) => seasonLabel(s)),
-    // A pick widens a Scope by its episodes, which a chosen season already names (#1863).
-    ...parts.filter((p) => !seasons.includes(p.season)).map((p) => episodeCode(p.season, p.number)),
     ...(seasonless ? ["Episodes with no season"] : []),
   ];
   if (pieces.length === 0) return scope.future ? "New episodes only" : "Nothing";

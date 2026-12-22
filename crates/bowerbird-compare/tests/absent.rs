@@ -183,16 +183,8 @@ fn all() -> Scope {
     }
 }
 
-fn seasons_of(scope: &Scope) -> Vec<u32> {
-    let Selection::Chosen { seasons, parts, .. } = &scope.selection else {
-        panic!("chosen by episode: {scope:?}");
-    };
-    assert!(seasons.is_empty(), "{scope:?}");
-    parts.iter().map(|part| part.season).collect()
-}
-
 /// A missing `tv` folder and one that lists nothing are each read as not mounted: the shows
-/// held there want only what Sonarr lacks, and the Warning the scan raises is open. The mounted
+/// held there want new episodes only, as no season is known whole, and the Warning the scan raises is open. The mounted
 /// `movies` beside it is imported as usual.
 #[tokio::test]
 async fn an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there() {
@@ -207,7 +199,7 @@ async fn an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there() 
 
         let state = world.import().await;
         let panel = world.wanted(Kind::Show, PANEL_SHOW).await.unwrap();
-        assert_eq!(seasons_of(&panel), [2, 3, 3, 4], "only the four missing");
+        assert_eq!(panel, Scope::seasons([].into(), true));
         assert_eq!(state.counts.files_absent, tv_files as u32, "{state:?}");
         assert_eq!(state.counts.files_not_found, 0, "{state:?}");
         assert_eq!(state.counts.files_adopted, films.len() as u32, "{state:?}");

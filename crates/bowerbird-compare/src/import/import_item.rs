@@ -966,6 +966,13 @@ mod tests {
 
     /// What a scan adopts from the show folder: a Title by the folder's name, with no ids.
     fn scan(connection: &Connection, name: &str, episodes: &[(&str, u32)]) {
+        let episodes: Vec<_> = (episodes.iter())
+            .map(|&(path, number)| (path, PartNumber { season: 1, number }))
+            .collect();
+        scan_at(connection, name, &episodes);
+    }
+
+    fn scan_at(connection: &Connection, name: &str, episodes: &[(&str, PartNumber)]) {
         let show = media_file::FoundShow {
             folder: LibraryPath::new("Copper Street US"),
             numbering: Numbering::Seasons,
@@ -974,10 +981,10 @@ mod tests {
             folder_ids: None,
             episodes: episodes
                 .iter()
-                .map(|&(path, number)| media_file::FoundEpisode {
+                .map(|&(path, part)| media_file::FoundEpisode {
                     path: LibraryPath::new(path),
                     bytes: 1000,
-                    parts: vec![FileNumbering::Numbered(PartNumber { season: 1, number })],
+                    parts: vec![FileNumbering::Numbered(part)],
                     quality: Default::default(),
                     revision: Default::default(),
                 })
@@ -1369,22 +1376,29 @@ mod tests {
         .await;
     }
 
-    /// Sonarr monitors only S01E02, and its file the scan read as S01E01: once the file is
-    /// on S01E02, the Want is done.
+    /// Sonarr monitors only season 1, and the scan read S01E02's file as S02E01: once the file
+    /// is on S01E02, the Want is done.
     #[tokio::test]
     async fn a_want_the_move_completes_is_done() {
         with_store(|connection| {
             let mut item = copper_street();
-            let show = item.show.as_mut().unwrap();
-            show.seasons[0].episodes[0].monitored = false;
-            show.seasons[0].episodes[0].has_file = false;
+            item.show.as_mut().unwrap().seasons.push(SeasonMonitoring {
+                number: 2,
+                monitored: false,
+                episodes: Vec::new(),
+            });
             run(connection, &[(item.clone(), Vec::new())]);
             let title = by_tvdb(connection, COPPER_STREET);
             ended(connection, &title.id)?;
-            scan(connection, "Copper Street", &[(EPISODES[0], 1)]);
+            let at = |season, number| PartNumber { season, number };
+            scan_at(
+                connection,
+                "Copper Street",
+                &[(EPISODES[0], at(1, 1)), (EPISODES[1], at(2, 1))],
+            );
             assert_eq!(state(connection, &title.id), WantState::Missing);
 
-            run(connection, &[(item, vec![found(EPISODES[0], &[(1, 2)])])]);
+            run(connection, &[(item, copper_street_files())]);
             assert_eq!(state(connection, &title.id), WantState::Available);
             let fulfilled: u32 = connection.query_row(
                 "SELECT count(*) FROM event WHERE name = 'want_fulfilled'",
@@ -1466,7 +1480,6 @@ mod tests {
     fn second_only() -> SourceItem {
         let mut item = copper_street();
         let show = item.show.as_mut().unwrap();
-        show.seasons[0].episodes[0].monitored = false;
         show.seasons[0].episodes[0].has_file = false;
         item
     }
@@ -1496,9 +1509,9 @@ mod tests {
             assert_eq!(
                 parts,
                 [
-                    (Some(1), 1, PartState::Skipped),
+                    (Some(1), 1, PartState::Missing),
                     (Some(1), 2, PartState::Available),
-                    (Some(2), 1, PartState::Skipped),
+                    (Some(2), 1, PartState::Missing),
                 ]
             );
             let counts = want::PartCounts::of(
@@ -1507,8 +1520,8 @@ mod tests {
                 None,
                 "2026-12-14",
             );
-            assert_eq!((counts.parts_out, counts.parts_available), (1, 1));
-            assert_eq!(state(connection, &title_id), WantState::Available);
+            assert_eq!((counts.parts_out, counts.parts_available), (3, 1));
+            assert_eq!(state(connection, &title_id), WantState::Missing);
             Ok(())
         })
         .await;

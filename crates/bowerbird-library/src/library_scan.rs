@@ -2778,7 +2778,7 @@ mod tests {
         Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
     };
     use bowerbird_core::{
-        EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Selection, Tag, WantState,
+        EventBus, Kind, PartNumber, PartState, PlacementRule, Scope, Tag, WantState,
     };
     use bowerbird_core::{ExternalIds, FileNumbering};
     use bowerbird_wants::want::{self, NewWant};
@@ -7191,19 +7191,8 @@ mod tests {
         let show_want = want_of(show).await.unwrap().unwrap();
         assert_eq!(
             show_want.scope,
-            Scope {
-                selection: Selection::Chosen {
-                    seasons: BTreeSet::new(),
-                    parts: BTreeSet::from([PartNumber {
-                        season: 1,
-                        number: 1
-                    }]),
-                    seasonless: false,
-                },
-                future: true,
-                specials: false,
-            },
-            "the episode it holds, and new ones"
+            Scope::seasons([1].into(), true),
+            "the season it holds, and new episodes"
         );
         assert!(
             store

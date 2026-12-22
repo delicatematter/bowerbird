@@ -65,14 +65,14 @@
 **Because:** every reader (Want state, Search, upgrades) already ignores `skipped`; a filter has to be remembered in each. The cost: a Part's state before it was skipped is lost, so `needs_help` comes back as `missing`.
 **Revisit if:** two Wants need to share one Title (see "One Want per Title").
 
-### A Selection names Parts by season and number
-**Chose:** `PartNumber {season, number}` in a Selection.
-**Over:** `PartId`s.
-**Because:** a Want can be scoped when it is added, before any Part exists, and agents speak S01E04.
-**Revisit if:** a Kind without season numbering (anime, daily shows) needs choosing single Parts.
+### A Selection names whole seasons
+**Chose:** a Selection is every Part, or season numbers (and `seasonless`). An ask naming single episodes is refused. A stored `parts` list is read and dropped; `whole_seasons::round_down` rewrites those Wants once at open: a season wanted in every episode stays, one wanted in part goes, its files stay.
+**Over:** single Part numbers beside the seasons (what ran before); rounding up to the whole season; leaving the stored lists to be read forever.
+**Because:** a product decision. Rounding up would download what nobody asked for. A list read forever keeps the per-episode code. Season numbers, not ids: a Want can be scoped before any Part exists.
+**Revisit if:** people need one episode of a season often enough to ask for it.
 
 ### Specials are opt-in, by a flag on Scope
-**Chose:** `Scope::specials` (default off) lets season 0 into `"all"` and `future`; a chosen season 0 or special counts regardless. An Import maps Sonarr's every season monitored, season 0 too, to `"all"` with `specials`, and season 0 unmonitored to plain `"all"`.
+**Chose:** `Scope::specials` (default off) lets season 0 into `"all"` and `future`; a chosen season 0 counts regardless. An Import maps Sonarr's every season monitored, season 0 too, to `"all"` with `specials`, and season 0 unmonitored to plain `"all"`.
 **Over:** making `"all"` mean seasons 1 and up with no way back but listing season 0; a Selection variant.
 **Because:** specials are mostly extras, and trackers rarely carry them, so a whole-show request kept them missing forever. A flag keeps `"all"` for the common case, and the old meaning is one field away.
 **Revisit if:** people ask for specials on most shows.

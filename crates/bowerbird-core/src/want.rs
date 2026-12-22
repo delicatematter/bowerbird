@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::{Error as _, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
 use crate::missed::{BestMissed, Missed};
@@ -287,8 +288,8 @@ impl Default for Scope {
     }
 }
 
-/// `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`,
-/// combined; an empty choice with `future` on is "future only".
+/// `"all"`, or `{"seasons": [2, 3], "seasonless": true}`: whole seasons, never single episodes.
+/// An empty choice with `future` on is "future only".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "SelectionText", into = "SelectionText")]
 pub enum Selection {
@@ -298,7 +299,6 @@ pub enum Selection {
     Chosen {
         /// Every Part of these seasons, also ones announced later.
         seasons: BTreeSet<u32>,
-        parts: BTreeSet<PartNumber>,
         /// Every Part with no season, also ones announced later.
         seasonless: bool,
     },
@@ -323,8 +323,11 @@ enum AllWord {
 struct Chosen {
     #[serde(default)]
     seasons: BTreeSet<u32>,
-    #[serde(default)]
-    parts: BTreeSet<PartNumber>,
+    /// Single episodes, as Wants and Events stored before whole seasons only hold them. Read
+    /// and left out; [`Scope::asked`] refuses one asked for now.
+    #[serde(default, rename = "parts", skip_serializing)]
+    #[schemars(skip)]
+    _parts: IgnoredAny,
     #[serde(default, skip_serializing_if = "is_false")]
     seasonless: bool,
 }
@@ -335,11 +338,10 @@ impl From<SelectionText> for Selection {
             SelectionText::All(AllWord::All) => Self::All,
             SelectionText::Chosen(Chosen {
                 seasons,
-                parts,
                 seasonless,
+                ..
             }) => Self::Chosen {
                 seasons,
-                parts,
                 seasonless,
             },
         }
@@ -352,11 +354,10 @@ impl From<Selection> for SelectionText {
             Selection::All => Self::All(AllWord::All),
             Selection::Chosen {
                 seasons,
-                parts,
                 seasonless,
             } => Self::Chosen(Chosen {
                 seasons,
-                parts,
+                _parts: IgnoredAny,
                 seasonless,
             }),
         }
@@ -408,31 +409,18 @@ impl Announced {
 
 impl Scope {
     pub fn includes(&self, part: &Part, announced: Announced) -> bool {
-        self.includes_at(part.season, part.number, announced)
+        self.includes_season(part.season, announced)
     }
 
-    /// [`Self::includes`] by season and number, for a Part not listed yet.
-    pub fn includes_at(
-        &self,
-        season: Option<u32>,
-        number: Option<u32>,
-        announced: Announced,
-    ) -> bool {
+    /// [`Self::includes`] for a Part of `season` not listed yet.
+    pub fn includes_season(&self, season: Option<u32>, announced: Announced) -> bool {
         let in_whole = self.specials || season != Some(0);
         let selected = match &self.selection {
             Selection::All => in_whole && announced != Announced::Later,
             Selection::Chosen {
                 seasons,
-                parts,
                 seasonless,
-            } => match season {
-                None => *seasonless,
-                Some(season) => {
-                    seasons.contains(&season)
-                        || number
-                            .is_some_and(|number| parts.contains(&PartNumber { season, number }))
-                }
-            },
+            } => season.map_or(*seasonless, |season| seasons.contains(&season)),
         };
         selected || (in_whole && self.future && announced != Announced::Before)
     }
@@ -471,21 +459,38 @@ impl Scope {
     }
 
     fn names_no_known_part(&self) -> bool {
-        matches!(&self.selection, Selection::Chosen { seasons, parts, seasonless }
-            if seasons.is_empty() && parts.is_empty() && !seasonless)
+        matches!(&self.selection, Selection::Chosen { seasons, seasonless }
+            if seasons.is_empty() && !seasonless)
     }
 
     /// The Scope a canceled Want has.
     pub fn nothing() -> Self {
+        Self::seasons(BTreeSet::new(), false)
+    }
+
+    /// These whole seasons and, with `future`, what is announced later.
+    pub fn seasons(seasons: BTreeSet<u32>, future: bool) -> Self {
         Self {
             selection: Selection::Chosen {
-                seasons: BTreeSet::new(),
-                parts: BTreeSet::new(),
+                seasons,
                 seasonless: false,
             },
-            future: false,
+            future,
             specials: false,
         }
+    }
+
+    /// Deserializes a Scope asked for now, refusing the single episodes [`Selection`] reads
+    /// past in a stored one: `#[serde(deserialize_with = "Scope::asked")]`.
+    pub fn asked<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let asked = serde_json::Value::deserialize(deserializer)?;
+        let parts = asked.pointer("/selection/parts");
+        if parts.is_some_and(|parts| parts.as_array().is_none_or(|parts| !parts.is_empty())) {
+            return Err(D::Error::custom(
+                "a Want takes whole seasons, never single episodes: name them in seasons",
+            ));
+        }
+        serde_json::from_value(asked).map_err(D::Error::custom)
     }
 
     /// The union of this and `asked`: what asking again for a Title makes its Want. `all`
@@ -496,25 +501,20 @@ impl Scope {
             (
                 Selection::Chosen {
                     seasons,
-                    parts,
                     seasonless,
                 },
                 Selection::Chosen {
                     seasons: more_seasons,
-                    parts: more_parts,
                     seasonless: more_seasonless,
                 },
             ) => Selection::Chosen {
                 seasons: seasons.union(more_seasons).copied().collect(),
-                parts: parts.union(more_parts).copied().collect(),
                 seasonless: *seasonless || *more_seasonless,
             },
         };
         let special = |scope: &Scope| match &scope.selection {
             Selection::All => false,
-            Selection::Chosen { seasons, parts, .. } => {
-                seasons.contains(&0) || parts.iter().any(|part| part.season == 0)
-            }
+            Selection::Chosen { seasons, .. } => seasons.contains(&0),
         };
         let specials = self.specials
             || asked.specials
@@ -526,7 +526,7 @@ impl Scope {
         }
     }
 
-    /// This Scope after `change`, whole seasons only. `listed` are the show's Parts. Taking a
+    /// This Scope after `change`. `listed` are the show's Parts. Taking a
     /// season out while it airs ([`season_airing`]) also stops new episodes; a finished one
     /// leaves them as they were.
     pub fn with_seasons(
@@ -551,22 +551,14 @@ impl Scope {
                     .chain(wanted.iter().copied())
                     .filter(|season| !unwanted.contains(season))
                     .collect(),
-                parts: BTreeSet::new(),
                 seasonless: listed.iter().any(|part| part.season.is_none()),
             },
             Selection::Chosen {
                 seasons,
-                parts,
                 seasonless,
             } => Selection::Chosen {
                 seasons: (seasons.union(wanted))
                     .filter(|season| !unwanted.contains(season))
-                    .copied()
-                    .collect(),
-                parts: (parts.iter())
-                    .filter(|part| {
-                        !wanted.contains(&part.season) && !unwanted.contains(&part.season)
-                    })
                     .copied()
                     .collect(),
                 seasonless: *seasonless,
@@ -612,6 +604,24 @@ pub struct SeasonChange {
     pub wanted: BTreeSet<u32>,
     pub unwanted: BTreeSet<u32>,
     pub new_episodes: Option<bool>,
+}
+
+/// The seasons of `listed` whose every episode `has`. With `future`, one not out on `today`
+/// need not be: it joins by itself.
+pub fn whole_seasons(
+    listed: &[Part],
+    future: bool,
+    today: &str,
+    has: impl Fn(&Part) -> bool,
+) -> BTreeSet<u32> {
+    let (had, lacked): (Vec<&Part>, Vec<&Part>) = listed.iter().partition(|part| has(part));
+    let lacking: BTreeSet<u32> = (lacked.iter())
+        .filter(|part| !future || crate::part::is_out(**part, listed, None, None, today))
+        .filter_map(|part| part.season)
+        .collect();
+    (had.iter().filter_map(|part| part.season))
+        .filter(|season| !lacking.contains(season))
+        .collect()
 }
 
 /// Whether a season is still airing: it is not Closed and lists an episode not out on `today`.
@@ -1577,7 +1587,7 @@ mod tests {
 
     #[test]
     fn a_chosen_season_closes_once_a_later_season_is_listed() {
-        let season = chosen(&[1], &[], false);
+        let season = chosen(&[1], false);
         let held = [ep(1, 1, Available), ep(1, 2, Available)];
         let later = [held[0].clone(), held[1].clone(), ep(2, 1, Unreleased)];
         assert_eq!(reads(&season, RUNNING, &later), WantState::Available);
@@ -1593,7 +1603,7 @@ mod tests {
 
     #[test]
     fn the_last_chosen_season_of_a_running_show_may_still_grow() {
-        let season = chosen(&[2], &[], false);
+        let season = chosen(&[2], false);
         let held = [ep(1, 1, Available), ep(2, 1, Available)];
         assert_eq!(reads(&season, RUNNING, &held), WantState::MayReturn);
         let next = [ep(2, 1, Available), ep(2, 2, Unreleased).later()];
@@ -1602,7 +1612,7 @@ mod tests {
 
     #[test]
     fn a_chosen_season_of_an_ended_show_closes() {
-        let season = chosen(&[2], &[], false);
+        let season = chosen(&[2], false);
         let held = [ep(1, 1, Missing), ep(2, 1, Available)];
         assert_eq!(reads(&season, ENDED, &held), WantState::Available);
         let missing = [ep(2, 1, Available), ep(2, 2, Missing)];
@@ -1610,22 +1620,8 @@ mod tests {
     }
 
     #[test]
-    fn chosen_single_episodes_are_done_once_held() {
-        let episodes = chosen(&[], &[(1, 2), (1, 3)], false);
-        let held = [ep(1, 1, Missing), ep(1, 2, Available), ep(1, 3, Available)];
-        assert_eq!(reads(&episodes, RUNNING, &held), WantState::Available);
-        let next = [ep(1, 2, Available), ep(1, 3, Unreleased)];
-        assert_eq!(reads(&episodes, RUNNING, &next), WantState::Unreleased);
-        let better = [
-            ep(1, 2, Available).judged(BETTER),
-            ep(1, 3, Available).judged(BETTER),
-        ];
-        assert_eq!(reads(&episodes, RUNNING, &better), WantState::Available);
-    }
-
-    #[test]
     fn new_episodes_only_on_a_running_show_is_never_done() {
-        let future = chosen(&[], &[], true);
+        let future = chosen(&[], true);
         let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
         assert_eq!(reads(&future, RUNNING, &held), WantState::MayReturn);
         assert_eq!(
@@ -1640,7 +1636,7 @@ mod tests {
     /// #1770: a show whose source lists no episode yet never reads Available.
     #[test]
     fn a_show_listing_no_episode_reads_unreleased() {
-        for scope in [whole_show(true), whole_show(false), chosen(&[1], &[], true)] {
+        for scope in [whole_show(true), whole_show(false), chosen(&[1], true)] {
             for status in [RUNNING, ENDED, None] {
                 assert_eq!(reads(&scope, status, &[]), WantState::Unreleased);
             }
@@ -1649,7 +1645,7 @@ mod tests {
 
     #[test]
     fn new_episodes_only_on_an_ended_show_is_done_once_what_it_took_is_held() {
-        let future = chosen(&[], &[], true);
+        let future = chosen(&[], true);
         let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
         assert_eq!(reads(&future, ENDED, &held), WantState::Available);
         let better = [ep(2, 1, Available).later().judged(BETTER)];
@@ -1678,7 +1674,7 @@ mod tests {
         };
         let parts = [ep(0, 1, Missing), ep(1, 1, Available)];
         assert_eq!(reads(&specials, RUNNING, &parts), WantState::Missing);
-        let season_0 = chosen(&[0], &[], false);
+        let season_0 = chosen(&[0], false);
         let held = [ep(0, 1, Available), ep(1, 1, Available)];
         assert_eq!(
             reads(&season_0, RUNNING, &held),
@@ -1690,7 +1686,7 @@ mod tests {
 
     #[test]
     fn a_scope_narrowed_to_nothing_reads_canceled() {
-        let nothing = chosen(&[], &[], false);
+        let nothing = chosen(&[], false);
         assert!(nothing.is_empty());
         let held = [ep(1, 1, Available), ep(1, 2, Missing)];
         assert_eq!(reads(&nothing, RUNNING, &held), WantState::Canceled);
@@ -1698,8 +1694,8 @@ mod tests {
             reads(&nothing, None, &[a_film(Available)]),
             WantState::Canceled
         );
-        assert!(!chosen(&[], &[], true).is_empty(), "new episodes only");
-        assert!(!chosen(&[1], &[], false).is_empty());
+        assert!(!chosen(&[], true).is_empty(), "new episodes only");
+        assert!(!chosen(&[1], false).is_empty());
         assert!(Scope::nothing().is_empty());
         let unmatched = WantFacts {
             canceled: true,
@@ -1714,11 +1710,8 @@ mod tests {
 
     #[test]
     fn widening_takes_the_union() {
-        let one = chosen(&[1], &[(3, 2)], false);
-        assert_eq!(
-            one.widened(&chosen(&[2], &[(3, 4)], true)),
-            chosen(&[1, 2], &[(3, 2), (3, 4)], true)
-        );
+        let one = chosen(&[1], false);
+        assert_eq!(one.widened(&chosen(&[2], true)), chosen(&[1, 2], true));
         assert_eq!(Scope::nothing().widened(&one), one, "asked after cancel");
         assert_eq!(one.widened(&Scope::nothing()), one);
         let all = Scope {
@@ -1727,7 +1720,7 @@ mod tests {
         };
         assert_eq!(one.widened(&all), all, "all absorbs a choice");
         assert_eq!(
-            all.widened(&chosen(&[0], &[], false)),
+            all.widened(&chosen(&[0], false)),
             Scope {
                 specials: true,
                 ..all.clone()
@@ -1796,19 +1789,8 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
-    fn chosen(seasons: &[u32], parts: &[(u32, u32)], future: bool) -> Scope {
-        Scope {
-            selection: Selection::Chosen {
-                seasons: seasons.iter().copied().collect(),
-                parts: parts
-                    .iter()
-                    .map(|&(season, number)| PartNumber { season, number })
-                    .collect(),
-                seasonless: false,
-            },
-            future,
-            specials: false,
-        }
+    fn chosen(seasons: &[u32], future: bool) -> Scope {
+        Scope::seasons(seasons.iter().copied().collect(), future)
     }
 
     /// The add dialog counts episodes with `inScope` in ui/src/scope-adding.ts; its test
@@ -1842,17 +1824,12 @@ mod tests {
         assert_eq!(scope(r#"{"selection": "all"}"#), Scope::default());
         assert_eq!(
             scope(r#"{"selection": {"seasons": [3, 2, 2]}, "future": false}"#),
-            chosen(&[2, 3], &[], false)
+            chosen(&[2, 3], false)
         );
-        assert_eq!(
-            scope(r#"{"selection": {"parts": [{"season": 1, "number": 4}]}}"#),
-            chosen(&[], &[(1, 4)], true)
-        );
-        assert_eq!(scope(r#"{"selection": {}}"#), chosen(&[], &[], true));
+        assert_eq!(scope(r#"{"selection": {}}"#), chosen(&[], true));
         for bad in [
             r#"{"selection": "everything"}"#,
             r#"{"selection": {"season": [1]}}"#,
-            r#"{"selection": {"parts": [{"season": 1}]}}"#,
             r#"{"futur": true}"#,
             r#""all""#,
         ] {
@@ -1861,12 +1838,50 @@ mod tests {
     }
 
     #[test]
+    fn single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one() {
+        #[derive(Debug, Deserialize)]
+        struct Input {
+            #[serde(deserialize_with = "Scope::asked")]
+            scope: Scope,
+        }
+        let one = r#"{"selection": {"seasons": [2], "parts": [{"season": 1, "number": 4}]}}"#;
+        assert_eq!(scope(one), chosen(&[2], true));
+        let refused = serde_json::from_str::<Input>(&format!(r#"{{"scope": {one}}}"#));
+        assert!(refused.unwrap_err().to_string().contains("whole seasons"));
+        let none = r#"{"scope": {"selection": {"seasons": [2], "parts": []}}}"#;
+        let asked = serde_json::from_str::<Input>(none).unwrap();
+        assert_eq!(asked.scope, chosen(&[2], true));
+    }
+
+    #[test]
+    fn a_season_is_whole_when_every_episode_has_it_or_is_yet_to_come() {
+        let listed = [
+            episode(1, 1, Available),
+            episode(1, 2, Available),
+            episode(2, 1, Available),
+            episode(2, 2, Skipped),
+            unreleased(3, 2),
+            Part {
+                state: Available,
+                ..episode(3, 1, Available)
+            },
+        ];
+        let whole = |future| {
+            super::whole_seasons(&listed, future, "2026-12-22", |part| {
+                part.state == Available
+            })
+        };
+        assert_eq!(whole(true), BTreeSet::from([1, 3]));
+        assert_eq!(whole(false), BTreeSet::from([1]));
+    }
+
+    #[test]
     fn seasonless_parts_join_a_chosen_scope_only_when_it_names_them() {
         let loose = Part {
             number: Some(7),
             ..film(Missing)
         };
-        let seasons = chosen(&[1], &[], false);
+        let seasons = chosen(&[1], false);
         let mut with = seasons.clone();
         if let Selection::Chosen { seasonless, .. } = &mut with.selection {
             *seasonless = true;
@@ -1889,18 +1904,13 @@ mod tests {
         assert!(with.closed(ENDED, &later_season));
         assert_eq!(
             serde_json::to_value(&seasons).unwrap()["selection"],
-            serde_json::json!({"seasons": [1], "parts": []}),
-            "stored Scopes without it keep their shape"
+            serde_json::json!({"seasons": [1]})
         );
     }
 
     #[test]
     fn scope_round_trips() {
-        for scope in [
-            Scope::default(),
-            chosen(&[2, 3], &[(1, 4)], false),
-            chosen(&[], &[], true),
-        ] {
+        for scope in [Scope::default(), chosen(&[2, 3], false), chosen(&[], true)] {
             let json = serde_json::to_string(&scope).unwrap();
             assert_eq!(
                 serde_json::from_str::<Scope>(&json).unwrap(),
@@ -1940,17 +1950,16 @@ mod tests {
             ..Scope::default()
         };
         assert!(whole_only.includes(&part, First));
-        let new_only = chosen(&[], &[], true);
+        let new_only = chosen(&[], true);
         assert!(new_only.includes(&part, First));
-        assert!(!chosen(&[2], &[], false).includes(&part, First));
+        assert!(!chosen(&[2], false).includes(&part, First));
     }
 
     #[test]
-    fn chosen_seasons_and_parts_combine() {
-        let scope = chosen(&[2, 3], &[(1, 4)], false);
+    fn chosen_seasons_combine() {
+        let scope = chosen(&[2, 3], false);
         assert!(scope.includes(&episode(2, 1, Missing), Before));
         assert!(scope.includes(&episode(3, 9, Missing), Before));
-        assert!(scope.includes(&episode(1, 4, Missing), Before));
         assert!(!scope.includes(&episode(1, 3, Missing), Before));
         assert!(!scope.includes(&episode(4, 4, Missing), Before));
         assert!(
@@ -1961,14 +1970,14 @@ mod tests {
 
     #[test]
     fn a_chosen_season_takes_its_later_parts_even_with_future_off() {
-        let scope = chosen(&[3], &[(1, 4)], false);
+        let scope = chosen(&[3], false);
         assert!(scope.includes(&episode(3, 10, Missing), Later));
         assert!(!scope.includes(&episode(1, 5, Missing), Later));
     }
 
     #[test]
     fn future_only_skips_known_parts_and_takes_later_ones() {
-        let scope = chosen(&[], &[], true);
+        let scope = chosen(&[], true);
         assert!(!scope.includes(&episode(1, 1, Missing), Before));
         assert!(scope.includes(&episode(5, 1, Missing), Later));
     }
@@ -1981,9 +1990,8 @@ mod tests {
         let with = scope(r#"{"selection": "all", "specials": true}"#);
         assert!(with.includes(&special, Before) && with.includes(&special, Later));
         assert!(with.includes(&episode(1, 1, Missing), Before));
-        assert!(chosen(&[0], &[], false).includes(&special, Before));
-        assert!(chosen(&[], &[(0, 1)], false).includes(&special, Before));
-        assert!(!chosen(&[1], &[], true).includes(&special, Later));
+        assert!(chosen(&[0], false).includes(&special, Before));
+        assert!(!chosen(&[1], true).includes(&special, Later));
         assert_eq!(
             serde_json::to_value(&with).unwrap(),
             serde_json::json!({"selection": "all", "future": true, "specials": true})
@@ -1993,12 +2001,12 @@ mod tests {
     #[test]
     fn a_film_is_in_with_all_and_out_of_any_choice() {
         assert!(Scope::default().includes(&film(Missing), Before));
-        assert!(!chosen(&[0, 1], &[(0, 0)], false).includes(&film(Missing), Before));
+        assert!(!chosen(&[0, 1], false).includes(&film(Missing), Before));
     }
 
     #[test]
     fn resolve_skips_outside_and_keeps_inside() {
-        let scope = chosen(&[2], &[], false);
+        let scope = chosen(&[2], false);
         for state in PartState::ALL {
             let outside = episode(1, 1, *state);
             assert_eq!(scope.resolve(&outside, Before, true, true), Skipped);

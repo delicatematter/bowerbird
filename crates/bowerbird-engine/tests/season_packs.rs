@@ -19,8 +19,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
 };
 use bowerbird_core::{
-    ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Span, WantDetail,
-    WantState,
+    ExternalIds, Kind, PartState, Release, Scope, Selection, Span, WantDetail, WantState,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -861,13 +860,7 @@ impl Script {
                 selection: if self.wanted.is_empty() {
                     Selection::default()
                 } else {
-                    Selection::Chosen {
-                        seasons: BTreeSet::new(),
-                        parts: (self.wanted.iter())
-                            .map(|&number| PartNumber { season: 10, number })
-                            .collect(),
-                        seasonless: false,
-                    }
+                    Scope::seasons([10].into(), false).selection
                 },
                 future: !self.closed,
                 ..Scope::default()
@@ -879,6 +872,10 @@ impl Script {
             .call(move |c| want::add(c, &added_bus, input, "local"))
             .await
             .unwrap();
+        if !self.wanted.is_empty() {
+            let kept: Vec<_> = self.wanted.iter().map(|&number| (10, number)).collect();
+            world.match_keeping(&want.id, metadata.clone(), &kept).await;
+        }
         let mut run = Run {
             world,
             indexer,

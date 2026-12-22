@@ -3233,48 +3233,12 @@ tr.arrived {
   white-space: normal;
 }
 
-.scope-seasons,
-.scope-episodes {
+.scope-seasons {
   display: grid;
   gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.scope-episodes {
-  margin: var(--space-3) 0 var(--space-4) var(--space-9);
-}
-
-.scope details {
-  margin-left: var(--space-9);
-}
-
-.scope summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  list-style: none;
-  color: var(--dim);
-  cursor: pointer;
-}
-
-.scope summary::-webkit-details-marker {
-  display: none;
-}
-
-/* Older seasons in one row: it reads as a season row, not an episode list. */
-.scope details.folded {
-  margin-left: 0;
-  font-size: inherit;
-}
-
-.scope .folded > summary {
-  color: inherit;
-}
-
-.scope .folded > .scope-seasons {
-  margin-top: var(--space-3);
 }
 
 .check {
@@ -3284,29 +3248,7 @@ tr.arrived {
   cursor: pointer;
 }
 
-/* A switch's height: an In Library row centers on the line its neighbors' switches do (#2004). */
-.scope .check.held {
-  min-height: 26px;
-  cursor: default;
-}
-
-/* A switch's width, so an In Library row's name lines up with its neighbors'. */
-.scope .switch-room {
-  flex: none;
-  width: 44px;
-}
-
-/* A long name wraps beside In Library, never under it. */
-.scope .check.held > span:not(.switch-room, .pill) {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.scope .check.held > .pill {
-  flex: none;
-}
-
-/* The Want dialog grows with its episode list and the window scrolls it, so no row is cut at a scroll box's edge; Add
+/* The Want dialog grows with its season list and the window scrolls it, so no row is cut at a scroll box's edge; Add
  * and Cancel stay in view at its foot. */
 .dialog.add-dialog {
   max-height: none;
@@ -5339,10 +5281,6 @@ table.account-list {
   /* Three choices pass 390 px: on one line they scrolled the table under them sideways. */
   .confirm-choices {
     flex-wrap: wrap;
-  }
-
-  .scope .check.held {
-    min-height: 44px;
   }
 
   /* A dialog is the whole screen. */

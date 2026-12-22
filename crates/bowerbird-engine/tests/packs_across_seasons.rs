@@ -182,15 +182,10 @@ impl Harness {
 
     /// The show wanted for `seasons`, the rest left out by hand.
     async fn add(&self, seasons: &[u32]) {
-        let parts: Vec<Value> = (seasons.iter())
-            .flat_map(|&season| {
-                (1..=3).map(move |number| json!({"season": season, "number": number}))
-            })
-            .collect();
         let input = json!({
             "kind": "show", "name": "Quay Street", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
-            "scope": {"selection": {"parts": parts}, "future": false},
+            "scope": {"selection": {"seasons": seasons}, "future": false},
         });
         self.call("want_add", input).await;
     }

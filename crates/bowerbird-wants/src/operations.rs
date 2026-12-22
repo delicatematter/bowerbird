@@ -117,7 +117,7 @@ pub struct WantAddInput {
     /// Which Parts to get. Default: all, and Parts announced later too; a Title's Want
     /// keeps its own unless canceled. A film takes only "all". One that asks for
     /// nothing is refused.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "asked_scope")]
     pub scope: Option<Scope>,
     /// Default: the caller's New Want Profile; a Want keeps its own.
     #[serde(default)]
@@ -904,6 +904,7 @@ impl Operation for WantGet {
 #[serde(deny_unknown_fields)]
 pub struct WantRescopeInput {
     pub want_id: WantId,
+    #[serde(deserialize_with = "Scope::asked")]
     pub scope: Scope,
     /// Report which Parts would move, change nothing.
     #[serde(default)]
@@ -1226,6 +1227,15 @@ pub fn recheck_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<()
 }
 
 /// An empty Scope is a cancel, and only want_cancel withdraws a Want.
+/// [`Scope::asked`] for a Scope that may be left out.
+fn asked_scope<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Scope>, D::Error> {
+    #[derive(Deserialize)]
+    struct Asked(#[serde(deserialize_with = "Scope::asked")] Scope);
+    Ok(Option::<Asked>::deserialize(deserializer)?.map(|Asked(scope)| scope))
+}
+
 fn check_asks_something(scope: &Scope) -> Result<(), OperationError> {
     if scope.is_empty() {
         return Err(OperationError::new(

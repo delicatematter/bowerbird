@@ -606,7 +606,7 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     let start = now();
     let want = h
         .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(120))
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (2, 2)], Some(120))
         .await;
     let title_id = want.title.id.clone();
     let id = title_id.clone();
@@ -645,7 +645,7 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
     assert_eq!(got["parts_available"], 2, "both held");
 
-    let second = json!({"parts": [{"season": 1, "number": 2}]});
+    let second = json!({"seasons": [2]});
     let scope = json!({"selection": second, "future": false});
     call(
         "want_rescope",

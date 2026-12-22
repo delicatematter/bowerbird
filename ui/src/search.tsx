@@ -522,7 +522,7 @@ export function AddDialog(props: {
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
-  const episodes = episodesOf(looked?.title.parts.map((part, i) => ({ ...part, out: looked.out[i], out_date: looked.out_dates[i] })) ?? [], held);
+  const episodes = episodesOf(looked?.title.parts ?? [], held);
   const { wanted, skipped } = scopeSplit(scope, episodes);
   const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
     tag,
@@ -546,7 +546,7 @@ export function AddDialog(props: {
     number,
     out: !!looked?.out[at],
   }));
-  // A pick needs the Title's ids to search for it, and a show one season or one episode.
+  // A pick needs the Title's ids to search for it, and a show one season.
   const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;
   const notOut = !!ids && !!looked && !pickAt && scopeAt(kind, pickScope) !== undefined;
   const checked: Tag[] = boxes.filter((box) => box.checked).map((box) => box.tag);

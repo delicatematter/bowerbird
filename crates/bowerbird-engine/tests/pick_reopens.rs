@@ -200,7 +200,7 @@ async fn want_add_naming_a_season_the_want_leaves_out_takes_that_pack() {
     let input = json!({
         "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
         "profile_id": "hd",
-        "scope": {"selection": {"seasons": [1], "parts": []}, "future": false},
+        "scope": {"selection": {"seasons": [1]}, "future": false},
     });
     h.call("want_add", input).await.unwrap();
     for minute in 0..3 {
@@ -228,7 +228,7 @@ async fn want_add_naming_a_season_a_download_holds_says_it_is_running() {
     let input = json!({
         "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
         "profile_id": "hd",
-        "scope": {"selection": {"seasons": [1], "parts": []}, "future": false},
+        "scope": {"selection": {"seasons": [1]}, "future": false},
     });
     h.call("want_add", input).await.unwrap();
     for minute in 0..3 {

@@ -628,13 +628,11 @@ export type Choosing = {
 };
 
 export type Chosen = {
-  parts: PartNumber[];
   seasonless?: boolean;
   seasons: number[];
 };
 
 export type ChosenInput = {
-  parts?: PartNumber[];
   seasonless?: boolean;
   seasons?: number[];
 };
@@ -3752,8 +3750,8 @@ export type SeedingRule = {
 };
 
 /**
- * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`,
- * combined; an empty choice with `future` on is "future only".
+ * `"all"`, or `{"seasons": [2, 3], "seasonless": true}`: whole seasons, never single episodes.
+ * An empty choice with `future` on is "future only".
  */
 export type Selection = AllWord | Chosen;
 

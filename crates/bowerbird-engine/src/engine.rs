@@ -10233,10 +10233,12 @@ pub(crate) fn asks_held(
 /// [`Engine::set_title`]'s refusal of a Title [`asks_held`] finds nothing to ask for in, which
 /// a Profile change's plan answers too (BEHAVIORS 8.39).
 pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
-    StoreError::Conflict(format!(
-        "{} holds no file a Want could cover: ask for it with want_add",
-        title.name
-    ))
+    let missing = if title.kind.is_show() {
+        "no season held whole: choose its seasons"
+    } else {
+        "no file a Want could cover: ask for it with want_add"
+    };
+    StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
 
 /// [`search_now`]'s groups started as Jobs, each waiting on its Trackers' Rate limits, so many

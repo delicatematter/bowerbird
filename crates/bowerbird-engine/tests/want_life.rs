@@ -368,7 +368,7 @@ fn lantern_bay(status: ShowStatus, episodes: &[(u32, u32)]) -> TitleMetadata {
 }
 
 fn seasons(seasons: &[u32]) -> Value {
-    json!({"selection": {"seasons": seasons, "parts": []}, "future": false})
+    json!({"selection": {"seasons": seasons}, "future": false})
 }
 
 /// `Lantern Bay (2022)/Season 01/Lantern Bay - S01E01 [WEBDL-1080p].mkv`.

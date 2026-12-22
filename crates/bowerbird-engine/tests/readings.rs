@@ -24,8 +24,8 @@ use bowerbird_core::plugin::{
     SearchQuery, ShowStatus, TitleMetadata, TitleQuery, TorrentFile,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, OperationError, PartNumber, Registry, Release, Scope,
-    Selection, Title,
+    CallContext, Caller, ExternalIds, Kind, OperationError, Registry, Release, Scope, Selection,
+    Title,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
@@ -293,24 +293,32 @@ impl Lib {
         }
         tracker.find(found);
         let search = tracker.clone();
-        Self::built(metadata, Selection::All, tracker, search, videos, held).await
+        Self::built(
+            metadata,
+            Selection::All.into(),
+            tracker,
+            search,
+            videos,
+            held,
+        )
+        .await
     }
 
     /// A Want of `selection`, searched on `tag_search`, which answers from `tracker`;
     /// `videos` as on [`Lib`].
     async fn wanting(
         metadata: TitleMetadata,
-        selection: Selection,
+        asks: impl Into<Asks>,
         tracker: Arc<FakeFeed>,
         tag_search: Arc<dyn IndexerProtocol>,
         videos: HashMap<String, Vec<String>>,
     ) -> Self {
-        Self::built(metadata, selection, tracker, tag_search, videos, false).await
+        Self::built(metadata, asks.into(), tracker, tag_search, videos, false).await
     }
 
     async fn built(
         metadata: TitleMetadata,
-        selection: Selection,
+        asks: Asks,
         tracker: Arc<FakeFeed>,
         tag_search: Arc<dyn IndexerProtocol>,
         videos: HashMap<String, Vec<String>>,
@@ -321,6 +329,7 @@ impl Lib {
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config = world.library_config.clone().with_own_folders(own_folders);
         let name = metadata.name.clone();
+        let listed = metadata.clone();
         let source = Arc::new(Source(Mutex::new(FakeMetadataSource {
             titles: vec![metadata],
         })));
@@ -338,7 +347,7 @@ impl Lib {
             year: Some(2019),
             ids: ExternalIds::default(),
             scope: Scope {
-                selection,
+                selection: asks.selection,
                 future: true,
                 specials: true,
             },
@@ -349,6 +358,9 @@ impl Lib {
             .call(move |c| want::add(c, &bus, input, "local"))
             .await
             .unwrap();
+        if !asks.only.is_empty() {
+            world.match_keeping(&want.id, listed, &asks.only).await;
+        }
         let now = common::now();
         let mut lib = Self {
             world,
@@ -799,26 +811,36 @@ impl IndexerProtocol for TagSearch {
     }
 }
 
-fn episode(season: u32, number: u32) -> Selection {
-    Selection::Chosen {
-        seasons: std::iter::empty().collect(),
-        parts: [PartNumber { season, number }].into_iter().collect(),
-        seasonless: false,
+/// What a test's Want takes: whole seasons, or `only` these episodes, the rest left out.
+struct Asks {
+    selection: Selection,
+    only: Vec<(u32, u32)>,
+}
+
+impl From<Selection> for Asks {
+    fn from(selection: Selection) -> Self {
+        Self {
+            selection,
+            only: Vec::new(),
+        }
+    }
+}
+
+fn episode(season: u32, number: u32) -> Asks {
+    Asks {
+        selection: self::season(season),
+        only: vec![(season, number)],
     }
 }
 
 fn season(season: u32) -> Selection {
-    Selection::Chosen {
-        seasons: [season].into_iter().collect(),
-        parts: std::iter::empty::<PartNumber>().collect(),
-        seasonless: false,
-    }
+    Scope::seasons([season].into(), false).selection
 }
 
 /// A Want of `selection` of `metadata`, searched on a [`TagSearch`] offering `names`.
-async fn searched(metadata: TitleMetadata, selection: Selection, names: &[&str]) -> Lib {
+async fn searched(metadata: TitleMetadata, asks: impl Into<Asks>, names: &[&str]) -> Lib {
     let (feed, site) = TagSearch::offering(names.iter().map(|name| release(name)).collect(), false);
-    Lib::wanting(metadata, selection, feed, site, HashMap::new()).await
+    Lib::wanting(metadata, asks, feed, site, HashMap::new()).await
 }
 
 /// Each search's tag: `S03E07`, `S03`.
@@ -1551,7 +1573,6 @@ async fn a_seasons_list_offers_a_magnet_let_through_to_pick() {
 async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
     let selection = Selection::Chosen {
         seasons: [1, 3].into_iter().collect(),
-        parts: std::iter::empty::<PartNumber>().collect(),
         seasonless: false,
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1570,7 +1591,6 @@ async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
 async fn a_pack_whose_other_season_holds_none_of_a_lists_episodes_cannot_be_picked_there() {
     let selection = Selection::Chosen {
         seasons: [2, 3].into_iter().collect(),
-        parts: std::iter::empty::<PartNumber>().collect(),
         seasonless: false,
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1607,27 +1627,19 @@ async fn listed_then_picked(
     (lib, found, picked)
 }
 
-/// A Want of aired S3 and of aired S1 but its E04, which reads skipped. Aired S3's list finds
+/// A Want of aired S3 alone. Aired S3's list finds
 /// the `S01` pack as `alternate`'s S1. The row is judged for aired S3, as the pick reads it:
 /// pickable and not ruled out. The pick places it under aired S3, and aired S1 is untouched.
 #[tokio::test]
 async fn a_seasons_list_judges_a_pack_for_that_season() {
-    let selection = Selection::Chosen {
-        seasons: [3].into_iter().collect(),
-        parts: (1..=3)
-            .map(|number| PartNumber { season: 1, number })
-            .collect(),
-        seasonless: false,
-    };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=10, true);
-    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 3, false).await;
+    let (lib, found, picked) = listed_then_picked(estate_kings(), season(3), pack, 3, false).await;
     assert_eq!(found["ruled_out"], Value::Null, "{found:#}");
     assert_eq!(found["pickable"], true, "{found:#}");
     let picked = picked.unwrap();
     assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
-    let s1 = ["missing", "missing", "missing", "skipped"];
-    assert_eq!(states(&lib, 1).await, s1, "{picked:#}");
+    assert_eq!(states(&lib, 1).await, ["skipped"; 4], "{picked:#}");
 }
 
 /// The same Want, on aired S1's list, finds an `S01` pack of aired S1's four files. The row
@@ -1636,7 +1648,6 @@ async fn a_seasons_list_judges_a_pack_for_that_season() {
 async fn a_seasons_list_judges_an_aired_pack_as_before() {
     let selection = Selection::Chosen {
         seasons: [1, 3].into_iter().collect(),
-        parts: std::iter::empty::<PartNumber>().collect(),
         seasonless: false,
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";

@@ -17,6 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{LanguageName, comparable, comparable_without_year, name_and_year};
+use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
@@ -512,7 +513,6 @@ fn scope_listed(
     }
     let Selection::Chosen {
         seasons,
-        parts: named,
         seasonless,
     } = &scope.selection
     else {
@@ -522,13 +522,7 @@ fn scope_listed(
         return Ok(false);
     }
     let stored = parts(connection, &title.id)?;
-    let listed = |season: u32, number: Option<u32>| {
-        (stored.iter()).any(|part| {
-            part.season == Some(season) && number.is_none_or(|number| part.number == Some(number))
-        })
-    };
-    Ok(seasons.iter().all(|season| listed(*season, None))
-        && (named.iter()).all(|part| listed(part.season, Some(part.number))))
+    Ok((seasons.iter()).all(|season| stored.iter().any(|part| part.season == Some(*season))))
 }
 
 /// The Want of the Title named, if any: the one a repeated want_add widens.
@@ -1937,15 +1931,7 @@ fn refresh_in(
         )?);
     }
     // No Want: no Scope takes the new Parts.
-    let unwanted = Scope {
-        selection: Selection::Chosen {
-            seasons: BTreeSet::new(),
-            parts: BTreeSet::new(),
-            seasonless: false,
-        },
-        future: false,
-        specials: false,
-    };
+    let unwanted = Scope::nothing();
     let scope = want.as_ref().map_or(&unwanted, |want| &want.scope);
     let refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
     // A canceled Want leaves moved Parts as they are.
@@ -2523,12 +2509,10 @@ pub fn give_profile_for_files_found_on_disk(
     Ok(logged)
 }
 
-/// Gives a Title with no Want, or a canceled one, its Want over the Parts it holds, under
+/// Gives a Title with no Want, or a canceled one, its Want over what it holds whole, under
 /// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
 /// it is the Title's one for life (1.4). A new one's `want_added` is to publish after commit.
-/// `None` when it holds nothing, or only files with no season and number: a film's Scope
-/// covers it whole, which with nothing held would be an ask, and an empty Scope would read
-/// Canceled.
+/// `None` when that is nothing: an empty Scope would read Canceled.
 pub fn ask_held_in(
     transaction: &Connection,
     id: &TitleId,
@@ -2538,15 +2522,12 @@ pub fn ask_held_in(
 ) -> Result<Option<(WantId, Vec<LoggedEvent>)>, StoreError> {
     let now = date::timestamp(date::now_seconds());
     let mut title = read_title(transaction, id)?;
-    let held = parts_where(
-        transaction,
-        "title_id = ?1 AND json_extract(body, '$.state') = ?2",
-        params![id, PartState::Available.as_str()],
-    )?;
-    if held.is_empty() {
+    let listed = parts(transaction, id)?;
+    let held = |part: &Part| part.state == PartState::Available;
+    if !listed.iter().any(held) {
         return Ok(None);
     }
-    let scope = held_scope(title.kind, &held, follow);
+    let scope = held_scope(&title, &listed, follow, held);
     if scope.is_empty() {
         return Ok(None);
     }
@@ -2630,30 +2611,38 @@ pub fn set_no_profile_in(
     Ok((record.title(), logged))
 }
 
-/// A Scope of the `held` Parts and no others, which a show's new episodes join when `future`.
-/// A show's held Parts with no season or number stay out of it: still upgraded, not counted.
-pub(crate) fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
-    if !kind.is_show() {
+/// A film, or the seasons of a show whose every listed Part is `held`, which its new episodes
+/// join when `future`. A show not matched lists only what a scan found, so none is known whole.
+pub(crate) fn held_scope(
+    title: &TitleRecord,
+    listed: &[Part],
+    future: bool,
+    held: impl Fn(&Part) -> bool,
+) -> Scope {
+    if !title.kind.is_show() {
         return Scope {
             selection: Selection::All,
             future: false,
             specials: false,
         };
     }
-    let number = |part: &Part| {
-        Some(PartNumber {
-            season: part.season?,
-            number: part.number?,
-        })
+    let whole = if title.ids.is_empty() {
+        BTreeSet::new()
+    } else {
+        whole_seasons(listed, future, &date::today(), held)
     };
-    Scope {
-        selection: Selection::Chosen {
-            seasons: BTreeSet::new(),
-            parts: held.iter().filter_map(number).collect(),
-            seasonless: false,
-        },
-        future,
-        specials: false,
+    Scope::seasons(whole, future)
+}
+
+/// What asking for `parts` of a Title asks for: the film, or those Parts' whole seasons.
+pub(crate) fn asked_scope(kind: Kind, parts: &[Part]) -> Scope {
+    if kind.is_show() {
+        Scope::seasons(parts.iter().filter_map(|part| part.season).collect(), false)
+    } else {
+        Scope {
+            future: false,
+            ..Scope::default()
+        }
     }
 }
 
@@ -3191,8 +3180,8 @@ pub fn widen_in(
     change_scope_in(transaction, id, widened, today, Moves::Unskip, by)
 }
 
-/// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
-/// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
+/// A pick is an ask: the Title's one Want widened to the seasons picked for, which reopens a
+/// done or canceled one, else a new matched Want of just those (#1057). The Title's
 /// Profile, or its Locked, stays. Answers the
 /// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
@@ -3201,7 +3190,7 @@ pub fn ask_pick(
     picked: &[Part],
     by: &str,
 ) -> Result<(Vec<PartNumber>, Vec<LoggedEvent>), StoreError> {
-    let scope = held_scope(title(transaction, title_id)?.kind, picked, false);
+    let scope = asked_scope(title(transaction, title_id)?.kind, picked);
     let today = date::today();
     if let Some(id) = held_by(transaction, title_id, None)? {
         let (rescoped, logged) = widen_in(transaction, &id, &scope, &today, Some(by))?;
@@ -4158,7 +4147,6 @@ macro_rules! canceled_want {
     () => {
         "(coalesce(json_extract(want.body, '$.future'), 0) = 0
              AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
-             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
              AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0)"
     };
 }
@@ -7147,7 +7135,7 @@ pub(crate) struct WantRecord {
     /// Left in place on reopen: read only while canceled, and the next cancel overwrites it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canceled_scope: Option<Scope>,
-    /// Its Scope was made from the Parts its Title held ([`held_scope`]) and no person has set
+    /// Its Scope was made from the seasons its Title held ([`held_scope`]) and no person has set
     /// it whole since, so nobody left out the Parts outside it (4.4). A widen keeps it, as it
     /// only adds. A record from before #2184 reads false: a person's Scope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -7179,7 +7167,7 @@ impl WantRecord {
         }
     }
 
-    fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         Scope {
             selection: self.selection.clone(),
             future: self.future.unwrap_or(false),
@@ -7188,7 +7176,7 @@ impl WantRecord {
     }
 
     /// `matched_at` is not trusted on a Title with no id (#2870); as [`matched_want`].
-    fn matched(&self, title: &TitleRecord) -> bool {
+    pub(crate) fn matched(&self, title: &TitleRecord) -> bool {
         self.matched_at.is_some() && !title.ids.is_empty()
     }
 
@@ -7717,19 +7705,8 @@ mod tests {
         rows.collect()
     }
 
-    fn chosen(seasons: &[u32], parts: &[(u32, u32)], future: bool) -> Scope {
-        Scope {
-            selection: Selection::Chosen {
-                seasons: seasons.iter().copied().collect(),
-                parts: parts
-                    .iter()
-                    .map(|&(season, number)| PartNumber { season, number })
-                    .collect(),
-                seasonless: false,
-            },
-            future,
-            specials: false,
-        }
+    fn chosen(seasons: &[u32], future: bool) -> Scope {
+        Scope::seasons(seasons.iter().copied().collect(), future)
     }
 
     /// What a Job's Place does to the store: a live media file, the Part `available`, and
@@ -8060,7 +8037,7 @@ mod tests {
     async fn a_fulfilled_want_stays_done_and_is_logged_once() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             assert!(!want.matched);
             let want = match_title(
                 connection,
@@ -8133,7 +8110,7 @@ mod tests {
     async fn a_new_episode_joins_the_one_want_and_without_one_is_skipped() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], true)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], true)), "local")?;
             let want = match_title(
                 connection,
                 &bus,
@@ -8157,7 +8134,7 @@ mod tests {
             );
             let same = of_title(connection, &title_id)?.expect("the Want stays");
             assert_eq!(same.id, want.id);
-            assert_eq!(same.scope, chosen(&[1], &[], true), "future takes it");
+            assert_eq!(same.scope, chosen(&[1], true), "future takes it");
             assert_eq!(same.progress.unreleased, 1);
             let wants: u32 =
                 connection.query_row("SELECT COUNT(*) FROM want", [], |row| row.get(0))?;
@@ -8200,17 +8177,14 @@ mod tests {
     async fn a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(
-                connection,
-                &bus,
-                show(chosen(&[], &[(3, 1)], false)),
-                "local",
-            )?;
+            let want = add(connection, &bus, show(chosen(&[3], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
                 connection,
                 &bus,
                 &want.id,
-                &show_metadata(),
+                &metadata,
                 None,
                 TODAY,
                 date::now_seconds(),
@@ -8232,7 +8206,7 @@ mod tests {
     async fn the_first_start_moves_follow_onto_the_want_once() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let title_id = want.title.id.clone();
             connection.execute(
                 "UPDATE title SET body = json_set(body, '$.follow', json('true')) WHERE id = ?1",
@@ -8281,7 +8255,7 @@ mod tests {
     async fn a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
@@ -8335,7 +8309,7 @@ mod tests {
     async fn a_fill_with_no_orders_keeps_the_last_until_a_rematch() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.orders = vec![EpisodeOrder {
                 order: EpisodeOrderName::Dvd,
@@ -8374,7 +8348,7 @@ mod tests {
     async fn a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.name = "Night Ferry".into();
             metadata.aliases = vec!["Nattfärjan".into()];
@@ -8431,7 +8405,7 @@ mod tests {
     async fn a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into(), "mystery".into()];
             metadata.poster = Some("https://posters.example/a.jpg".into());
@@ -8474,7 +8448,7 @@ mod tests {
     async fn a_refresh_that_changes_nothing_logs_nothing() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into()];
             metadata.poster = Some("https://posters.example/a.jpg".into());
@@ -8501,7 +8475,7 @@ mod tests {
     async fn an_answer_with_no_episodes_changes_nothing() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             let want = match_title(
                 connection,
@@ -8531,7 +8505,7 @@ mod tests {
     async fn a_source_without_absolute_numbers_clears_them_on_every_part() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1, 2], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1, 2], false)), "local")?;
             let mut metadata = show_metadata();
             for (absolute, part) in (1..).zip(&mut metadata.parts) {
                 part.absolute = Some(absolute * 10);
@@ -8638,7 +8612,7 @@ mod tests {
     async fn asking_again_changes_the_open_want() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let first = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
+            let first = add(connection, &bus, show(chosen(&[2], false)), "local")?;
             let first = match_title(
                 connection,
                 &bus,
@@ -8655,7 +8629,7 @@ mod tests {
                 &bus,
                 NewWant {
                     profile_id: ProfileId::new("4k"),
-                    ..show(chosen(&[1, 2], &[], false))
+                    ..show(chosen(&[1, 2], false))
                 },
                 "local",
             )?;
@@ -8671,7 +8645,7 @@ mod tests {
                 &bus,
                 NewWant {
                     name: "Severence".into(),
-                    ..show(chosen(&[1], &[], false))
+                    ..show(chosen(&[1], false))
                 },
                 "local",
             )?;
@@ -8771,9 +8745,9 @@ mod tests {
             assert_eq!(cancel(connection, &bus, &want.id, "local")?, canceled);
             assert_eq!(event_names(connection).len(), logged, "canceled already");
 
-            let again = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
+            let again = add(connection, &bus, show(chosen(&[2], false)), "local")?;
             assert_eq!(again.id, want.id);
-            assert_eq!(again.scope, chosen(&[2], &[], false));
+            assert_eq!(again.scope, chosen(&[2], false));
             assert_eq!(
                 states(connection, &title_id),
                 [
@@ -9044,7 +9018,7 @@ mod tests {
     async fn a_dropped_part_raises_no_still_wanted_and_settles_an_open_one() {
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
@@ -10082,7 +10056,7 @@ mod tests {
         use PartState::{Available, Missing, Skipped, Unreleased};
         with_store(|connection| {
             let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
+            let want = add(connection, &bus, show(chosen(&[2], false)), "local")?;
             let want = match_title(
                 connection,
                 &bus,
@@ -10106,7 +10080,7 @@ mod tests {
                 "matched under the Scope"
             );
 
-            let narrow = chosen(&[2, 3], &[(1, 2)], false);
+            let narrow = chosen(&[1, 2, 3], false);
             let plan = rescope(
                 connection,
                 &bus,
@@ -10118,9 +10092,9 @@ mod tests {
             )?;
             assert_eq!(plan.want.scope, narrow);
             let moved: Vec<_> = plan.unskipped.iter().map(|c| c.to).collect();
-            assert_eq!(moved, [Missing, Unreleased]);
+            assert_eq!(moved, [Missing, Missing, Unreleased]);
             assert!(plan.skipped.is_empty());
-            assert_eq!(get(connection, &want.id)?.scope, chosen(&[2], &[], false));
+            assert_eq!(get(connection, &want.id)?.scope, chosen(&[2], false));
             assert_eq!(
                 states(connection, &title)[1].2,
                 Skipped,
@@ -10139,7 +10113,7 @@ mod tests {
             assert_eq!(
                 states(connection, &title),
                 [
-                    (1, 1, Skipped),
+                    (1, 1, Missing),
                     (1, 2, Missing),
                     (2, 1, Missing),
                     (3, 1, Unreleased)
@@ -10152,7 +10126,7 @@ mod tests {
                 connection,
                 &bus,
                 &want.id,
-                chosen(&[], &[(1, 1)], false),
+                chosen(&[1], false),
                 TODAY,
                 Commit::Apply,
                 "local",
@@ -10161,7 +10135,7 @@ mod tests {
                 states(connection, &title),
                 [
                     (1, 1, Missing),
-                    (1, 2, Skipped),
+                    (1, 2, Missing),
                     (2, 1, Skipped),
                     (3, 1, Skipped)
                 ],
@@ -10173,7 +10147,7 @@ mod tests {
                 connection,
                 &bus,
                 &want.id,
-                chosen(&[2], &[], false),
+                chosen(&[2], false),
                 TODAY,
                 Commit::Apply,
                 "local",
@@ -10191,6 +10165,105 @@ mod tests {
                 ],
                 "a Want done: what has a file is available"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A Want an older build stored with single episodes: a season it takes whole stays wanted,
+    /// one in part does not and keeps its files.
+    #[tokio::test]
+    async fn a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once() {
+        use PartState::{Available, Missing, Skipped, Unreleased};
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let mut listed = show_metadata();
+            let mut out = listed.parts[2].clone();
+            (out.season, out.number) = (Some(3), Some(0));
+            listed.parts.push(out);
+            let stored = |connection: &mut Connection,
+                          name: &str,
+                          parts: &[(u32, u32)],
+                          future: bool|
+             -> Result<Want, StoreError> {
+                let ask = NewWant {
+                    name: name.into(),
+                    ..show(Scope::default())
+                };
+                let want = add(connection, &bus, ask, "local")?;
+                let mut metadata = listed.clone();
+                metadata.name = name.into();
+                metadata.ids = ExternalIds {
+                    tvdb_id: Some(name.len() as u64),
+                    ..ExternalIds::default()
+                };
+                let want = match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    &metadata,
+                    None,
+                    TODAY,
+                    date::now_seconds(),
+                    &adopts_nothing(),
+                    None,
+                )?;
+                for part in super::parts(connection, &want.title.id)? {
+                    let number = part.part_number().unwrap();
+                    if !parts.contains(&(number.season, number.number)) {
+                        set_part_state(connection, &part.id, Skipped)?;
+                    }
+                }
+                let parts: Vec<_> = (parts.iter())
+                    .map(|(season, number)| serde_json::json!({"season": season, "number": number}))
+                    .collect();
+                connection.execute(
+                    "UPDATE want SET body = json_set(body, '$.future', json(?2),
+                         '$.selection', json(?3)) WHERE id = ?1",
+                    params![
+                        want.id,
+                        future.to_string(),
+                        serde_json::json!({"seasons": [], "parts": parts}).to_string()
+                    ],
+                )?;
+                Ok(want)
+            };
+            let some = stored(connection, "Some", &[(1, 1), (2, 1)], false)?;
+            let first = super::parts(connection, &some.title.id)?[0].id.clone();
+            place(connection, &first)?;
+            let one = stored(connection, "Only one", &[(1, 2)], false)?;
+            let airing = stored(connection, "Airing in part", &[(2, 1), (3, 1)], true)?;
+            let coming = stored(connection, "The rest is to come", &[(2, 1), (3, 0)], true)?;
+
+            assert_eq!(crate::whole_seasons::round_down(connection)?, 4);
+            let some = get(connection, &some.id)?;
+            assert_eq!(some.scope, chosen(&[2], false));
+            assert_eq!(
+                states(connection, &some.title.id),
+                [
+                    (1, 1, Skipped),
+                    (1, 2, Skipped),
+                    (2, 1, Missing),
+                    (3, 0, Skipped),
+                    (3, 1, Skipped)
+                ]
+            );
+            assert!(has_file(connection, &first)?, "its file stays");
+            let one = get(connection, &one.id)?;
+            assert_eq!(one.state, WantState::Canceled);
+            let kept = read_want(connection, &one.id)?.canceled_scope;
+            assert_eq!(kept, Some(chosen(&[1], false)), "what Ask again asks for");
+            let airing = get(connection, &airing.id)?;
+            assert_eq!(airing.scope, chosen(&[2], false), "new episodes stop");
+            let coming = get(connection, &coming.id)?;
+            assert_eq!(coming.scope, chosen(&[2, 3], true));
+            assert_eq!(
+                states(connection, &coming.title.id)[3..],
+                [(3, 0, Missing), (3, 1, Unreleased)]
+            );
+            assert!(!states(connection, &some.title.id).contains(&(1, 1, Available)));
+
+            assert_eq!(crate::whole_seasons::round_down(connection)?, 0);
             Ok(())
         })
         .await;
@@ -10220,7 +10293,6 @@ mod tests {
             let only = Scope {
                 selection: Selection::Chosen {
                     seasons: BTreeSet::new(),
-                    parts: BTreeSet::new(),
                     seasonless: true,
                 },
                 future: false,
@@ -10544,7 +10616,7 @@ mod tests {
                 "the client's next figures"
             );
 
-            add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            add(connection, &bus, show(chosen(&[1], false)), "local")?;
             assert_eq!(stopping(connection)?, Some(false), "asked again");
             Ok(())
         })

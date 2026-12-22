@@ -935,17 +935,16 @@ impl Engine {
 /// source lists it. A name with only an air date or an Absolute number names neither.
 fn names_not_listed(parsed: &ParsedRelease, scope: &Scope, parts: &[Part]) -> bool {
     let announced = Announced::Later.given(Kind::Show, parts.is_empty());
-    let takes = |season, number| scope.includes_at(Some(season), number, announced);
+    let takes = |season| scope.includes_season(Some(season), announced);
     if parsed.numbers.is_empty() {
-        return (parsed.seasons.iter()).any(|&season| {
-            takes(season, None) && !parts.iter().any(|part| part.season == Some(season))
-        });
+        return (parsed.seasons.iter())
+            .any(|&season| takes(season) && !parts.iter().any(|part| part.season == Some(season)));
     }
     let [season] = parsed.seasons[..] else {
         return false;
     };
     parsed.numbers.iter().any(|&number| {
-        takes(season, Some(number))
+        takes(season)
             && !(parts.iter())
                 .any(|part| part.season == Some(season) && part.number == Some(number))
     })
@@ -984,7 +983,6 @@ mod tests {
         let season_2 = Scope {
             selection: Selection::Chosen {
                 seasons: [2].into(),
-                parts: Default::default(),
                 seasonless: false,
             },
             future: false,

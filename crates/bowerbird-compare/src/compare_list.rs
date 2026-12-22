@@ -1566,10 +1566,9 @@ fn why_nothing(
                 }
                 (Some(_), _) => None,
                 // As a refresh would add it.
-                (None, Key::Episode { season, number, .. })
-                    if scope.includes_at(
+                (None, Key::Episode { season, .. })
+                    if scope.includes_season(
                         Some(*season),
-                        Some(*number),
                         Announced::Later.given(Kind::Show, !listing.contains(&title.id)),
                     ) =>
                 {
@@ -1813,7 +1812,6 @@ fn wants(
         "SELECT want.title_id,
              coalesce(json_extract(want.body, '$.future'), 0) = 0
              AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
-             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
              AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0,
              {},
              -- The patch drops absent fields, so the Scope's defaults fill them. `->`, not

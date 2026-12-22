@@ -630,8 +630,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             body["done_at"].is_string()
         ]));
     }
-    let parts = json!([{"season": 1, "number": 1}, {"season": 1, "number": 2}]);
-    let nothing = json!({"selection": {"seasons": [], "parts": []}, "future": false});
+    let nothing = json!({"selection": {"seasons": []}, "future": false});
     assert_eq!(
         found,
         [
@@ -640,11 +639,11 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             // The Shadow state's (fixtures/kept_state/README.md).
             // Fulfilled by files off their Level's target (#2142).
             json!(["Ember Road", "off_target", {"selection": "all", "future": false}, true]),
-            // No Want, a Profile, followed: its held episodes and new ones.
+            // No Want, a Profile, followed: new episodes. Unmatched, no season is known whole.
             json!([
                 "Glass Harbour",
                 "not_matched",
-                {"selection": {"seasons": [], "parts": parts}, "future": true},
+                {"selection": {"seasons": []}, "future": true},
                 false
             ]),
             json!(["Lantern Harbor", "missing", {"selection": "all", "future": false}, false]),

@@ -1532,7 +1532,6 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
             held(c, &parts[0].id);
             let selection = bowerbird_core::want::Selection::Chosen {
                 seasons: [3].into(),
-                parts: Default::default(),
                 seasonless: false,
             };
             let scope = Scope {
@@ -1734,7 +1733,6 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
     let chosen = |seasons: &[u32], future| Scope {
         selection: bowerbird_core::want::Selection::Chosen {
             seasons: seasons.iter().copied().collect(),
-            parts: Default::default(),
             seasonless: false,
         },
         future,

@@ -50,12 +50,12 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside, and Parts whose file is gone, are `skipped`. |
-| Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons, Part numbers and `seasonless` (every seasonless Part). |
+| Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or whole seasons and `seasonless` (every seasonless Part). Never single episodes. |
 | Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope: the show page's "Get new episodes". |
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
 | Announced | `Announced` | | When a Part became known: `Before` (the Selection decides), `Later` (future decides) or `First` (a show's first listing, when it listed no episode before: either decides; `Announced::given` picks it). |
-| Held scope | `WantRecord::held_scope`, `want::held_scope`, `want::is_held_scope` | `held_scope` | A Want's Scope made from the Parts its Title holds (2.11, Adopted Profile), not set by a person since. A Scope a person sets whole (Re-scope, a pick) clears it; a Widen keeps it. |
-| Left out | `decide::LeftOut` (`ByHand`, `ByNobody`) | | A `skipped` Part outside its Want's Scope: by nobody under a Held scope, else by hand. Only one left out by hand keeps a season pack out of an upgrade (4.4); such a pack is ruled out as `left_out`. |
+| Held scope | `WantRecord::held_scope`, `want::held_scope`, `want::is_held_scope` | `held_scope` | A Want's Scope made from the seasons its Title holds whole (2.11, Adopted Profile), not set by a person since. A Scope a person sets whole (Re-scope, a pick) clears it; a Widen keeps it. |
+| Left out | `decide::LeftOut` (`ByHand`, `ByNobody`) | | A `skipped` Part outside its Want's Scope: by nobody under a Held scope, else by hand. Only one left out by hand keeps a pack out of an upgrade (4.4); such a pack is ruled out as `left_out`. |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `tolerance`. [choosing.md](choosing.md). |
 | Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a range of Rates, `min` and `max`, with an optional `target`. Shown 1-based, counted from 0 in code. |

@@ -15,6 +15,7 @@ pub mod testing;
 pub mod want;
 pub mod warning;
 pub mod watched;
+mod whole_seasons;
 
 pub use first_start::{FirstStart, first_start};
 pub use operations::{DatedPart, PartGroup, by_season, check_profile, recheck_profile, register};
@@ -31,6 +32,13 @@ pub const TABLES: Tables = Tables {
 fn at_open(connection: &Connection) -> Result<(), StoreError> {
     let rewritten = old_kinds::rewrite(connection)?;
     let started = first_start(connection)?;
+    let rounded = whole_seasons::round_down(connection)?;
+    if rounded > 0 {
+        tracing::info!(
+            rounded,
+            "Wants of single episodes rounded down to whole seasons"
+        );
+    }
     if started.any() {
         tracing::info!(
             kept = started.kept,

@@ -88,18 +88,13 @@ struct Harness {
 impl Harness {
     /// `name` is wanted for `parts` of season 1, or all of it; the Tracker finds `found`.
     async fn wanted(name: &'static str, parts: Option<&[u32]>, found: Vec<Release>) -> Self {
-        let selection = match parts {
-            Some(numbers) => json!({"parts": numbers.iter()
-                .map(|n| json!({"season": 1, "number": n}))
-                .collect::<Vec<_>>()}),
-            None => json!({"seasons": [1]}),
-        };
         let input = json!({
             "kind": "show", "name": name, "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
-            "scope": {"selection": selection, "future": false},
+            "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        Self::searched(show(name), input, found).await
+        let kept: Vec<_> = parts.unwrap_or_default().iter().map(|n| (1, *n)).collect();
+        Self::searched_for(show(name), input, &kept, found).await
     }
 
     /// The film `title` is wanted; the Tracker finds `found`.
@@ -113,6 +108,17 @@ impl Harness {
 
     /// `title` is wanted by `input`, and searched for three minutes.
     async fn searched(title: TitleMetadata, input: Value, found: Vec<Release>) -> Self {
+        Self::searched_for(title, input, &[], found).await
+    }
+
+    /// [`Self::searched`], for `kept` episodes alone unless empty.
+    async fn searched_for(
+        title: TitleMetadata,
+        input: Value,
+        kept: &[(u32, u32)],
+        found: Vec<Release>,
+    ) -> Self {
+        let listed = title.clone();
         let name = title.name.clone().leak();
         let world = World::new();
         let tracker = FakeFeed::new(true);
@@ -136,7 +142,11 @@ impl Harness {
             engine,
             name,
         };
-        h.call("want_add", input).await;
+        let added = h.call("want_add", input).await;
+        if !kept.is_empty() {
+            let want_id = serde_json::from_value(added["id"].clone()).unwrap();
+            h.world.match_keeping(&want_id, listed, kept).await;
+        }
         let start = now();
         for minute in 0..3 {
             let at = start + minute * MINUTE;
@@ -244,7 +254,7 @@ async fn a_wanted_special_with_an_episode_number_is_not_extras() {
         let input = json!({
             "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd",
-            "scope": {"selection": {"parts": [{"season": 0, "number": 1}]}, "future": false},
+            "scope": {"selection": {"seasons": [0]}, "future": false},
         });
         let h = Harness::searched(title, input, vec![sized(PACK, GB), sized(special, GB)]).await;
         assert_eq!(h.taken(), [special]);

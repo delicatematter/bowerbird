@@ -33,13 +33,13 @@ fn profiles() -> Profiles {
     }))
 }
 
-/// Ember Bay, season 1 out up to episode `last`, with a poster, a genre and a genre's Tag.
+/// Ember Bay, out up to episode `last`, season 2 from episode 4 on, with a poster, a genre and a genre's Tag.
 fn ember_bay(poster: &str, genre: &str, last: u32) -> TitleMetadata {
     let aired: Vec<_> = (1..=last)
         .map(|number| (number, format!("2024-01-{:02}", number * 2)))
         .collect();
     let episodes: Vec<_> = (aired.iter())
-        .map(|(number, air)| (1, *number, air.as_str()))
+        .map(|(number, air)| (1 + u32::from(*number > 3), *number, air.as_str()))
         .collect();
     let mut metadata = common::show("Ember Bay", TMDB, ShowStatus::Ended, &episodes);
     metadata.poster = Some(poster.to_owned());
@@ -104,16 +104,16 @@ impl Harness {
         self.title_id().await
     }
 
-    /// `want_add` for one episode of Ember Bay alone.
-    async fn ask_episode(&self, number: u32) -> Value {
+    /// `want_add` for one season of Ember Bay and new episodes.
+    async fn ask_season(&self, season: u32) -> Value {
         let ask = json!({
             "kind": "show",
             "name": "Ember Bay",
             "year": 2024,
             "ids": { "tmdb_id": TMDB },
             "scope": {
-                "selection": { "seasons": [], "parts": [{ "season": 1, "number": number }] },
-                "future": false,
+                "selection": { "seasons": [season] },
+                "future": true,
             },
             "profile_id": "hd",
         });
@@ -152,7 +152,7 @@ impl Harness {
 }
 
 #[tokio::test(start_paused = true)]
-async fn asking_one_more_episode_of_a_matched_show_keeps_its_match() {
+async fn asking_one_more_season_of_a_matched_show_keeps_its_match() {
     let h = Harness::new();
     let title_id = h.held_show(4).await;
     let before = h.filled(&title_id).await;
@@ -162,7 +162,7 @@ async fn asking_one_more_episode_of_a_matched_show_keeps_its_match() {
     h.source.set(ember_bay("/second.jpg", "Mystery", 4));
     let calls = h.calls();
 
-    let added = h.ask_episode(4).await;
+    let added = h.ask_season(2).await;
     h.run(now()).await;
 
     let want_id = added["id"].as_str().unwrap();
@@ -174,11 +174,11 @@ async fn asking_one_more_episode_of_a_matched_show_keeps_its_match() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn asking_for_a_held_episode_of_a_matched_show_is_done_at_once() {
+async fn asking_for_a_held_season_of_a_matched_show_is_done_at_once() {
     let h = Harness::new();
     h.held_show(4).await;
 
-    let added = h.ask_episode(2).await;
+    let added = h.ask_season(1).await;
 
     assert_eq!(added["matched"], true, "{added:#}");
     assert_eq!(added["state"], "available", "{added:#}");
@@ -190,15 +190,15 @@ async fn asking_for_a_held_episode_of_a_matched_show_is_done_at_once() {
     assert_eq!(names, ["want_added", "want_fulfilled"]);
 }
 
-/// An episode aired since the scan's match is not in the stored list: the worker matches
+/// A season aired since the scan's match is not in the stored list: the worker matches
 /// the Want, which lists and searches it.
 #[tokio::test(start_paused = true)]
-async fn asking_for_an_episode_the_stored_list_lacks_matches_it() {
+async fn asking_for_a_season_the_stored_list_lacks_matches_it() {
     let h = Harness::new();
     let title_id = h.held_show(3).await;
     h.source.set(ember_bay("/first.jpg", "Drama", 5));
 
-    let added = h.ask_episode(5).await;
+    let added = h.ask_season(2).await;
     assert_eq!(added["matched"], false, "{added:#}");
     h.run(now()).await;
 
@@ -208,7 +208,8 @@ async fn asking_for_an_episode_the_stored_list_lacks_matches_it() {
     assert_eq!(got["want"]["state"], "missing", "{got:#}");
     let input = json!({ "title_id": title_id, "held_or_wanted": true });
     let title = h.call("title_get", input).await;
-    let fifth = (title["seasons"][0]["parts"].as_array().unwrap().iter())
+    let fifth = (title["seasons"].as_array().unwrap().iter())
+        .flat_map(|season| season["parts"].as_array().unwrap())
         .find(|part| part["number"] == 5)
         .unwrap_or_else(|| panic!("E05 listed: {title:#}"));
     assert_eq!(fifth["state"], "missing", "{title:#}");
@@ -219,7 +220,7 @@ async fn asking_for_an_unmatched_show_still_matches_it() {
     let h = Harness::new();
     h.source.set(ember_bay("/first.jpg", "Drama", 4));
 
-    let added = h.ask_episode(4).await;
+    let added = h.ask_season(2).await;
     assert_eq!(added["matched"], false, "{added:#}");
     h.run(now()).await;
 

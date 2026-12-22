@@ -205,7 +205,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
             "fake",
             FakeFeed::finding(vec![
                 shared("Shoal.Bay.S01E01.1080p.WEB-DL-GROUP"),
-                shared("Shoal.Bay.S01E02.1080p.WEB-DL-GROUP"),
+                shared("Shoal.Bay.S02E01.1080p.WEB-DL-GROUP"),
             ]),
         )]),
         profiles: up(),
@@ -224,16 +224,10 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
         }
     };
     let want = world
-        .matched_show("Shoal Bay", 2020, "up", &[(1, 1), (1, 2)], None)
+        .matched_show("Shoal Bay", 2020, "up", &[(1, 1), (2, 1)], None)
         .await;
     let title_id = want.title.id.clone();
-    let scope = |numbers: &[u32]| {
-        let parts: Vec<_> = numbers
-            .iter()
-            .map(|number| json!({"season": 1, "number": number}))
-            .collect();
-        json!({"want_id": want.id, "scope": {"selection": {"parts": parts}, "future": false}})
-    };
+    let scope = |seasons: &[u32]| json!({"want_id": want.id, "scope": {"selection": {"seasons": seasons}, "future": false}});
     let listed = || async {
         let items = call("download_list", json!({})).await["items"].clone();
         assert_eq!(items.as_array().unwrap().len(), 1, "{items}");

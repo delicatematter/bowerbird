@@ -523,14 +523,10 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         assert_eq!(queries.len(), 1, "{case}: {queries:?}");
         assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
         h.run(now(), 1).await;
-        // The Want over what it held alone is done: the backlog search leaves it (3.3).
+        // Its last season may gain episodes, so either Want stays open.
         let searches = h.tracker.feed.searches();
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
-        assert_eq!(
-            got["want"]["search_at"].is_string(),
-            monitored,
-            "{case}: {got:#}"
-        );
+        assert!(got["want"]["search_at"].is_string(), "{case}: {got:#}");
 
         let again = h.call("title_set", on).await;
         assert_eq!(again["jobs"], json!([]), "{case}: {again:#}");

@@ -12,8 +12,8 @@ export type PickAt = { season?: number; episode?: number };
 export type OutPart = { season: number | null; number: number | null; out: boolean };
 
 /**
- * What the add dialog may pick for: a film, or a show's Scope of exactly one season or one
- * episode, once something of it is out. A whole show, or several seasons, takes Best Release
+ * What the add dialog may pick for: a film, or a show's Scope of exactly one season,
+ * once something of it is out. A whole show, or several seasons, takes Best Release
  * only: pick per season on its Want's page once added.
  */
 export function pickAtOf(kind: Kind, scope: Scope, parts: OutPart[]): PickAt | undefined {
@@ -21,25 +21,18 @@ export function pickAtOf(kind: Kind, scope: Scope, parts: OutPart[]): PickAt | u
   if (at === undefined) return undefined;
   const out = parts.some(
     (part) =>
-      part.out &&
-      (at.season === undefined || part.season === at.season) &&
-      (at.episode === undefined || part.number === at.episode),
+      part.out && (at.season === undefined || part.season === at.season),
   );
   return out ? at : undefined;
 }
 
-/** The film, season or episode a Scope asks for, out or not. */
+/** The film or season a Scope asks for, out or not. */
 export function scopeAt(kind: Kind, scope: Scope): PickAt | undefined {
   if (kind === "film") return {};
   const chosen = scope.selection;
   if (chosen === "all") return undefined;
-  const [season, ...moreSeasons] = chosen.seasons;
-  const [part, ...moreParts] = chosen.parts;
-  if (season !== undefined && moreSeasons.length === 0 && part === undefined) return { season };
-  if (part !== undefined && moreParts.length === 0 && season === undefined) {
-    return { season: part.season, episode: part.number };
-  }
-  return undefined;
+  const [season, ...more] = chosen.seasons;
+  return season !== undefined && more.length === 0 ? { season } : undefined;
 }
 
 /** Where Pick Release opens for a file's Parts: its episode, its season, or the whole Title. */
@@ -80,7 +73,7 @@ export function canAdd(choice: ReleaseChoice, listed: Listed, picked: string | u
 
 /**
  * What Add waits for on Pick Release, in a word; null when it may go. `at` is undefined when a
- * show's Scope is nothing or more than one season or episode: Pick Release stays chosen there
+ * show's Scope is nothing or more than one season: Pick Release stays chosen there
  * rather than turn back into Best Release unseen.
  */
 export function pickWaits(choice: ReleaseChoice, at: PickAt | undefined, wanted: number, listed: Listed, picked: string | undefined): string | null {

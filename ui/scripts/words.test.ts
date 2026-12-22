@@ -59,7 +59,6 @@ import {
   scopeLabel,
   adapterSavedWords,
   seedingWords,
-  seasonsLabel,
   sizeBytes,
   sizeLabel,
   sizeRange,
@@ -262,17 +261,10 @@ test("a missing Want's line counts what is missing and how many were refused", (
 });
 
 test("a Scope's line names the seasonless Parts it takes", () => {
-  const only = { selection: { seasons: [], parts: [], seasonless: true }, future: false };
+  const only = { selection: { seasons: [], seasonless: true }, future: false };
   assert.equal(scopeLabel(only, "show"), "Episodes with no season");
-  const two = { selection: { seasons: [2], parts: [], seasonless: true }, future: false };
+  const two = { selection: { seasons: [2], seasonless: true }, future: false };
   assert.equal(scopeLabel(two, "show"), "Season 2, Episodes with no season");
-});
-
-// #1863.
-test("a Scope names a chosen season once, not again by its episodes", () => {
-  const parts = [1, 2].map((number) => ({ season: 1, number })).concat({ season: 2, number: 3 });
-  const picked = { selection: { seasons: [1], parts, seasonless: false }, future: true };
-  assert.equal(scopeLabel(picked, "show"), "Season 1, S02E03, and new episodes");
 });
 
 test("seasons newest first, an unnumbered group after them, Specials last", () => {
@@ -462,13 +454,6 @@ test("a Title's Release line says what is looked for, or that nothing is", () =>
   const show = { title: { kind: "show", locked: false, profile_id: "1080p" }, media_files: [held] };
   assert.equal(say(show, [part({ id: "part_2" }), part({ id: "part_3" })]), "Looking for 2 missing episodes, and better files for 1");
   assert.equal(say(show, []), "Looking for better files for 1 episode");
-});
-
-test("folded seasons read as runs, Specials last", () => {
-  assert.equal(seasonsLabel([51, 50, 49, 0]), "Seasons 49–51, Specials");
-  assert.equal(seasonsLabel([3, 1, 2, 5]), "Seasons 1–3, 5");
-  assert.equal(seasonsLabel([4]), "Season 4");
-  assert.equal(seasonsLabel([0]), "Specials");
 });
 
 test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {

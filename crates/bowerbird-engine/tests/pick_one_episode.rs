@@ -61,6 +61,7 @@ struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
     engine: Engine,
+    listed: TitleMetadata,
 }
 
 impl Harness {
@@ -75,9 +76,10 @@ impl Harness {
     fn of(running_minutes: Option<u32>, episodes: u32) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
+        let listed = fernhollow(running_minutes, episodes);
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
-                titles: vec![fernhollow(running_minutes, episodes)],
+                titles: vec![listed.clone()],
             }),
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: profiles(),
@@ -93,6 +95,7 @@ impl Harness {
             world,
             tracker,
             engine,
+            listed,
         }
     }
 
@@ -118,15 +121,16 @@ impl Harness {
     /// Fernhollow wanted for these episodes of season 1, the rest left out by hand,
     /// searched; its `want_get` answer.
     async fn wanted(&self, episodes: &[u32]) -> Value {
-        let parts: Vec<Value> = (episodes.iter())
-            .map(|number| json!({"season": 1, "number": number}))
-            .collect();
         let input = json!({
             "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "uhd",
-            "scope": {"selection": {"parts": parts}, "future": false},
+            "scope": {"selection": {"seasons": [1]}, "future": false},
         });
         let added = self.call("want_add", input).await.unwrap();
+        let want_id = serde_json::from_value(added["id"].clone()).unwrap();
+        let kept: Vec<_> = episodes.iter().map(|number| (1, *number)).collect();
+        let listed = self.listed.clone();
+        self.world.match_keeping(&want_id, listed, &kept).await;
         let start = now();
         for minute in 0..3 {
             self.run(start + minute * MINUTE).await;
@@ -217,15 +221,12 @@ async fn a_running_episode_reads_running_on_its_season_list() {
     assert_eq!(row(&rows, E2_UHD)["ruled_out"], "Not wanted", "{rows:#?}");
 }
 
-/// Taking a season pack for a one-episode Want answers the episodes it widened the Want by;
-/// taking that episode alone answers none (#2220).
+/// A pick asks for its whole season: it answers the left-out episode it brings back (#2220).
 #[tokio::test(start_paused = true)]
-async fn a_pack_taken_for_one_episode_answers_the_episodes_it_widened_by() {
+async fn a_pick_answers_the_episodes_it_brings_back() {
     const PACK: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
-    for (name, widened) in [
-        (E1_UHD, json!([])),
-        (PACK, json!([{"season": 1, "number": 2}])),
-    ] {
+    let widened = json!([{"season": 1, "number": 2}]);
+    for name in [E1_UHD, PACK] {
         let h = Harness::new();
         let title_id = h.wanted_first_episode().await;
         h.tracker.find(vec![release(E1_UHD), release(PACK)]);

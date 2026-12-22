@@ -2180,7 +2180,7 @@ mod tests {
     use bowerbird_core::LibraryPath;
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
-    use bowerbird_core::{Caller, ExternalIds, FileNumbering, Kind, PartState, Scope, Selection};
+    use bowerbird_core::{Caller, ExternalIds, FileNumbering, Kind, PartState, Scope};
     use bowerbird_library::media_file::NewMediaFile;
     use bowerbird_wants::want::NewWant;
 
@@ -2352,15 +2352,8 @@ mod tests {
             status: Some(ShowStatus::Ended),
             ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
         };
-        let at = |season, number| PartNumber { season, number };
         let scope = Scope {
-            selection: Selection::Chosen {
-                seasons: [1].into(),
-                parts: [at(0, 1), at(0, 4)].into(),
-                seasonless: false,
-            },
-            future: false,
-            specials: false,
+            ..Scope::seasons([0, 1].into(), false)
         };
         let match_today = today.clone();
         let (title_id, listed) = store
@@ -2391,7 +2384,9 @@ mod tests {
                     None,
                 )?;
                 for part in want::parts(connection, &want.title.id)? {
-                    // S1E1 held as wanted; S0E2 held though nobody wanted it.
+                    if (part.season, part.number) == (Some(0), Some(3)) {
+                        want::set_part_state(connection, &part.id, PartState::Skipped)?;
+                    }
                     if matches!(
                         (part.season, part.number),
                         (Some(1), Some(1)) | (Some(0), Some(2))

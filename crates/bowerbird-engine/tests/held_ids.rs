@@ -526,7 +526,6 @@ async fn an_adopted_titles_episode_outside_the_wants_scope_is_skipped() {
     let season_one = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::from([1]),
-            parts: BTreeSet::new(),
             seasonless: false,
         },
         future: false,
@@ -735,7 +734,6 @@ async fn a_moved_episode_outside_the_wants_scope_is_skipped_with_its_file_kept()
     let season_one = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::from([1]),
-            parts: BTreeSet::new(),
             seasonless: false,
         },
         future: false,
@@ -959,7 +957,6 @@ fn two_seasons(tvdb: Option<u64>) -> (TitleMetadata, Scope) {
     let season_one = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::from([1]),
-            parts: BTreeSet::new(),
             seasonless: false,
         },
         future: false,

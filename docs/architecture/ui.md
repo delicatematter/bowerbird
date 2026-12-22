@@ -417,11 +417,11 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 
-### The episode chooser opens at the newest season out
-**Chose:** `ScopePicker` lists seasons newest first (`newestFirst`, as the Title page), opens the newest season with an episode out (`title_lookup`'s `out`), folds the seasons before it into one row, and shows each episode's date as the Title page does (`partDateLabel`, from `title_lookup`'s `out_dates`). The folded row opens when a season in it is picked in part.
-**Over:** every season a row, oldest first, all folded; scrolling the dialog to the newest.
-**Because:** #2029: one episode of a 29-season show meant scrolling past 28 rows, and without dates "last week's" had to be counted. The newest out season is what a person adding one episode most likely wants. A scroll would still leave 28 rows below it.
-**Revisit if:** people mostly add an old season of a long show.
+### The season chooser is one row per season
+**Chose:** `ScopePicker` lists every season as its own row, newest first (`newestFirst`, as the Title page), with its episode and held counts.
+**Over:** older seasons folded into one row, and an episode list under each season (what ran before).
+**Because:** a Want takes whole seasons only, so there is no episode to look for. A product decision.
+**Revisit if:** a show's season list grows past what a person scrolls.
 
 ### A list of choices adds by a typed pick
 **Chose:** a list of choices (`engine.languages`) adds through a box offering the choices not in the list, narrowed as typed. Nothing is added until one is picked.

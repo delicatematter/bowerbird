@@ -131,7 +131,7 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
 async fn a_plan_answers_the_change_saving_would_log() {
     let world = World::new();
     let registry = world.registry(&profiles());
-    let scope = json!({"selection": {"seasons": [], "parts": [{"season": 1, "number": 1}]}, "future": true});
+    let scope = json!({"selection": {"seasons": [1]}, "future": true});
     let show = json!({"kind": "show", "name": "Lantern Bay", "year": 2023, "profile_id": "hd", "scope": scope});
     let added = call(&registry, "want_add", show).await;
     let logged = events(&world).await;
@@ -187,7 +187,7 @@ fn harbour_lights(scope: Value, profile_id: &str) -> Value {
 }
 
 fn seasons(seasons: &[u32]) -> Value {
-    json!({"selection": {"seasons": seasons, "parts": []}, "future": false})
+    json!({"selection": {"seasons": seasons}, "future": false})
 }
 
 /// A running show with two aired seasons of one episode each.
@@ -349,7 +349,7 @@ async fn a_scope_that_asks_for_nothing_is_refused() {
     let got = call(&registry, "want_get", json!({"want_id": done["id"]})).await;
     assert_eq!(got["want"]["scope"], seasons(&[1]));
 
-    let future = json!({"selection": {"seasons": [], "parts": []}, "future": true});
+    let future = json!({"selection": {"seasons": []}, "future": true});
     let only_new = json!({"want_id": done["id"], "scope": future});
     let only_new = call(&registry, "want_rescope", only_new).await;
     assert_eq!(

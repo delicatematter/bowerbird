@@ -16,7 +16,7 @@ use bowerbird_core::fake::{
 };
 use bowerbird_core::id::{
     IndexerId, JobId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId,
-    UserId,
+    UserId, WantId,
 };
 use bowerbird_core::plugin::{
     DestinationPath, DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, Placed,
@@ -483,6 +483,34 @@ impl World {
             ..TitleMetadata::new(Kind::Show, name, Some(year))
         };
         self.matched_metadata(metadata, profile).await
+    }
+
+    /// Matches the show's Want to `metadata`, leaving every episode but `kept` skipped, as one
+    /// left missing by a person's answer is.
+    pub async fn match_keeping(
+        &self,
+        want_id: &WantId,
+        metadata: TitleMetadata,
+        kept: &[(u32, u32)],
+    ) {
+        let (bus, want_id, kept) = (self.bus.clone(), want_id.clone(), kept.to_vec());
+        self.store
+            .call(move |c| {
+                let today = bowerbird_core::date::today();
+                let (now, adopts) = (bowerbird_core::date::now_seconds(), want::adopts_nothing());
+                let want = want::match_title(
+                    c, &bus, &want_id, &metadata, None, &today, now, &adopts, None,
+                )?;
+                for part in want::parts(c, &want.title.id)? {
+                    let at = part.part_number().map(|at| (at.season, at.number));
+                    if !at.is_some_and(|at| kept.contains(&at)) {
+                        want::set_part_state(c, &part.id, PartState::Skipped)?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     /// A Want for the show `metadata` gives, under `profile`, matched to it.

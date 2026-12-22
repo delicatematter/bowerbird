@@ -1391,7 +1391,6 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
                 scope: Scope {
                     selection: bowerbird_core::Selection::Chosen {
                         seasons: [3].into(),
-                        parts: Default::default(),
                         seasonless: false,
                     },
                     future: false,

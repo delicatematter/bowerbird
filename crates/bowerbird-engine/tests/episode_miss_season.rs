@@ -199,15 +199,16 @@ impl Harness {
     /// The show wanted for these episodes of season 1, the rest left out by hand, with
     /// `tags`; its `want_add` answer.
     async fn add(&self, episodes: &[u32], tags: &[&str]) -> Value {
-        let parts: Vec<Value> = (episodes.iter())
-            .map(|number| json!({"season": 1, "number": number}))
-            .collect();
         let input = json!({
             "kind": "show", "name": "Amber Station", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "uhd", "tags": tags,
-            "scope": {"selection": {"parts": parts}, "future": false},
+            "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        self.call("want_add", input).await
+        let added = self.call("want_add", input).await;
+        let want_id = serde_json::from_value(added["id"].clone()).unwrap();
+        let kept: Vec<_> = episodes.iter().map(|&number| (1, number)).collect();
+        self.world.match_keeping(&want_id, metadata(), &kept).await;
+        added
     }
 
     /// A few minutes of the worker.

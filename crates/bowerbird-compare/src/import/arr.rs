@@ -777,15 +777,7 @@ mod tests {
     }
 
     fn chosen(seasons: &[u32]) -> Scope {
-        Scope {
-            selection: Selection::Chosen {
-                seasons: seasons.iter().copied().collect(),
-                parts: BTreeSet::new(),
-                seasonless: false,
-            },
-            future: true,
-            specials: false,
-        }
+        Scope::seasons(seasons.iter().copied().collect(), true)
     }
 
     #[tokio::test]
@@ -803,14 +795,8 @@ mod tests {
         let quiet_office = monitoring(89);
         assert_eq!(quiet_office.scope(&BTreeSet::new()), chosen(&[3]));
 
-        // The Nightly Example: 5 of season 2's 8 episodes, chosen one by one.
-        let nightly = monitoring(189).scope(&BTreeSet::new());
-        let Selection::Chosen { seasons, parts, .. } = &nightly.selection else {
-            panic!("{nightly:?}");
-        };
-        assert!(seasons.is_empty());
-        assert_eq!(parts.len(), 5);
-        assert!(parts.iter().all(|part| part.season == 2));
+        // The Nightly Example: 5 of season 2's 8 episodes, so not that season.
+        assert_eq!(monitoring(189).scope(&BTreeSet::new()), chosen(&[]));
 
         // Example Panel Show: every season but the specials, four episodes missing.
         let lie = monitoring(238);
@@ -821,15 +807,10 @@ mod tests {
         };
         assert_eq!(lie.scope(&BTreeSet::new()), all);
         assert_eq!(shows[&238].files.len(), 13);
-        // Its files outside every Media path: only those four are asked for.
+        // Its files outside every Media path: no season is whole without them.
         let files = shows[&238].files.iter();
         let outside = files.flat_map(|f| f.episodes.iter().copied()).collect();
-        let Selection::Chosen { seasons, parts, .. } = lie.scope(&outside).selection else {
-            panic!("chosen by episode");
-        };
-        assert!(seasons.is_empty());
-        let seasons: Vec<u32> = parts.iter().map(|part| part.season).collect();
-        assert_eq!(seasons, [2, 3, 3, 4]);
+        assert_eq!(lie.scope(&outside), chosen(&[]));
 
         // Flatmates: not monitored; two files each hold two episodes.
         let flatmates = &shows[&224];
