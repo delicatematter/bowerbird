@@ -105,6 +105,7 @@ Paths are under `ui/src/`.
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
 | Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` | `--panel` `--radius` `--line-strong` `--shadow-dialog` `--scrim` `--layer-dialog` |
+| Agent Instructions | The text that tells an agent how to add or change an Adapter, selected, with Copy and Close | `AgentInstructions` from `agent-instructions.tsx` | as above |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
 | Preview | What a save would change, estimated, asked before it is saved; it reads Calculating… until the numbers are known. The Tuner's button always opens it; every other `settings_save` from a page awaits it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
 | Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |

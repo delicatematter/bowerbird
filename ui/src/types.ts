@@ -82,7 +82,7 @@ export type AdapterContractAdapter = {
   check: ListedCheck;
   fixtures: FixtureName[];
   id: AdapterId;
-  /** As an `adapter` Config item: what settings_save takes, or a Duplicate starts from. */
+  /** As an `adapter` Config item: what settings_save takes. */
   item: Adapter;
   origin: AdapterOrigin;
   /** The first 20 of `check`'s problems. */

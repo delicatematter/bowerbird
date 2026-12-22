@@ -79,7 +79,7 @@ pub struct AdapterContractBody {
 pub struct AdapterContractAdapter {
     pub id: AdapterId,
     pub origin: AdapterOrigin,
-    /// As an `adapter` Config item: what settings_save takes, or a Duplicate starts from.
+    /// As an `adapter` Config item: what settings_save takes.
     pub item: Adapter,
     /// `text` shows a built-in's YAML as shipped, comments kept, so it is not built from `item`.
     #[serde(skip)]

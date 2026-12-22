@@ -277,14 +277,21 @@ export function useAction() {
 /** A Copy button's word once the clipboard answered, and the copy: `text` may be read first, as from an operation. */
 export function useCopy(): [string | undefined, (text: () => string | Promise<string>) => void] {
   const [copied, setCopied] = useState<string>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const say = (word: string) => {
+    clearTimeout(timer.current);
+    setCopied(word);
+    timer.current = setTimeout(() => setCopied(undefined), 2000);
+  };
   // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
   const copy = (text: () => string | Promise<string>) => {
     void Promise.resolve()
       .then(text)
       .then((read) => navigator.clipboard.writeText(read))
       .then(
-        () => setCopied(COPY_WORDS.copied),
-        () => setCopied(COPY_WORDS.failed),
+        () => say(COPY_WORDS.copied),
+        () => say(COPY_WORDS.failed),
       );
   };
   return [copied, copy];

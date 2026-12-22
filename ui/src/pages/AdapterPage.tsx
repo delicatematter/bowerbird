@@ -1,10 +1,10 @@
-// An Adapter's own page, `/settings/adapters/<id>`, and a Duplicate's at `/settings/adapters/new?from=<id>` (#1821).
+// An Adapter's own page, `/settings/adapters/<id>` (#1821).
 import { Th } from "../columns";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
-import { Empty, ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, NotFound, When, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
@@ -13,7 +13,7 @@ import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
-import { Link, redirect, useLocation } from "../router";
+import { Link, redirect } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
 import { TrackerNames, useAdapterList } from "../tracker-names";
 import type {
@@ -25,17 +25,13 @@ import type {
   ConfigSchemaOutput,
   Field,
   IndexerResponseOutput,
-  OperationError,
 } from "../types";
 import { ADAPTER_CHECK_WORDS, ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemoveItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
 export const ADAPTERS = "/settings/adapters";
-// #2575: an Adapter whose id is `new` never opens its page.
-export const NEW_ADAPTER = "new";
 export const adapterPage = (id: AdapterId) => `${ADAPTERS}/${encodeURIComponent(id)}`;
-export const duplicatePage = (from: AdapterId) => `${ADAPTERS}/${NEW_ADAPTER}?from=${encodeURIComponent(from)}`;
 
 const KIND = "adapter";
 
@@ -48,7 +44,7 @@ const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
   sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "access", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories", "added_dub"] },
 };
-/** Set by the page: the Source panel, and Duplicate. */
+/** Not in a panel of fields: the Source panel, and what a copy was made from. */
 const OWN_KEYS = ["source", "based_on"];
 
 const sectionFields = (fields: Field[], section: Section) => {
@@ -58,103 +54,55 @@ const sectionFields = (fields: Field[], section: Section) => {
   );
 };
 
-/** A Duplicate's fixture copies a save could not keep, shown on the copy's page. */
-type Refused = { name: string; error: OperationError };
-const refusedKey = (id: AdapterId) => `adapter_fixture_copy:${id}`;
-
 export function AdapterPage({ id }: { id: string }) {
-  const from = useLocation().query.get("from") ?? undefined;
-  // Set by the form: what follows a save nothing refused.
-  const saved = useRef<() => void>(undefined);
   return (
-    <DraftProvider key={`${id}?${from ?? ""}`} onSaved={() => saved.current?.()}>
+    <DraftProvider key={id} onSaved={() => undefined}>
       <HintScope value="adapter.">
-        <AdapterForm id={id} from={from} saved={saved} />
+        <AdapterForm id={id} />
       </HintScope>
     </DraftProvider>
   );
 }
 
-function AdapterForm({ id: address, from, saved }: { id: string; from?: string; saved: { current?: () => void } }) {
-  const adding = address === NEW_ADAPTER;
-  // The Adapter read: this one, or the one a Duplicate copies.
-  const source = adding ? (from ?? "") : address;
+function AdapterForm({ id }: { id: string }) {
   const listed = useAdapterList();
   const configured = useConfigList(KIND);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const contract = useLoad(`adapter_contract:${source}`, () => call<AdapterContractOutput>("adapter_contract", { adapter: source }), configApplied);
-  const fixtures = useLoad(`adapter_fixture_list:${source}`, () => call<AdapterFixtureListOutput>("adapter_fixture_list", { adapter: source }), configApplied);
+  const contract = useLoad(`adapter_contract:${id}`, () => call<AdapterContractOutput>("adapter_contract", { adapter: id }), configApplied);
+  const fixtures = useLoad(`adapter_fixture_list:${id}`, () => call<AdapterFixtureListOutput>("adapter_fixture_list", { adapter: id }), configApplied);
   const draft = useDraft();
-  const [copyId, setCopyId] = useState<string>();
   const [checked, setChecked] = useState<CheckResult & { of: unknown }>();
-  // A Duplicate's refused fixture copies show on the copy's first page only.
-  const [refused] = useState(() => remembered<Refused[]>(refusedKey(address)) ?? []);
-  useEffect(() => remember(refusedKey(address), undefined), []);
-  const id = adding ? (copyId ?? "") : address;
-  const adapter = listed.status === "ready" ? listed.value.adapters.find((a) => a.id === source) : undefined;
-  const builtIn = !adding && adapter?.origin === "builtin";
-  const file = adding || builtIn || configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
+  const adapter = listed.status === "ready" ? listed.value.adapters.find((a) => a.id === id) : undefined;
+  const builtIn = adapter?.origin === "builtin";
+  const file = builtIn || configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
   const shipped = contract.status === "ready" ? contract.value.adapter : undefined;
   const own = useItemAccess({ kind: KIND, id, file, seed: builtIn && shipped ? { id, item: shipped.item } : undefined });
   const { item, errors } = own;
-
-  // A Duplicate drafts its copy once, under an id no Adapter has, so Save sends it whole.
-  const copy = adding && listed.status === "ready" && contract.status === "ready" ? contract.value : undefined;
-  useEffect(() => {
-    if (!copy?.adapter || listed.status !== "ready") return;
-    const taken = new Set(listed.value.adapters.map((a) => a.id));
-    const next = freeId(`${source}-copy`, taken);
-    const builtInOf = copy.adapter.origin === "builtin" ? copy.built_in?.find((b) => b.id === source) : undefined;
-    const based_on = builtInOf ? { id: source, hash: builtInOf.hash } : (copy.adapter.item.based_on ?? null);
-    setCopyId(next);
-    // The copy is named as its page is titled: the name it was copied from, then "copy".
-    const named = typeof copy.adapter.item.name === "string" ? { name: `${copy.adapter.item.name} copy` } : {};
-    draft.setItem(KIND, next, { ...copy.adapter.item, ...named, based_on }, undefined);
-  }, [copy !== undefined]);
-
-  // After a Duplicate's save: its fixtures are kept on the copy, then its own page opens.
-  saved.current = () => {
-    if (!adding || !copyId) return;
-    const names = fixtures.status === "ready" ? fixtures.value.fixtures.map((f) => f.name) : [];
-    void Promise.all(
-      names.map((name) =>
-        call("adapter_fixture_keep", { adapter: copyId, name, from: { fixture: { adapter: source, name } } }).then(
-          () => undefined,
-          (error: unknown): Refused => ({ name, error: toOperationError(error) }),
-        ),
-      ),
-    ).then((answers) => {
-      const refused = answers.filter((answer) => answer !== undefined);
-      if (refused.length > 0) remember(refusedKey(copyId), refused);
-      redirect(adapterPage(copyId));
-    });
-  };
 
   const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
   if (failed?.status === "failed") {
     return failed === contract && failed.error.kind === "not_found" ? <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} /> : <ErrorBox error={failed.error} />;
   }
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !shipped) return <Loading />;
-  if (!adapter || (!builtIn && !adding && !file) || item === undefined) return adding ? <Loading /> : <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
+  if (!adapter || (!builtIn && !file) || item === undefined) return <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
 
   const fields = schema.value.fields[KIND] ?? [];
   const access: Access = { ...own.access, disabled: builtIn };
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
   const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: shipped.check.passes, total: shipped.check.total, problems: shipped.problems };
   const check = (): Promise<Asked> =>
-    call<AdapterCheckOutput>("adapter_check", builtIn ? { id: source } : { adapter: item, id: source }).then(
+    call<AdapterCheckOutput>("adapter_check", builtIn ? { id } : { adapter: item, id }).then(
       (answer) => {
         setChecked({ ...answer, of: item });
         return answer.passes ? { ok: true } : { ok: false, reason: adapterCheckWords(answer) };
       },
       (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
     );
-  const typedName = (item as { name?: unknown } | null)?.name;
-  const name = adding ? (typeof typedName === "string" && typedName !== "" ? typedName : id) : (adapter.name ?? id);
+  const name = adapter.name ?? id;
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);
   const head = {
     title: name,
-    summary: !adding && (
+    summary: (
       <>
         <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>{" "}
         {adapter.built_in_changed && <><span className="pill">{BUILT_IN_CHANGED}</span>{" "}</>}
@@ -162,15 +110,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
       </>
     ),
     side: (
-      <span className="adapter-actions">
-        <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
-        {!adding && (
-          <Link to={duplicatePage(source)} className="button">
-            Duplicate
-          </Link>
-        )}
-        {!adding && <CopyForAgent id={source} />}
-      </span>
+      <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
     ),
     back: { to: ADAPTERS_LIST, label: "Adapters" },
   };
@@ -216,8 +156,8 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
               changed={!same(sourceText, (own.original as { source?: unknown } | null | undefined)?.source ?? sourceText)}
             />
           </div>
-          <Fixtures adapter={source} editable={!adding && !builtIn} fixtures={fixtures} result={result} refused={adding ? [] : refused} />
-          {!adding && <RecentAnswers adapter={id} editable={!builtIn} trackers={recentTrackers(listed.value.adapters, adapter)} fixtures={fixtures} />}
+          <Fixtures adapter={id} editable={!builtIn} fixtures={fixtures} result={result} />
+          <RecentAnswers adapter={id} editable={!builtIn} trackers={recentTrackers(listed.value.adapters, adapter)} fixtures={fixtures} />
     </>
   );
   if (builtIn) {
@@ -231,14 +171,14 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
       </section>
     );
   }
-  const removable = !adding && adapter.used_by.length === 0;
+  const removable = adapter.used_by.length === 0;
   return (
     <FormPage
       {...head}
       submit="Save"
       top
       bottom={false}
-      ready={draft.changes > 0 && id !== ""}
+      ready={draft.changes > 0}
       busy={draft.saving}
       // A refused save shows the check it ran, marks and all.
       onSubmit={() =>
@@ -255,14 +195,6 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
 }
 
 const configApplied = (change: { kind: string; event?: { name: string } }) => change.kind === "event" && change.event?.name === "config_applied";
-
-/** `wanted`, else it with the lowest `-<n>` from 2 that no Adapter has. */
-function freeId(wanted: string, taken: Set<string>): string {
-  if (!taken.has(wanted)) return wanted;
-  let n = 2;
-  while (taken.has(`${wanted}-${n}`)) n++;
-  return `${wanted}-${n}`;
-}
 
 /** The Trackers whose answers repair it: those using it, and for a copy those using its built-in. */
 function recentTrackers(adapters: { id: string; used_by: string[] }[], adapter: { used_by: string[]; based_on?: { id: string } | null }): string[] {
@@ -318,7 +250,7 @@ function SourceEditor(props: { text: string; refused?: string; problems: CheckRe
   );
 }
 
-function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Loaded<AdapterFixtureListOutput>; result: CheckResult; refused: Refused[] }) {
+function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Loaded<AdapterFixtureListOutput>; result: CheckResult }) {
   const { fixtures, result } = props;
   if (fixtures.status === "failed") return <ErrorBox error={fixtures.error} />;
   const rows = fixtures.status === "ready" ? fixtures.value.fixtures : [];
@@ -344,11 +276,6 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
           </tbody>
         </table>
       )}
-      {props.refused.map((refused) => (
-        <FieldError key={refused.name} aside field={refused.name}>
-          {refused.error.message}
-        </FieldError>
-      ))}
     </div>
   );
 }
@@ -450,18 +377,6 @@ function KeepAnswer(props: { adapter: AdapterId; tracker: string; index: number;
       </button>
       {action.error && <FieldError aside>{action.error.message}</FieldError>}
     </>
-  );
-}
-
-/** `adapter_contract`'s `text` for this Adapter: what an agent fetches, in one copy. */
-function CopyForAgent({ id }: { id: AdapterId }) {
-  const [copied, copy] = useCopy();
-  // Read ahead: Safari refuses a clipboard write that waits on a call after the click.
-  const text = useLoad(`adapter_contract:${id}:text`, () => call<AdapterContractOutput>("adapter_contract", { adapter: id, text: true }));
-  return (
-    <button type="button" disabled={text.status !== "ready"} onClick={() => text.status === "ready" && copy(() => text.value.text ?? "")}>
-      {copied ?? "Copy for agent"}
-    </button>
   );
 }
 

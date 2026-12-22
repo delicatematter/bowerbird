@@ -4613,6 +4613,20 @@ table.account-list {
   margin: 0;
 }
 
+.dialog.instructions-dialog {
+  width: min(56rem, 100%);
+}
+
+.instructions-dialog p {
+  margin: 0;
+}
+
+.instructions-dialog textarea {
+  height: 60vh;
+  min-height: 0;
+  resize: none;
+}
+
 .dialog-head {
   display: flex;
   align-items: center;
@@ -5945,13 +5959,6 @@ td.row-actions {
 }
 
 /* ---- The Adapter page (#1821) */
-.adapter-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-}
-
 .adapter-hosts-added {
   margin-bottom: var(--space-6);
 }

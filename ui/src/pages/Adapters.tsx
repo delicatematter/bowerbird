@@ -10,7 +10,8 @@ import type { Item, ListedAdapter } from "../types";
 import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSavedWords } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
 import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
-import { adapterPage, duplicatePage } from "./AdapterPage";
+import { AgentInstructions } from "../agent-instructions";
+import { adapterPage } from "./AdapterPage";
 import { Link, redirect } from "../router";
 
 /** Settings > Trackers: the Trackers, then the Adapters under their own headline. */
@@ -40,6 +41,7 @@ export function Adapters() {
           Adapters <Help tip="adapters" about="Adapters" />
         </>
       }
+      add={<AgentInstructions />}
     />
   );
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
@@ -137,10 +139,7 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
         </td>
       )}
       <td className="row-actions">
-        <Link to={duplicatePage(adapter.id)} className="button">
-          Duplicate
-        </Link>
-        {/* Drawn disabled when it cannot act (rule 36), so Duplicate keeps its place on every row. */}
+        {/* Drawn disabled when it cannot act (rule 36). */}
         {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`Adapter ${name}`} onDelete={() => undefined} disabled />}
       </td>
     </tr>

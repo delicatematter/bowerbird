@@ -195,7 +195,7 @@
 ### `adapter_contract` gives the asked Adapter as an item, and `text` as YAML ([#1821](https://github.com/delicatematter/bowerbird/issues/1821))
 **Chose:** the structured answer's `adapter.item` is the Config item as JSON. `text` keeps the YAML, a built-in's as shipped.
 **Over:** `yaml` in both forms; a YAML parser in the page.
-**Because:** the Adapter page shows and duplicates a built-in from this answer, and the UI has no YAML parser. settings_save takes the item as JSON, so an agent saves what it read. Both forms in one answer would hold the Adapter twice.
+**Because:** the Adapter page shows a built-in from this answer, and the UI has no YAML parser. settings_save takes the item as JSON, so an agent saves what it read. Both forms in one answer would hold the Adapter twice.
 **Revisit if:** an agent needs a built-in's YAML comments outside `text`.
 
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
