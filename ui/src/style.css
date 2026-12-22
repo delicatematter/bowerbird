@@ -5655,10 +5655,6 @@ td.row-actions {
   gap: var(--space-4);
 }
 
-.tracker-site-pick {
-  padding: var(--space-4) 0;
-}
-
 /* One line: the pick gives way before Open and who saved it do. */
 .adapter-pick {
   display: inline-flex;

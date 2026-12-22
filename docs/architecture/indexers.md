@@ -2,8 +2,8 @@
 
 ### A Tracker is read through an Adapter, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
 **Chose:** the `tracker` kind lives in `bowerbird-indexers` and names its `adapter`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
-**Over:** keeping Torznab beside Adapters for Prowlarr and Jackett; the kind in core.
-**Because:** Torznab is itself an Adapter, and an agent adds an Adapter for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
+**Over:** Torznab as a protocol of its own beside Adapters; the kind in core.
+**Because:** Torznab is itself a built-in Adapter, beside UNIT3D and NexusPHP, and an agent adds an Adapter for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by an Adapter.
 
 ### Adapters convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
@@ -13,7 +13,7 @@
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Adapter contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
-**Chose:** `adapter_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. An Adapter's YAML comes only by name, so every answer stays under 48 KiB, which a test holds for each Adapter in both forms. Measured: 38.2 KB with none, 45.4 KB for `tracker_three`, 46.9 KB at most (`tracker_two`).
+**Chose:** `adapter_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. An Adapter's YAML comes only by name, so every answer stays under 56 KiB, about 16,000 tokens, which a test holds for each Adapter in both forms. It was 48 KiB until Torznab, whose Script reads XML. Measured: 44.5 KB with none, 51.6 KB at most (`torznab`).
 **Over:** a hand-written contract in docs; every built-in's YAML in each answer.
 **Because:** agents add their own Adapters (#917), and a second copy of the contract drifts from what the host does.
 **Revisit if:** the built-in Adapters get small enough to ship whole.
@@ -120,6 +120,12 @@
 **Because:** stored Trackers and Secret names stay as they are. A plain value under `variables` cannot meet a key a later build gives the Tracker, and a Secret typed there is refused unechoed. Each further type is another control and another check, for what one line of Rhai does.
 **Revisit if:** an Adapter needs a value no single line holds.
 
+### A built-in Adapter's category numbers are variables
+**Chose:** UNIT3D and NexusPHP take each Kind's category numbers as text variables, and their Scripts pick by `query.kind`. Their headers have no `categories`.
+**Over:** the header's `categories`; reading a site's own list of them first.
+**Because:** a header is the same for every Tracker, and each site numbers its categories as it likes. A Script makes one request for a page and keeps nothing between two.
+**Revisit if:** an Adapter can ask a site what it holds before the first page.
+
 ### An Adapter's categories are its header's, handed in ([#647](https://github.com/delicatematter/bowerbird/issues/647), [#634](https://github.com/delicatematter/bowerbird/issues/634))
 **Chose:** `feed_request` gets `feed.categories`, every header category; `search_request` gets its Kind's as `query.categories` (none with `every_category`) and the Feed's list as `query.site_categories`.
 **Over:** the whole header map in every input; Adapter functions listing the header again.
@@ -168,9 +174,9 @@
 **Revisit if:** a Tracker on over a failing Adapter should refuse every edit until it is off.
 
 ### `adapter_contract` answers its one document in place of the fields ([#1818](https://github.com/delicatematter/bowerbird/issues/1818))
-**Chose:** `text: true` answers only `text`: the guide, the contract as compact JSON, then the asked Adapter's YAML, fixture names, check and Trackers. Measured: 39.5 KB for an added Adapter with no fixtures, 44.4 KB for one with nine, under the 48 KiB of #920. The check is run at the call; none is stored.
+**Chose:** `text: true` answers only `text`: the guide, the contract as compact JSON, then the asked Adapter's YAML, fixture names, check and Trackers. Measured: 39.5 KB for an added Adapter with no fixtures, 44.4 KB for one with nine, under the 56 KiB of #920. The check is run at the call; none is stored.
 **Over:** `text` beside the fields in every answer; a stored last check.
-**Because:** beside the fields the answer doubles to about 90 KB, past the 48 KiB an agent reads in one call. A check runs no network and the fixtures change only through operations, so a fresh one is the last one. The cost: `adapter_list` runs every Adapter's fixtures on each call.
+**Because:** beside the fields the answer doubles to about 90 KB, past the 56 KiB an agent reads in one call. A check runs no network and the fixtures change only through operations, so a fresh one is the last one. The cost: `adapter_list` runs every Adapter's fixtures on each call.
 **Revisit if:** `adapter_list` grows slow enough for a page to notice; then keep each check with its Adapter and fixtures' hash.
 
 ### `adapter_contract` gives the asked Adapter as an item, and `text` as YAML ([#1821](https://github.com/delicatematter/bowerbird/issues/1821))

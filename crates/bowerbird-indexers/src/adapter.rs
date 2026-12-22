@@ -372,6 +372,12 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
         "example-token",
         include_str!("../adapters/example-token/adapter.yaml"),
     ),
+    (
+        "nexusphp",
+        include_str!("../adapters/nexusphp/adapter.yaml"),
+    ),
+    ("torznab", include_str!("../adapters/torznab/adapter.yaml")),
+    ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),
 ];
 
 /// A built-in Adapter's YAML as shipped.

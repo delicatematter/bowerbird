@@ -42,10 +42,12 @@ fn yields(host: &ScriptHost, adapter: &Adapter, fixture: &Value) -> Value {
 }
 
 /// Hosts of the response and its Listings' links that are not the Adapter's own: a
-/// recording keeps whatever host it was made against, such as a mirror's.
+/// recording keeps whatever host it was made against, such as a mirror's. One with no `url`
+/// of its own is recorded at `tracker.example`.
 fn foreign_hosts(adapter: &Adapter, url: &Value, yields: &Value) -> Vec<String> {
-    let own: Vec<String> = (adapter.url.iter())
-        .filter_map(|url| Url::parse(url).ok()?.host_str().map(str::to_owned))
+    let site = adapter.url.as_deref().unwrap_or("https://tracker.example/");
+    let own: Vec<String> = (Url::parse(site).ok().iter())
+        .filter_map(|url| url.host_str().map(str::to_owned))
         .chain(adapter.hosts.iter().cloned())
         .collect();
     let listings = yields["listings"].as_array().cloned().unwrap_or_default();
@@ -135,4 +137,110 @@ fn an_episode_is_asked_by_its_shows_name_and_tag() {
     assert_eq!(request["terms"], "Junbip S01E07");
     let url = request["url"].as_str().unwrap();
     assert!(url.contains("words=Junbip%20S01E07"), "{url}");
+}
+
+/// What a built-in asks of a site for `query`, the Adapter's defaults filled in: its URL,
+/// percent-decoded, and the whole request.
+fn asked(id: &str, function: &str, mut input: Value, variables: Value) -> (String, Value) {
+    let host = host();
+    let adapter = &built_in()[&AdapterId::new(id)];
+    let compiled = host.compile(&adapter.source).unwrap();
+    input["url"] = json!("https://tracker.example/");
+    let mut all = json!({});
+    for variable in adapter.variables.as_slice() {
+        all[variable.name.as_str()] = json!(variable.default);
+    }
+    for (name, value) in variables.as_object().unwrap() {
+        all[name] = value.clone();
+    }
+    input["variables"] = all;
+    let request: Value = host.call(&compiled, function, &input).unwrap();
+    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
+    let mut pairs: Vec<String> = (url.query_pairs())
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    pairs.sort();
+    (format!("{} {}", url.path(), pairs.join(" ")), request)
+}
+
+fn film() -> Value {
+    json!({
+        "kind": "film", "name": "Junbip", "year": 2021,
+        "ids": { "imdb_id": "tt0000003", "tmdb_id": 900001 },
+    })
+}
+
+fn episode() -> Value {
+    json!({
+        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 }, "season": 1, "number": 7,
+    })
+}
+
+#[test]
+fn torznab_asks_by_what_its_tracker_says_the_site_knows() {
+    let ask = |query, variables| asked("torznab", "search_request", query, variables).0;
+    assert_eq!(
+        ask(film(), json!({ "path": "api/v1" })),
+        "/api/v1 cat=2000 extended=1 imdbid=tt0000003 limit=100 offset=0 t=movie"
+    );
+    assert_eq!(
+        ask(film(), json!({ "film_by": "Name" })),
+        "/api cat=2000 extended=1 limit=100 offset=0 q=Junbip 2021 t=search"
+    );
+    assert_eq!(
+        ask(episode(), json!({})),
+        "/api cat=5000 ep=7 extended=1 limit=100 offset=0 q=Junbip season=1 t=tvsearch"
+    );
+    assert_eq!(
+        ask(episode(), json!({ "show_by": "TVDB id" })),
+        "/api cat=5000 ep=7 extended=1 limit=100 offset=0 season=1 t=tvsearch tvdbid=900010"
+    );
+}
+
+#[test]
+fn a_torznab_key_goes_in_the_address_or_the_header_named() {
+    let key = "⟦access:api_key⟧";
+    let ask = |header: Value| {
+        let variables = json!({ "api_key": key, "key_header": header });
+        asked("torznab", "feed_request", json!({}), variables)
+    };
+    let (url, request) = ask(Value::Null);
+    assert!(url.contains("apikey=⟦access:api_key:pct⟧"), "{url}");
+    assert_eq!(request["headers"], json!({}));
+    let (url, request) = ask(json!("X-Api-Key"));
+    assert!(!url.contains("apikey"), "{url}");
+    assert_eq!(request["headers"], json!({ "X-Api-Key": key }));
+    let (_, request) = ask(json!("Authorization"));
+    let bearer = format!("Bearer {key}");
+    assert_eq!(request["headers"], json!({ "Authorization": bearer }));
+}
+
+#[test]
+fn unit3d_asks_by_id_in_the_categories_given() {
+    let ask = |query, variables| asked("unit3d", "search_request", query, variables).0;
+    assert_eq!(
+        ask(film(), json!({ "film_categories": "1, 7" })),
+        "/api/torrents/filter categories[0]=1 categories[1]=7 page=1 perPage=50 \
+         sortDirection=desc sortField=created_at tmdbId=900001"
+    );
+    assert_eq!(
+        ask(episode(), json!({})),
+        "/api/torrents/filter categories[0]=2 episodeNumber=7 page=1 perPage=50 seasonNumber=1 \
+         sortDirection=desc sortField=created_at tvdbId=900010"
+    );
+}
+
+#[test]
+fn nexusphp_asks_by_name_with_the_tag_or_year_first() {
+    let ask = |query| asked("nexusphp", "search_request", query, json!({})).0;
+    assert_eq!(
+        ask(film()),
+        "/api/v1/torrents filter[category][in]=401 filter[title]=2021 Junbip page=1 \
+         per_page=100 sorts=-id"
+    );
+    assert_eq!(
+        ask(episode()),
+        "/api/v1/torrents filter[category][in]=402,403,404,405 filter[title]=S01E07 Junbip \
+         page=1 per_page=100 sorts=-id"
+    );
 }

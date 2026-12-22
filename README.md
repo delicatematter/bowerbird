@@ -88,7 +88,7 @@ Let your agent add it. A tracker needs an adapter, a small script in the Rhai la
 
 Give your agent the site's address and ask it to add the tracker. Over MCP, it writes the adapter, checks it, tests it against the site and saves it. The steps it follows are in [docs/adapters.md](docs/adapters.md).
 
-If Settings > Trackers already lists the site, its adapter is there. Press Add, pick the site, fill in its key or sign-in, and save.
+If the site speaks Torznab, or runs UNIT3D or NexusPHP, its adapter is already there. In Settings > Trackers press Add, pick the adapter, fill in the site's address and keys, and save. Then press Test.
 
 ## Tuning
 

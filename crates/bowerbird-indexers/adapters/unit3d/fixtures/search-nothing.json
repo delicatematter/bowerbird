@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"data\": [], \"links\": {\"first\": \"https://tracker.example/api/torrents/filter?page=1&perPage=50\", \"last\": null, \"prev\": null, \"next\": null, \"self\": \"https://tracker.example/api/torrents/filter?page=1&perPage=50\"}, \"meta\": {\"current_page\": 1, \"per_page\": 50, \"from\": 1, \"to\": 0}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://tracker.example/api/torrents/filter?page=1&perPage=50"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

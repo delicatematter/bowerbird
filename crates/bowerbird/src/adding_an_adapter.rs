@@ -354,7 +354,7 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
                 Some(text) => text.len(),
                 None => answer.to_string().len(),
             };
-            assert!(bytes <= 48 * 1024, "{id}, text {text}: {bytes} bytes");
+            assert!(bytes <= 56 * 1024, "{id}, text {text}: {bytes} bytes");
         }
     }
 }

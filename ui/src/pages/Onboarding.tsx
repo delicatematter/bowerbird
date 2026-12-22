@@ -30,7 +30,7 @@ import type {
   SourceFound,
   ScheduleName,
 } from "../types";
-import { Help } from "../help";
+import { Help, HintScope } from "../help";
 import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, WARNING_KIND_LABEL, countOf, everyError, REQUIRED, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
@@ -38,6 +38,7 @@ import { ClientHeadOf, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
+import { useKeyColumn } from "../key-column";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -216,6 +217,8 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   const { nameOf, onNext, saved, skip } = props;
   const draft = useDraft();
   const [picked, setPicked] = useState<string>();
+  const form = useRef<HTMLFormElement>(null);
+  useKeyColumn(form);
   const next = () => {
     if (picked === undefined) return onNext();
     const item = draft.items[`tracker/${picked}`]?.item;
@@ -225,13 +228,16 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   return (
     <>
       <form
+        ref={form}
         className="sign-in-form tracker-step"
         noValidate
         onKeyDown={enterStays}
         onSubmit={(event) => event.preventDefault()}
       >
         <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
-          <NewSite picked={picked} onPick={setPicked} />
+          <HintScope value="tracker.">
+            <NewSite picked={picked} onPick={setPicked} />
+          </HintScope>
         </SecretNamesUnder>
         {picked !== undefined && <Refusals />}
       </form>

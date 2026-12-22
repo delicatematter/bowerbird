@@ -1,0 +1,120 @@
+# UNIT3D's API. Sources, at HDInnovations/UNIT3D@8b88f4c (v9.2.0):
+#   book/src/torrent_api.md; app/Http/Controllers/API/TorrentController.php;
+#   app/Http/Resources/TorrentResource.php; app/DTO/TorrentSearchFiltersDTO.php
+#
+#   GET <url>api/torrents/filter?sortField=created_at&sortDirection=desc&perPage=50&page=1, the
+#     key as a bearer token, with name, tmdbId, imdbId, tvdbId, seasonNumber, episodeNumber or
+#     categories[]
+#   -> {"data": [{"id": "1", "attributes": {...}}], "links": {"next": null}}
+#   A row holds its MediaInfo and file list, so 100 a page may pass the answer's size limit.
+#   `download_link` has the account's RSS key in its path, so the link is built from `rss_key`.
+name: UNIT3D
+# The site allows 30 a minute.
+rate_limit: {calls: 20/m, at_once: 5}
+variables:
+  - {name: api_key, label: API Key, secret: true, help: "On the site, under your profile's settings."}
+  - {name: rss_key, label: RSS Key, secret: true, help: "On the site, under your profile's settings. The site puts it in its links."}
+  - {name: film_categories, label: Film Categories, help: "The site's numbers for films, with commas between.", default: "1"}
+  - {name: show_categories, label: Show Categories, help: "The site's numbers for shows, with commas between.", default: "2"}
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      let v = feed.variables;
+      ask(feed, #{}, v.film_categories + "," + v.show_categories, ())
+  }
+
+  fn search_request(query) {
+      let v = query.variables;
+      let categories = if query.kind == "film" { v.film_categories } else { v.show_categories };
+      let tag = episode_tag(query);
+      if query.air_date != () || query.absolute != () {
+          let words = query.name + " " + tag;
+          return ask(query, #{ name: words }, categories, words);
+      }
+      let params = #{};
+      let terms = "";
+      // The site asks an uploader for the TMDB id; the others are often 0.
+      if query.ids.tmdb_id != () {
+          params.tmdbId = query.ids.tmdb_id;
+          terms = "tmdbId=" + query.ids.tmdb_id;
+      } else if query.ids.tvdb_id != () {
+          params.tvdbId = query.ids.tvdb_id;
+          terms = "tvdbId=" + query.ids.tvdb_id;
+      } else if query.ids.imdb_id != () {
+          params.imdbId = number(query.ids.imdb_id.sub_string(2));
+          terms = "imdbId=" + params.imdbId;
+      } else {
+          params.name = if query.kind == "film" && query.year != () { query.name + " " + query.year } else { query.name };
+          terms = params.name;
+      }
+      params.seasonNumber = query.season;
+      params.episodeNumber = query.number;
+      ask(query, params, categories, if tag == () { terms } else { terms + " " + tag })
+  }
+
+  fn ask(input, params, categories, terms) {
+      let page = input.next ?? 1;
+      params.sortField = "created_at";
+      params.sortDirection = "desc";
+      params.perPage = 50;
+      params.page = page;
+      for (category, at) in categories.split(",") {
+          category.trim();
+          if category != "" {
+              params["categories[" + at + "]"] = category;
+          }
+      }
+      #{
+          url: url(input.url, "api/torrents/filter", params),
+          headers: #{ Authorization: "Bearer " + access("api_key"), Accept: "application/json" },
+          state: page,
+          terms: terms,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the key was refused");
+      }
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("the site sent its sign-in page");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let page = response.json();
+      if type_of(page) != "map" || type_of(page.data) != "array" {
+          throw changed("no data list");
+      }
+      let base = response.url.split("api/torrents")[0];
+      let listings = page.data.map(|row| {
+          let it = row.attributes;
+          #{
+              name: it.name,
+              link: url(base, "torrent/download/" + row.id + "." + access("rss_key")),
+              info_url: url(base, "torrents/" + row.id),
+              site_id: row.id,
+              bytes: number(it.size),
+              seeders: number(it.seeders),
+              leechers: number(it.leechers),
+              published_at: it.created_at,
+              category: if it.category_id == () { it.category } else { "" + it.category_id },
+              ids: #{ imdb_id: imdb(it.imdb_id), tmdb_id: number(it.tmdb_id), tvdb_id: number(it.tvdb_id) },
+          }
+      });
+      let more = type_of(page.links) == "map" && page.links.next != ();
+      #{ listings: listings, next: if more { response.state + 1 } }
+  }
+
+  // The site keeps an IMDb id as a number: 111 is tt0000111.
+  fn imdb(id) {
+      let id = number(id);
+      if id == () || id == 0 {
+          return ();
+      }
+      let digits = "" + id;
+      while digits.len() < 7 {
+          digits = "0" + digits;
+      }
+      "tt" + digits
+  }

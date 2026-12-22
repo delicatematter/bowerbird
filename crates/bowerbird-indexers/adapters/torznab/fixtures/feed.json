@@ -1,0 +1,54 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><atom:link href=\"https://tracker.example/api\" rel=\"self\" type=\"application/rss+xml\" /><title>Example &amp; Friends</title><link>https://tracker.example/</link><item><title>The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE</title><guid isPermaLink=\"true\">https://tracker.example/torrents/901</guid><pubDate>Mon, 21 Dec 2026 18:04:05 +0000</pubDate><size>18253611008</size><link>https://tracker.example/torrents/file/901?apikey=⟦access:api_key⟧</link><category>2045</category><enclosure url=\"https://tracker.example/torrents/file/901?apikey=⟦access:api_key⟧\" length=\"18253611008\" type=\"application/x-bittorrent\" /><torznab:attr name=\"category\" value=\"2045\" /><torznab:attr name=\"size\" value=\"18253611008\" /><torznab:attr name=\"seeders\" value=\"41\" /><torznab:attr name=\"peers\" value=\"44\" /><torznab:attr name=\"infohash\" value=\"0123456789abcdef0123456789abcdef01234567\" /><torznab:attr name=\"imdb\" value=\"90000001\" /><torznab:attr name=\"tmdbid\" value=\"990001\" /><torznab:attr name=\"downloadvolumefactor\" value=\"0\" /><torznab:attr name=\"uploadvolumefactor\" value=\"1\" /></item><item><title>Salt &amp; Harbor S02E05 1080p WEB H264-NOONE</title><guid isPermaLink=\"true\">https://tracker.example/torrents/900</guid><pubDate>Mon, 21 Dec 2026 17:00:00 GMT</pubDate><size>2147483648</size><link>https://tracker.example/torrents/file/900?apikey=⟦access:api_key⟧</link><category>5040</category><enclosure url=\"https://tracker.example/torrents/file/900?apikey=⟦access:api_key⟧\" length=\"2147483648\" type=\"application/x-bittorrent\" /><torznab:attr name=\"category\" value=\"5040\" /><torznab:attr name=\"size\" value=\"2147483648\" /><torznab:attr name=\"seeders\" value=\"12\" /><torznab:attr name=\"peers\" value=\"12\" /><torznab:attr name=\"tvdbid\" value=\"990002\" /><torznab:attr name=\"season\" value=\"2\" /><torznab:attr name=\"episode\" value=\"5\" /></item></channel></rss>",
+    "headers": {
+      "content-type": "application/rss+xml; charset=utf-8"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://tracker.example/api?t=search"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 18253611008,
+        "category": "2045",
+        "ids": {
+          "imdb_id": "tt90000001",
+          "tmdb_id": 990001,
+          "tvdb_id": null
+        },
+        "info_hash": "0123456789abcdef0123456789abcdef01234567",
+        "info_url": null,
+        "language": null,
+        "leechers": 3,
+        "link": "https://tracker.example/torrents/file/901?apikey=⟦access:api_key⟧",
+        "name": "The.Paper.Lantern.2026.2160p.WEB-DL.DDP5.1.H.265-NOONE",
+        "published_at": "2026-12-21T18:04:05Z",
+        "seeders": 41,
+        "site_id": "https://tracker.example/torrents/901"
+      },
+      {
+        "bytes": 2147483648,
+        "category": "5040",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 990002
+        },
+        "info_hash": null,
+        "info_url": null,
+        "language": null,
+        "leechers": 0,
+        "link": "https://tracker.example/torrents/file/900?apikey=⟦access:api_key⟧",
+        "name": "Salt & Harbor S02E05 1080p WEB H264-NOONE",
+        "published_at": "2026-12-21T17:00:00Z",
+        "seeders": 12,
+        "site_id": "https://tracker.example/torrents/900"
+      }
+    ],
+    "next": null
+  }
+}

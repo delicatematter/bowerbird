@@ -239,19 +239,23 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
   };
   const access: Access = {
     ...own.access,
-    input: trackerInputs(adapters, adapter),
+    // With none picked there is no Tracker yet, so nothing is missing from it.
+    fresh: picked !== undefined && own.access.fresh,
+    input: (props) =>
+      props.field.key === "adapter" ? (
+        <SitePick adapters={offeredAdapters(adapters)} picked={adapter?.id} describedBy={props.describedBy} onPick={(id) => props.onChange(id)} />
+      ) : (
+        trackerInputs(adapters, adapter)?.(props)
+      ),
     write: (key, value) => {
-      if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);
+      const next = key === "adapter" && adapters.find((a) => a.id === value);
+      if (next) pick(next);
+      else if (key === "name" && adapter) put(withAt(item, "name", value), adapter.id, draft.secrets);
       else own.access.write(key, variableValue(key, value, adapter?.variables ?? []));
     },
   };
   const fields = schema.value.fields.tracker ?? [];
-  return (
-    <>
-      <SitePick adapters={offeredAdapters(adapters)} picked={adapter?.id} onPick={pick} />
-      {picked && <SiteRows rows={siteRows(fields, adapter, item).filter(({ field }) => field.key !== "adapter")} access={access} />}
-    </>
-  );
+  return <SiteRows rows={siteRows(fields, adapter, item).filter(({ field }) => picked || field.key === "adapter")} access={access} />;
 }
 
 /**
@@ -454,29 +458,19 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   );
 }
 
-/** The add page's first field: a named Adapter. */
-function SitePick({ adapters, picked, onPick }: { adapters: ListedAdapter[]; picked?: string; onPick: (adapter: ListedAdapter) => void }) {
+/** A new Tracker's first pick: a named Adapter. */
+function SitePick({ adapters, picked, describedBy, onPick }: { adapters: ListedAdapter[]; picked?: string; describedBy?: string; onPick: (id: string) => void }) {
   return (
-    <div className="tracker-site-pick">
-      <select
-          aria-label="Adapter"
-          autoFocus
-          value={picked ?? ""}
-          onChange={(event) => {
-            const adapter = adapters.find((s) => s.id === event.target.value);
-            if (adapter) onPick(adapter);
-          }}
-        >
-          <option value="" disabled>
-            {adapters.length === 0 ? "No Adapters" : "Pick an Adapter"}
-          </option>
-          {adapters.map((adapter) => (
-            <option key={adapter.id} value={adapter.id}>
-              {adapter.name}
-            </option>
-          ))}
-      </select>
-    </div>
+    <select aria-label="tracker.adapter" aria-describedby={describedBy} autoFocus value={picked ?? ""} onChange={(event) => onPick(event.target.value)}>
+      <option value="" disabled>
+        Pick an Adapter
+      </option>
+      {adapters.map((adapter) => (
+        <option key={adapter.id} value={adapter.id}>
+          {adapter.name}
+        </option>
+      ))}
+    </select>
   );
 }
 

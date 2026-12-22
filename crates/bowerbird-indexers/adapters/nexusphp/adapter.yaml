@@ -1,0 +1,111 @@
+# NexusPHP's API, in 1.9 and later. Sources, at xiaomlove/nexusphp@31c176a (v1.10.3):
+#   routes/api.php; app/Repositories/TorrentRepository.php; app/Utils/ApiQueryBuilder.php;
+#   app/Http/Resources/TorrentResource.php; public/download.php
+#
+#   GET <url>api/v1/torrents?sorts=-id&per_page=100&page=1, the token as a bearer token, with
+#     filter[title] and filter[category][in]
+#   -> {"ret": 0, "msg": "", "data": {"data": [{...}], "meta": {"current_page": 1, "last_page": 2}}}
+#   The title filter reads its first three words, each anywhere in the name, and deletes dots.
+#   There is no search by id. A row's own `download_url` ends after an hour, so the link is the
+#   passkey's.
+name: NexusPHP
+# The site allows 60 a minute.
+rate_limit: {calls: 30/m, at_once: 5}
+variables:
+  - {name: api_key, label: API Token, secret: true, help: "On the site, under your control panel. It needs the torrent:list ability."}
+  - {name: passkey, label: Passkey, secret: true, help: "On the site, under your control panel."}
+  - {name: film_categories, label: Film Categories, help: "The site's numbers for films, with commas between.", default: "401"}
+  - {name: show_categories, label: Show Categories, help: "The site's numbers for shows, with commas between.", default: "402,403,404,405"}
+  - {name: time_zone, label: Time Zone, help: The zone the site writes its times in., default: Asia/Shanghai}
+plain_params: [id]
+search: [film, show]
+source: |
+  fn feed_request(feed) {
+      let v = feed.variables;
+      ask(feed, (), v.film_categories + "," + v.show_categories, true)
+  }
+
+  fn search_request(query) {
+      let v = query.variables;
+      // The tag or the year first: a long name would push it past the third word.
+      let first = episode_tag(query) ?? query.year;
+      let words = query.name;
+      words.replace(".", " ");
+      if first != () {
+          words = "" + first + " " + words;
+      }
+      ask(query, words, if query.kind == "film" { v.film_categories } else { v.show_categories }, false)
+  }
+
+  fn ask(input, words, categories, feed) {
+      let page = input.next ?? 1;
+      categories.replace(" ", "");
+      let params = #{ sorts: "-id", per_page: 100, page: page };
+      params["filter[title]"] = words;
+      params["filter[category][in]"] = categories;
+      #{
+          url: url(input.url, "api/v1/torrents", params),
+          headers: #{ Authorization: "Bearer " + access("api_key"), Accept: "application/json" },
+          state: #{ page: page, feed: feed },
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("the token was refused");
+      }
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("the site sent its sign-in page");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let answer = response.json();
+      if type_of(answer) != "map" {
+          throw changed("not an API answer");
+      }
+      if answer.ret != 0 {
+          throw site_said("" + answer.msg);
+      }
+      if type_of(answer.data) != "map" || type_of(answer.data.data) != "array" {
+          throw changed("no data.data list");
+      }
+      let base = response.url.split("api/v1/")[0];
+      let zone = response.variables.time_zone;
+      let rows = answer.data.data;
+      if response.state.feed {
+          rows = in_order(rows);
+      }
+      let listings = rows.map(|row| #{
+          name: row.name,
+          link: url(base, "download.php", #{ id: row.id, passkey: access("passkey") }),
+          info_url: url(base, "details.php", #{ id: row.id }),
+          site_id: row.id,
+          bytes: number(row.size),
+          seeders: number(row.seeders),
+          leechers: number(row.leechers),
+          published_at: date(row.added.sub_string(0, 16), "%Y-%m-%d %H:%M", zone),
+          info_hash: row.hash,
+          category: "" + row.category,
+      });
+      let meta = answer.data.meta;
+      let more = type_of(meta) == "map" && meta.current_page < meta.last_page;
+      #{ listings: listings, next: if more { response.state.page + 1 } }
+  }
+
+  // Newest first. Pinned rows lead every page whatever the sort. An old one goes: a poll that
+  // met it would take it for the last Release seen and miss the pages below.
+  fn in_order(rows) {
+      let oldest = ();
+      for row in rows {
+          if !pinned(row) && (oldest == () || row.added < oldest) {
+              oldest = row.added;
+          }
+      }
+      let kept = rows.filter(|row| !pinned(row) || oldest == () || row.added >= oldest);
+      kept.sort(|a, b| if a.added > b.added { -1 } else if a.added < b.added { 1 } else { 0 });
+      kept
+  }
+
+  fn pinned(row) { row.pos_state != () && row.pos_state != "normal" }

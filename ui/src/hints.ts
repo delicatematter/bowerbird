@@ -82,7 +82,7 @@ export const HINTS: Record<string, string> = {
   "schedule.watch_sync": "Reads what you watched from Jellyfin and Plex.",
 
   // A Tracker
-  "tracker.adapter": "The Adapter that talks to this site.",
+  "tracker.adapter": "The site's kind. Your agent can add one that is not here.",
   "tracker.name": "What pages call this Tracker. Empty: its Adapter's name.",
   "tracker.rate_limit": "Limit on how often we can call this site.",
   "tracker.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",

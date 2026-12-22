@@ -1,0 +1,54 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"data\": [{\"type\": \"torrent\", \"id\": \"5102\", \"attributes\": {\"meta\": {\"poster\": null, \"genres\": \"Drama\"}, \"name\": \"The Paper Lantern 2026 2160p WEB-DL DDP 5.1 H.265-NOONE\", \"release_year\": \"2026\", \"category\": \"Movies\", \"type\": \"WEB-DL\", \"resolution\": \"1080p\", \"media_info\": null, \"bd_info\": null, \"description\": \"Made up.\", \"size\": 18253611008, \"num_file\": 1, \"files\": [{\"index\": 1, \"name\": \"The.Paper.Lantern.2026.2160p.WEB-DL.DDP.5.1.H.265-NOONE.mkv\", \"size\": 18253611008}], \"freeleech\": \"100%\", \"double_upload\": false, \"refundable\": false, \"internal\": 0, \"featured\": false, \"personal_release\": false, \"uploader\": \"Anonymous\", \"seeders\": 41, \"leechers\": 3, \"times_completed\": 60, \"tmdb_id\": 990001, \"imdb_id\": 111, \"tvdb_id\": 0, \"mal_id\": 0, \"igdb_id\": 0, \"category_id\": 1, \"type_id\": 4, \"resolution_id\": 3, \"created_at\": \"2026-12-21T18:04:05.000000Z\", \"details_link\": \"https://tracker.example/torrents/5102\", \"download_link\": \"https://tracker.example/torrent/download/5102.⟦access:rss_key⟧\"}}, {\"type\": \"torrent\", \"id\": \"5101\", \"attributes\": {\"meta\": {\"poster\": null, \"genres\": \"Drama\"}, \"name\": \"Salt and Harbor S02E05 1080p WEB-DL H.264-NOONE\", \"release_year\": \"2026\", \"category\": \"TV\", \"type\": \"WEB-DL\", \"resolution\": \"1080p\", \"media_info\": null, \"bd_info\": null, \"description\": \"Made up.\", \"size\": 2147483648, \"num_file\": 1, \"files\": [{\"index\": 1, \"name\": \"Salt.and.Harbor.S02E05.1080p.WEB-DL.H.264-NOONE.mkv\", \"size\": 2147483648}], \"freeleech\": \"0%\", \"double_upload\": false, \"refundable\": false, \"internal\": 0, \"featured\": false, \"personal_release\": false, \"uploader\": \"Anonymous\", \"seeders\": 12, \"leechers\": 0, \"times_completed\": 60, \"tmdb_id\": 990003, \"imdb_id\": 0, \"tvdb_id\": 990002, \"mal_id\": 0, \"igdb_id\": 0, \"category_id\": 2, \"type_id\": 4, \"resolution_id\": 3, \"created_at\": \"2026-12-21T17:00:00.000000Z\", \"details_link\": \"https://tracker.example/torrents/5101\", \"download_link\": \"https://tracker.example/torrent/download/5101.⟦access:rss_key⟧\"}}], \"links\": {\"first\": \"https://tracker.example/api/torrents/filter?page=1&perPage=50\", \"last\": null, \"prev\": null, \"next\": \"https://tracker.example/api/torrents/filter?page=1&perPage=50&page=2\", \"self\": \"https://tracker.example/api/torrents/filter?page=1&perPage=50\"}, \"meta\": {\"current_page\": 1, \"per_page\": 50, \"from\": 1, \"to\": 2}}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "https://tracker.example/api/torrents/filter?page=1&perPage=50"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 18253611008,
+        "category": "1",
+        "ids": {
+          "imdb_id": "tt0000111",
+          "tmdb_id": 990001,
+          "tvdb_id": 0
+        },
+        "info_hash": null,
+        "info_url": "https://tracker.example/torrents/5102",
+        "language": null,
+        "leechers": 3,
+        "link": "https://tracker.example/torrent/download/5102.⟦access:rss_key⟧",
+        "name": "The Paper Lantern 2026 2160p WEB-DL DDP 5.1 H.265-NOONE",
+        "published_at": "2026-12-21T18:04:05.000000Z",
+        "seeders": 41,
+        "site_id": "5102"
+      },
+      {
+        "bytes": 2147483648,
+        "category": "2",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": 990003,
+          "tvdb_id": 990002
+        },
+        "info_hash": null,
+        "info_url": "https://tracker.example/torrents/5101",
+        "language": null,
+        "leechers": 0,
+        "link": "https://tracker.example/torrent/download/5101.⟦access:rss_key⟧",
+        "name": "Salt and Harbor S02E05 1080p WEB-DL H.264-NOONE",
+        "published_at": "2026-12-21T17:00:00.000000Z",
+        "seeders": 12,
+        "site_id": "5101"
+      }
+    ],
+    "next": 2
+  }
+}

@@ -137,6 +137,9 @@ const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
         "feed", "feed-signed-out", "login-captcha", "login-form", "login-redirect",
         "login-sent-back", "login-signed-in", "search-nothing",
     ],
+    "nexusphp": ["feed", "refused", "search-nothing", "wrong-key"],
+    "torznab": ["feed", "search-cdata", "search-nothing", "wrong-key"],
+    "unit3d": ["feed", "search-nothing", "wrong-key"],
 };
 
 /// A repo fixture: what the Adapter made of it exactly, which `tests/fixtures.rs` holds it

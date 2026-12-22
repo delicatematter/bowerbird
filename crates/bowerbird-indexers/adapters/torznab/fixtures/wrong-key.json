@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<error code=\"100\" description=\"Invalid API Key\" />",
+    "headers": {
+      "content-type": "application/xml"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://tracker.example/api?t=search"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

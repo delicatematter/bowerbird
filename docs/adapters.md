@@ -10,6 +10,16 @@ Call `adapter_contract`. It gives the functions an Adapter defines, what each ge
 
 Its `built_in` lists the Adapters Bowerbird ships. First look there, and in `adapter_list`, for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
+These are built in:
+
+| Adapter | For | What to know |
+|---|---|---|
+| Torznab | A site or indexer manager with a Torznab address | The URL is the address up to its last part, and `path` that last part, most often `api`. Prowlarr: `<address>/<indexer number>/`, with its redirect option off. Jackett: `<address>/api/v2.0/indexers/<name>/results/torznab/`. |
+| UNIT3D | A site that runs UNIT3D | Needs the API key and the RSS key, which the site puts in its links. |
+| NexusPHP | A site that runs NexusPHP 1.9 or later | Needs an API token with the `torrent:list` ability, and the passkey, which the site must take in its links. A site that hides its API does not work. |
+
+Each site numbers its own categories. UNIT3D and NexusPHP ask for them, with the software's own numbers as the default.
+
 ## 2. Write the Adapter
 
 The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in a header. `q` or `imdb` searches. A wrong key answers 401.

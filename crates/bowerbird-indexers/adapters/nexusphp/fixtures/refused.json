@@ -1,0 +1,18 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"ret\": -1, \"msg\": \"No permission\", \"data\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": false,
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/v1/torrents?page=1&per_page=100&sorts=-id"
+  },
+  "yields": {
+    "failure": "site_said"
+  }
+}

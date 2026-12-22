@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"message\": \"Unauthenticated.\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 1,
+    "status": 401,
+    "url": "https://tracker.example/api/torrents/filter?page=1&perPage=50"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

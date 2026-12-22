@@ -1,0 +1,20 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"ret\": 0, \"msg\": \"Torrent index\", \"data\": {\"data\": [], \"links\": {}, \"meta\": {\"current_page\": 1, \"last_page\": 1, \"per_page\": 100, \"total\": 0}}, \"time\": 0.05, \"rid\": \"made-up\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": {
+      "feed": false,
+      "page": 1
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/v1/torrents?page=1&per_page=100&sorts=-id"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

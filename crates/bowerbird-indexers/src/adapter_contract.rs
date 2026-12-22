@@ -445,7 +445,17 @@ mod tests {
     fn built_in_lists_each_adapter_as_shipped() {
         let listed = contract().built_in;
         let ids: Vec<&str> = listed.iter().map(|adapter| adapter.id.as_str()).collect();
-        assert_eq!(ids, ["example-form", "example-key", "example-token"]);
+        assert_eq!(
+            ids,
+            [
+                "example-form",
+                "example-key",
+                "example-token",
+                "nexusphp",
+                "torznab",
+                "unit3d"
+            ]
+        );
         for (adapter, (_, yaml)) in listed.iter().zip(BUILT_IN) {
             assert_eq!(adapter.size, bytes(yaml.len()), "{}", adapter.id);
             assert_eq!(adapter.hash, yaml_hash(yaml), "{}", adapter.id);

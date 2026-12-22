@@ -1,0 +1,36 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><atom:link href=\"https://tracker.example/api\" rel=\"self\" type=\"application/rss+xml\" /><title>Example &amp; Friends</title><link>https://tracker.example/</link><item><title><![CDATA[Salt & Harbor S02 1080p BluRay x264-NOONE]]></title><guid>abc-77</guid><pubDate>Sun, 20 Dec 2026 09:30:00 +0100</pubDate><description><![CDATA[Season pack<br>10 files]]></description><enclosure url=\"https://tracker.example/dl/77?id=77&amp;passkey=⟦access:api_key⟧\" length=\"32212254720\" type=\"application/x-bittorrent\"/><newznab:attr name=\"category\" value=\"5040\"/></item></channel></rss>",
+    "headers": {
+      "content-type": "application/rss+xml; charset=utf-8"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://tracker.example/api?t=search"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 32212254720,
+        "category": "5040",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "language": null,
+        "leechers": null,
+        "link": "https://tracker.example/dl/77?id=77&passkey=⟦access:api_key⟧",
+        "name": "Salt & Harbor S02 1080p BluRay x264-NOONE",
+        "published_at": "2026-12-20T08:30:00Z",
+        "seeders": null,
+        "site_id": "abc-77"
+      }
+    ],
+    "next": null
+  }
+}
