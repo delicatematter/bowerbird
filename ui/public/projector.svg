@@ -1,30 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="37.5" height="27.5" viewBox="3.5 4 37.5 27.5">
-<!-- The lens front is the right edge (x 41) and the lens axis is y 22.5, 18.5 down: the header's light starts there. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="62" viewBox="0 0 72 62">
+<!-- The lens front is the right edge and the lens axis is y 47.5: the header's light starts there. -->
+<!-- White is drawn, black is cut out. The film leaves the front reel, runs through the body behind the lens and back up to the rear reel. -->
 <defs>
-  <!-- The two reels of bowerbird-icon.svg, path for path: white is its cream, black its red. -->
-  <mask id="mark" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
-    <circle cx="294" cy="350" r="116.0"/>
-    <circle cx="294" cy="350" r="104" fill="#fff"/>
-    <path d="M369.8 331.8 A78.0 78.0 0 0 1 364.4 383.6 L337.2 370.6 A47.84 47.84 0 0 0 340.5 338.8 Z M334.8 416.5 A78.0 78.0 0 0 1 283.8 427.3 L287.8 397.4 A47.84 47.84 0 0 0 319.0 390.8 Z M243.3 409.3 A78.0 78.0 0 0 1 217.3 364.2 L247.0 358.7 A47.84 47.84 0 0 0 262.9 386.4 Z M221.9 320.2 A78.0 78.0 0 0 1 256.8 281.5 L271.2 308.0 A47.84 47.84 0 0 0 249.8 331.7 Z M300.1 272.2 A78.0 78.0 0 0 1 347.7 293.4 L326.9 315.3 A47.84 47.84 0 0 0 297.8 302.3 Z" stroke="#000" stroke-width="20.8" stroke-linejoin="round"/>
-    <circle cx="314.7" cy="352.2" r="5.7"/><circle cx="281.8" cy="366.8" r="5.7"/><circle cx="285.5" cy="331.0" r="5.7"/><circle cx="294" cy="350" r="8.3"/>
-    <circle cx="280" cy="160" r="106.0"/>
-    <circle cx="280" cy="160" r="94" fill="#fff"/>
-    <path d="M300.0 92.4 A70.5 70.5 0 0 1 338.1 120.1 L315.6 135.5 A43.24 43.24 0 0 0 292.3 118.5 Z M350.5 158.2 A70.5 70.5 0 0 1 335.9 202.9 L314.3 186.3 A43.24 43.24 0 0 0 323.2 158.9 Z M303.5 226.5 A70.5 70.5 0 0 1 256.5 226.5 L265.6 200.8 A43.24 43.24 0 0 0 294.4 200.8 Z M224.1 202.9 A70.5 70.5 0 0 1 209.5 158.2 L236.8 158.9 A43.24 43.24 0 0 0 245.7 186.3 Z M221.9 120.1 A70.5 70.5 0 0 1 260.0 92.4 L267.7 118.5 A43.24 43.24 0 0 0 244.4 135.5 Z" stroke="#000" stroke-width="18.8" stroke-linejoin="round"/>
-    <circle cx="291.1" cy="144.8" r="5.2"/><circle cx="287.6" cy="177.2" r="5.2"/><circle cx="261.3" cy="158.0" r="5.2"/><circle cx="280" cy="160" r="7.5"/>
-  </mask>
-  <mask id="body-cuts">
-    <rect width="41" height="45" fill="#fff"/>
-    <path d="M8 23.6V28M10.7 23.6V28M13.4 23.6V28" stroke="#000" stroke-width="1.1" stroke-linecap="round"/>
-    <circle cx="24.4" cy="27.2" r="1.5"/>
+  <mask id="drawing" maskUnits="userSpaceOnUse" x="0" y="0" width="72" height="62">
+    <path d="M27.5 40L17 20M39.5 40L49 20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="15" cy="15" r="15" fill="#fff"/>
+    <path d="M16.34 10.50L17.42 2.94A12.3 12.3 0 0 1 24.23 6.87L18.23 11.58A4.7 4.7 0 0 0 16.34 10.50Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M19.57 13.91L26.65 11.07A12.3 12.3 0 0 1 26.65 18.93L19.57 16.09A4.7 4.7 0 0 0 19.57 13.91Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M18.23 18.42L24.23 23.13A12.3 12.3 0 0 1 17.42 27.06L16.34 19.50A4.7 4.7 0 0 0 18.23 18.42Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M13.66 19.50L12.58 27.06A12.3 12.3 0 0 1 5.77 23.13L11.77 18.42A4.7 4.7 0 0 0 13.66 19.50Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M10.43 16.09L3.35 18.93A12.3 12.3 0 0 1 3.35 11.07L10.43 13.91A4.7 4.7 0 0 0 10.43 16.09Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M11.77 11.58L5.77 6.87A12.3 12.3 0 0 1 12.58 2.94L13.66 10.50A4.7 4.7 0 0 0 11.77 11.58Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <circle cx="15" cy="15" r="1.3" fill="#000"/>
+    <circle cx="50" cy="15" r="15" fill="#fff"/>
+    <path d="M51.34 10.50L52.42 2.94A12.3 12.3 0 0 1 59.23 6.87L53.23 11.58A4.7 4.7 0 0 0 51.34 10.50Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M54.57 13.91L61.65 11.07A12.3 12.3 0 0 1 61.65 18.93L54.57 16.09A4.7 4.7 0 0 0 54.57 13.91Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M53.23 18.42L59.23 23.13A12.3 12.3 0 0 1 52.42 27.06L51.34 19.50A4.7 4.7 0 0 0 53.23 18.42Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M48.66 19.50L47.58 27.06A12.3 12.3 0 0 1 40.77 23.13L46.77 18.42A4.7 4.7 0 0 0 48.66 19.50Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M45.43 16.09L38.35 18.93A12.3 12.3 0 0 1 38.35 11.07L45.43 13.91A4.7 4.7 0 0 0 45.43 16.09Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M46.77 11.58L40.77 6.87A12.3 12.3 0 0 1 47.58 2.94L48.66 10.50A4.7 4.7 0 0 0 46.77 11.58Z" fill="#000" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+    <circle cx="50" cy="15" r="1.3" fill="#000"/>
+    <path d="M4.99 25.07L20 40" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="round"/>
+    <path d="M61.69 23.07L50 40" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="round"/>
+    <rect x="12" y="37" width="43" height="25" rx="3" fill="#fff"/>
+    <path d="M50 36V50Q50 57 43 57H30Q20 57 20 48V36" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="butt" stroke-linejoin="round"/>
+    <rect x="26" y="43" width="14" height="2" rx="1" fill="#000"/>
+    <rect x="26" y="47" width="14" height="2" rx="1" fill="#000"/>
+    <rect x="26" y="51" width="14" height="2" rx="1" fill="#000"/>
+    <rect x="56" y="42" width="8" height="11" rx="1" fill="#fff"/>
+    <path d="M64 41L72 38V57L64 54Z" fill="#fff"/>
   </mask>
 </defs>
-<g fill="#fff1d6">
-  <!-- the reels turned and mirrored, the larger at the lens side; tilted 7.25 degrees so both rest on the body -->
-  <g transform="translate(-1.8 -3.7) rotate(-7.25) matrix(0 .064 .064 0 0 0)"><rect width="512" height="512" mask="url(#mark)"/></g>
-  <!-- film from reel to reel and down into the body, behind the lens -->
-  <path d="M10.03 7.25L22.14 5.97M29 12.14V20" fill="none" stroke="#fff1d6" stroke-width=".9"/>
-  <rect x="3.5" y="19.3" width="27" height="12.2" rx="2" mask="url(#body-cuts)"/>
-  <!-- lens barrel and hood -->
-  <path d="M30.5 20H36.5V25H30.5ZM36 18.4L41 17V28L36 26.6Z"/>
-</g>
+<rect width="72" height="62" fill="#fff1d6" mask="url(#drawing)"/>
 </svg>
