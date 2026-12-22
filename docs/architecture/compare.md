@@ -37,7 +37,7 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** the read point stays put on a quiet night, so it cannot tell a quiet night from a stopped reader. A time in memory is lost at a restart, and a source down since then would have no last read to show. A new table needs no change to a stored one.
 
 ### What is kept of a history record
-**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, `downloadUrl`, info URL and download id; a grab also its `releaseSource` and custom format score. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
+**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, info URL and download id; a grab also its `releaseSource` and custom format score. A link is kept with its secret parameters redacted, and left out when another part of it looks like a key. Their `downloadUrl` is not kept: nothing reads it. Renames, ignored downloads, folder imports and other deletes are left out.
 **Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release (#1234). Their cell's why is what their history gives: what found the grab, and its score (#1778). That match uses the site's own id where they give one, else the name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
 
 ### A row is joined by ids both sides hold

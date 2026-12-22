@@ -24,9 +24,8 @@ pub struct CompareRecord {
     /// Their indexer's name, as they call it.
     pub indexer: Option<String>,
     /// The site's own id or link, for matching a Release Bowerbird stored; secret
-    /// parameters redacted.
+    /// parameters redacted, and none where another part looks like a key.
     pub guid: Option<String>,
-    pub download_url: Option<String>,
     pub info_url: Option<String>,
     /// Their download client's id for the download.
     pub download_id: Option<String>,
@@ -173,7 +172,12 @@ impl TheirRecord {
             },
             _ => return None,
         };
-        let link = |key: &str| data(key).map(|link| bowerbird_http::redact_names(&link));
+        // A key can sit in a link's path, where no name gives it away.
+        let link = |key: &str| {
+            data(key)
+                .map(|link| bowerbird_http::redact_names(&link))
+                .filter(|link| bowerbird_http::key_runs(link, &[]).is_empty())
+        };
         Some(CompareRecord {
             kind,
             at: self.at()?,
@@ -182,7 +186,6 @@ impl TheirRecord {
             part,
             indexer: data("indexer"),
             guid: link("guid"),
-            download_url: link("downloadUrl"),
             info_url: link("nzbInfoUrl"),
             download_id: self.download_id.clone().filter(|id| !id.is_empty()),
             grabbed_from: data("releaseSource").as_deref().and_then(GrabbedFrom::of),
@@ -301,4 +304,38 @@ pub fn list(
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_that_looks_to_hold_a_key_is_not_kept() {
+        let kept = |guid: &str| {
+            let record: TheirRecord = serde_json::from_value(serde_json::json!({
+                "id": 1, "date": "2026-12-10T08:00:00Z", "eventType": "grabbed",
+                "sourceTitle": "Paper.Lanterns.2025", "movie": {"tmdbId": 910101},
+                "data": {"guid": guid, "downloadUrl": "https://t.example/dl/made0up1made0up1"},
+            }))
+            .unwrap();
+            let record = record.kept().unwrap();
+            assert!(!serde_json::to_string(&record).unwrap().contains("made0up1"));
+            record.guid
+        };
+        assert_eq!(
+            kept("https://t.example/download/5001.made0up1made0up1"),
+            None
+        );
+        assert_eq!(
+            kept("https://t.example/details?id=5001&key=made0up1made0up1"),
+            None
+        );
+        let plain = "https://t.example/torrents/paper-lanterns-2025-2160p.5001";
+        assert_eq!(kept(plain).as_deref(), Some(plain));
+        // An info hash is the Release's own.
+        let hash = "0a1b2c3d".repeat(5);
+        assert_eq!(kept(&hash), Some(hash));
+    }
 }

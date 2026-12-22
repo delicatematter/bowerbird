@@ -58,7 +58,13 @@ fn settings_file(dir: &Path) -> std::path::PathBuf {
 /// What every read a page or agent has answers, joined.
 async fn answered(app: &crate::App) -> String {
     let mut all = String::new();
-    for name in ["settings_get", "config_list", "secret_list", "event_list"] {
+    for name in [
+        "settings_get",
+        "config_list",
+        "secret_list",
+        "event_list",
+        "warning_list",
+    ] {
         all.push_str(&call(app, name, json!({})).await.to_string());
     }
     all
@@ -90,8 +96,15 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
                     continue;
                 }
             };
+            app.secrets_left_out.clone().start().await;
             let logged = logs.finish();
             started += 1;
+            let warned = call(&app, "warning_list", json!({})).await;
+            let reasons: Vec<&Value> = (warned["items"].as_array().into_iter().flatten())
+                .filter(|warning| warning["kind"] == "unknown_key")
+                .map(|warning| &warning["reason"])
+                .collect();
+            assert_eq!(reasons, [&json!(format!("settings.yaml: {key}"))]);
             assert!(
                 app.saved.running().not_secret_names.contains_key(key),
                 "{key} loaded {value}"

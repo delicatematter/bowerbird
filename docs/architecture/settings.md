@@ -161,7 +161,7 @@ A Rate limit's `daily` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** a product decision. The old key follows the rule above for an unknown key; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand is set again.
 
 ### A Secret field holding no name is left out at start
-**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section and logs its key alone; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.
+**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, logs its key alone and raises an `unknown_key` Warning, reason `settings.yaml: <key>`; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.
 **Over:** stopping the start for every one, as a known key of the wrong type does.
 **Because:** such a value is most likely a secret typed in by hand (invariant 6); the start must not serve, log or echo it, and an instance holding one from before must still start. The cost: that setting runs at its default until the name is fixed.
 

@@ -73,10 +73,6 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
             part: episode(1),
             indexer: Some("Example Tracker (Prowlarr)".into()),
             guid: Some("https://tracker.example/torrents.php?id=5001&torrentid=60001".into()),
-            download_url: Some(
-                "http://prowlarr.example:9696/1/download?apikey=REDACTED&link=bWFkZS11cA&file=Quiet.Harbour.S02E01"
-                    .into()
-            ),
             info_url: Some("https://tracker.example/torrents.php?id=5001".into()),
             download_id: Some("DOWNLOAD000000000000000000000000000000A1".into()),
             grabbed_from: Some(GrabbedFrom::Feed),
@@ -113,13 +109,8 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
             (RecordKind::Deleted, &episode(1), at("2026-12-11T02:00:00Z")),
         ]
     );
-    assert_eq!(sonarr[2].1.download_url, None, "they send \"\" for none");
     let radarr = world.kept(ImportSource::Radarr).await;
     assert_eq!(radarr[0].1.part, ComparedPart::Film { tmdb_id: 910101 });
-    assert_eq!(
-        radarr[0].1.download_url.as_deref(),
-        Some("https://other.example/download.php?id=777&passkey=REDACTED")
-    );
 }
 
 #[tokio::test]

@@ -49,7 +49,7 @@ mod search_by_id;
 mod secret_command;
 #[cfg(test)]
 mod secret_values;
-mod secrets_in_environment;
+mod secrets_left_out;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
@@ -118,7 +118,7 @@ struct App {
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird::mcp::ConfigPointers,
-    secrets_in_environment: secrets_in_environment::SecretsInEnvironment,
+    secrets_left_out: secrets_left_out::SecretsLeftOut,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
     lets_encrypt: lets_encrypt::LetsEncrypt,
@@ -521,7 +521,7 @@ fn app(
         store: store.clone(),
         bus: bus.clone(),
     };
-    let secrets_in_environment = secrets_in_environment::SecretsInEnvironment {
+    let secrets_left_out = secrets_left_out::SecretsLeftOut {
         saved: Arc::clone(&saved),
         store: store.clone(),
         bus,
@@ -537,7 +537,7 @@ fn app(
         saved,
         compare,
         config_pointers,
-        secrets_in_environment,
+        secrets_left_out,
         save_path_overlap,
         password_sign_in,
         lets_encrypt,
@@ -853,7 +853,7 @@ async fn run() -> anyhow::Result<Exit> {
         saved,
         compare,
         config_pointers,
-        secrets_in_environment,
+        secrets_left_out,
         save_path_overlap,
         password_sign_in,
         lets_encrypt,
@@ -872,7 +872,7 @@ async fn run() -> anyhow::Result<Exit> {
     })
     .await??;
     warn_left_out(saved.running());
-    secrets_in_environment.start().await;
+    secrets_left_out.start().await;
     save_path_overlap.start().await;
     password_sign_in.start().await;
     if let Some(poller) = compare {
