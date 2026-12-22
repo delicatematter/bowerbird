@@ -22,6 +22,7 @@ use bowerbird_wants::want::TrackerOrderOf;
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
 use crate::refusal::Refused;
+use crate::same_file::{self, FileLists, HeldAs, PlacedFrom, SameParts};
 
 /// One Release after the rule chain.
 #[derive(Debug, Clone)]
@@ -67,9 +68,24 @@ pub(crate) struct Judged {
     /// Passed over as such a pack while it would bring episodes of a season whose own
     /// search has not run: the Job waits for that search before it chooses (#3044).
     pub waits: bool,
+    /// It is, or may be, the file of every Part it holds.
+    pub same: SameParts,
 }
 
 impl Judged {
+    /// It is the file held.
+    pub(crate) fn held_file(&self) -> bool {
+        matches!(
+            self.same.whole(),
+            Some(HeldAs::Kept | HeldAs::Recognized(_))
+        )
+    }
+
+    /// It may be the file held: its file list is not read.
+    pub(crate) fn maybe_held(&self) -> bool {
+        self.same.whole() == Some(HeldAs::Maybe)
+    }
+
     /// The Level it was judged against: the one it meets, else the one it missed.
     pub(crate) fn level(&self) -> Option<usize> {
         self.fit
@@ -115,8 +131,12 @@ pub(crate) struct Held {
     pub stated: Vec<Language>,
     /// Its name says `MULTi` or the like.
     pub several_tracks: bool,
-    /// The Tracker its Release came from; `None` for an adopted file.
+    /// The Tracker its Release came from; `None` for an adopted file not recognized as one.
     pub indexer_id: Option<IndexerId>,
+    /// `None` for an adopted file.
+    pub placed_from: Option<PlacedFrom>,
+    /// How long the file is; a film's pieces together.
+    pub bytes: u64,
 }
 
 impl Held {
@@ -153,12 +173,17 @@ pub(crate) struct Offered<'a> {
 }
 
 impl Offered<'_> {
+    /// A held file of no known Tracker is compared with Tracker points left out on both
+    /// sides: a preference alone never replaces a file nothing is known about.
     fn provenance(&self, held: &Held) -> Provenance {
         Provenance {
             held: held.indexer_id.clone(),
             held_tracker: self.order.points(held.indexer_id.as_ref()),
             offered: self.tracker.cloned(),
-            offered_tracker: self.order.points(self.tracker),
+            offered_tracker: match held.indexer_id {
+                Some(_) => self.order.points(self.tracker),
+                None => 0,
+            },
         }
     }
 }
@@ -198,6 +223,8 @@ pub(crate) struct Wanted<'a> {
     /// Its Want is done: a held file is replaced only by what `when_done` takes.
     pub done: bool,
     pub when_done: WhenDone,
+    /// What each Release's torrent holds, where it was read.
+    pub file_lists: &'a FileLists,
     /// The other known Titles a Release under its name may be (`want::same_named`).
     pub same_named: &'a [Title],
 }
@@ -710,6 +737,7 @@ pub(crate) fn judge_offered(
         score: score_of(&quality, profile.fit(&quality, measured), measured),
         several_seasons,
         waits: false,
+        same: SameParts::default(),
     };
     let decision = ChainDecision::of(&Candidate {
         release: &release,
@@ -780,6 +808,9 @@ pub(crate) fn judge_offered(
         running: wanted.running_of(&over),
         hdr_unread: false,
     };
+    let same = same_file::parts(wanted, &held, &over, (&release, &parsed), |name| {
+        parser.parse(name)
+    });
     let refusal = held.iter().find_map(|part_id| {
         let refused = wanted.refused.get(part_id)?;
         refused.iter().find(|refused| refused.is(&release.name))
@@ -791,7 +822,10 @@ pub(crate) fn judge_offered(
             return refused(release, reason, RuledOut::Unsure, held, quality, measured);
         }
         let reason = format!("refused before: {}", refusal.reason);
-        return refused(release, reason, RuledOut::Refused, held, quality, measured);
+        return Judged {
+            same: same.clone(),
+            ..refused(release, reason, RuledOut::Refused, held, quality, measured)
+        };
     }
     let fit = profile.fit(&quality, measured);
     let revision = parsed.revision.version;
@@ -818,6 +852,7 @@ pub(crate) fn judge_offered(
         score: score.clone(),
         several_seasons,
         waits: false,
+        same: same.clone(),
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits, or a disc image, reads so at every size.
@@ -862,7 +897,7 @@ pub(crate) fn judge_offered(
     if full_season {
         let pack = PackParts::of(wanted, &held);
         let (outcome, why, ruled_out, taking, compared) =
-            pack.judge(profile, wanted, &held, offered);
+            pack.judge(profile, wanted, (&held, &same), offered);
         let reason = match (outcome, why) {
             (StepOutcome::Accepted, Some(why)) => format!("{reason}, {why}"),
             (StepOutcome::Accepted, None) => reason,
@@ -872,7 +907,7 @@ pub(crate) fn judge_offered(
         judged.compared = compared;
         return judged;
     }
-    match upgrades(profile, wanted, &held, offered) {
+    match upgrades(profile, wanted, (&held, &same), offered) {
         Err(refusal) => {
             let mut judged = judged(
                 StepOutcome::Rejected,
@@ -949,7 +984,7 @@ impl PackParts {
         &self,
         profile: &CompiledProfile,
         wanted: &Wanted<'_>,
-        held: &[PartId],
+        held: (&[PartId], &SameParts),
         offered: Offered<'_>,
     ) -> (
         StepOutcome,
@@ -1124,15 +1159,16 @@ fn runs(wanted: &Wanted<'_>, part_ids: &[PartId]) -> Option<String> {
 /// Against each held Part's file, Parts that share a verdict as one; or the refusal for the
 /// first that would not be bettered: a Release must better every file it replaces, and must
 /// hold every Part a multi-episode file it replaces holds, or the others lose their file.
+/// `same` is the Parts whose file the Release is, or may be.
 fn upgrades(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
-    held: &[PartId],
+    (held, same): (&[PartId], &SameParts),
     offered: Offered<'_>,
 ) -> Result<Vec<Comparison>, Box<Comparison>> {
     let mut compared = Vec::new();
     for part_id in held {
-        if let Some(comparison) = upgrade(profile, wanted, held, part_id, offered)? {
+        if let Some(comparison) = upgrade(profile, wanted, (held, same), part_id, offered)? {
             compared.push((part_id.clone(), comparison));
         }
     }
@@ -1143,7 +1179,7 @@ fn upgrades(
 fn upgrade(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
-    held: &[PartId],
+    (held, same): (&[PartId], &SameParts),
     part_id: &PartId,
     offered: Offered<'_>,
 ) -> Result<Option<Comparison>, Box<Comparison>> {
@@ -1154,7 +1190,12 @@ fn upgrade(
     let mut comparison = betters(profile, done, (on_disk, wanted.languages), offered);
     comparison.parts = runs(wanted, std::slice::from_ref(part_id));
     let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
-    let refused = if sharing.iter().any(|other| !held.contains(other)) {
+    let refused = if let Some(held_as) = same.of(part_id) {
+        Some(match held_as {
+            HeldAs::Maybe => ComparisonReason::MaybeSameFile,
+            HeldAs::Kept | HeldAs::Recognized(_) => ComparisonReason::SameFile,
+        })
+    } else if sharing.iter().any(|other| !held.contains(other)) {
         let mut file: Vec<PartId> = sharing.to_vec();
         file.push(part_id.clone());
         comparison.parts = runs(wanted, &file);
@@ -1500,6 +1541,9 @@ mod tests {
     use bowerbird_rules::parser::{FilmParser, ShowParser};
     use serde_json::{Value, json};
 
+    use bowerbird_core::plugin::DownloadFile;
+    use bowerbird_library::media_file::RecognizedBy;
+
     use super::*;
 
     const GB: u64 = 1_000_000_000;
@@ -1549,6 +1593,7 @@ mod tests {
             category_language: None,
             added_dub: None,
             category: None,
+            site_id: None,
         }
     }
 
@@ -1608,6 +1653,8 @@ mod tests {
                 stated: Vec::new(),
                 several_tracks: false,
                 indexer_id: None,
+                placed_from: None,
+                bytes: gb * GB,
             },
         )])
     }
@@ -1640,6 +1687,18 @@ mod tests {
         order: &TrackerOrder,
         releases: Vec<Release>,
     ) -> (Vec<Judged>, Option<usize>) {
+        let known = (refused, &FileLists::new());
+        run_listed(&title(), profile, on_disk, known, order, releases)
+    }
+
+    fn run_listed(
+        title: &Title,
+        profile: &CompiledProfile,
+        on_disk: &HashMap<PartId, Held>,
+        (refused, file_lists): (&HashMap<PartId, Vec<Refused>>, &FileLists),
+        order: &TrackerOrder,
+        releases: Vec<Release>,
+    ) -> (Vec<Judged>, Option<usize>) {
         let state = if on_disk.is_empty() {
             PartState::Searching
         } else {
@@ -1648,7 +1707,7 @@ mod tests {
         let film = part(1, None, None, state);
         let running = HashMap::from([(film.id.clone(), 120)]);
         let wanted = Wanted {
-            title: &title(),
+            title,
             languages: &Languages::default(),
             allow_unchecked_files: false,
             names: NameChecks::default(),
@@ -1666,6 +1725,7 @@ mod tests {
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
+            file_lists,
             orders: &Orders::default(),
         };
         let used = trackers_of(&releases);
@@ -1695,6 +1755,38 @@ mod tests {
         episodes: i64,
         on_disk: &HashMap<PartId, Held>,
         sharing: &HashMap<PartId, Vec<PartId>>,
+        names: &[&str],
+    ) -> (Vec<Judged>, Option<usize>) {
+        run_season_with(
+            profile,
+            episodes,
+            on_disk,
+            (sharing, &FileLists::new()),
+            names,
+        )
+    }
+
+    fn run_season_listed(
+        profile: &CompiledProfile,
+        episodes: i64,
+        on_disk: &HashMap<PartId, Held>,
+        file_lists: &FileLists,
+        name: &str,
+    ) -> (Vec<Judged>, Option<usize>) {
+        run_season_with(
+            profile,
+            episodes,
+            on_disk,
+            (&HashMap::new(), file_lists),
+            &[name],
+        )
+    }
+
+    fn run_season_with(
+        profile: &CompiledProfile,
+        episodes: i64,
+        on_disk: &HashMap<PartId, Held>,
+        (sharing, file_lists): (&HashMap<PartId, Vec<PartId>>, &FileLists),
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
         let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
@@ -1734,6 +1826,7 @@ mod tests {
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
+            file_lists,
             orders: &Orders::default(),
         };
         let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
@@ -1790,6 +1883,7 @@ mod tests {
                 done: false,
                 when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
+                file_lists: &FileLists::new(),
                 orders: &Orders::default(),
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
@@ -1965,6 +2059,8 @@ mod tests {
             stated: Vec::new(),
             several_tracks: false,
             indexer_id: None,
+            placed_from: None,
+            bytes: 0,
         };
         let show = Title {
             kind: Kind::Show,
@@ -2002,6 +2098,7 @@ mod tests {
                 done: false,
                 when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
+                file_lists: &FileLists::new(),
                 orders: &Orders::default(),
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
@@ -2105,6 +2202,7 @@ mod tests {
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
+            file_lists: &FileLists::new(),
             orders: &orders,
         };
         let pack = vec![sized(name, 40)];
@@ -2164,6 +2262,8 @@ mod tests {
             stated: Vec::new(),
             several_tracks: false,
             indexer_id: None,
+            placed_from: None,
+            bytes: 0,
         };
         let both = |tag: &str| {
             HashMap::from([
@@ -2248,6 +2348,8 @@ mod tests {
             stated: Vec::new(),
             several_tracks: false,
             indexer_id: None,
+            placed_from: None,
+            bytes: 0,
         };
         let on_disk: HashMap<PartId, Held> = (parts.iter())
             .filter(|part| part.state == PartState::Available)
@@ -2283,6 +2385,7 @@ mod tests {
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
+            file_lists: &FileLists::new(),
             orders: &Orders::default(),
         };
         let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
@@ -2391,6 +2494,8 @@ mod tests {
             stated: Vec::new(),
             several_tracks: false,
             indexer_id: None,
+            placed_from: None,
+            bytes: 0,
         };
         let on_disk: HashMap<PartId, Held> = (parts.iter())
             .filter(|part| part.state == PartState::Available)
@@ -2432,6 +2537,7 @@ mod tests {
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
+            file_lists: &FileLists::new(),
             orders: &Orders::default(),
         };
         let releases: Vec<Release> = found.iter().map(|(name, gb)| sized(name, *gb)).collect();
@@ -2549,6 +2655,8 @@ mod tests {
             stated: Vec::new(),
             several_tracks: false,
             indexer_id: None,
+            placed_from: None,
+            bytes: 0,
         };
         let held = HashMap::from([
             (part_id(9), file(1, 61)),
@@ -3000,6 +3108,231 @@ mod tests {
             assert_eq!(best, Some(winner), "{names:?}: {judged:?}");
             assert_eq!(decided_by(&judged, winner), (by, 2), "{names:?}");
         }
+    }
+
+    /// A held film file and a Tracker's listing of it, sizes made up.
+    const BRASSWICK: u64 = 4_900_000_000;
+    const BRASSWICK_LISTED: u64 = 4_900_136_000;
+    const BRASSWICK_NAME: &str = "Brasswick 2009 1080p BluRay x264-OFT";
+
+    /// Any size at 1080p, and `liked` 200 points above another Tracker.
+    fn liking() -> (CompiledProfile, TrackerOrder) {
+        let order = TrackerOrder {
+            points: HashMap::from([(IndexerId::new("liked"), 200)]),
+        };
+        (by_resolution(), order)
+    }
+
+    fn held_file(name: &str, bytes: u64) -> HashMap<PartId, Held> {
+        let mut held = on_disk(name, 1);
+        let file = held.get_mut(&part_id(1)).unwrap();
+        file.bytes = bytes;
+        file.quality.size = Some(bytes);
+        file.measured.bytes = Some(bytes);
+        held
+    }
+
+    /// The file a Job placed from `tracker`'s Release of that name and size.
+    fn placed_file(tracker: &str, name: &str, bytes: u64) -> HashMap<PartId, Held> {
+        let mut held = held_file(name, bytes);
+        let file = held.get_mut(&part_id(1)).unwrap();
+        file.indexer_id = Some(IndexerId::new(tracker));
+        file.placed_from = Some(PlacedFrom {
+            name: name.into(),
+            indexer_id: Some(IndexerId::new(tracker)),
+            site_id: None,
+            info_hash: None,
+            bytes: Some(bytes),
+        });
+        held
+    }
+
+    fn listed(tracker: &str, name: &str, bytes: u64) -> Release {
+        let indexer_id = IndexerId::new(tracker);
+        Release {
+            id: ReleaseId::of(&indexer_id, name),
+            indexer_id,
+            bytes: Some(bytes),
+            ..release(name)
+        }
+    }
+
+    /// `one` judged against `held`: whether it is taken, its Comparison's reason and what it is
+    /// held as.
+    fn against(
+        held: &HashMap<PartId, Held>,
+        lists: &FileLists,
+        one: Release,
+    ) -> (bool, Option<ComparisonReason>, Option<HeldAs>) {
+        let (profile, order) = liking();
+        let none = HashMap::new();
+        let named = FilmParser.parse(&one.name);
+        let film = Title {
+            name: named.titles[0].clone(),
+            year: named.year,
+            ..title()
+        };
+        let (judged, best) = run_listed(&film, &profile, held, (&none, lists), &order, vec![one]);
+        let reason = (judged[0].compared.first()).and_then(|one| match one.reason {
+            bowerbird_core::Word::Known(reason) => Some(reason),
+            bowerbird_core::Word::Retired(_) => None,
+        });
+        (best.is_some(), reason, judged[0].same.whole())
+    }
+
+    fn file_list(one: &Release, videos: &[u64]) -> FileLists {
+        let file = |name: String, bytes| DownloadFile {
+            path: name.into(),
+            bytes,
+        };
+        let mut files: Vec<DownloadFile> = (videos.iter().enumerate())
+            .map(|(n, bytes)| file(format!("Film/{n}.mkv"), *bytes))
+            .collect();
+        files.push(file("Film/film.nfo".into(), BRASSWICK));
+        FileLists::from([(one.id.clone(), files)])
+    }
+
+    /// An adopted film file against a Tracker's Release of that same file.
+    /// Mutation: `upgrade` not asking `same.of`.
+    #[test]
+    fn the_release_that_is_the_held_file_never_replaces_it() {
+        let held = held_file("Brasswick 1080p", BRASSWICK);
+        let one = || listed("liked", BRASSWICK_NAME, BRASSWICK_LISTED);
+        assert_eq!(
+            against(&held, &FileLists::new(), one()),
+            (
+                false,
+                Some(ComparisonReason::MaybeSameFile),
+                Some(HeldAs::Maybe)
+            ),
+            "its file list not read yet"
+        );
+        assert_eq!(
+            against(&held, &file_list(&one(), &[BRASSWICK]), one()),
+            (
+                false,
+                Some(ComparisonReason::SameFile),
+                Some(HeldAs::Recognized(RecognizedBy::FileList))
+            )
+        );
+        assert_eq!(
+            against(
+                &held,
+                &FileLists::new(),
+                listed("liked", BRASSWICK_NAME, BRASSWICK)
+            ),
+            (
+                false,
+                Some(ComparisonReason::SameFile),
+                Some(HeldAs::Recognized(RecognizedBy::Size))
+            ),
+            "one file, as long as the held one"
+        );
+    }
+
+    /// Mutation: the list compared within a thousandth, or any file of it rather than a video.
+    #[test]
+    fn a_video_one_byte_longer_than_the_held_file_is_another_file() {
+        let held = held_file("Brasswick 1080p", BRASSWICK);
+        let one = listed("liked", BRASSWICK_NAME, BRASSWICK_LISTED);
+        let (_, _, same) = against(&held, &file_list(&one, &[BRASSWICK + 1]), one.clone());
+        assert_eq!(same, None);
+        let (_, _, same) = against(&held, &file_list(&one, &[]), one);
+        assert_eq!(same, None, "a magnet or archives: its score decides");
+    }
+
+    /// Mutation: `agrees` always true, or `NEAR_PER_MILLE` at 2.
+    #[test]
+    fn a_release_past_the_size_or_against_the_facts_cannot_be_the_held_file() {
+        let mut held = held_file("Brasswick 1080p WEB-DL", BRASSWICK);
+        held.get_mut(&part_id(1)).unwrap().stated = vec![Language::Original];
+        for (name, bytes) in [
+            (
+                "Brasswick 2009 1080p WEB-DL x264-OFT",
+                BRASSWICK + BRASSWICK / 900,
+            ),
+            ("Brasswick 2009 1080p BluRay x264-OFT", BRASSWICK_LISTED),
+            ("Brasswick 2009 720p WEB-DL x264-OFT", BRASSWICK_LISTED),
+            ("Brasswick 2009 1080p WEB-DL HDR x264-OFT", BRASSWICK_LISTED),
+            ("Brasswick 2009 1080p WEB-DL HUN x264-OFT", BRASSWICK_LISTED),
+        ] {
+            let (_, _, same) = against(&held, &FileLists::new(), listed("liked", name, bytes));
+            assert_eq!(same, None, "{name} {bytes}");
+        }
+    }
+
+    /// Mutation: `same_release` always false: the preferred Tracker's copy is taken.
+    #[test]
+    fn the_same_release_on_a_preferred_tracker_does_not_replace() {
+        let held = placed_file("other", "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GRP", 6 * GB);
+        for bytes in [6 * GB, 6 * GB + 25_000_000] {
+            let same = listed("liked", "Dune 2021 1080p WEB-DL DDP5 1 H 264-GRP", bytes);
+            assert_eq!(
+                against(&held, &FileLists::new(), same),
+                (false, Some(ComparisonReason::SameFile), Some(HeldAs::Kept)),
+                "{bytes}: spaces for dots, a size to three digits"
+            );
+        }
+    }
+
+    /// #2657: a preferred Tracker's points count toward replacing a file.
+    /// Mutation: `same_release` ignoring the group: the other group's copy is not taken.
+    #[test]
+    fn another_release_on_a_preferred_tracker_still_replaces() {
+        let held = placed_file("other", "Dune.2021.1080p.WEB-DL.H.264-GRP", 6 * GB);
+        for name in [
+            "Dune.2021.1080p.WEB-DL.H.264-ELSE",
+            "Dune.2021.PROPER.1080p.WEB-DL.H.264-GRP",
+        ] {
+            let (taken, reason, _) =
+                against(&held, &FileLists::new(), listed("liked", name, 6 * GB));
+            assert_eq!(
+                (taken, reason),
+                (true, Some(ComparisonReason::ScoreUp)),
+                "{name}"
+            );
+        }
+    }
+
+    /// A file nothing is known about: the points of the Release's Tracker count on neither side.
+    /// Mutation: `provenance` counting the offered Tracker's: the copy is taken.
+    #[test]
+    fn a_tracker_preference_alone_never_replaces_an_adopted_file() {
+        let name = "Dune.2021.1080p.WEB-DL.H.264-GRP";
+        let (taken, reason, _) = against(
+            &held_file("Dune 1080p WEB-DL", 5 * GB),
+            &FileLists::new(),
+            listed("liked", name, 6 * GB),
+        );
+        assert_eq!((taken, reason), (false, Some(ComparisonReason::ScoreShort)));
+        let (taken, ..) = against(
+            &placed_file("other", "Dune.2021.1080p.WEB-DL.H.264-ELSE", 5 * GB),
+            &FileLists::new(),
+            listed("liked", name, 6 * GB),
+        );
+        assert!(taken, "a file of a known Tracker");
+    }
+
+    /// Each episode against the pack's list: the pack is the file only of those in it.
+    /// Mutation: `whole` true with one Part found.
+    #[test]
+    fn a_pack_is_the_held_files_when_its_list_holds_each_of_them() {
+        let file = |bytes: u64| Held {
+            bytes,
+            ..on_disk("Show 1080p", 1).remove(&part_id(1)).unwrap()
+        };
+        let held = HashMap::from([(part_id(9), file(GB + 7)), (part_id(10), file(GB + 9))]);
+        let name = "Show.S04.1080p.WEB-DL-GRP";
+        let run = |videos: &[u64]| {
+            let lists = file_list(&release(name), videos);
+            let (judged, _) = run_season_listed(&by_resolution(), 2, &held, &lists, name);
+            judged[0].same.whole()
+        };
+        assert_eq!(
+            run(&[GB + 7, GB + 9]),
+            Some(HeldAs::Recognized(RecognizedBy::FileList))
+        );
+        assert_eq!(run(&[GB + 7, GB + 8]), None);
     }
 
     /// A PROPER is never by itself a reason to download again.

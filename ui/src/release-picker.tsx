@@ -76,7 +76,6 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
           rows={releases.map((release) => {
             const out = isRuledOut(release);
             const on = pick?.picked === release.name;
-            const few = release.rule === "min_seeders";
             return {
               name: release.name,
               tracker: <TrackerName id={release.indexer_id} />,
@@ -86,9 +85,9 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
               selected: release.held || on,
               recommended: release.best,
               out,
-              fewSeeders: few,
+              fewSeeders: release.rule === "min_seeders",
               reason:
-                release.ruled_out && !few ? (
+                release.ruled_out ? (
                   <>
                     {release.ruled_out}
                     {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}

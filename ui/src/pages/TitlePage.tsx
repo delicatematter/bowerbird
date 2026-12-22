@@ -104,6 +104,7 @@ import {
   NO_MATCH_LABEL,
   notFoundLabel,
   nameAndYear,
+  RECOGNIZED_BY,
   RELEASE_CHOICE_LABEL,
   linesOutDate,
   shownError,
@@ -1295,10 +1296,10 @@ function Files({ files, incomplete, longer }: { files: TitleFile[]; incomplete: 
                 {long.has(file.path) && <span className="muted"> {LENGTH_LABEL.longer}</span>}
               </td>
             </tr>
-            {file.release_name && (
+            {originOf(file) && (
               <tr className="file-origin">
                 <td colSpan={8}>
-                  <FileOrigin file={file} release={file.release_name} />
+                  <FileOrigin file={file} />
                 </td>
               </tr>
             )}
@@ -1309,22 +1310,34 @@ function Files({ files, incomplete, longer }: { files: TitleFile[]; incomplete: 
   );
 }
 
-/** A placed file's Release, linked to the Tracker's page for it, its Tracker, when it was grabbed and its info hash. */
-function FileOrigin({ file, release }: { file: TitleFile; release: string }) {
-  const name = <ReleaseName name={release} className="inline" />;
+/** The Release a file was placed from, else the one it was recognized as. */
+const originOf = (file: TitleFile) => (file.release_name ? { ...file, by: undefined } : file.recognized);
+
+/** A file's Release, linked to the Tracker's page for it, what told that it is this one, its Tracker and that Tracker's id for it, when it was grabbed, its info hash and the torrent's own name. */
+function FileOrigin({ file }: { file: TitleFile }) {
+  const origin = originOf(file);
+  if (!origin?.release_name) return null;
+  const name = <ReleaseName name={origin.release_name} className="inline" />;
   return (
     <>
-      {file.info_url ? (
-        <a href={file.info_url} target="_blank" rel="noreferrer">
+      {origin.info_url ? (
+        <a href={origin.info_url} target="_blank" rel="noreferrer">
           {name}
         </a>
       ) : (
         name
       )}
-      {file.indexer_id && (
+      {origin.by && (
         <>
           {" · "}
-          <TrackerName id={file.indexer_id} />
+          <span className="muted">{RECOGNIZED_BY[origin.by]}</span>
+        </>
+      )}
+      {origin.indexer_id && (
+        <>
+          {" · "}
+          <TrackerName id={origin.indexer_id} />
+          {origin.site_id && <> {origin.site_id}</>}
         </>
       )}
       {file.grabbed_at && (
@@ -1333,10 +1346,16 @@ function FileOrigin({ file, release }: { file: TitleFile; release: string }) {
           <span className="muted">Grabbed</span> <When at={file.grabbed_at} />
         </>
       )}
-      {file.info_hash && (
+      {origin.info_hash && (
         <>
           {" · "}
-          <span className="muted">Info hash</span> <code>{file.info_hash}</code>
+          <span className="muted">Info hash</span> <code>{origin.info_hash}</code>
+        </>
+      )}
+      {file.torrent_name && (
+        <>
+          {" · "}
+          <span className="muted">Torrent</span> <ReleaseName name={file.torrent_name} className="inline" />
         </>
       )}
     </>
@@ -1349,7 +1368,9 @@ function fileHover(file: TitleFile, names: Names): string {
   const upgrade = file.wants_better ? "Upgrade" : undefined;
   const facts = [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
   const grabbed = file.grabbed_at && `Grabbed ${momentLabel(file.grabbed_at, Date.now())}`;
-  const origin = file.release_name && [file.release_name, file.indexer_id && names.tracker(file.indexer_id), grabbed, file.info_hash && `Info hash ${file.info_hash}`].filter(Boolean).join(" · ");
+  const from = originOf(file);
+  const tracker = from?.indexer_id && [names.tracker(from.indexer_id), from.site_id].filter(Boolean).join(" ");
+  const origin = from && [from.release_name, from.by && RECOGNIZED_BY[from.by], tracker, grabbed, from.info_hash && `Info hash ${from.info_hash}`, file.torrent_name && `Torrent ${file.torrent_name}`].filter(Boolean).join(" · ");
   return [facts, origin, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].filter(Boolean).join("\n");
 }
 

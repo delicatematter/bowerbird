@@ -207,6 +207,9 @@ pub(crate) struct JobRecord {
     /// not read it again (#1749).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<ClientDownloadId>,
+    /// The name inside the torrent file Fetch read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_name: Option<String>,
     /// The Profile its running Download was last judged to fit; cleared when the Release
     /// changes. A start judges it again only under another Profile (#1998).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -776,6 +779,8 @@ pub(crate) struct Transition {
     pub put_off: Option<ClientDownloadId>,
     /// Fetch read `client_download_id`'s file list from its torrent file.
     pub listed: bool,
+    /// The name inside that torrent file.
+    pub torrent_name: Option<String>,
     /// A person's Cancel and remove ended the Job: its Parts wait for them
     /// ([`want::set_stopped`]).
     pub stopped: bool,
@@ -936,6 +941,7 @@ pub(crate) fn start_in(
                 cancel: None,
                 put_off: None,
                 listed: None,
+                torrent_name: None,
                 judged_under: None,
                 judged_levels: None,
             },
@@ -1037,6 +1043,7 @@ pub(crate) fn start_picked(
             cancel: None,
             put_off: None,
             listed: None,
+            torrent_name: None,
             judged_under: None,
             judged_levels: None,
         },
@@ -1245,13 +1252,17 @@ pub(crate) fn apply(
         record.client_download_id = None;
         record.listed = None;
     } else if let Some(id) = &transition.client_download_id {
-        if record.client_download_id.as_ref() != Some(id) {
+        let grabbed = record.client_download_id.as_ref() != Some(id);
+        if grabbed {
             record.grabbed_at = Some(date::timestamp(now));
         }
         record.client_download_id = Some(id.clone());
         // Only Fetch's add states the id; a later re-statement without `listed` would
         // clear it and read a torrent's list again at completion (#1749).
         record.listed = transition.listed.then(|| id.clone());
+        if grabbed {
+            record.torrent_name.clone_from(&transition.torrent_name);
+        }
     }
     // A cancel names one Download: spent once the Job ends or holds another.
     if (record.cancel.as_ref()).is_some_and(|cancel| {
@@ -1361,6 +1372,7 @@ pub(crate) fn apply(
                     release,
                     client_download_id: record.client_download_id.as_ref(),
                     grabbed_at: record.grabbed_at.as_deref(),
+                    torrent_name: record.torrent_name.as_deref(),
                 };
                 media_file::record_placed(transaction, file, origin)?
             }
@@ -2968,6 +2980,7 @@ mod tests {
             category_language: None,
             added_dub: None,
             category: None,
+            site_id: None,
         }
     }
 
@@ -3080,6 +3093,7 @@ mod tests {
             shadowed: false,
             put_off: None,
             listed: false,
+            torrent_name: None,
             stopped: false,
             waits_with: None,
             owed: None,
@@ -3112,6 +3126,7 @@ mod tests {
                 let fetched = Transition {
                     release: Some(release),
                     client_download_id: client_download_id.clone(),
+                    torrent_name: Some("Dune 2021 [GRP]".into()),
                     part_state: PartState::Downloading,
                     ..transition(Stage::Fetch)
                 };
@@ -3144,6 +3159,8 @@ mod tests {
     async fn a_placed_file_keeps_where_it_came_from_after_its_job_is_pruned() {
         let release = Release {
             info_url: Some("https://tracker.example/details/42".into()),
+            site_id: Some("42".into()),
+            bytes: Some(9_000_000_000),
             ..release("Dune.2021.1080p.WEB-DL-GRP")
         };
         let file = placed_then_pruned(release, "client-id", 1_781_258_115, 1_781_260_000).await;
@@ -3166,6 +3183,9 @@ mod tests {
             Some(date::timestamp(1_781_258_115)),
             "when Fetch added it, not when it was placed"
         );
+        assert_eq!(file.site_id.as_deref(), Some("42"));
+        assert_eq!(file.release_bytes, Some(9_000_000_000));
+        assert_eq!(file.torrent_name.as_deref(), Some("Dune 2021 [GRP]"));
     }
 
     /// A Tracker that states no hash: a torrent client's id for the Download is it.
@@ -3527,6 +3547,7 @@ mod tests {
                         score: bowerbird_core::Score::default(),
                         several_seasons: false,
                         waits: false,
+                        same: Default::default(),
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };

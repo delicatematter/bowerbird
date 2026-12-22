@@ -527,6 +527,13 @@ CREATE TABLE last_search_result (
     PRIMARY KEY (title_id, asked_for)
 ) STRICT;
 INSERT INTO last_search_result VALUES('title_0VdiXxYJJoSKKTmfK','part_0VdiYHxNEmZX8k20o',1797292800,'{"part_ids":["part_0VdiYHxNEmZX8k20o"],"ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"answered":["example"],"releases":[{"id":"release_ZLqO4WSbJlRsRCeY3","indexer_id":"example","name":"Salt.Meridian.2021.2160p.WEB-DL-GRP","link":"","bytes":16000000000,"seeders":12,"peers":null,"published_at":"2026-12-14T12:00:00Z","ids":{"tmdb_id":900001,"imdb_id":null,"tvdb_id":null},"info_url":"http://127.0.0.1:9/torrents/43","info_hash":null,"category_language":null}]}','{"release_ZLqO4WSbJlRsRCeY3":"http://127.0.0.1:9/download/43?key=⟦access:key⟧"}');
+CREATE TABLE release_file_list (
+    title_id TEXT NOT NULL,
+    release_id TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (title_id, release_id)
+) STRICT;
+INSERT INTO release_file_list VALUES('title_0VdiXxYJJoSKKTmfK','release_ZLqO4WSbJlRsRCeY3','[{"path":"Salt.Meridian.2021.2160p.WEB-DL-GRP.mkv","bytes":16000000000}]');
 CREATE TABLE library_search (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))

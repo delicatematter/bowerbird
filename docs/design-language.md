@@ -97,7 +97,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ResetIconButton` (ui/src/icons.tsx); on a Settings page every Reset stands in one column (`.field-value`, ui/src/style.css).
 47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
     `ReleaseTable` (ui/src/release-table.tsx).
-48. A row ruled out for a number shows that number in a column. A reason with no number is a `.tone-bad` tag in the row.
+48. A ruled-out row always shows its reason, a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
     `ReleaseTable`: the Seeders column.
 49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. `--selected` fills only a selected row, button or menu item; `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color. A product decision.
     `--selected` and `--selected-ink` (ui/src/style.css). Checked: `design-check` fails on a text color that reads `--selected` or `--beam`.

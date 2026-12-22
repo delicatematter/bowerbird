@@ -766,7 +766,7 @@ export type ComparedPart = {
 /** A Release held against a file it would replace. */
 export type Comparison = {
   better: boolean;
-  /** The row that decided; absent for `file_shared`, `picked` and `locked`. */
+  /** The row that decided; absent for `same_file`, `maybe_same_file`, `file_shared`, `picked` and `locked`. */
   decided: Fact | null;
   held: Facts;
   /**
@@ -782,7 +782,7 @@ export type Comparison = {
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
+export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -3114,6 +3114,8 @@ export type RankedRelease = {
   indexer_id: IndexerId | null;
   /** The Level its size and resolution meet, 1 being best. */
   level: number | null;
+  /** Its size and facts are the held file's, and its file list is not read yet: never taken. */
+  maybe_held?: boolean;
   /** A held file with no known Release is named by its file, or by the folder of several. */
   name: string;
   /** Bytes per hour of running time; null without a size or a running time. */
@@ -3174,6 +3176,20 @@ export type RecentResponse = {
   request: SiteRequest;
   response: SiteResponse;
 };
+
+/** The Release an adopted file is taken to be: inferred, never what a Job recorded. */
+export type Recognized = {
+  by: RecognizedBy;
+  indexer_id: IndexerId;
+  info_hash?: InfoHash | null;
+  info_url?: string | null;
+  /** As its Tracker listed it. */
+  release_name: string;
+  site_id?: string | null;
+};
+
+/** What told that a file is a Release's. */
+export type RecognizedBy = "size" | "file_list";
 
 export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 
@@ -3271,6 +3287,8 @@ export type Release = {
   /** RFC 3339, UTC. */
   published_at: string | null;
   seeders: number | null;
+  /** The Tracker's own id for the torrent. */
+  site_id?: string | null;
 };
 
 /** `YYYY-MM-DD`, `None` when not announced. */
@@ -4253,10 +4271,16 @@ export type TitleFile = {
   /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
   piece: number | null;
   quality: Quality;
+  /** The Release a file with no `release_name` was recognized as. */
+  recognized?: Recognized | null;
   /** The Release a Job placed it from; none for an adopted file or one placed before. */
   release_name?: string | null;
   revision: Revision;
   running_seconds?: number | null;
+  /** The Tracker's own id for that torrent. */
+  site_id?: string | null;
+  /** The name inside the torrent file, where it is not `release_name`. */
+  torrent_name?: string | null;
   /**
    * What its headers state of each track, as the last read of them that worked found;
    * none until a build that reads tracks read them.

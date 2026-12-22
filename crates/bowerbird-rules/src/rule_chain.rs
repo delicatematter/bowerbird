@@ -122,6 +122,7 @@ mod tests {
             category_language: None,
             added_dub: None,
             category: None,
+            site_id: None,
         };
         let title = Title {
             id: TitleId::generate(),

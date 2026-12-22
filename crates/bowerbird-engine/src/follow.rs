@@ -723,6 +723,13 @@ impl Engine {
             }
         };
         let wait_for_better = self.wait_for_better();
+        self.read_file_lists(
+            &target.title,
+            &target.parts,
+            &target.wanted,
+            releases.clone(),
+        )
+        .await;
         let parts = target.parts.clone();
         let inputs = self
             .inner
@@ -760,6 +767,7 @@ impl Engine {
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,
+                file_lists: &inputs.file_lists,
             };
             let parser = bowerbird_rules::parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &order, &used, releases);
@@ -778,6 +786,7 @@ impl Engine {
             self.keep_rejects(&target.title.id, &judged, now).await;
         }
         if best.is_none() {
+            self.recognize(&judged).await;
             return Ok(None);
         }
         let judged = judged

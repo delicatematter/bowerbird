@@ -21,9 +21,9 @@ export type ReleaseRowView = {
   selected: boolean;
   recommended: boolean;
   out: boolean;
-  /** Ruled out for too few seeders: the count is red and no reason tag is drawn. */
+  /** Ruled out for too few seeders: the count is red beside its reason. */
   fewSeeders: boolean;
-  /** A reason with no number, drawn as a red tag. */
+  /** Why it is ruled out, drawn as a red tag. */
   reason?: ReactNode;
   /** Under the row, outside its look: what it is compared against. */
   extra?: ReactNode;

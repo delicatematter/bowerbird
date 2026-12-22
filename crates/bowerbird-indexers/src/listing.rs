@@ -397,6 +397,7 @@ impl Contract<'_> {
             category_language: listing.language,
             added_dub: self.added_dub,
             category: listing.category,
+            site_id,
         })
     }
 }

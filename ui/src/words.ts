@@ -67,6 +67,7 @@ import type {
   ShowStatus,
   FilesystemPreset,
   Quality,
+  RecognizedBy,
   Revision,
   RunCause,
   CertificateWord,
@@ -666,7 +667,10 @@ export const FACT_LABEL: Record<Fact, string> = {
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
 /** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
-export const RELEASE_ROW_LABEL = { held: COMPARISON_COLUMN_LABEL.held, best: "Recommended" } as const;
+export const RELEASE_ROW_LABEL = { held: COMPARISON_COLUMN_LABEL.held, maybe: "Same file?", best: "Recommended" } as const;
+
+/** What told that an adopted file is a Release's. */
+export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · size", file_list: "Inferred · file list" };
 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";

@@ -966,6 +966,8 @@ mod tests {
             ComparisonReason::FileShared,
             ComparisonReason::Picked,
             ComparisonReason::Locked,
+            ComparisonReason::SameFile,
+            ComparisonReason::MaybeSameFile,
         ];
         for reason in ComparisonReason::ALL
             .iter()

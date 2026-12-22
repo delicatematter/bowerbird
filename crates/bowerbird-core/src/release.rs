@@ -43,6 +43,9 @@ pub struct Release {
     /// The Tracker category it was listed under, as the Tracker names it: Tracker Three's `hd_dub`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// The Tracker's own id for the torrent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<String>,
 }
 
 /// A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent

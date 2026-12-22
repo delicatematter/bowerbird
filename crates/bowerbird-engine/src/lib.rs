@@ -24,6 +24,7 @@ mod placing;
 mod plugins;
 mod refusal;
 mod release_rank;
+mod same_file;
 mod schedule_settings;
 pub mod schedules;
 mod scoring_settings;

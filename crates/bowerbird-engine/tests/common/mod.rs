@@ -628,6 +628,7 @@ pub fn release_from(indexer: &str, name: &str) -> Release {
         category_language: None,
         added_dub: None,
         category: None,
+        site_id: None,
     }
 }
 

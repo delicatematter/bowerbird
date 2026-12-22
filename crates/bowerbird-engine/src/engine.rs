@@ -63,6 +63,7 @@ use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searche
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
+use crate::same_file::{self, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
 use crate::seeding;
@@ -4199,6 +4200,7 @@ impl Engine {
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,
+                file_lists: &inputs.file_lists,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             let steps: Vec<NewStepResult> = judged
@@ -4316,6 +4318,7 @@ impl Engine {
         );
         let (best, level, distinct, acceptable, chosen_detail, why, others) = match choice {
             Choice::Missed(missed) => {
+                self.recognize(&judged).await;
                 steps.extend(judged_steps);
                 let mut choose = NewStepResult::new(
                     Stage::Decide,
@@ -4543,6 +4546,10 @@ impl Engine {
                 tracing::error!(%title_id, %error, "keeping what a search found");
             }
         }
+        let releases = found.iter().filter_map(|found| found.as_ref().ok());
+        let ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
+        self.read_file_lists(title, parts, &ids, releases.cloned().collect())
+            .await;
         Gathered {
             found,
             answered,
@@ -4635,7 +4642,7 @@ impl Engine {
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
     /// rather than ask again every poll (BEHAVIORS.md 7.4). Store errors are logged.
-    async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
+    pub(crate) async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
         let id = indexer_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
             Ok(stored) => {
@@ -5020,6 +5027,8 @@ impl Engine {
                 .filter(|known| known.id != choice.id)
                 .cloned(),
         );
+        self.read_file_lists(title, parts, &running.job.part_ids, vec![choice.clone()])
+            .await;
         let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
             .await?;
@@ -5029,6 +5038,9 @@ impl Engine {
         let Some(chosen) = chosen.into_iter().next() else {
             return Err(format!("Decide judged no {}", choice.name));
         };
+        if chosen.outcome != StepOutcome::Accepted {
+            self.recognize(std::slice::from_ref(&chosen)).await;
+        }
         let better = decide::best_first(others)
             .into_iter()
             .find_map(|candidate| {
@@ -5189,6 +5201,13 @@ impl Engine {
             _ => None,
         };
         let read_at_fetch = listed.is_some();
+        if let Some(files) = &listed {
+            self.keep_file_list(title, release, files.clone()).await;
+        }
+        // Every path starts with the torrent's name.
+        let torrent_name = (listed.iter().flatten().next())
+            .and_then(|file| file.path.iter().next())
+            .map(|name| name.to_string_lossy().into_owned());
         let holds_others = match listed {
             Some(files) => match self
                 .file_list(job, title, held, release, &files, now)
@@ -5300,6 +5319,7 @@ impl Engine {
                 Some(Transition {
                     client_download_id: Some(id),
                     listed: read_at_fetch,
+                    torrent_name,
                     events: vec![event],
                     parts,
                     ..ended(
@@ -6021,7 +6041,7 @@ impl Engine {
 
     /// Decide over a Job's kept `releases` for `job_parts` outside a Decide round, `stuck`
     /// refused among them.
-    async fn judge_kept(
+    pub(crate) async fn judge_kept(
         &self,
         title: &Title,
         parts: &[Part],
@@ -6096,6 +6116,7 @@ impl Engine {
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,
+                file_lists: &inputs.file_lists,
             };
             let parser = bowerbird_rules::parser::for_kind(title.kind);
             let (judged, _) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
@@ -9330,6 +9351,7 @@ pub(crate) struct DecideInputs {
     pub held_from: Vec<String>,
     pub done: bool,
     pub same_named: Vec<Title>,
+    pub file_lists: FileLists,
     /// The Title's other Episode orders.
     pub orders: Vec<EpisodeOrder>,
 }
@@ -9363,6 +9385,7 @@ pub(crate) fn decide_inputs_at(
             held_from: Vec::new(),
             done: false,
             same_named: Vec::new(),
+            file_lists: FileLists::new(),
             orders: Vec::new(),
         });
     };
@@ -9399,7 +9422,7 @@ pub(crate) fn decide_inputs_at(
         };
         let available = part.state == PartState::Available;
         if available {
-            held_from.extend(file.release_name.clone());
+            held_from.extend(file.from_release().map(str::to_owned));
         }
         // A file too short is no copy to better: any Release that fits replaces it. A scan
         // leaves its Part missing, so any state counts.
@@ -9442,6 +9465,7 @@ pub(crate) fn decide_inputs_at(
         held_from,
         done,
         same_named: want::same_named(connection, &title)?,
+        file_lists: same_file::file_lists(connection, &title.id)?,
         orders,
     })
 }
@@ -9630,11 +9654,15 @@ fn held_file(
         Some(heard) => (heard, false),
         None => {
             // A placed file's own name is Bowerbird's and states no language.
-            let name = (file.release_name.as_deref())
+            let recognized = file.recognized.as_ref();
+            let name = (file.from_release())
                 .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
             let parsed = bowerbird_rules::parser::for_kind(kind)
                 .parse(name)
-                .listed_as(file.category_language, file.added_dub);
+                .listed_as(
+                    (file.category_language).or_else(|| recognized?.category_language),
+                    file.added_dub.or_else(|| recognized?.added_dub),
+                );
             (parsed.languages, parsed.several_tracks)
         }
     };
@@ -9642,7 +9670,9 @@ fn held_file(
         picked: false,
         stated,
         several_tracks,
-        indexer_id: file.indexer_id.clone(),
+        indexer_id: file.from_tracker().cloned(),
+        placed_from: PlacedFrom::of(file),
+        bytes: file.bytes,
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),
@@ -10516,6 +10546,7 @@ fn ended(
         shadowed: false,
         put_off: None,
         listed: false,
+        torrent_name: None,
         stopped: false,
         waits_with: None,
         owed: None,

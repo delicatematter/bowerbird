@@ -1033,12 +1033,12 @@ function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: R
           quality: release.quality,
           score: release.score.total,
           scoreWas: was.find((one) => one.name === release.name)?.score.total,
-          state: release.held ? RELEASE_ROW_LABEL.held : release.best ? RELEASE_ROW_LABEL.best : undefined,
+          state: rowLabel(release),
           selected: release.held,
           recommended: release.best,
           out: refused(release),
           fewSeeders: release.rule === "min_seeders",
-          reason: release.rule === "min_seeders" ? undefined : release.ruled_out,
+          reason: release.ruled_out,
           open: shown === release.name,
           onToggle: () => setShown((now) => (now === release.name ? undefined : release.name)),
           expansion: <Why release={release} target={release.level === null ? undefined : levels[release.level - 1]?.target} />,
@@ -1047,6 +1047,9 @@ function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: R
     </div>
   );
 }
+
+const rowLabel = ({ held, maybe_held, best }: RankedRelease) =>
+  held ? RELEASE_ROW_LABEL.held : maybe_held ? RELEASE_ROW_LABEL.maybe : best ? RELEASE_ROW_LABEL.best : undefined;
 
 /** Ruled out by the rules, not only no better than the held file. */
 const refused = (release: RankedRelease) => release.cause !== null && release.cause !== "not_upgrade";

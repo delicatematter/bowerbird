@@ -205,7 +205,6 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
         score={false}
         rows={offered.map((o) => {
           const rejects = o.judged.rules.filter((rule) => rule.verdict === "reject").map((rule) => rule.rule);
-          const few = rejects.includes("min_seeders");
           return {
             name: o.name,
             tracker: <TrackerNames ids={o.trackers} />,
@@ -214,8 +213,8 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             selected: held.some((name) => sameRelease(name, o.name)),
             recommended: o === picked,
             out: o !== picked && o.step.outcome !== "accepted",
-            fewSeeders: few,
-            reason: few && rejects.length === 1 ? undefined : o.judged.ruled_out_words,
+            fewSeeders: rejects.includes("min_seeders"),
+            reason: o.judged.ruled_out_words,
             extra: o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : undefined,
           };
         })}

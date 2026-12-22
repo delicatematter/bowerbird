@@ -1,0 +1,322 @@
+//! Whether a Release is the file already held (BEHAVIORS 2.21), asked before any score.
+
+use std::collections::HashMap;
+
+use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
+use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink};
+use bowerbird_core::store::StoreError;
+use bowerbird_core::{
+    ErrorKind, HdrFrom, InfoHash, Languages, ParsedRelease, Part, Quality, Release, Title,
+    torrent_files,
+};
+use bowerbird_library::is_main_video;
+use bowerbird_library::media_file::{self, MediaFile, RecognizedBy};
+use rusqlite::Connection;
+
+use crate::decide::{Held, Judged, Wanted};
+use crate::engine::Engine;
+
+/// The Release a Job placed a file from, as recorded then.
+#[derive(Debug, Clone)]
+pub(crate) struct PlacedFrom {
+    pub name: String,
+    pub indexer_id: Option<IndexerId>,
+    pub site_id: Option<String>,
+    pub info_hash: Option<InfoHash>,
+    /// `None` for a file placed before it was kept.
+    pub bytes: Option<u64>,
+}
+
+impl PlacedFrom {
+    pub fn of(file: &MediaFile) -> Option<Self> {
+        Some(Self {
+            name: file.release_name.clone()?,
+            indexer_id: file.indexer_id.clone(),
+            site_id: file.site_id.clone(),
+            info_hash: file.info_hash.clone(),
+            bytes: file.release_bytes,
+        })
+    }
+
+    /// The very torrent: by hash, or by its Tracker's id or name for it.
+    fn is(&self, release: &Release) -> bool {
+        let hashed = self.info_hash.is_some() && self.info_hash == release.info_hash;
+        hashed
+            || (self.indexer_id.as_ref() == Some(&release.indexer_id)
+                && match (&self.site_id, &release.site_id) {
+                    (Some(kept), Some(listed)) => kept == listed,
+                    _ => self.name.eq_ignore_ascii_case(&release.name),
+                })
+    }
+}
+
+/// What told that a Release is the file held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldAs {
+    /// The record of the Release the file was placed from.
+    Kept,
+    /// The file's length, of an adopted file.
+    Recognized(RecognizedBy),
+    /// Its size and facts allow it, and its file list is not known.
+    Maybe,
+}
+
+#[derive(Debug, Clone, Default)]
+/// Of a Release's Parts, those whose file it is, or may be.
+pub(crate) struct SameParts {
+    found: Vec<(PartId, HeldAs)>,
+    /// How many Parts it holds.
+    held: usize,
+}
+
+impl SameParts {
+    pub fn of(&self, part_id: &PartId) -> Option<HeldAs> {
+        let found = self.found.iter().find(|(id, _)| id == part_id);
+        found.map(|(_, held_as)| *held_as)
+    }
+
+    /// When it is every Part: `Maybe` as soon as one is.
+    pub fn whole(&self) -> Option<HeldAs> {
+        let (_, first) = self
+            .found
+            .first()
+            .filter(|_| self.found.len() == self.held)?;
+        let maybe = (self.found.iter()).find(|(_, held_as)| *held_as == HeldAs::Maybe);
+        Some(maybe.map_or(*first, |(_, maybe)| *maybe))
+    }
+}
+
+/// How far a listed size may be from the file's: a listing counts the extras beside the video.
+const NEAR_PER_MILLE: u64 = 1;
+/// The same under one Release name, where a Tracker may list three digits only (`1.05 GiB`).
+const ROUNDED_PER_MILLE: u64 = 5;
+
+/// `measured` is every Part `release` holds, `held` those the Job may take; `named` what its
+/// Tracker lists it as.
+pub(crate) fn parts(
+    wanted: &Wanted<'_>,
+    held: &[PartId],
+    measured: &[PartId],
+    (release, named): (&Release, &ParsedRelease),
+    parse: impl Fn(&str) -> ParsedRelease,
+) -> SameParts {
+    let on_disk_bytes: Option<u64> = (measured.iter())
+        .map(|part_id| wanted.on_disk.get(part_id)?.quality.size)
+        .sum();
+    let near = |bytes: Option<u64>, per_mille: u64| {
+        (bytes.zip(release.bytes))
+            .is_some_and(|(held, listed)| held.abs_diff(listed) <= listed / 1000 * per_mille)
+    };
+    // A file of several episodes is shared out among them, a byte lost to each at most.
+    let exact = (on_disk_bytes.zip(release.bytes))
+        .is_some_and(|(held, listed)| held.abs_diff(listed) < measured.len() as u64);
+    let videos: Option<Vec<u64>> = (wanted.file_lists.get(&release.id)).map(|files| {
+        (files.iter().filter(|file| is_main_video(&file.path)))
+            .map(|file| file.bytes)
+            .collect()
+    });
+    let listed_in = |file: &Held| {
+        (videos.as_ref()).is_some_and(|videos| {
+            videos.contains(&file.bytes) || videos.iter().sum::<u64>() == file.bytes
+        })
+    };
+    let held_as = |file: &Held| match &file.placed_from {
+        Some(from) => (from.is(release)
+            || listed_in(file)
+            || (near(from.bytes.or(on_disk_bytes), ROUNDED_PER_MILLE)
+                && same_release(&parse(&from.name), &parse(&release.name))))
+        .then_some(HeldAs::Kept),
+        None if listed_in(file) => Some(HeldAs::Recognized(RecognizedBy::FileList)),
+        None if videos.as_ref().is_some_and(|videos| !videos.is_empty())
+            || !near(on_disk_bytes, NEAR_PER_MILLE)
+            || !agrees(file, named, wanted.languages) =>
+        {
+            None
+        }
+        None if exact => Some(HeldAs::Recognized(RecognizedBy::Size)),
+        // A magnet, or a torrent of archives, tells nothing more: it is judged by its score.
+        None if videos.is_some() => None,
+        None => Some(HeldAs::Maybe),
+    };
+    let found = (held.iter())
+        .filter_map(|part_id| {
+            let file = wanted.on_disk.get(part_id)?;
+            Some((part_id.clone(), held_as(file)?))
+        })
+        .collect();
+    SameParts {
+        found,
+        held: held.len(),
+    }
+}
+
+/// Two names of one Release: Trackers write dots, spaces and case their own way.
+fn same_release(kept: &ParsedRelease, listed: &ParsedRelease) -> bool {
+    let plain = |text: &str| -> String {
+        (text.chars().filter(|c| c.is_alphanumeric()))
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let read = |parsed: &ParsedRelease| ParsedRelease {
+        titles: parsed.titles.iter().map(|title| plain(title)).collect(),
+        edition: parsed.edition.as_deref().map(plain),
+        group: parsed.group.as_deref().map(plain),
+        episode_name: parsed.episode_name.as_deref().map(plain),
+        ..parsed.clone()
+    };
+    read(kept) == read(listed)
+}
+
+/// Nothing the file is known to be contradicts what the Release's name states.
+fn agrees(file: &Held, named: &ParsedRelease, languages: &Languages) -> bool {
+    fn meets<T: PartialEq>(held: Option<T>, named: Option<T>) -> bool {
+        held.is_none() || named.is_none() || held == named
+    }
+    let audio = languages.audio(&file.stated);
+    let heard = file.stated.is_empty()
+        || (languages.audio(&named.languages).iter()).any(|language| audio.contains(language));
+    let named = &named.quality;
+    // A name's HDR read from its source is a guess, and an unread file's is unknown.
+    let hdr_known = !file.measured.hdr_unread && named.hdr_from != Some(HdrFrom::Source);
+    meets(file.quality.resolution, named.resolution)
+        && meets(file.quality.source, named.source)
+        && heard
+        && (!hdr_known || file.quality.hdr.is_some() == named.hdr.is_some())
+}
+
+/// What a Release's torrent holds, by the Release's id.
+pub(crate) type FileLists = HashMap<ReleaseId, Vec<DownloadFile>>;
+
+/// The lists read for the Title's Releases.
+pub(crate) fn file_lists(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<FileLists, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT release_id, body FROM release_file_list WHERE title_id = ?1")?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok((row.get::<_, ReleaseId>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut lists = FileLists::new();
+    for row in rows {
+        let (release_id, body) = row?;
+        lists.insert(release_id, serde_json::from_str(&body)?);
+    }
+    Ok(lists)
+}
+
+impl Engine {
+    /// Reads the file list of each of `releases` that may be an adopted file of `job_parts`, once
+    /// ever: the torrent file is fetched and never added to a client. One that cannot be
+    /// fetched now is asked again at the next search.
+    pub(crate) async fn read_file_lists(
+        &self,
+        title: &Title,
+        parts: &[Part],
+        job_parts: &[PartId],
+        releases: Vec<Release>,
+    ) {
+        let adopted = {
+            let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+            let read = move |c: &mut Connection| {
+                let mut adopted = false;
+                for id in &ids {
+                    let file = media_file::on_disk(c, id)?;
+                    adopted |= file.is_some_and(|file| file.release_name.is_none());
+                }
+                Ok(adopted)
+            };
+            self.inner.store.call(read).await
+        };
+        if releases.is_empty() || title.profile_id.is_none() || !adopted.unwrap_or(false) {
+            return;
+        }
+        let judged = match (self.judge_kept(title, parts, job_parts, None, releases)).await {
+            Ok((judged, ..)) => judged,
+            Err(error) => {
+                tracing::warn!(title_id = %title.id, %error, "judging which Releases may be a held file");
+                return;
+            }
+        };
+        let mut indexers = (self.inner.plugins.indexers)();
+        indexers.retain(|_, indexer| indexer.used_for(title));
+        for one in judged.iter().filter(|one| one.maybe_held()) {
+            let release = &one.release;
+            let Some(indexer) = indexers.get(&release.indexer_id) else {
+                continue;
+            };
+            if self.turning_down_links(&release.indexer_id).await {
+                continue;
+            }
+            let files = match indexer.fetch_link(release).await {
+                Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0).unwrap_or_default(),
+                Ok(FetchedLink::Magnet(_)) => Vec::new(),
+                Err(error) if error.kind == ErrorKind::Forbidden => {
+                    self.indexer_failed(
+                        &release.indexer_id,
+                        FailingCause::LinkRefused,
+                        error.message,
+                    )
+                    .await;
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(indexer_id = %release.indexer_id, %error, "reading a torrent's file list");
+                    continue;
+                }
+            };
+            self.keep_file_list(title, release, files).await;
+        }
+    }
+
+    /// Keeps what `release`'s torrent holds, for every later look at the Title.
+    pub(crate) async fn keep_file_list(
+        &self,
+        title: &Title,
+        release: &Release,
+        files: Vec<DownloadFile>,
+    ) {
+        let (title_id, release_id) = (title.id.clone(), release.id.clone());
+        let write = move |c: &mut Connection| {
+            c.execute(
+                "INSERT OR REPLACE INTO release_file_list (title_id, release_id, body)
+                 VALUES (?1, ?2, ?3)",
+                (&title_id, &release_id, serde_json::to_string(&files)?),
+            )?;
+            Ok(())
+        };
+        if let Err(error) = self.inner.store.call(write).await {
+            tracing::warn!(title_id = %title.id, %error, "keeping a torrent's file list");
+        }
+    }
+
+    /// Records which Release each adopted file was recognized as among `judged`. Only for
+    /// files that stay: one being replaced is judged as it was chosen over.
+    pub(crate) async fn recognize(&self, judged: &[Judged]) {
+        let found: Vec<(Vec<PartId>, Release, Quality, RecognizedBy)> = (judged.iter())
+            .flat_map(|one| {
+                (one.same.found.iter()).filter_map(|(part_id, held_as)| match held_as {
+                    HeldAs::Recognized(by) => {
+                        let part_ids = vec![part_id.clone()];
+                        Some((part_ids, one.release.clone(), one.quality, *by))
+                    }
+                    HeldAs::Kept | HeldAs::Maybe => None,
+                })
+            })
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        let written = (self.inner.store)
+            .call(move |c| {
+                for (part_ids, release, named, by) in &found {
+                    media_file::recognize(c, part_ids, release, named, *by)?;
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(error) = written {
+            tracing::warn!(%error, "recording the Release a held file is");
+        }
+    }
+}

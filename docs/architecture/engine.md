@@ -461,6 +461,12 @@
 **Because:** links embed passkeys, and a Release found last month may be gone.
 **Revisit if:** the rows of a large Library outgrow the rest of the store.
 
+### An adopted file is told by its exact length, from the torrent's file list
+**Chose:** a Release within 0.1% of an adopted file has its torrent file fetched once and its File list kept in `release_file_list`, by Release id. The file is that Release when a video in the list is as long, to the byte.
+**Over:** the listed size within 0.1% alone: a listing counts the .nfo and pictures, and two encodes may be that near. The list inside `last_search_result`: each search writes that row anew, so the list would be fetched again.
+**Because:** an exact match is safer than 0.1%. A torrent file fetched and never added to a client announces nothing.
+**Revisit if:** a Tracker counts a fetched torrent file as a download.
+
 ### A Tuner card's search is stored, not a Job, and stands 12 hours (#2839)
 **Chose:** `release_rank` with `search` asks the Trackers as `release_list` does and stores the answers in `last_search_result`. It searches only when no search under 12 hours old holds every used Tracker's answer. The search is a background search, one per Title and not a Task (it keeps nothing across a restart, and a card must change nothing), that outlives the ask; the ask answers at once with `searching`, and a `tuner_search` Nudge tells the page when it ends (#2845). A failure lives in memory only, so a restart forgets it and the next ask searches.
 **Over:** `want_search`, the Tuner's add flow, which starts a Job that decides and grabs; or `release_list`'s half-hour Memory cache.

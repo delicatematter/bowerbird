@@ -324,6 +324,7 @@ fn release_of(given: &ReleaseInput) -> Release {
         category_language: given.category_language,
         added_dub: given.added_dub,
         category: given.category.clone(),
+        site_id: None,
     }
 }
 

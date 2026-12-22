@@ -170,3 +170,11 @@ CREATE TABLE IF NOT EXISTS library_search_title (
     title_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- The files of a Release's torrent, each path and length, read once and kept while its Title is.
+CREATE TABLE IF NOT EXISTS release_file_list (
+    title_id TEXT NOT NULL,
+    release_id TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (title_id, release_id)
+) STRICT;

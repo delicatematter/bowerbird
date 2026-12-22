@@ -155,6 +155,10 @@ pub(crate) fn forget_gone(connection: &Connection) -> Result<(), StoreError> {
         "DELETE FROM last_search_result WHERE title_id NOT IN (SELECT id FROM title)",
         [],
     )?;
+    connection.execute(
+        "DELETE FROM release_file_list WHERE title_id NOT IN (SELECT id FROM title)",
+        [],
+    )?;
     Ok(())
 }
 

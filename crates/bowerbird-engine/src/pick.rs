@@ -304,6 +304,7 @@ impl Subject {
             done: self.inputs.done,
             when_done: read.when_done,
             same_named: &self.inputs.same_named,
+            file_lists: &self.inputs.file_lists,
         }
     }
 
@@ -550,6 +551,8 @@ pub(crate) fn ruling_rule(judged: &Judged) -> Option<&str> {
 pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     let ruled_out = judged.ruled_out?;
     let words = match ruled_out {
+        RuledOut::NotUpgrade if judged.held_file() => "Same file",
+        RuledOut::NotUpgrade if judged.maybe_held() => "Same file?",
         // Only a pick tells a cancel from other Refusals: it may still take a blocked one.
         RuledOut::Refused if blocked(judged, subject) => "Blocked",
         RuledOut::NoLevel => {
@@ -1130,7 +1133,8 @@ impl Engine {
                 rule,
                 reason,
                 pickable,
-                held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
+                held: one.held_file()
+                    || (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
                 compared: verdict.compared.clone(),
             });
         }
@@ -1430,7 +1434,7 @@ impl Engine {
                 let mut names = Vec::new();
                 for part_id in &asked {
                     for file in media_file::live(c, part_id)? {
-                        names.extend(file.release_name);
+                        names.extend(file.from_release().map(str::to_owned));
                     }
                 }
                 Ok(names)
@@ -1556,6 +1560,7 @@ impl Engine {
                 .await?
         };
         let inputs = DecideInputs {
+            file_lists: crate::same_file::FileLists::new(),
             on_disk: HashMap::new(),
             incomplete: HashMap::new(),
             sharing: HashMap::new(),

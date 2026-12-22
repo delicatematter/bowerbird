@@ -39,6 +39,10 @@ text_enum! {
         /// The Want is done: a better language standing replaces only by
         /// `engine.upgrade_language_when_done`.
         Done = "done",
+        /// The Release is the file held, from whichever Tracker.
+        SameFile = "same_file",
+        /// The Release looks like the file held, and its file list is not read yet.
+        MaybeSameFile = "maybe_same_file",
         /// The file also holds a Part the Release does not.
         FileShared = "file_shared",
         /// A person picked the file's Release.
@@ -111,7 +115,11 @@ impl ComparisonReason {
             | Self::Done => Some(Fact::Level),
             Self::LanguageUnlisted | Self::LanguageUp | Self::LanguageDown => Some(Fact::Language),
             Self::ScoreUp | Self::ScoreShort => Some(Fact::Score),
-            Self::FileShared | Self::Picked | Self::Locked => None,
+            Self::SameFile
+            | Self::MaybeSameFile
+            | Self::FileShared
+            | Self::Picked
+            | Self::Locked => None,
         }
     }
 }
@@ -187,7 +195,7 @@ pub struct Comparison {
     // A retired one keeps the `better` and `decided` its build stored (#2682).
     pub reason: Word<ComparisonReason>,
     pub better: bool,
-    /// The row that decided; absent for `file_shared`, `picked` and `locked`.
+    /// The row that decided; absent for `same_file`, `maybe_same_file`, `file_shared`, `picked` and `locked`.
     pub decided: Option<Fact>,
     pub held: Facts,
     pub release: Facts,

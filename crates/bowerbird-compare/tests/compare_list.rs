@@ -306,6 +306,7 @@ impl World {
             category_language,
             added_dub: None,
             category: None,
+            site_id: None,
         };
         let reject = kept(&title.id, &found, self.ago(hours));
         self.with(move |c| feed_reject::keep(c, &[reject]).unwrap())

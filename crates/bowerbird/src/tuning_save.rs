@@ -301,6 +301,7 @@ mod tests {
             category_language: None,
             added_dub: None,
             category: None,
+            site_id: None,
         }
     }
 
@@ -452,6 +453,13 @@ mod tests {
                     |row| row.get(0),
                 )?;
                 let part_id = want::film_part(c, &title_id)?;
+                // A Tracker's points count only against a file whose own Tracker is known.
+                c.execute(
+                    r#"UPDATE media_file SET body = json_set(body, '$.indexer_id', 'other',
+                         '$.release_name', 'Dun.Hill.2019.1080p.English.HDTV.x264-B')
+                       WHERE part_id = ?1"#,
+                    [&part_id],
+                )?;
                 let mut search = search;
                 search["part_ids"] = json!([part_id]);
                 search["ids"] = json!(want::title(c, &title_id)?.ids);

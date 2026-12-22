@@ -16,7 +16,7 @@ use bowerbird_core::store::{StoreError, Tables};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering, Part,
-    PartState, Quality, Release, Resolution, Revision, TagOrigin, date,
+    PartState, Quality, Release, Resolution, Revision, TagOrigin, date, text_enum,
 };
 use bowerbird_wants::{tag, want};
 use rusqlite::{Connection, OptionalExtension, Params};
@@ -733,6 +733,10 @@ pub fn replace_in_place(
             indexer_id: None,
             info_hash: None,
             info_url: None,
+            site_id: None,
+            torrent_name: None,
+            release_bytes: None,
+            recognized: None,
             grabbed_at: None,
             category_language: None,
             added_dub: None,
@@ -1775,6 +1779,19 @@ pub struct MediaFile {
     /// The Tracker's page for that Release, never its download link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_url: Option<String>,
+    /// The Tracker's own id for that torrent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<String>,
+    /// The name inside the torrent file, where it is not `release_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_name: Option<String>,
+    /// The size its Tracker listed for the whole Release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub release_bytes: Option<u64>,
+    /// The Release a file with no `release_name` was recognized as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recognized: Option<Recognized>,
     /// RFC 3339, UTC: when its Job sent that Release to the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grabbed_at: Option<String>,
@@ -1788,7 +1805,85 @@ pub struct MediaFile {
     pub added_dub: Option<Language>,
 }
 
+text_enum! {
+    /// What told that a file is a Release's.
+    pub enum RecognizedBy ("evidence") {
+        /// The Release is one video, exactly as long as the file.
+        Size = "size",
+        /// The torrent's file list holds a video exactly as long as the file.
+        FileList = "file_list",
+    }
+}
+
+/// The Release an adopted file is taken to be: inferred, never what a Job recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Recognized {
+    pub by: RecognizedBy,
+    /// As its Tracker listed it.
+    pub release_name: String,
+    pub indexer_id: IndexerId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_hash: Option<InfoHash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub category_language: Option<Language>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub added_dub: Option<Language>,
+}
+
+/// Records `release`, told `by` and whose name states `named`, as what the Parts' adopted files are. A file
+/// that already has a Release keeps it. A fact the file does not have is taken from the name.
+pub fn recognize(
+    connection: &Connection,
+    part_ids: &[PartId],
+    release: &Release,
+    named: &Quality,
+    by: RecognizedBy,
+) -> Result<(), StoreError> {
+    for part_id in part_ids {
+        for mut file in live(connection, part_id)? {
+            if file.release_name.is_some() || file.recognized.is_some() {
+                continue;
+            }
+            let quality = &mut file.quality;
+            quality.source = quality.source.or(named.source);
+            quality.resolution = quality.resolution.or(named.resolution);
+            quality.modifier = quality.modifier.or(named.modifier);
+            quality.codec = quality.codec.or(named.codec);
+            quality.audio = quality.audio.or(named.audio);
+            quality.upscaled |= named.upscaled;
+            file.recognized = Some(Recognized {
+                by,
+                release_name: release.name.clone(),
+                indexer_id: release.indexer_id.clone(),
+                site_id: release.site_id.clone(),
+                info_hash: release.info_hash.clone(),
+                info_url: release.info_url.clone(),
+                category_language: release.category_language,
+                added_dub: release.added_dub,
+            });
+            write(connection, &file)?;
+        }
+    }
+    Ok(())
+}
+
 impl MediaFile {
+    /// The Release it came from: the one a Job placed, else the one it was recognized as.
+    pub fn from_release(&self) -> Option<&str> {
+        (self.release_name.as_deref()).or_else(|| Some(&self.recognized.as_ref()?.release_name))
+    }
+
+    /// The Tracker of [`MediaFile::from_release`].
+    pub fn from_tracker(&self) -> Option<&IndexerId> {
+        (self.indexer_id.as_ref()).or_else(|| Some(&self.recognized.as_ref()?.indexer_id))
+    }
+
     /// No HDR recorded, and no read of its headers that worked stated a color fact: that it
     /// has none is not known. A placed file Verify read holds its Release's HDR as Verify
     /// measured it.
@@ -1826,6 +1921,7 @@ pub struct Origin<'a> {
     /// Release from a Tracker that states none still has.
     pub client_download_id: Option<&'a ClientDownloadId>,
     pub grabbed_at: Option<&'a str>,
+    pub torrent_name: Option<&'a str>,
 }
 
 impl<'a> From<&'a Release> for Origin<'a> {
@@ -1834,6 +1930,7 @@ impl<'a> From<&'a Release> for Origin<'a> {
             release,
             client_download_id: None,
             grabbed_at: None,
+            torrent_name: None,
         }
     }
 }
@@ -1905,6 +2002,12 @@ fn record_with(
             })
         }),
         info_url: placed_from.and_then(|release| release.info_url.clone()),
+        site_id: placed_from.and_then(|release| release.site_id.clone()),
+        torrent_name: (origin.and_then(|origin| origin.torrent_name))
+            .filter(|name| placed_from.is_some_and(|release| release.name != *name))
+            .map(str::to_owned),
+        release_bytes: placed_from.and_then(|release| release.bytes),
+        recognized: None,
         grabbed_at: origin.and_then(|origin| origin.grabbed_at.map(str::to_owned)),
         category_language: placed_from.and_then(|release| release.category_language),
         added_dub: placed_from.and_then(|release| release.added_dub),
@@ -1941,6 +2044,10 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         indexer_id: None,
         info_hash: None,
         info_url: None,
+        site_id: None,
+        torrent_name: None,
+        release_bytes: None,
+        recognized: None,
         grabbed_at: None,
         category_language: None,
         added_dub: None,

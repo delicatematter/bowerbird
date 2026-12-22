@@ -119,6 +119,9 @@ pub struct RankedRelease {
     pub best: bool,
     /// A held file of the Title came from it.
     pub held: bool,
+    /// Its size and facts are the held file's, and its file list is not read yet: never taken.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maybe_held: bool,
     /// Why it is ruled out, in a word or two.
     pub ruled_out: Option<String>,
     /// Why it is ruled out; `not_upgrade` is no worse than the rest, only no better than the
@@ -164,6 +167,7 @@ fn found(step: StepResult) -> Option<Release> {
         category_language,
         added_dub,
         category,
+        site_id: None,
     })
 }
 
@@ -249,7 +253,8 @@ pub(crate) fn ranked_row(
         level: fit.map(|fit| fit.level + 1),
         score: one.score.clone(),
         best,
-        held,
+        held: held || one.held_file(),
+        maybe_held: one.maybe_held(),
         ruled_out: ruled_out_words(one, subject),
         cause: one.ruled_out,
         rule: ruling_rule(one).map(str::to_owned),
@@ -567,9 +572,9 @@ pub(crate) fn held_row(
         full_season: false,
         tracker: by.order.points(held.indexer_id.as_ref()),
     });
-    let one_release = (files.iter()).all(|(file, _)| file.release_name == first.release_name);
-    let name = match &first.release_name {
-        Some(name) if one_release => name.clone(),
+    let one_release = (files.iter()).all(|(file, _)| file.from_release() == first.from_release());
+    let name = match first.from_release() {
+        Some(name) if one_release => name.to_owned(),
         _ => held_name(files.iter().map(|(file, _)| file.path.as_str())),
     };
     let row = RankedRelease {
@@ -583,6 +588,7 @@ pub(crate) fn held_row(
         score,
         best: false,
         held: true,
+        maybe_held: false,
         ruled_out: None,
         cause: None,
         rule: None,
