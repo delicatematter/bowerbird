@@ -2,7 +2,7 @@
 //! download client and the first Library scan. The person is made by `bowerbird-auth`'s anonymous
 //! setup route; everything here needs sign-in.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{ConfigItemId, ProfileId};
@@ -186,7 +186,10 @@ impl Onboarding {
             changed.push(asked.id);
         }
         if !changes.is_empty() {
-            (self.config.save(changes, None, BTreeMap::new(), by)).await?;
+            (self
+                .config
+                .save(changes, None, BTreeMap::new(), BTreeSet::new(), by))
+            .await?;
         }
         Ok(changed)
     }
