@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
-import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName } from "../common";
+import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
@@ -1049,6 +1049,8 @@ function Feeds() {
                   </span>
                 ) : feed.quota_resets_at ? (
                   <QuotaSpent resetsAt={feed.quota_resets_at} />
+                ) : feed.waits_until ? (
+                  <Waiting until={feed.waits_until} />
                 ) : feed.polled_at ? (
                   <Joined
                     parts={[

@@ -986,6 +986,11 @@ button[aria-busy="true"] {
   .task-list td:nth-child(3) {
     width: 12rem;
   }
+
+  /* The time goes under the word rather than be cut. */
+  .task-end > span {
+    white-space: normal;
+  }
 }
 
 .task-list .task-running td,

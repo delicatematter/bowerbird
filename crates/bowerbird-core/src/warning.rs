@@ -170,7 +170,8 @@ text_enum! {
         /// match or refresh no longer finds the two apart, or either Title is removed.
         NotMerged = "not_merged",
         /// A Tracker's Feed polls and searches have gone unanswered for an hour (a timeout,
-        /// a reset connection, a 5xx): one per Tracker. It takes no answer: its next answer
+        /// a reset connection, a 5xx), or it has asked every call to wait for a day: one per
+        /// Tracker. It takes no answer: its next answer
         /// closes it, or the Tracker leaving Config.
         TrackerUnavailable = "tracker_unavailable",
         /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in

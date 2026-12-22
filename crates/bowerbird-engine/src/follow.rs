@@ -12,8 +12,7 @@ use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    Announced, ErrorKind, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope,
-    Title,
+    Announced, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_rules::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_wants::want;
@@ -21,7 +20,7 @@ use futures::future::BoxFuture;
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, feed_replaceable};
-use crate::engine::{failing_cause, unanswered};
+use crate::engine::{asked_to_wait, failing_cause, unanswered};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 use crate::schedules;
@@ -107,9 +106,9 @@ pub struct Polls {
     pub feeds: u32,
     pub read: u32,
     pub failed: u32,
-    /// Refused for a spent daily quota: neither read nor failed.
+    /// Refused for a spent daily quota or a pause the site asked for: neither read nor failed.
     pub waiting: u32,
-    /// Unix seconds: the first reset among the `waiting`.
+    /// Unix seconds: the first quota's reset among the `waiting`.
     pub quota_resets_at: Option<i64>,
 }
 
@@ -120,6 +119,8 @@ enum Poll {
     Failed,
     /// Its daily quota is spent until then, Unix seconds.
     QuotaSpent(i64),
+    /// The site asked for a pause, or the Tracker's pace has no free turn soon.
+    Paused,
 }
 
 /// A Feed read in this pass, its new Releases waiting to be judged with every other Feed's.
@@ -184,6 +185,7 @@ impl Engine {
                     let first = polls.quota_resets_at.map_or(at, |first| first.min(at));
                     polls.quota_resets_at = Some(first);
                 }
+                Ok(Poll::Paused) => polls.waiting += 1,
                 Err(error) => {
                     polls.failed += 1;
                     tracing::error!(indexer_id = %id, %error, "following a Feed");
@@ -266,18 +268,28 @@ impl Engine {
         row.polled_at = Some(now);
         row.dropped = dropped;
         row.quota_resets_at = None;
+        row.waits_until = None;
         if let Some(error) = failed {
             // Told from a site's own refusal by its wait: a 5xx on the day's last call has none.
-            if error.kind == ErrorKind::Unavailable && error.retry_after.is_some() {
+            if let Some(left) = asked_to_wait(&error) {
                 row.quota_resets_at = indexer.quota_resets_at().await;
+                if row.quota_resets_at.is_none() {
+                    row.waits_until = Some(date::now_seconds().saturating_add(left));
+                }
             }
-            let ended = match row.quota_resets_at {
-                Some(at) => {
+            let ended = match (row.quota_resets_at, row.waits_until) {
+                (Some(at), _) => {
                     tracing::debug!(indexer_id = %id, error = %error.message, "a Feed waits");
                     row.error = None;
                     Poll::QuotaSpent(at)
                 }
-                None => {
+                (None, Some(_)) => {
+                    tracing::debug!(indexer_id = %id, error = %error.message, "a Feed waits");
+                    self.tracker_refused(id, &error.message, now).await;
+                    row.error = None;
+                    Poll::Paused
+                }
+                (None, None) => {
                     self.poll_failed(id, &error, now).await;
                     row.error = Some(error.message);
                     Poll::Failed
@@ -900,6 +912,7 @@ impl Engine {
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
                 quota_resets_at: row.quota_resets_at.map(date::timestamp),
+                waits_until: row.waits_until.map(date::timestamp),
                 failing: stored.and_then(|stored| stored.failing.clone()),
                 unanswered_since: stored
                     .and_then(|stored| stored.unanswered_since)

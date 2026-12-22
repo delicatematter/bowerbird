@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
-import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, When } from "../common";
+import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
 import { spanUnit, type Unit } from "../units";
@@ -192,10 +192,10 @@ function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   );
 }
 
-/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) or its quota's reset (#3145). */
+/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) its quota's reset (#3145) or its pause's end. */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
-  const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at) : [];
+  const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at || feed.waits_until) : [];
   return (
     <>
       <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />
@@ -204,7 +204,14 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
           <Link to={trackerPage(feed.indexer_id)}>
             <TrackerName id={feed.indexer_id} />
           </Link>{" "}
-          · {feed.quota_resets_at ? <QuotaSpent resetsAt={feed.quota_resets_at} /> : feedError(feed.indexer_id, feed.error)}
+          ·{" "}
+          {feed.quota_resets_at ? (
+            <QuotaSpent resetsAt={feed.quota_resets_at} />
+          ) : feed.waits_until ? (
+            <Waiting until={feed.waits_until} />
+          ) : (
+            feedError(feed.indexer_id, feed.error)
+          )}
         </span>
       ))}
     </>

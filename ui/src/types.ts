@@ -1125,6 +1125,11 @@ export type Feed = {
    * once one answers.
    */
   unanswered_since: string | null;
+  /**
+   * RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
+   * did. The Feed waits for it, which is no failure.
+   */
+  waits_until: string | null;
   /** RFC 3339, UTC: when a Feed poll, search or link last worked; null while none has. */
   worked_at: string | null;
 };

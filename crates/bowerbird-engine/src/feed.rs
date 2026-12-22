@@ -35,6 +35,10 @@ pub(crate) struct FeedRow {
     /// While the last poll was refused for a spent daily quota, when that resets (#3145).
     #[serde(default, with = "date::stored_option")]
     pub quota_resets_at: Option<i64>,
+    /// While the last poll was held back by a pause the site asked for, or by the Tracker's
+    /// pace, when that ends.
+    #[serde(default, with = "date::stored_option")]
+    pub waits_until: Option<i64>,
     /// The pages the last poll read; 0 before one did.
     #[serde(default)]
     pub pages: u32,
@@ -63,6 +67,10 @@ pub(crate) struct FeedRecord {
     /// [`unanswered`] and [`answered`].
     #[serde(default, with = "date::stored_option")]
     pub unanswered_since: Option<i64>,
+    /// When the first of its calls since its last answer was asked to wait: kept by
+    /// [`refused`] and [`answered`].
+    #[serde(default, with = "date::stored_option")]
+    pub refused_since: Option<i64>,
     /// When a Feed poll, search or link last worked: kept by [`worked`] (#2237).
     #[serde(default, with = "date::stored_option")]
     pub worked_at: Option<i64>,
@@ -111,6 +119,9 @@ pub struct Feed {
     /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
     /// did. The Feed waits for it, which is no failure.
     pub quota_resets_at: Option<String>,
+    /// RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
+    /// did. The Feed waits for it, which is no failure.
+    pub waits_until: Option<String>,
     /// Why the Indexer is failing, for any cause.
     pub failing: Option<String>,
     /// RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null
@@ -198,6 +209,7 @@ pub(crate) fn get(
             failed_at: None,
             failing_cause: None,
             unanswered_since: None,
+            refused_since: None,
             worked_at: None,
         }),
     }
@@ -218,17 +230,35 @@ pub(crate) fn unanswered(
     Ok(now)
 }
 
+/// Records a call at `now` the site asked to wait. Once every call was for `lasting` seconds,
+/// the Tracker is unanswered since the first, which is returned.
+pub(crate) fn refused(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+    now: i64,
+    lasting: i64,
+) -> Result<Option<i64>, StoreError> {
+    let mut stored = get(connection, indexer_id)?;
+    let since = *stored.refused_since.get_or_insert(now);
+    let due = now.saturating_sub(since) >= lasting;
+    if due {
+        stored.unanswered_since.get_or_insert(since);
+    }
+    write(connection, &stored)?;
+    Ok(due.then_some(since))
+}
+
 /// Records an answer. Returns whether calls had gone unanswered before it.
 pub(crate) fn answered(
     connection: &Connection,
     indexer_id: &IndexerId,
 ) -> Result<bool, StoreError> {
     let mut stored = get(connection, indexer_id)?;
-    if stored.unanswered_since.take().is_none() {
-        return Ok(false);
+    let unanswered = stored.unanswered_since.take().is_some();
+    if stored.refused_since.take().is_some() || unanswered {
+        write(connection, &stored)?;
     }
-    write(connection, &stored)?;
-    Ok(true)
+    Ok(unanswered)
 }
 
 /// Records that the Indexer is failing for `cause` at `now`.
@@ -273,6 +303,7 @@ pub(crate) fn worked(
 pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
     let mut stored = get(connection, indexer_id)?;
     stored.unanswered_since = None;
+    stored.refused_since = None;
     stored.worked_at = None;
     clear_failing(connection, stored)
 }
@@ -394,7 +425,11 @@ mod tests {
             "error":"timed out","succeeded_at":null,"seen":0,"matched":0,"dropped":{},
             "gap_opened_at":null},"failing":null,"failed_at":null,"failing_cause":null}"#;
         let stored: FeedRecord = record::decode("feed", "feed", body).unwrap();
-        assert_eq!(stored.unanswered_since, None);
+        assert_eq!(
+            (stored.unanswered_since, stored.refused_since),
+            (None, None)
+        );
+        assert_eq!(stored.row.waits_until, None);
     }
 
     #[test]

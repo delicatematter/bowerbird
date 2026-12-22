@@ -232,14 +232,20 @@
 | `link_refused` | 401, 403 on a Release link, but no challenge page | a grab | yes | a grab |
 
 **Over:** the Feed's `error` alone; a Warning per failed poll.
-**Because:** each cause is a person's job (a key, or the Adapter) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 408, 429) fixes itself, even when the Adapter cannot read its error page: the Feed's `error` and `bowerbird_new_releases_failing` say so, searches fail `unavailable`, no Warning for under an hour ([#1642](https://github.com/delicatematter/bowerbird/issues/1642)). A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
+**Because:** each cause is a person's job (a key, or the Adapter) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 408) fixes itself, even when the Adapter cannot read its error page: the Feed's `error` and `bowerbird_new_releases_failing` say so, searches fail `unavailable`, no Warning for under an hour ([#1642](https://github.com/delicatematter/bowerbird/issues/1642)). A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
 **Revisit if:** an Adapter's Feed fails while its search works, which flips the Warning on each; or a site signs out its Feed while its links still work.
 
 ### An hour unanswered is one Warning ([#1642](https://github.com/delicatematter/bowerbird/issues/1642))
 **Chose:** a Feed poll or search failing `unavailable` with no failing cause and no Rate limit wait goes unanswered. The first one stores `unanswered_since` beside the Feed, for a Tracker with a Feed or without. The row reads Not answering at once. A failure an hour or more after it raises one `tracker_unavailable` (`UNANSWERED_FOR`). Any answer clears both: a page, a link, or a failure with a cause, such as a refused key.
 **Over:** a Warning at the first failure; a setting for the hour; the row reading the Feed's last poll alone.
 **Because:** a site down for minutes fixes itself, as the rule above says. A night of reset connections does not, and nobody heard of it. An hour spans several Feed polls. A Tracker with no Feed is called only by searches, so its failed searches must count the same. The check runs at a failure, so a Tracker searched once a day raises at its next failed search.
-**Revisit if:** a Tracker is searched so rarely that the Warning comes too late to matter; or a site answers 503 with Retry-After all night, which counts as a Rate limit wait and so never raises.
+**Revisit if:** a Tracker is searched so rarely that the Warning comes too late to matter.
+
+### A day of refusals is the same Warning ([#3201](https://github.com/delicatematter/bowerbird/issues/3201))
+**Chose:** a Feed poll or search a Tracker asks to wait (a 429, a 503, the pause after one) stores `refused_since` beside the Feed. A refusal a day or more after it (`REFUSED_FOR`) raises the same `tracker_unavailable`, and sets `unanswered_since` to that first refusal. Any answer clears both. A spent daily quota stores nothing. A Feed poll that meets a pause waits as one that meets a spent quota does: `waits_until` in `feed_list`, no `error`.
+**Over:** a second Warning kind; the hour of an unanswered Tracker; a timer that looks at waiting Tasks.
+**Because:** a waiting search is no failure (#3179), so a Tracker with no Feed that answered 503 for days told nobody. Sites slow callers down for hours and then recover, so an hour is too soon. A waiting search asks again at most an hour after each refusal, so the check at a refusal is soon enough. The quota resets by itself.
+**Revisit if:** a site is known to slow callers for longer than a day.
 
 ### A 4xx page is an answer ([#1652](https://github.com/delicatematter/bowerbird/issues/1652))
 **Chose:** when `parse` throws nothing typed, or only `site_said`, a page's 4xx decides, per the table above. 401 and 403 read as `signed_out`: a form session signs in again once; a Tracker with no form sign-in reads Refused. The Adapter's `signed_out`, `challenge` and `changed` still win. A sign-in step reads the same when `login` throws on a page that is not 2xx ([#1656](https://github.com/delicatematter/bowerbird/issues/1656)). There a 401 or 403 is a refused sign-in, held as `login`'s `signed_out` is. A challenge page reads as `challenge` before the status rule (#1688).
@@ -281,7 +287,7 @@
 **Chose:** `search_wait` says why a Tracker takes no search now and until when: a pause, a next turn past the longest wait, a spent quota. A Job no Tracker took ends canceled, and one some took ends as usual. Either way what is left, its Parts and the Trackers still to ask, is written on the Title's `title.search` Task in the transaction that ends the Job. The Task stays queued with `waits`; the queue skips it, and reads the waits again when the first ends, at most a minute apart. A site's 503 with no Retry-After pauses a Tracker as a 429 does. Pauses in a row double, from a minute to an hour.
 **Over:** the Job staying running until the Tracker answers; a new Job state; failing and leaving it to the Schedules.
 **Because:** a running Job holds its Parts, so a Feed's Release could not start one, and what the other Trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. A Schedule reaches a held film only when the backlog search does, which may be weeks.
-**Revisit if:** a site down for days answers 503 and has no Feed: its searches wait quietly, with no Warning.
+**Revisit if:** a search waits for days on one Tracker while the others could be asked again.
 
 ### A call that never connects spends no quota ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
 **Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. Its turn of the pace stays spent. Any answer counts, even a 5xx.

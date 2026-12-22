@@ -1,6 +1,6 @@
 //! A Tracker that has not answered for an hour raises one `tracker_unavailable`, closed at
 //! its first answer; its Feed reads `unanswered_since` meanwhile, with a Feed or without
-//! (#1642). On a clock the tests move.
+//! (#1642). One that asks every call to wait raises it after a day. On a clock the tests move.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -156,6 +156,81 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     assert_eq!(h.tracker.searches(), 3);
     assert_eq!(h.raised_and_closed(), (0, 1));
     assert_eq!(h.feed().await.unanswered_since, None);
+}
+
+/// A Tracker with no Feed that asks every search to wait: twenty-three hours raise nothing, a
+/// day raises one Warning and reads unanswered, a later refusal no second, and the first answer
+/// closes it. A daily quota spent as long raises none.
+/// Mutations: `search_on` not recording a refusal; the day read as an hour; a spent quota
+/// recorded too; `feed::answered` leaving `refused_since`.
+#[tokio::test]
+async fn a_tracker_that_refuses_every_search_for_a_day_raises_one_warning() {
+    let mut h = Harness::down(false);
+    h.answer();
+    let (want, _) = h
+        .world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let start = now();
+    let search = async |h: &Harness, at: i64| {
+        h.engine.search(want.id.clone()).await.unwrap();
+        h.engine.tick_at(at).await.unwrap();
+    };
+
+    *h.tracker.quota_spent_until.lock().unwrap() = Some(start + 2 * DAY);
+    search(&h, start - 2 * DAY).await;
+    search(&h, start - HOUR).await;
+    *h.tracker.quota_spent_until.lock().unwrap() = None;
+    assert_eq!(h.raised_and_closed(), (0, 0), "a spent quota");
+
+    *h.tracker.paused_until.lock().unwrap() = Some(start + 2 * DAY);
+    search(&h, start).await;
+    search(&h, start + 23 * HOUR).await;
+    assert_eq!(h.raised_and_closed(), (0, 0), "under a day");
+    assert_eq!(h.feed().await.unanswered_since, None);
+    search(&h, start + DAY).await;
+    assert_eq!(h.raised_and_closed(), (1, 0), "a day");
+    let since = Some(bowerbird_core::date::timestamp(start));
+    assert_eq!(h.feed().await.unanswered_since, since);
+    search(&h, start + DAY + HOUR).await;
+    assert_eq!(h.raised_and_closed(), (0, 0), "no second");
+
+    *h.tracker.paused_until.lock().unwrap() = None;
+    search(&h, start + DAY + 2 * HOUR).await;
+    assert_eq!(h.tracker.searches(), 1, "answered");
+    assert_eq!(h.raised_and_closed(), (0, 1), "the first answer closes it");
+    assert_eq!(h.feed().await.unanswered_since, None);
+
+    *h.tracker.paused_until.lock().unwrap() = Some(start + 4 * DAY);
+    search(&h, start + 3 * DAY).await;
+    assert_eq!(h.raised_and_closed(), (0, 0), "its day starts again");
+}
+
+/// A Feed poll that meets a pause waits: no error, not failed, until when. A day of them
+/// raises the Warning. Read after it, the Feed waits no more.
+/// Mutations: `poll_feed` keeping the pause's error; not recording the refusal.
+#[tokio::test]
+async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
+    let mut h = Harness::down(true);
+    h.answer();
+    let start = now();
+    *h.tracker.paused_until.lock().unwrap() = Some(start + 2 * DAY);
+    let polls = h.engine.follow(start).await;
+    assert_eq!((polls.read, polls.failed, polls.waiting), (0, 0, 1));
+    assert_eq!(polls.quota_resets_at, None);
+    let feed = h.feed().await;
+    assert_eq!((&feed.error, &feed.unanswered_since), (&None, &None));
+    assert!(feed.waits_until.is_some(), "{feed:#?}");
+    assert_eq!(h.raised_and_closed(), (0, 0));
+
+    h.engine.follow(start + DAY).await;
+    assert_eq!(h.raised_and_closed(), (1, 0), "a day");
+
+    *h.tracker.paused_until.lock().unwrap() = None;
+    let polls = h.engine.follow(start + DAY + HOUR).await;
+    assert_eq!((polls.read, polls.waiting), (1, 0));
+    assert_eq!(h.feed().await.waits_until, None);
+    assert_eq!(h.raised_and_closed(), (0, 1));
 }
 
 /// A Tracker with no Feed has no poll to show it works: its search that worked is served as

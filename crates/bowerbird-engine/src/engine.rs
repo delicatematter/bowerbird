@@ -85,6 +85,10 @@ const RETRY_SECONDS: i64 = 600;
 /// person hears of an outage that runs through a night (#1642).
 const UNANSWERED_FOR: i64 = 3600;
 
+/// The same for a Tracker that asks every call to wait (a 429 or a 503): it is up, and often
+/// slows callers for hours.
+const REFUSED_FOR: i64 = 24 * 3600;
+
 /// A show a Feed Release names a Not listed episode of is refreshed past the File cache at
 /// most this often (#1770): Feeds poll every 15 minutes, and a source rarely lists a season
 /// minutes late.
@@ -4624,8 +4628,16 @@ impl Engine {
                 }
                 if let Some(cause) = failing_cause(&error) {
                     self.indexer_failed(id, cause, error.message.clone()).await;
-                } else if wait.is_none() && unanswered(&error) {
-                    self.tracker_unanswered(id, &error.message, now).await;
+                } else {
+                    match &wait {
+                        Some(wait) if wait.why == NotSearched::RateLimited => {
+                            self.tracker_refused(id, &error.message, now).await;
+                        }
+                        None if unanswered(&error) => {
+                            self.tracker_unanswered(id, &error.message, now).await;
+                        }
+                        _ => {}
+                    }
                 }
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
                 step.detail = Some(Box::new(StepDetail::Searched {
@@ -4742,17 +4754,41 @@ impl Engine {
     /// A Feed poll or search at `now` went unanswered with `error`: raises the Tracker's
     /// `tracker_unavailable` once none has answered for [`UNANSWERED_FOR`].
     pub(crate) async fn tracker_unanswered(&self, indexer_id: &IndexerId, error: &str, now: i64) {
+        self.tracker_silent(indexer_id, error, move |c, id| {
+            let since = feed::unanswered(c, id, now)?;
+            Ok((now.saturating_sub(since) >= UNANSWERED_FOR).then_some(since))
+        })
+        .await;
+    }
+
+    /// The Tracker asked a Feed poll or search at `now` to wait, with `error`: raises its
+    /// `tracker_unavailable` once it has asked every call to for [`REFUSED_FOR`]. A spent
+    /// daily quota is not this.
+    pub(crate) async fn tracker_refused(&self, indexer_id: &IndexerId, error: &str, now: i64) {
+        self.tracker_silent(indexer_id, error, move |c, id| {
+            feed::refused(c, id, now, REFUSED_FOR)
+        })
+        .await;
+    }
+
+    /// Raises the Tracker's `tracker_unavailable` when `record` says since when it is due.
+    async fn tracker_silent(
+        &self,
+        indexer_id: &IndexerId,
+        error: &str,
+        record: impl FnOnce(&rusqlite::Connection, &IndexerId) -> Result<Option<i64>, StoreError>
+        + Send
+        + 'static,
+    ) {
         let (id, error) = (indexer_id.clone(), error.to_owned());
         let raised = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let since = feed::unanswered(&transaction, &id, now)?;
-                let raised = if now.saturating_sub(since) >= UNANSWERED_FOR {
-                    warning::tracker_unavailable(&transaction, &id, since, &error)?
-                } else {
-                    None
+                let raised = match record(&transaction, &id)? {
+                    Some(since) => warning::tracker_unavailable(&transaction, &id, since, &error)?,
+                    None => None,
                 };
                 transaction.commit()?;
                 Ok(raised)
@@ -4786,7 +4822,9 @@ impl Engine {
                     feed::all(c)?
                         .into_iter()
                         .filter(|stored| {
-                            stored.unanswered_since.is_some() || stored.worked_at.is_some()
+                            stored.unanswered_since.is_some()
+                                || stored.refused_since.is_some()
+                                || stored.worked_at.is_some()
                         })
                         .map(|stored| stored.indexer_id),
                 );
@@ -8841,11 +8879,19 @@ async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Opt
         return Some(wait);
     }
     // A pause shorter than the other Trackers' answers.
-    let left = i64::try_from(error.retry_after?.as_secs()).unwrap_or(i64::MAX);
     Some(SearchWait {
         why: NotSearched::RateLimited,
-        until: date::now_seconds().saturating_add(left),
+        until: date::now_seconds().saturating_add(asked_to_wait(error)?),
     })
+}
+
+/// The seconds a failed Feed poll or search was asked to wait, with no failing cause.
+pub(crate) fn asked_to_wait(error: &OperationError) -> Option<i64> {
+    if error.kind != ErrorKind::Unavailable || failing_cause(error).is_some() {
+        return None;
+    }
+    let left = error.retry_after?.as_secs();
+    Some(i64::try_from(left).unwrap_or(i64::MAX))
 }
 
 /// What a failed Feed poll or search makes its Indexer failing for; none when the site is
