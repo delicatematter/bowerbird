@@ -107,6 +107,7 @@ Settings > Tuner decides which release Bowerbird takes.
 ## Docs
 
 - [How it behaves](BEHAVIORS.md)
+- [Ideas for later](IDEAS.md)
 - [Metrics and alerts](docs/metrics.md)
 - [Architecture notes](docs/architecture/README.md)
 - [Build and run from source](local/README.md)
