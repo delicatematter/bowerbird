@@ -775,10 +775,12 @@ button[aria-busy="true"] {
 
 .site-header .brand {
   /* The projector's size, as a multiple of its drawing. */
-  --projector: 1.9;
-  position: relative;
-  /* The word starts 45px in front of the lens. */
-  padding-left: calc(37.5px * var(--projector) + 45px);
+  --projector: 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  /* Puts the lens axis, not the middle of projector and name, level with the menu. */
+  translate: 0 3px;
 }
 
 .site-header nav {
@@ -4980,6 +4982,7 @@ table.account-list {
 
   .site-header .brand {
     --projector: 1.4;
+    translate: 0 6px;
   }
 
   .site-header nav {
@@ -5009,6 +5012,7 @@ table.account-list {
 
   .site-header .brand {
     --projector: 1.2;
+    translate: none;
   }
 
   /* Entries that do not fit wrap: a row that scrolled sideways hid Warnings and Settings at 390 px (#2209). Pulled
