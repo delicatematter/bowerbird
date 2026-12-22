@@ -41,10 +41,16 @@
 **Revisit if:** the build becomes reproducible, so a rebuild yields the same digest.
 
 ### GitHub's cache for Rust builds, one entry per job
-**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job and architecture before each main run. image.yml adds the root `Cargo.toml`'s hash to its key's prefix: rust-cache's own key leaves it out, so a `[profile.release]` change would restore a stale exact hit and never save.
+**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job and architecture, in ci.yml's hourly `prune` job. image.yml adds the root `Cargo.toml`'s hash to its key's prefix: rust-cache's own key leaves it out, so a `[profile.release]` change would restore a stale exact hit and never save.
 **Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
 **Because:** measured on the self-hosted runner: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
 **Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
+
+### A token only where it is used
+**Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches, and in image.yml only the job that pushes can write packages. `prune` is its own job for that reason. Every checkout sets `persist-credentials: false`; `check-runs-on.sh` fails one that does not.
+**Over:** one set of permissions per workflow, with the token left in `.git/config` for every later step.
+**Because:** a hijacked crate's build script runs in those jobs, and could otherwise push an image. relay.yml still builds and deploys in one job.
+**Revisit if:** relay.yml is split into a build and a deploy.
 
 ### One image tag for amd64 and arm64
 **Chose:** image.yml builds a binary per architecture in its own job, and a third job joins them under one OCI index with crane. Every tag, and the digest its `Image:` line prints, is the index's.

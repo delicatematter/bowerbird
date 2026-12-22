@@ -8,8 +8,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
-  actions: write # prune-caches.sh
+  packages: read # the CI image; only the `image` job may push
 
 # A dispatch on a branch gets its own group, so main's pushes cannot replace it while it waits.
 concurrency:
@@ -28,7 +27,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:73e24d321f5329c4@sha256:82f482079c4834070f0e197539c6b1877b9c0e20e1ec52d2961cfca2bf3808c4
+      image: ghcr.io/delicatematter/bowerbird-ci:98ca92c811f6dc75@sha256:8baefd7de75bd79ef2f087055623567f1873226095f682dd15753ee42ca093f0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -41,6 +40,7 @@ jobs:
     steps: &build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
 
       - name: version
@@ -55,11 +55,6 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-
-      - name: prune old Rust caches
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh "v0-rust-image-$ARCH-${{ runner.arch }}-"
 
       # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -127,6 +122,9 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 15
     container: *ci
+    permissions:
+      contents: read
+      packages: write
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     defaults:
@@ -135,6 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
 
       - name: version
@@ -229,7 +228,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:73e24d321f5329c4@sha256:82f482079c4834070f0e197539c6b1877b9c0e20e1ec52d2961cfca2bf3808c4
+      image: ghcr.io/delicatematter/bowerbird-ci:98ca92c811f6dc75@sha256:8baefd7de75bd79ef2f087055623567f1873226095f682dd15753ee42ca093f0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -240,6 +239,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # docs/architecture/ci.md. ghcr.io can answer MANIFEST_UNKNOWN just after a push: retry.
       - name: check the hardened restart

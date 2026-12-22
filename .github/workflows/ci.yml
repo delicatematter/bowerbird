@@ -14,7 +14,6 @@ on:
 permissions:
   contents: read
   packages: read # the CI image
-  actions: write # prune-caches.sh
 
 concurrency:
   # A newer run cancels the older one, on main too. image.yml builds every main commit.
@@ -38,12 +37,14 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:73e24d321f5329c4@sha256:82f482079c4834070f0e197539c6b1877b9c0e20e1ec52d2961cfca2bf3808c4
+      image: ghcr.io/delicatematter/bowerbird-ci:98ca92c811f6dc75@sha256:8baefd7de75bd79ef2f087055623567f1873226095f682dd15753ee42ca093f0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: every job runs on the self-hosted runners
         run: .github/check-runs-on.sh
@@ -74,12 +75,6 @@ jobs:
       - name: relay Worker tests
         working-directory: deploy/relay
         run: pnpm test
-
-      - name: prune old Rust caches
-        if: ${{ github.event_name == 'schedule' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-clippy-${{ runner.arch }}-
 
       # Saving costs minutes, so only main saves (docs/architecture/ci.md).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -130,18 +125,14 @@ jobs:
     container: *ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: UI build
         working-directory: ui
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-
-      - name: prune old Rust caches
-        if: ${{ github.event_name == 'schedule' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-test-${{ runner.arch }}-
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -157,6 +148,33 @@ jobs:
           trap 'kill $!' EXIT
           .github/test.sh
 
+  # Apart from the jobs that run dependencies' code: only this token may delete caches.
+  prune:
+    name: prune old Rust caches
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: catflap-linux
+    timeout-minutes: 5
+    container: *ci
+    permissions:
+      contents: read
+      packages: read # the CI image
+      actions: write # prune-caches.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every prefix-key here and in image.yml, for both runner architectures.
+      - name: prune
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for arch in ARM64 X64; do
+            for job in clippy test image-amd64 image-arm64; do
+              .github/prune-caches.sh "v0-rust-$job-$arch-"
+            done
+          done
+
   # The shipped architecture. On main, image.yml checks the release binary and relay.yml the
   # relay, so this runs for Renovate's branches and on dispatch only: image.yml's is the one deploys
   # wait for.
@@ -170,6 +188,8 @@ jobs:
       CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: UI build
         working-directory: ui

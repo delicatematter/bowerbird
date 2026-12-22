@@ -29,7 +29,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 28
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:73e24d321f5329c4@sha256:82f482079c4834070f0e197539c6b1877b9c0e20e1ec52d2961cfca2bf3808c4
+      image: ghcr.io/delicatematter/bowerbird-ci:98ca92c811f6dc75@sha256:8baefd7de75bd79ef2f087055623567f1873226095f682dd15753ee42ca093f0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -39,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # version.sh counts commits on main
 
       - name: version

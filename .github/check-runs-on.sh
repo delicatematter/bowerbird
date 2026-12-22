@@ -9,7 +9,8 @@
 # instead of `runs-on:`). Quoted `jobs` and `runs-on` keys fail too.
 #
 # Also fails on any mention of `pull_request` outside a comment: a fork's PR must never start a job
-# on these machines (docs/architecture/ci.md).
+# on these machines (docs/architecture/ci.md). And on a checkout that leaves its token in .git/config,
+# where every later step can read it.
 set -euo pipefail
 cd "$(dirname "$0")/workflows"
 shopt -s nullglob
@@ -19,6 +20,15 @@ files=(*.yml *.yaml)
 if grep -nE '^([^#]|#[^ ])*pull_request' "${files[@]}"; then
   echo '::error::no workflow may run on a pull request: use push'; exit 1
 fi
+
+awk '
+function finish() { if (step) { printf "%s:%d: checkout without persist-credentials: false\n", file, step; bad = 1 } step = 0 }
+/^[ \t]*(#.*)?$/ { next }
+FNR == 1 || /^ *- / || /^ {0,4}[^ ]/ { finish() }
+/uses:.*actions\/checkout@/ { step = FNR; file = FILENAME }
+/^ *persist-credentials:[ ]*false[ ]*(#.*)?$/ { step = 0 }
+END { finish(); exit bad }
+' "${files[@]}" || { echo '::error::every checkout must set persist-credentials: false'; exit 1; }
 
 awk -v q="'" '
 function finish() {
