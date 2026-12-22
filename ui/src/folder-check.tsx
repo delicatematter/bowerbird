@@ -22,13 +22,14 @@ export const overlapOf = (check: Check | undefined, saved: boolean) => (saved ? 
 export function useFolderCheck(folders: string[], moving?: string) {
   const [checks, setChecks] = useState<Record<string, Check>>({});
   // Folders in flight or found, so the pause and leaving the field ask once. A folder not found
-  // is dropped: made on the host after "No folder", the next pause or blur finds it.
+  // is dropped: made on the host after "No folder", the next pause or blur finds it. So is one
+  // qBittorrent did not answer for.
   const asked = useRef(new Set<string>());
   const check = (folder: string) => {
     if (folder === "" || asked.current.has(folder)) return;
     asked.current.add(folder);
     const answered = (answer: Check) => {
-      if (!answer.folder) asked.current.delete(folder);
+      if (!answer.folder || answer.save_path_unknown) asked.current.delete(folder);
       setChecks((was) => ({ ...was, [folder]: answer }));
     };
     void call<MediaPathCheckOutput>("media_path_check", { path: folder, media_path_id: moving }).then(answered, (error: unknown) =>
@@ -51,6 +52,12 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
   if (!check.folder) return <Worded word={FOLDER_STATE_LABEL.missing} tip={check.error ?? undefined} />;
   if (check.found?.read_only) return <Worded word={FOLDER_STATE_LABEL.read_only} />;
   if (check.error) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error} />;
+  if (check.save_path_unknown && !saved)
+    return (
+      <>
+        {FOLDER_STATE_LABEL.found} <Worded word={FOLDER_STATE_LABEL.save_path_unknown} tip={check.save_path_unknown} />
+      </>
+    );
   return <>{FOLDER_STATE_LABEL.found}</>;
 }
 

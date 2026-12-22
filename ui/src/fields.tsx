@@ -45,7 +45,7 @@ import {
 } from "./draft";
 import { ResetIconButton } from "./icons";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, groupWords, NOT_SET, NOT_SET_UP, REQUIRED, type FieldMark } from "./words";
+import { capitalized, choiceWords, groupWords, NOT_SET, NOT_SET_UP, REQUIRED, saveUnchecked, type FieldMark } from "./words";
 
 
 // ---- The Draft: every unsaved edit on a page.
@@ -167,6 +167,8 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const unplaced = useRef<OperationError>(undefined);
+  // Saved, with something to tell: the form stays open to say it.
+  const untold = useRef<OperationError>(undefined);
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
   const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
@@ -305,6 +307,9 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
         .then(announceChange)
         .catch((error: unknown) => setFailed(toOperationError(error)));
     }
+    // Only a form with qBittorrent's settings: a Media path's own form says it at the folder.
+    const unchecked = Object.keys({ ...settings, ...secrets }).some((key) => key.startsWith("qbittorrent.")) ? saved.unchecked : undefined;
+    untold.current = unchecked ? { kind: "unavailable", message: saveUnchecked(unchecked) } : undefined;
     return true;
   };
 
@@ -316,6 +321,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     }
     setSaving(true);
     setFailed(undefined);
+    untold.current = undefined;
     try {
       const ownSaved = await saveOwn();
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
@@ -324,6 +330,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       if (worked) hold.attempt(false);
       // Once React has drawn the refusals. One that no field here shows is said in the form's error place.
       if (!worked) setTimeout(() => stopAt() || setFailed((now) => now ?? unplaced.current));
+      else if (untold.current) setFailed(untold.current);
       else if (!stay) setDone((n) => n + 1);
       // The others read the page back themselves.
       if (Object.keys(own).length > 0) announceChange();

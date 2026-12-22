@@ -65,6 +65,8 @@ struct Fake {
     files: usize,
     /// Every `torrents/trackers` call.
     trackers: usize,
+    /// Torrents are managed automatically, so a category's folder counts.
+    by_category: bool,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -219,6 +221,28 @@ async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) ->
     StatusCode::OK.into_response()
 }
 
+async fn preferences(State(fake): State<Shared>, headers: HeaderMap) -> Response {
+    if !signed_in(&fake, &headers) {
+        return forbidden();
+    }
+    let by_category = fake.lock().unwrap().by_category;
+    axum::Json(json!({
+        "save_path": "/downloads",
+        "auto_tmm_enabled": by_category,
+        "use_category_paths_in_manual_mode": false,
+        "use_subcategories": false,
+    }))
+    .into_response()
+}
+
+async fn categories(State(fake): State<Shared>, headers: HeaderMap) -> Response {
+    if !signed_in(&fake, &headers) {
+        return forbidden();
+    }
+    axum::Json(json!({"bowerbird": {"name": "bowerbird", "savePath": "/library/downloads"}}))
+        .into_response()
+}
+
 /// The fake's state and a client that logs in with `password`.
 async fn start_with(
     answers: Answers,
@@ -235,6 +259,8 @@ async fn start_with(
         .route("/api/v2/torrents/files", get(files))
         .route("/api/v2/torrents/trackers", get(trackers))
         .route("/api/v2/torrents/delete", post(delete))
+        .route("/api/v2/app/preferences", get(preferences))
+        .route("/api/v2/torrents/categories", get(categories))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -621,4 +647,16 @@ async fn a_stuck_download_says_its_trackers_error() {
         None,
         "removed since the poll"
     );
+}
+
+/// #3255: with no `save_path` set, the client answers the folder qBittorrent would save a new
+/// torrent in, through the path mappings.
+#[tokio::test]
+async fn with_no_save_path_set_qbittorrent_says_its_own() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    let folder = client.save_path().await.unwrap();
+    assert_eq!(folder, Some(PathBuf::from("/data/torrents")));
+    fake.lock().unwrap().by_category = true;
+    let folder = client.save_path().await.unwrap();
+    assert_eq!(folder, Some(PathBuf::from("/data/torrents/bowerbird")));
 }

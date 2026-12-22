@@ -1300,7 +1300,11 @@ export const FOLDER_STATE_LABEL = {
   overlaps: "Overlaps",
   read_only: "Read-only",
   failed: "Check failed",
+  save_path_unknown: "qBittorrent did not say where it saves downloads",
 } as const;
+
+/** A save of qBittorrent's settings that could not learn where it saves. */
+export const saveUnchecked = (why: string) => `Saved. qBittorrent did not say where it saves downloads: ${why}`;
 
 /** What Bowerbird does to files already in a Media path (BEHAVIORS.md 8.35). */
 export const MEDIA_PATH_PROMISE = {

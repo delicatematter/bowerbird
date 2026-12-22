@@ -247,6 +247,8 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   );
 }
 
+const SAVE_PATH = "qbittorrent.save_path";
+
 /** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. Next is the only Save. */
 function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const draft = useDraft();
@@ -256,6 +258,10 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   useEffect(() => {
     if (ready) form.current?.querySelector("input")?.focus();
   }, [ready]);
+  // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
+  const refused = draft.errors.some((error) => error.field === SAVE_PATH);
+  const [asksFolder, setAsksFolder] = useState(false);
+  if (refused && !asksFolder) setAsksFolder(true);
   const next = (event: FormEvent) => {
     event.preventDefault();
     if (draft.changes === 0) return onNext();
@@ -263,7 +269,7 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   };
   return (
     <form noValidate onSubmit={next} ref={form}>
-      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password"]} />
+      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", ...(asksFolder ? [SAVE_PATH] : [])]} />
       <Refusals />
       <p className="actions">
         <SubmitButton disabled={draft.saving}>Next</SubmitButton>

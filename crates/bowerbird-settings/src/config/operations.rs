@@ -44,8 +44,11 @@ pub struct JointSave {
     /// And after it.
     pub after: Map<String, Value>,
     pub changes: Vec<Change>,
-    /// The Secrets it sets.
-    pub secrets: BTreeSet<SecretName>,
+    /// The Secrets it sets, not sealed yet.
+    pub secrets: BTreeMap<SecretName, Plaintext>,
+    /// Something already refuses it, such as an address moved without its Secrets: a check
+    /// sends none anywhere.
+    pub refused: bool,
     pub caller: Caller,
     /// Nothing will be written: `then` is dropped.
     pub plan: bool,
@@ -67,6 +70,8 @@ pub struct Joint {
     pub unknown: u32,
     /// [`SettingsSaveOutput::scans`].
     pub scans: u32,
+    /// [`SettingsSaveOutput::unchecked`].
+    pub unchecked: Option<String>,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -341,6 +346,10 @@ pub struct SettingsSaveOutput {
     /// Media paths it adds or points elsewhere, each scanned.
     #[serde(skip_serializing_if = "is_zero")]
     pub scans: u32,
+    /// Saved, but this could not be checked: qBittorrent did not say where it saves downloads,
+    /// so they may land in a Media path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchecked: Option<String>,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -504,13 +513,15 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut unknown, mut scans) = (0_u32, 0_u32, 0_u32);
         let mut replacements = Vec::new();
+        let mut unchecked = None;
         if prepared.is_some() || !input.config.is_empty() || !setting.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
                 before: view.values.clone(),
                 after: after.clone(),
                 changes: input.config.clone(),
-                secrets: setting.clone(),
+                secrets: input.secrets.clone(),
+                refused: !errors.is_empty(),
                 caller: context.caller.clone(),
                 plan: input.plan,
             };
@@ -522,6 +533,7 @@ impl Operation for SettingsSave {
                     replacements: replaces,
                     unknown: unsearched,
                     scans: adds,
+                    unchecked: unasked,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
@@ -529,6 +541,7 @@ impl Operation for SettingsSave {
                 unknown = unknown.saturating_add(unsearched);
                 scans = scans.saturating_add(adds);
                 then.extend(after);
+                unchecked = unchecked.or(unasked);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -565,6 +578,7 @@ impl Operation for SettingsSave {
                 unknown,
                 ruled_out: if input.plan { ruled_out } else { 0 },
                 scans: if input.plan { scans } else { 0 },
+                unchecked: None,
                 errors,
                 settings: Vec::new(),
                 restarting: false,
@@ -605,6 +619,7 @@ impl Operation for SettingsSave {
             unknown,
             ruled_out,
             scans,
+            unchecked,
         })
     }
 }

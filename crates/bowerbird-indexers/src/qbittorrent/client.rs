@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use tokio::time::Instant;
 
 use crate::qbittorrent::client_download_id;
 use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, map_path};
+use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
 
 #[derive(Debug, thiserror::Error)]
@@ -45,6 +47,8 @@ pub struct Qbittorrent {
     base: String,
     settings: QbittorrentSettings,
     secrets: Secrets,
+    /// Used in place of the saved Secret.
+    typed_password: Option<Plaintext>,
     /// Held across a login, so parallel calls log in once.
     session: Mutex<LoginState>,
 }
@@ -88,8 +92,18 @@ impl Qbittorrent {
             base: url.trim_end_matches('/').to_owned(),
             settings,
             secrets,
+            typed_password: None,
             session: Mutex::default(),
         }))
+    }
+
+    /// Logs in with `password`, typed in a save that has not sealed it yet.
+    #[must_use]
+    pub fn with_password(self, password: Option<Plaintext>) -> Self {
+        Self {
+            typed_password: password,
+            ..self
+        }
     }
 
     /// The client `live` names now, `None` while `url` is unset. A changed value builds a new
@@ -141,6 +155,21 @@ impl Qbittorrent {
             .into_iter()
             .map(TorrentInfo::client_download)
             .collect())
+    }
+
+    /// Where qBittorrent saves a torrent added with the category and no save path, as it sees it.
+    async fn own_save_path(&self) -> Result<PathBuf, OperationError> {
+        let preferences: Preferences = self
+            .json(|c| c.request(Method::GET, "app/preferences"))
+            .await?;
+        let category = self.settings.category.as_str();
+        if category.is_empty() || !preferences.by_category() {
+            return Ok(preferences.save_path);
+        }
+        let categories: HashMap<String, Category> = self
+            .json(|c| c.request(Method::GET, "torrents/categories"))
+            .await?;
+        Ok(preferences.category_folder(&categories, category))
     }
 
     pub(crate) fn map_path(&self, path: &Path) -> PathBuf {
@@ -195,8 +224,9 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        let password =
-            (self.secrets.get(secret, SecretUse::part("qbittorrent"))).ok_or_else(|| {
+        let password = (self.typed_password.clone())
+            .or_else(|| self.secrets.get(secret, SecretUse::part("qbittorrent")))
+            .ok_or_else(|| {
                 OperationError::new(
                     ErrorKind::Unavailable,
                     format!("Secret {secret} is not set"),
@@ -634,8 +664,25 @@ impl DownloadClient for Qbittorrent {
         .boxed()
     }
 
-    fn save_path(&self) -> Option<PathBuf> {
-        self.settings.local_save_path()
+    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+        async move {
+            if self.settings.names_save_path() {
+                return Ok(self.settings.local_save_path());
+            }
+            let folder = self.own_save_path().await?;
+            let local = self.map_path(&folder);
+            if !local.is_absolute() {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!(
+                        "qBittorrent saves in {}, which no path mapping makes a folder here",
+                        folder.display()
+                    ),
+                ));
+            }
+            Ok(Some(local))
+        }
+        .boxed()
     }
 }
 

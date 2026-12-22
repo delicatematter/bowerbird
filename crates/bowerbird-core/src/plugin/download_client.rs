@@ -56,10 +56,10 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
 
-    /// The folder its settings save Downloads in, as Bowerbird sees it; `None` when they leave
-    /// that to the client.
-    fn save_path(&self) -> Option<PathBuf> {
-        None
+    /// The folder a new Download is saved in, as Bowerbird sees it: the settings' own, else
+    /// what the client answers. `None` when it cannot be compared, as a relative one.
+    fn save_path(&self) -> BoxFuture<'_, Result<Option<PathBuf>, OperationError>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 

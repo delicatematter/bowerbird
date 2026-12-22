@@ -337,7 +337,7 @@ fn refreshed_titles(
 }
 
 /// What [`Engine::check_folder`] found at a path.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct FolderCheck {
     /// A folder is there.
     pub folder: bool,
@@ -352,6 +352,10 @@ pub struct FolderCheck {
     /// Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
+    /// Why qBittorrent did not say where it saves downloads: whether the folder overlaps that
+    /// is not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_path_unknown: Option<String>,
     /// The filesystem kind there, read without writing, in Shadow too. Absent with no folder
     /// or an overlap.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -760,54 +764,47 @@ impl Engine {
     pub async fn check_folder(&self, path: PathBuf, moving: Option<MediaPathId>) -> FolderCheck {
         if !path.is_absolute() {
             return FolderCheck {
-                folder: false,
-                found: None,
                 error: Some(format!(
                     "an absolute path, like {}",
                     bowerbird_core::MediaPath::EXAMPLE
                 )),
-                overlaps: None,
-                filesystem: None,
+                ..FolderCheck::default()
             };
         }
-        let overlaps = self.overlaps(&path, moving).await;
+        let (overlaps, save_path_unknown) = match self.overlaps(&path, moving).await {
+            Ok(overlaps) => (overlaps, None),
+            Err(error) => (None, Some(error.message)),
+        };
         if !folder_exists(&path).await {
             return FolderCheck {
-                folder: false,
-                found: None,
                 error: Some("no folder there".to_owned()),
                 overlaps,
-                filesystem: None,
+                save_path_unknown,
+                ..FolderCheck::default()
             };
         }
         if overlaps.is_some() {
             return FolderCheck {
                 folder: true,
-                found: None,
-                error: None,
                 overlaps,
-                filesystem: None,
+                ..FolderCheck::default()
             };
         }
         let filesystem = Some(self.filesystem_found(&path).await);
-        if !self.probes() {
-            return FolderCheck {
-                folder: true,
-                found: None,
-                error: None,
-                overlaps: None,
-                filesystem,
-            };
-        }
-        let (found, error) = match self.inner.plugins.placer.probe(path).await {
-            Ok(found) => (Some(found), None),
-            Err(error) => (None, Some(error.message)),
+        let (found, error) = if self.probes() {
+            match self.inner.plugins.placer.probe(path).await {
+                Ok(found) => (Some(found), None),
+                Err(error) => (None, Some(error.message)),
+            }
+        } else {
+            (None, None)
         };
         FolderCheck {
             folder: true,
             found,
             error,
             overlaps: None,
+            save_path_unknown,
             filesystem,
         }
     }
@@ -825,24 +822,40 @@ impl Engine {
     }
 
     /// What a Media path at `path` would overlap: the Library's other Media paths, Bowerbird's
-    /// own folders and the download client's save path.
-    async fn overlaps(&self, path: &Path, moving: Option<MediaPathId>) -> Option<String> {
+    /// own folders and the download client's save path. Fails when the client does not say
+    /// where it saves.
+    async fn overlaps(
+        &self,
+        path: &Path,
+        moving: Option<MediaPathId>,
+    ) -> Result<Option<String>, OperationError> {
         let library_config = self.inner.library_config.clone();
-        let save_path =
-            (self.inner.plugins.download_client)().and_then(|client| client.save_path());
-        let path = path.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let clash = library_config.library().and_then(|library| {
+        let typed = path.to_owned();
+        let clash = tokio::task::spawn_blocking(move || {
+            library_config.library().and_then(|library| {
                 library_config
                     .own_folders()
-                    .refusal(&library, &path, moving.as_ref())
-            });
-            // Asked without a Library too: onboarding's first Media path has none.
-            clash.or_else(|| bowerbird_library::save_path_in_the_way(&path, &save_path?))
+                    .refusal(&library, &typed, moving.as_ref())
+            })
         })
         .await
         .ok()
-        .flatten()
+        .flatten();
+        // Asked without a Library too: onboarding's first Media path has none.
+        let Some(client) = (self.inner.plugins.download_client)().filter(|_| clash.is_none())
+        else {
+            return Ok(clash);
+        };
+        let Some(save_path) = client.save_path().await? else {
+            return Ok(None);
+        };
+        let path = path.to_owned();
+        Ok(tokio::task::spawn_blocking(move || {
+            bowerbird_library::save_path_in_the_way(&path, &save_path)
+        })
+        .await
+        .ok()
+        .flatten())
     }
 
     /// The worker, for the life of the process. Only `serve` starts it.

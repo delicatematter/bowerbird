@@ -160,6 +160,8 @@ fn app(
             http.clone(),
             secrets.clone(),
         )?);
+    let asked_client = Arc::clone(&download_client);
+    let (asking_http, asking_secrets) = (http.clone(), secrets.clone());
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
@@ -495,7 +497,12 @@ fn app(
         &saved,
         own_secrets,
         vec![
-            save_path_overlap::joint_check(library_config.clone()),
+            save_path_overlap::joint_check(save_path_overlap::Asking {
+                library: library_config.clone(),
+                client: Arc::clone(&asked_client),
+                http: asking_http,
+                secrets: asking_secrets,
+            }),
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
@@ -503,6 +510,7 @@ fn app(
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {
+        client: asked_client,
         qbittorrent,
         library: library_config,
         store: store.clone(),

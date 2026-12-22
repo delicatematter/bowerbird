@@ -67,8 +67,12 @@ impl QbittorrentSettings {
             .filter(|name| !name.trim().is_empty())
     }
 
-    /// `save_path` as Bowerbird sees it; `None` when unset, since the category's folder is
-    /// only qBittorrent's to say, and when relative, which would resolve against Bowerbird's
+    /// Whether `save_path` is set; unset, qBittorrent picks the folder.
+    pub fn names_save_path(&self) -> bool {
+        (self.save_path.as_deref()).is_some_and(|path| !path.as_os_str().is_empty())
+    }
+
+    /// `save_path` as Bowerbird sees it; `None` when unset, and when relative, which would resolve against Bowerbird's
     /// working folder.
     pub fn local_save_path(&self) -> Option<PathBuf> {
         (self.save_path.as_deref())

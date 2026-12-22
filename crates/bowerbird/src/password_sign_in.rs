@@ -119,7 +119,7 @@ pub(crate) fn joint_check() -> JointCheck {
                     let keys = PERSONS
                         .iter()
                         .flat_map(|key| changed(&save.before, &save.after, key));
-                    let secrets = (save.secrets.iter())
+                    let secrets = (save.secrets.keys())
                         .map(ToString::to_string)
                         .filter(|name| name.starts_with("auth."));
                     for key in keys.chain(secrets).collect::<BTreeSet<_>>() {

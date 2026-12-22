@@ -1,40 +1,66 @@
 //! No Media path holds the download client's save path or lies inside it (#2206): a save
 //! that would make one is refused, and one a hand-edited file or the disk brings raises a
-//! `save_path_overlap` Warning. Both ask `bowerbird_library::save_path_overlaps`.
+//! `save_path_overlap` Warning. With no save path set, qBittorrent says its own. Both ask `bowerbird_library::save_path_overlaps`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::id::MediaPathId;
+use bowerbird_core::plugin::DownloadClient;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, OperationError,
 };
-use bowerbird_indexers::qbittorrent::QbittorrentSettings;
+use bowerbird_engine::DownloadClientNow;
+use bowerbird_http::HttpClient;
+use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
 use bowerbird_library::{LibraryConfig, Overlap, save_path_refusal, save_path_warning};
+use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_settings::{Live, SettingsSection};
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
-/// The save path as Bowerbird sees it, from every section as `values` holds them.
-fn save_path_in(values: &Map<String, Value>) -> Option<PathBuf> {
-    let section = values.get(QbittorrentSettings::KEY)?.clone();
-    serde_json::from_value::<QbittorrentSettings>(section)
-        .ok()?
-        .local_save_path()
+/// `qbittorrent` as `values` holds it among every section.
+fn settings_in(values: &Map<String, Value>) -> QbittorrentSettings {
+    (values.get(QbittorrentSettings::KEY))
+        .and_then(|section| serde_json::from_value(section.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// What a save's check asks qBittorrent with.
+#[derive(Clone)]
+pub(crate) struct Asking {
+    pub(crate) library: LibraryConfig,
+    /// The client the saved settings name.
+    pub(crate) client: Arc<DownloadClientNow>,
+    pub(crate) http: HttpClient,
+    pub(crate) secrets: Secrets,
 }
 
 /// Refuses a save that moves the save path, or adds or moves a Media path, into an
 /// overlap; each under the key the save changed. One already there is the Warning's.
-pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
+/// With `save_path` unset it asks qBittorrent; no answer refuses nothing and is told.
+pub(crate) fn joint_check(asking: Asking) -> JointCheck {
     Arc::new(move |save: JointSave| {
-        let library = library.clone();
+        let asking = asking.clone();
         Box::pin(async move {
+            let (before, after) = match asking.save_paths(&save).await {
+                Ok(paths) => paths,
+                Err(error) => {
+                    return Ok(Joint {
+                        unchecked: Some(error.message),
+                        ..Joint::default()
+                    });
+                }
+            };
+            let Some(after) = after else {
+                return Ok(Joint::default());
+            };
             // Blocks on file I/O.
             let refused = tokio::task::spawn_blocking(move || {
-                overlaps(&library, &save.before, &save.after, &save.changes)
+                overlaps(&asking.library, before.as_deref(), &after, &save.changes)
             })
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
@@ -46,29 +72,108 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
     })
 }
 
+/// Where Downloads are saved once a save is written.
+struct SavePath {
+    folder: PathBuf,
+    /// qBittorrent said it: `save_path` is empty.
+    asked: bool,
+}
+
+impl Asking {
+    /// The save path before `save` and after it. qBittorrent is asked only for a save that
+    /// may bring an overlap, and never for one refused already or a plan.
+    async fn save_paths(
+        &self,
+        save: &JointSave,
+    ) -> Result<(Option<PathBuf>, Option<SavePath>), OperationError> {
+        let (was, next) = (settings_in(&save.before), settings_in(&save.after));
+        if next.names_save_path() {
+            let folder = next.local_save_path();
+            let after = folder.map(|folder| SavePath {
+                folder,
+                asked: false,
+            });
+            return Ok((was.local_save_path(), after));
+        }
+        let typed = (next.password.as_ref()).and_then(|name| save.secrets.get(name));
+        let client_changed = save.before.get(QbittorrentSettings::KEY)
+            != save.after.get(QbittorrentSettings::KEY)
+            || typed.is_some();
+        let current = self.library.library();
+        let library = library_after(current.as_ref(), &save.changes);
+        let pathless = (library.as_ref()).is_none_or(|library| library.media_paths.is_empty());
+        let asks = client_changed || paths_of(library.as_ref()) != paths_of(current.as_ref());
+        if save.plan || save.refused || pathless || !asks {
+            return Ok((None, None));
+        }
+        let running = (self.client)();
+        if !client_changed {
+            let folder = match running {
+                Some(client) => client.save_path().await?,
+                None => None,
+            };
+            let after = (folder.clone()).map(|folder| SavePath {
+                folder,
+                asked: true,
+            });
+            return Ok((folder, after));
+        }
+        let client = Qbittorrent::new(next, self.http.clone(), self.secrets.clone())
+            .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
+        let Some(client) = client.map(|client| client.with_password(typed.cloned())) else {
+            return Ok((None, None));
+        };
+        let Some(folder) = client.save_path().await? else {
+            return Ok((None, None));
+        };
+        // One the old settings cannot tell counts as moved.
+        let before = match running {
+            Some(client) => client.save_path().await.ok().flatten(),
+            None => None,
+        };
+        Ok((
+            before,
+            Some(SavePath {
+                folder,
+                asked: true,
+            }),
+        ))
+    }
+}
+
+/// The Library's change among `changes`.
+fn library_change(changes: &[Change]) -> Option<&Change> {
+    (changes.iter()).find(|change| change.kind == Library::KEY && change.id.as_str() == Library::ID)
+}
+
+/// The Library once `changes` are written; `None` when there is none, or it is unreadable.
+fn library_after(current: Option<&Library>, changes: &[Change]) -> Option<Library> {
+    match library_change(changes) {
+        Some(change) => (change.item.clone()).and_then(|item| serde_json::from_value(item).ok()),
+        None => current.cloned(),
+    }
+}
+
+fn paths_of(library: Option<&Library>) -> Vec<(&MediaPathId, &Path)> {
+    (library.into_iter())
+        .flat_map(|library| &library.media_paths)
+        .map(|media_path| (&media_path.id, media_path.path.as_path()))
+        .collect()
+}
+
 fn overlaps(
     library: &LibraryConfig,
-    before: &Map<String, Value>,
-    after: &Map<String, Value>,
+    before: Option<&Path>,
+    SavePath { folder, asked }: &SavePath,
     changes: &[Change],
 ) -> Vec<SaveFieldError> {
-    let Some(folder) = save_path_in(after) else {
-        return Vec::new();
-    };
     let current = library.library();
-    let saved = changes
-        .iter()
-        .find(|change| change.kind == Library::KEY && change.id.as_str() == Library::ID);
-    let next = match saved {
-        Some(change) => (change.item.clone()).and_then(|item| serde_json::from_value(item).ok()),
-        None => current.clone(),
-    };
-    let Some(next) = next else {
+    let Some(next) = library_after(current.as_ref(), changes) else {
         return Vec::new();
     };
-    let folder_moved = save_path_in(before).as_ref() != Some(&folder);
+    let folder_moved = before != Some(folder);
     let mut errors = Vec::new();
-    for (id, overlap) in bowerbird_library::save_path_overlaps(&next, &folder) {
+    for (id, overlap) in bowerbird_library::save_path_overlaps(&next, folder) {
         let path = next
             .media_path(&id)
             .map(|media_path| media_path.path.as_path());
@@ -76,16 +181,19 @@ fn overlaps(
         let moved = was.map(|media_path| media_path.path.as_path()) != path;
         if folder_moved {
             let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
+            // The field is empty, so the words name the folder.
+            let message = if *asked {
+                let own = format!("The default folder in qBittorrent{}", shown(Some(folder)));
+                save_path_warning(&own, overlap.turned(), &media_path)
+            } else {
+                save_path_refusal(overlap.turned(), &media_path)
+            };
             let field = "qbittorrent.save_path";
-            errors.push(SaveFieldError::new(
-                None,
-                None,
-                field,
-                save_path_refusal(overlap.turned(), &media_path),
-            ));
+            errors.push(SaveFieldError::new(None, None, field, message));
         }
-        if let Some(change) = saved.filter(|_| moved) {
-            let folder = (!folder_moved).then_some(folder.as_path());
+        if let Some(change) = library_change(changes).filter(|_| moved) {
+            // Typed in this save, unless qBittorrent said it.
+            let folder = (*asked || !folder_moved).then_some(folder.as_path());
             let save_path = format!("qBittorrent's save path{}", shown(folder));
             errors.push(SaveFieldError::new(
                 Some(change.kind.clone()),
@@ -112,6 +220,7 @@ fn why(id: &MediaPathId, path: Option<&Path>, overlap: Overlap, folder: &Path) -
 /// Keeps the `save_path_overlap` Warnings to what the disk and settings say now.
 #[derive(Clone)]
 pub(crate) struct SavePathOverlap {
+    pub(crate) client: Arc<DownloadClientNow>,
     pub(crate) qbittorrent: Live<QbittorrentSettings>,
     pub(crate) library: LibraryConfig,
     pub(crate) store: Store,
@@ -119,11 +228,22 @@ pub(crate) struct SavePathOverlap {
 }
 
 impl SavePathOverlap {
+    /// With no `save_path` set, qBittorrent is asked; while it does not answer, the Warnings
+    /// stay as they are.
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
-        let (folder, library) = (
-            self.qbittorrent.get().local_save_path(),
-            self.library.library(),
-        );
+        let settings = self.qbittorrent.get();
+        let asked = (self.client)().filter(|_| !settings.names_save_path());
+        let folder = match asked {
+            Some(client) => match client.save_path().await {
+                Ok(folder) => folder,
+                Err(error) => {
+                    tracing::debug!(%error, "asking qBittorrent for its save path");
+                    return Ok(());
+                }
+            },
+            None => settings.local_save_path(),
+        };
+        let library = self.library.library();
         let found = tokio::task::spawn_blocking(move || -> BTreeMap<MediaPathId, String> {
             let (Some(folder), Some(library)) = (folder, library) else {
                 return BTreeMap::new();
@@ -154,19 +274,31 @@ impl SavePathOverlap {
         Ok(())
     }
 
-    /// A failed check is logged: it must not stop the start.
     /// Subscribes first, so a save or scan during the first check is checked again.
     pub(crate) async fn start(self) {
         let events = self.bus.subscribe();
+        // Asking qBittorrent may take seconds, which must not hold the start.
+        let asks = !self.qbittorrent.get().names_save_path();
+        if !asks {
+            self.check_logged().await;
+        }
+        self.follow(events, asks);
+    }
+
+    /// A failed check must not stop the start.
+    async fn check_logged(&self) {
         if let Err(error) = self.check().await {
             tracing::warn!(%error, "checking the save path against the Media paths");
         }
-        self.follow(events);
     }
 
-    /// Checks again after each save, and after each scan, which sees the disk again.
-    fn follow(self, mut events: Receiver<LoggedEvent>) {
+    /// Checks again after each save, and after each scan, which sees the disk again; `first`
+    /// checks at once too.
+    fn follow(self, mut events: Receiver<LoggedEvent>, first: bool) {
         tokio::spawn(async move {
+            if first {
+                self.check_logged().await;
+            }
             loop {
                 match events.recv().await {
                     Ok(logged)
@@ -176,11 +308,7 @@ impl SavePathOverlap {
                                 | Event::ConfigApplied { .. }
                                 | Event::LibraryScanned { .. }
                         ) => {}
-                    Ok(_) | Err(RecvError::Lagged(_)) => {
-                        if let Err(error) = self.check().await {
-                            tracing::warn!(%error, "checking the save path against the Media paths");
-                        }
-                    }
+                    Ok(_) | Err(RecvError::Lagged(_)) => self.check_logged().await,
                     Err(RecvError::Closed) => break,
                 }
             }
@@ -477,5 +605,153 @@ mod tests {
         .await;
         assert!(closed.is_ok(), "still open: {:?}", overlaps(&app).await);
         assert_eq!(overlaps(&app).await, []);
+    }
+
+    /// A qBittorrent that logs `admin` in with `hunter2` and saves in `folder`.
+    async fn qbittorrent(folder: &Path) -> String {
+        use axum::http::{HeaderMap, StatusCode, header};
+        use axum::response::IntoResponse;
+        let preferences = json!({"save_path": folder, "auto_tmm_enabled": false});
+        let login = |body: String| async move {
+            match body == "username=admin&password=hunter2" {
+                true => ([(header::SET_COOKIE, "SID=1")], "Ok.").into_response(),
+                false => StatusCode::UNAUTHORIZED.into_response(),
+            }
+        };
+        let answer = move |headers: HeaderMap| async move {
+            match headers
+                .get(header::COOKIE)
+                .is_some_and(|sent| sent == "SID=1")
+            {
+                true => axum::Json(preferences).into_response(),
+                false => StatusCode::FORBIDDEN.into_response(),
+            }
+        };
+        let app = axum::Router::new()
+            .route("/api/v2/auth/login", axum::routing::post(login))
+            .route("/api/v2/app/preferences", axum::routing::get(answer));
+        let listener = (tokio::net::TcpListener::bind("127.0.0.1:0").await).expect("a port");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        url
+    }
+
+    /// Sets the client as onboarding does: the password typed in the same save.
+    fn client(url: &str, password: &str) -> Value {
+        json!({
+            "values": {
+                "qbittorrent.url": url,
+                "qbittorrent.username": "admin",
+                "qbittorrent.password": "qbittorrent.password",
+            },
+            "secrets": {"qbittorrent.password": password},
+        })
+    }
+
+    /// #3255: with `save_path` empty qBittorrent says where it saves, both when the client is
+    /// set and when a Media path is added after it.
+    #[tokio::test]
+    async fn with_no_save_path_set_qbittorrents_own_folder_is_held_apart() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let (films, downloads) = (folder(&base, "films"), folder(&base, "films/downloads"));
+        let url = qbittorrent(&downloads).await;
+        let app = crate::app_in(&base);
+        let answer = call(&app, "settings_save", library(&[("films", &films)])).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+
+        let answer = call(&app, "settings_save", client(&url, "hunter2")).await;
+        let why = format!(
+            "The default folder in qBittorrent ({}) is inside Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            downloads.display(),
+            films.display()
+        );
+        assert_eq!(
+            refusals(&answer),
+            [("qbittorrent.save_path".to_owned(), why)],
+            "{answer}"
+        );
+
+        let apart = folder(&base, "shows");
+        let answer = call(&app, "settings_save", library(&[("films", &apart)])).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let answer = call(&app, "settings_save", client(&url, "hunter2")).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        assert_eq!(answer.get("unchecked"), None, "{answer}");
+
+        let checked = call(&app, "media_path_check", json!({"path": films})).await;
+        let saved = call(&app, "settings_save", library(&[("films", &films)])).await;
+        let why = format!(
+            "This folder holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            downloads.display()
+        );
+        assert_eq!(checked["overlaps"], json!(why), "{checked}");
+        assert_eq!(
+            refusals(&saved),
+            [("media_paths.films.path".to_owned(), why)],
+            "{saved}"
+        );
+    }
+
+    /// #3255: a qBittorrent that does not answer refuses nothing, and is never passed over in
+    /// silence.
+    #[tokio::test]
+    async fn a_qbittorrent_that_does_not_answer_is_told() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let (films, shows) = (folder(&base, "films"), folder(&base, "shows"));
+        let app = crate::app_in(&base);
+        let answer = call(&app, "settings_save", library(&[("films", &films)])).await;
+        assert_eq!(answer.get("unchecked"), None, "no client is set: {answer}");
+
+        let url = qbittorrent(&folder(&base, "downloads")).await;
+        for (url, password) in [(url.as_str(), "wrong"), ("http://127.0.0.1:9", "hunter2")] {
+            let answer = call(&app, "settings_save", client(url, password)).await;
+            assert_eq!(answer["errors"], json!([]), "{answer}");
+            assert!(answer["unchecked"].is_string(), "{answer}");
+        }
+        let checked = call(&app, "media_path_check", json!({"path": shows})).await;
+        assert_eq!(checked["folder"], true, "{checked}");
+        assert!(checked["save_path_unknown"].is_string(), "{checked}");
+        let answer = call(&app, "settings_save", library(&[("shows", &shows)])).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        assert!(answer["unchecked"].is_string(), "{answer}");
+    }
+
+    /// #3255: an overlap already there raises the Warning, and does not hold up a save of the
+    /// client's other settings.
+    #[tokio::test]
+    async fn an_overlap_qbittorrent_picked_warns_and_leaves_other_saves_alone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let films = folder(&base, "films");
+        let url = qbittorrent(&folder(&base, "films/downloads")).await;
+        let app = crate::app_in(&base);
+        let mut both = client(&url, "hunter2");
+        both["values"]["qbittorrent.save_path"] = json!(folder(&base, "downloads"));
+        let answer = call(&app, "settings_save", both).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let answer = call(&app, "settings_save", library(&[("films", &films)])).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let reset = json!({"reset": ["qbittorrent.save_path"]});
+        let answer = call(&app, "settings_save", reset).await;
+        assert_eq!(refusals(&answer).len(), 1, "{answer}");
+
+        drop(app);
+        let settings = std::fs::read_to_string(base.join("state/settings.yaml")).expect("settings");
+        let kept: Vec<&str> = (settings.lines())
+            .filter(|line| !line.contains("save_path"))
+            .collect();
+        settings_file(&base, &kept.join("\n"));
+        let app = crate::app_in(&base);
+        app.save_path_overlap.check().await.expect("checked");
+        assert_eq!(overlaps(&app).await.len(), 1);
+        let answer = call(
+            &app,
+            "settings_save",
+            json!({"values": {"qbittorrent.category": "tv"}}),
+        )
+        .await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
     }
 }
