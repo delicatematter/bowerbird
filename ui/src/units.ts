@@ -180,7 +180,7 @@ const frequencyLetter = (frequency: string) => {
 const FREQUENCIES: Menu = { keys: TIME_MENU, unit: frequencyUnit, of: frequencyLetter };
 
 /**
- * A Field's unit while it is empty: the unit of its built-in value, else of its served example. Undefined for a field
+ * A Field's unit while it is empty: the unit of its default value, else of its served example. Undefined for a field
  * that has none. A size or rate with neither reads GB.
  */
 export function unitOf(field: Field): Unit | undefined {
@@ -225,13 +225,13 @@ export const unitWords = (stored: string, unit: Unit) => {
 };
 
 /**
- * The value an emptied input goes back to once left: the Field's built-in one, shown as any value is. None for a
+ * The value an emptied input goes back to once left: the Field's default, shown as any value is. None for a
  * nullable Field, where empty is a choice of none.
  */
-export const builtinOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
+export const defaultOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
 
-/** What an empty input with no built-in value shows (#1805). */
-export const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
+/** What an empty input with no default value shows (#1805). */
+export const placeholderOf = (field: Field) => (defaultOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
 /** An address or a path, by its key, example or default, never by what is typed: its input is long (rule 44). */
 export const isLong = (field: Field) =>

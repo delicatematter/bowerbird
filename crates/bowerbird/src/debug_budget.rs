@@ -8,7 +8,7 @@ use tracing::Level;
 use crate::logs::Logs;
 
 /// The most Bowerbird DEBUG lines an idle hour may write, start included: today one per
-/// built-in Schedule's first run. Schedules read the wall clock, which the paused clock
+/// Schedule's first run. Schedules read the wall clock, which the paused clock
 /// does not move, so their later runs are not in the hour.
 const IDLE_HOUR: usize = 8;
 

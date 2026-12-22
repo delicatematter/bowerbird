@@ -22,7 +22,7 @@ import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Before, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
-import { builtinOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
+import { defaultOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -862,7 +862,7 @@ export function Input(props: {
           describedBy={describedBy}
           unit={unit}
           stored={typeof value === "string" ? value : null}
-          builtin={builtinOf(field)}
+          builtin={defaultOf(field)}
           placeholder={placeholderOf(field)}
           disabled={disabled}
           onChange={(stored) => onChange(drafted(field, stored ?? ""))}
@@ -912,8 +912,8 @@ export function Input(props: {
   }
 }
 
-/** What typed `text` drafts: an emptied input follows the built-in value, if there is one. */
-const drafted = (field: Field, text: string) => (text.trim() === "" && builtinOf(field) !== undefined ? undefined : fromText(field, text));
+/** What typed `text` drafts: an emptied input follows the default value, if there is one. */
+const drafted = (field: Field, text: string) => (text.trim() === "" && defaultOf(field) !== undefined ? undefined : fromText(field, text));
 
 type TypedProps = {
   field: Field;
@@ -927,10 +927,10 @@ type TypedProps = {
 function TextInput({ field, value, disabled, label, describedBy, onChange }: TypedProps) {
   // Emptied by hand and not yet left: it stays empty for the next text.
   const [emptied, setEmptied] = useState(false);
-  const text = emptied ? "" : typeof value === "string" ? value : (builtinOf(field) ?? "");
+  const text = emptied ? "" : typeof value === "string" ? value : (defaultOf(field) ?? "");
   const placeholder = placeholderOf(field);
   const set = (next: string) => {
-    setEmptied(next === "" && builtinOf(field) !== undefined);
+    setEmptied(next === "" && defaultOf(field) !== undefined);
     onChange(drafted(field, next));
   };
   // A description is prose: a one-line input cut it (#2007).
@@ -965,12 +965,12 @@ function TextInput({ field, value, disabled, label, describedBy, onChange }: Typ
 
 function NumberInput(props: TypedProps) {
   const { field, value, onChange } = props;
-  const shown = value == null ? (builtinOf(field) ?? "") : String(value);
+  const shown = value == null ? (defaultOf(field) ?? "") : String(value);
   const [text, setText] = useState(shown);
   // A value set from outside, by a reset or a reload, replaces what was typed.
   useEffect(() => {
-    // Emptied by hand: the built-in value waits until the input is left.
-    if (text.trim() === "" && shown === builtinOf(field)) return;
+    // Emptied by hand: the default value waits until the input is left.
+    if (text.trim() === "" && shown === defaultOf(field)) return;
     if (!same(fromText(field, text), value)) setText(shown);
   }, [value]);
   return (
@@ -1005,7 +1005,7 @@ export function UnitInput(props: {
   unit: Unit;
   /** The stored form of the value in force while none is stored: shown as any value is, and back once an emptied field is left. */
   builtin?: string;
-  /** What an empty field with no built-in value shows. */
+  /** What an empty field with no default value shows. */
   placeholder?: string | null;
   invalid?: boolean;
   disabled?: boolean;
@@ -1028,7 +1028,7 @@ export function UnitInput(props: {
     setText(shownNumber(held, next));
   };
   useEffect(() => {
-    // An emptied field stands for the built-in value.
+    // An emptied field stands for the default value.
     if ((storedOf(text, unit) ?? props.builtin) !== (held || undefined)) reopen();
   }, [held]);
   return (

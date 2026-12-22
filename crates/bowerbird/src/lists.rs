@@ -53,7 +53,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ),
     ("release_parse", "one name"),
     ("media_path_list", "Config, written by a person"),
-    ("schedule_list", "one per built-in Schedule"),
+    ("schedule_list", "one per Schedule"),
     ("shadow_plan", "every waiting choice: Go Active totals them"),
     (
         "system_info",

@@ -1,7 +1,7 @@
 # Schedules
 
-### Built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `new_releases`, `missing_search`, `library_scan`, `title_refresh`, `pruning`, `watch_sync`, `certificate`. The list is fixed (`BUILT_IN` in bowerbird_engine::schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
+### Schedules are a fixed list; the Engine's pacing is not one
+**Chose:** a Schedule is work a person would time, switch off or run now: `new_releases`, `missing_search`, `library_scan`, `title_refresh`, `pruning`, `watch_sync`, `certificate`. The list is fixed (`SCHEDULE_DEFAULTS` in bowerbird_engine::schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. Each is one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
@@ -29,12 +29,12 @@
 **Revisit if:** another outcome goes stale before its next run; then `schedule_list` should mark it.
 
 ### `certificate` and `watch_sync` follow their feature (#2936)
-**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`. `BuiltIn::follows` names the feature; the binary answers whether it is on, read at every look. A change moves the row: on counts the next run from then, off clears it. `schedule_set` refuses the switch with a field error; `when` stays editable. A feature turned off runs `watch_sync` once to clear the plays it kept. `certificate` defaults to once a day.
+**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`. `ScheduleDefault::follows` names the feature; the binary answers whether it is on, read at every look. A change moves the row: on counts the next run from then, off clears it. `schedule_set` refuses the switch with a field error; `when` stays editable. A feature turned off runs `watch_sync` once to clear the plays it kept. `certificate` defaults to once a day.
 **Over:** a stored switch the person sets; a Schedule on with nothing to do.
 **Because:** a switch that can disagree with the feature only misleads; the checkbox follows it. Once a day is enough, renewing a third of a lifetime before the end (9.44); a failed request still backs off by its own rule.
 
-### Kept in the store; defaults built in
-**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`. `schedule_set` changes it at once, no restart.
+### Kept in the store; defaults only seed it
+**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, no restart.
 **Over:** Schedules as Config items, settings read every start, or a settings key per default.
 **Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds the store, so a saved one would change nothing.
 **Revisit if:** operators want Schedules in Git; then a Config kind, with `schedule_set` writing it.

@@ -151,7 +151,7 @@ A refusal the page can know (`ui/src/refusals.ts`) holds the Save at once, and i
 **Revisit if:** `settings_save` names the value a refusal relates to.
 
 ### An empty input shows a value in its form
-**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A key with a built-in value shows that value instead, as any value reads; an emptied input returns to it once left, and stores nothing. A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. An Adapter has none: no page edits it.
+**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A key with a default value shows that value instead, as any value reads; an emptied input returns to it once left, and stores nothing. A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. An Adapter has none: no page edits it.
 **Over:** the default, or `unset`, as the placeholder; a hint line under the field.
 **Because:** a product decision. A default is shown as the value already; an example is what to type.
 

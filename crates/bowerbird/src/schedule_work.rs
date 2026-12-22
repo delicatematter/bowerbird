@@ -1,4 +1,4 @@
-//! What each built-in Schedule runs, and how its outcome reads.
+//! What each Schedule runs, and how its outcome reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 

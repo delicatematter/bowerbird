@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use crate::schedules::built_in::{BUILT_IN, BuiltIn};
+use crate::schedules::defaults::{SCHEDULE_DEFAULTS, ScheduleDefault};
 
 /// Runs kept per Schedule.
 const KEEP_RUNS: i64 = 10;
@@ -159,7 +159,7 @@ struct ScheduleRecord {
     next_run_at: Option<i64>,
 }
 
-/// Every built-in Schedule, its work, and what runs now. Cheap to clone.
+/// Every Schedule, its work, and what runs now. Cheap to clone.
 #[derive(Clone)]
 pub struct Schedules {
     inner: Arc<Inner>,
@@ -168,7 +168,7 @@ pub struct Schedules {
 struct Inner {
     store: Store,
     bus: EventBus,
-    defaults: Vec<(BuiltIn, Work)>,
+    defaults: Vec<(ScheduleDefault, Work)>,
     /// The runs going on, by name, with when each started: a name here keeps out a
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
@@ -182,7 +182,7 @@ struct Inner {
 /// The Trackers on now, each with whether it has a Feed: `missing_search` answers
 /// `no Tracker` by none on.
 pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
-/// Whether the feature a Schedule follows ([`BuiltIn::follows`]) is set up now; `None` for a
+/// Whether the feature a Schedule follows ([`ScheduleDefault::follows`]) is set up now; `None` for a
 /// Schedule that follows none.
 pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
 
@@ -202,7 +202,7 @@ struct NewFeeds {
 }
 
 impl Schedules {
-    /// `works` gives each built-in Schedule its work.
+    /// `works` gives each Schedule its work.
     pub fn new(
         store: Store,
         bus: EventBus,
@@ -210,7 +210,7 @@ impl Schedules {
         trackers_on: TrackersOn,
         follows: Follows,
     ) -> Self {
-        let defaults = BUILT_IN
+        let defaults = SCHEDULE_DEFAULTS
             .iter()
             .copied()
             .map(|default| (default, works(default.name)))
@@ -576,7 +576,7 @@ impl Schedules {
             .await
     }
 
-    /// Every built-in Schedule, seeded on first sight, in [`BUILT_IN`]'s order.
+    /// Every Schedule, seeded on first sight, in [`SCHEDULE_DEFAULTS`]'s order.
     pub async fn list(&self) -> Result<Vec<Schedule>, StoreError> {
         let rows = self.records(date::now_seconds()).await?;
         let mut schedules = Vec::new();
@@ -719,7 +719,7 @@ impl Schedules {
     async fn schedule(
         &self,
         schedule: ScheduleRecord,
-        default: &BuiltIn,
+        default: &ScheduleDefault,
     ) -> Result<Schedule, StoreError> {
         let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
@@ -753,21 +753,21 @@ impl Schedules {
     async fn record(
         &self,
         id: &ScheduleRef,
-    ) -> Result<(ScheduleRecord, &(BuiltIn, Work)), StoreError> {
+    ) -> Result<(ScheduleRecord, &(ScheduleDefault, Work)), StoreError> {
         let rows = self.records(date::now_seconds()).await?;
         rows.into_iter()
             .find(|(schedule, _)| id.names(schedule))
             .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))
     }
 
-    /// Seeds any built-in Schedule the store has not seen, due at `now`, then reads them
-    /// all, each beside its built-in and work. A run's `now` seeds, so what it seeds is
+    /// Seeds any Schedule the store has not seen, due at `now`, then reads them
+    /// all, each beside its default and work. A run's `now` seeds, so what it seeds is
     /// due in that same run.
     async fn records(
         &self,
         now: i64,
-    ) -> Result<Vec<(ScheduleRecord, &(BuiltIn, Work))>, StoreError> {
-        let defaults: Vec<(BuiltIn, Option<bool>)> = (self.inner.defaults.iter())
+    ) -> Result<Vec<(ScheduleRecord, &(ScheduleDefault, Work))>, StoreError> {
+        let defaults: Vec<(ScheduleDefault, Option<bool>)> = (self.inner.defaults.iter())
             .map(|(default, _)| {
                 let feature = default
                     .follows
@@ -818,7 +818,7 @@ impl Drop for Claim {
 /// A new Schedule runs at once.
 fn seed(
     c: &Connection,
-    default: &BuiltIn,
+    default: &ScheduleDefault,
     feature: Option<bool>,
     now: i64,
 ) -> Result<ScheduleRecord, StoreError> {
@@ -878,9 +878,9 @@ fn read_schedule_named(
 pub(crate) fn new_releases_every(c: &Connection) -> Result<Option<Span>, StoreError> {
     let (on, when) = match read_schedule_named(c, ScheduleName::NewReleases)? {
         Some(schedule) => (schedule.on, schedule.when),
-        None => (BUILT_IN.iter())
-            .find(|built_in| built_in.name == ScheduleName::NewReleases)
-            .map_or((false, Span::ZERO), |built_in| (built_in.on, built_in.when)),
+        None => (SCHEDULE_DEFAULTS.iter())
+            .find(|default| default.name == ScheduleName::NewReleases)
+            .map_or((false, Span::ZERO), |default| (default.on, default.when)),
     };
     Ok(on.then_some(when))
 }

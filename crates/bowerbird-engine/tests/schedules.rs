@@ -15,7 +15,7 @@ use bowerbird_core::schedule::ScheduleName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, date};
 use bowerbird_engine::schedules::{
-    BUILT_IN, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
+    Outcome, Run, SCHEDULE_DEFAULTS, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
 };
 use tempfile::TempDir;
 use tokio::sync::{Notify, Semaphore};
@@ -24,7 +24,7 @@ struct Harness {
     _dir: TempDir,
     store: Store,
     schedules: Schedules,
-    /// Runs of each built-in Schedule, by its place in `BUILT_IN`.
+    /// Runs of each Schedule, by its place in `SCHEDULE_DEFAULTS`.
     runs: Arc<Vec<AtomicU32>>,
     /// The library scan waits for a permit while this is closed, so a run can be held open.
     gate: Arc<Semaphore>,
@@ -41,12 +41,20 @@ fn harness() -> Harness {
         &[bowerbird_engine::schedules::TABLES],
     )
     .unwrap();
-    let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
+    let runs: Arc<Vec<AtomicU32>> = Arc::new(
+        SCHEDULE_DEFAULTS
+            .iter()
+            .map(|_| AtomicU32::new(0))
+            .collect(),
+    );
     let gate = Arc::new(Semaphore::new(1000));
     let started = Arc::new(Notify::new());
     let (all, held, told) = (Arc::clone(&runs), Arc::clone(&gate), Arc::clone(&started));
     let works = move |name: ScheduleName| {
-        let index = BUILT_IN.iter().position(|b| b.name == name).unwrap();
+        let index = SCHEDULE_DEFAULTS
+            .iter()
+            .position(|b| b.name == name)
+            .unwrap();
         let (runs, gate, started) = (Arc::clone(&all), Arc::clone(&held), Arc::clone(&told));
         let gated = name == ScheduleName::LibraryScan;
         let nothing = name == ScheduleName::Pruning;
@@ -94,7 +102,10 @@ impl Harness {
     }
 
     fn runs_of(&self, name: ScheduleName) -> u32 {
-        let index = BUILT_IN.iter().position(|b| b.name == name).unwrap();
+        let index = SCHEDULE_DEFAULTS
+            .iter()
+            .position(|b| b.name == name)
+            .unwrap();
         self.runs[index].load(Ordering::SeqCst)
     }
 
@@ -150,11 +161,11 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     let now = date::now_seconds();
     h.schedules.run_due_at(now).await.unwrap();
     assert!(
-        BUILT_IN
+        SCHEDULE_DEFAULTS
             .iter()
             .filter(|b| b.follows.is_none())
             .all(|b| h.runs_of(b.name) == 1),
-        "every built-in runs at first start"
+        "every Schedule runs at first start"
     );
     assert_eq!(
         h.runs_of(ScheduleName::Certificate),

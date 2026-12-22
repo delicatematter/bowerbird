@@ -3539,7 +3539,7 @@ export type Schedule = {
 /** A `schedule_` id. */
 export type ScheduleId = string;
 
-/** A built-in Schedule. */
+/** One of Bowerbird's timed jobs. */
 export type ScheduleName = "new_releases" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */

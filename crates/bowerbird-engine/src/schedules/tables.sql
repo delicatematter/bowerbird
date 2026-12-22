@@ -1,4 +1,4 @@
--- One row per built-in Schedule, seeded the first time a process sees its name; `body`
+-- One row per Schedule, seeded the first time a process sees its name; `body`
 -- is its `ScheduleRecord`.
 CREATE TABLE IF NOT EXISTS schedule (
     id TEXT PRIMARY KEY,
