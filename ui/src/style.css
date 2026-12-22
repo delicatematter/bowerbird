@@ -80,6 +80,9 @@
 
   --gutter: clamp(16px, 3.6vw, 72px);
   --max: 1600px;
+  /* Rule 44: the one width of a number box and of a text box; the px are its padding and border. */
+  --number-box: calc(7ch + 26px);
+  --text-box: 15rem;
 
   color-scheme: dark;
   background: var(--black);
@@ -366,15 +369,13 @@ textarea,
 .toolbar.add-item input,
 button.fold,
 .list-row > input,
-.field-value > input[type="text"],
+.field-value > input:not([type="checkbox"]),
 .field-value > .secret,
 .secret input,
 .map-row input:not(.map-key),
 .pinned-value,
 .token-dialog textarea,
 .map-key,
-.import-step .field-value > input,
-.compare-connection .field-value > input,
 .tuner-number,
 .unit-input input,
 .episodes .code {
@@ -1809,7 +1810,7 @@ td .field-error {
 }
 
 .toolbar input.year {
-  flex: 0 0 6rem;
+  flex: 0 0 var(--number-box);
   min-width: 0;
 }
 
@@ -4053,7 +4054,7 @@ td .download {
 }
 
 .settings-form:has(.field-value > select) {
-  --value-col: 310px;
+  --value-col: 290px;
 }
 
 .settings-form:has(.field-value > :is(input[type="text"]:not(.tuner-number), .secret, .profile-select, .pinned-value, code)) {
@@ -4266,7 +4267,7 @@ button.tip-value:active {
   min-width: 0;
 }
 
-.field-value > input[type="text"],
+.field-value > input:not([type="checkbox"], .tuner-number),
 .field-value > .secret,
 .secret input,
 .map-row input:not(.map-key) {
@@ -4275,13 +4276,9 @@ button.tip-value:active {
   max-width: 560px;
 }
 
-/* Rule 44: a word is as wide as its word, so Reset sits right after it; an address or a path stays wide. */
-.field-value > input.text-short {
-  flex: 0 1 calc(16ch + 26px);
-}
-
+.field-value > input:not([type="checkbox"], .text-long, .tuner-number),
 .field-value > .secret {
-  flex: 0 1 calc(36ch + 26px);
+  flex: 0 1 var(--text-box);
 }
 
 /* One width, a long option cut, so a long Media path neither widens the row nor pushes Reset under it (#2453). */
@@ -4291,7 +4288,7 @@ select {
 }
 
 .field-value > select {
-  flex: 0 1 16rem;
+  flex: 0 1 var(--text-box);
   min-width: 0;
 }
 
@@ -4310,6 +4307,7 @@ select {
 
 .field-value > .profile-select select {
   flex: 0 1 auto;
+  width: var(--text-box);
   min-width: 6rem;
 }
 
@@ -4385,7 +4383,7 @@ select {
 
 .list-row > input,
 .list-row > select {
-  flex: 0 1 16rem;
+  flex: 0 1 var(--text-box);
   min-width: 8rem;
 }
 
@@ -4419,8 +4417,11 @@ select {
   width: 100%;
 }
 
-.map-key {
-  width: 150px;
+.map-key,
+.map-row > select,
+.probe-line > select,
+table.rows select {
+  width: var(--text-box);
 }
 
 .item-editor {
@@ -4980,11 +4981,6 @@ table.account-list {
 
 .import-step .field {
   grid-template-columns: 6rem minmax(0, 1fr);
-}
-
-.import-step .field-value > input {
-  flex: 1;
-  min-width: 0;
 }
 
 /* The placeholder no longer fits beside the nav: the search takes a row of its own (#2204).
@@ -5610,6 +5606,7 @@ td.row-actions {
 
 .adapter-pick select {
   flex: 0 1 auto;
+  width: var(--text-box);
   min-width: 6rem;
 }
 
@@ -5842,12 +5839,6 @@ td.row-actions {
 /* A long address wraps at the breaks AddressCell marks; a piece wider than the column still breaks. */
 .connection-address {
   overflow-wrap: break-word;
-}
-
-.compare-connection .field-value > input {
-  flex: 1;
-  min-width: min(12rem, 100%);
-  max-width: 560px;
 }
 
 /* #2488: a comparison's line; opened, held against the Release with the deciding row marked. */
@@ -6646,7 +6637,7 @@ table.file-copies .file-copies-path {
 .tuner-number,
 .field-value > input.tuner-number {
   flex: none;
-  width: 5.5rem;
+  width: var(--number-box);
   min-width: 0;
   text-align: right;
 }
@@ -6658,32 +6649,8 @@ table.file-copies .file-copies-path {
 }
 
 .unit-input input {
+  width: var(--number-box);
   text-align: right;
-}
-
-/* Rule 44: a few width steps, in digits; the widest in a group is every number's there. 26px is the input's padding and border. */
-.unit-input input {
-  width: calc(var(--group-digits, var(--digits)) * 1ch + 26px);
-}
-
-.digits-4 {
-  --digits: 4;
-}
-
-.digits-7 {
-  --digits: 7;
-}
-
-.digits-10 {
-  --digits: 10;
-}
-
-:is(.settings-form, .dialog-scroll):has(.digits-7) {
-  --group-digits: 7;
-}
-
-:is(.settings-form, .dialog-scroll):has(.digits-10) {
-  --group-digits: 10;
 }
 
 .unit-input .unit {
@@ -6873,6 +6840,8 @@ table.file-copies .file-copies-path {
 }
 
 .tuner-profile {
+  /* Three number boxes, each with its unit, share a Level's row: no room for the site's width. */
+  --number-box: calc(4ch + 26px);
   --cell: var(--space-6);
   --priority: 114px;
   --resolution: 122px;

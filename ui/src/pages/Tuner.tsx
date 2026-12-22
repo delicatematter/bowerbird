@@ -569,7 +569,6 @@ function ProfilePanel(props: {
             <UnitInput
               label={`${id} band`}
               unit={PERCENT}
-              digits={4}
               stored={profile.tolerance}
               builtin={props.builtinBand}
               invalid={!!bandRefused}
@@ -664,7 +663,7 @@ function LevelRow(props: {
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
   const rate = (end: "min" | "target" | "max", label: string) => (
     <td data-label={label} className={props.refusalAt(end) ? "invalid" : undefined}>
-      <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} digits={4} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
+      <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
       {props.refusalAt(end) && <FieldError>{props.refusalAt(end)}</FieldError>}
     </td>
   );

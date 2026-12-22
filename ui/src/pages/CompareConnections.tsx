@@ -253,6 +253,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
         url.trim() !== "",
         <input
           type="text"
+          className="text-long"
           inputMode="url"
           aria-label="url"
           autoFocus

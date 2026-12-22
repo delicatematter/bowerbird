@@ -251,7 +251,6 @@ export function EveryInput(props: { schedule: ScheduleName; every: string; onEve
     <UnitInput
       label={props.label ?? "Every"}
       unit={EVERY_UNIT[props.schedule]}
-      digits={4}
       stored={props.every}
       invalid={props.invalid}
       autoFocus={props.autoFocus}

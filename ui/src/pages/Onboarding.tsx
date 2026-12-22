@@ -565,6 +565,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
             <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={given[source].url} error={errorAt(`${source}_url`) ?? refusedAt(`compare.${source}.url`)} aside={aside}>
               <input
                 type="text"
+                className="text-long"
                 inputMode="url"
                 aria-label={`${name} url`}
                 autoFocus={source === SOURCES[0].source}

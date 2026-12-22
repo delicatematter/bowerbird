@@ -253,8 +253,8 @@ export function Components() {
         </Part>
         <Part name="UnitInput" from="fields.tsx">
           <div className="part-line">
-            <UnitInput label="Size" stored="8GB" unit={GB_UNIT} digits={4} onChange={() => {}} />
-            <UnitInput label="Wait" stored="2d" unit={HOURS} digits={4} onChange={() => {}} />
+            <UnitInput label="Size" stored="8GB" unit={GB_UNIT} onChange={() => {}} />
+            <UnitInput label="Wait" stored="2d" unit={HOURS} onChange={() => {}} />
           </div>
         </Part>
         <Part name="EditableTitle" from="editable-title.tsx">

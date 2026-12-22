@@ -316,7 +316,7 @@ export function Matching() {
   return (
     <SettingsGroup title="Matching" data-section="matching">
       {ALWAYS_MATCHED.map(({ name, tip }) => (
-        <PlainRow key={tip} name={name} tip={tip}>
+        <PlainRow key={tip} name={name} tip={tip} code>
           {ALWAYS_ON}
         </PlainRow>
       ))}

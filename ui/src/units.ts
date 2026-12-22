@@ -233,26 +233,6 @@ export const builtinOf = (field: Field) => (!field.nullable && (typeof field.def
 /** What an empty input with no built-in value shows (#1805). */
 export const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
-/** A text input's width (rule 44): an address or a path is wide; a name or a word is as wide as the longest of its example, default and value. */
-export type TextWidth = "short" | "mid" | "wide";
-
-export function textWidthOf(field: Field, text: string): TextWidth {
-  const seen = [field.example, field.default, text].filter((value): value is string => typeof value === "string");
-  if (seen.some((value) => /[/\\]/.test(value))) return "wide";
-  const longest = Math.max(0, ...seen.map((value) => value.length));
-  return longest <= 14 ? "short" : longest <= 26 ? "mid" : "wide";
-}
-
-/** The width steps, in digits: a few, so fields on a page line up (design language rule 44). */
-export const DIGIT_STEPS = [4, 7, 10] as const;
-export type Digits = (typeof DIGIT_STEPS)[number];
-
-/** How wide a field is, at the next step: its built-in value's and its upper bound's digits with room for a decimal, and its placeholder whole. */
-export function digitsOf(field: Field, unit?: Unit): Digits {
-  const shown = (value: unknown) => (typeof value === "number" ? String(value) : typeof value === "string" && unit ? shownNumber(value, unit) : "");
-  const longest = Math.max(shown(field.default).length, field.maximum == null ? 0 : String(field.maximum).length);
-  const placeholder = placeholderOf(field);
-  const empty = placeholder === undefined ? 0 : (unit ? shownNumber(placeholder, unit) : placeholder).length;
-  const wanted = Math.max(longest === 0 ? 5 : longest + (["integer", "percent"].includes(field.shape) ? 0 : 2), empty);
-  return DIGIT_STEPS.find((step) => step >= wanted) ?? 10;
-}
+/** An address or a path, by its key, example or default, never by what is typed: its input is long (rule 44). */
+export const isLong = (field: Field) =>
+  field.key.split(".").at(-1) === "url" || [field.example, field.default].some((text) => typeof text === "string" && /[/\\]/.test(text));

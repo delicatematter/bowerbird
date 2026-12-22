@@ -10,7 +10,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Not checked.
 4. Settings holds settings and never links to Onboarding or another one-time setup.
    Not checked.
-5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name.
+5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name. One exception: Matching's always-on checks are named as keys, like the settings beside them. A product decision.
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
 6. On or off is the `Switch`, the sliding switch filled `--red` when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx).
@@ -89,8 +89,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ui/src/settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
 43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per day` `per hr` `per min` `per sec`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`). A unit with no alternative (`%`, a daily quota) is plain text. A field opens in the unit its value is stored in, a duration in the largest that makes it a whole number (`3` `hrs`, never `0.12` `days`), and an empty field in the unit of its built-in value. The number may have decimals. A read-only value is written the same way: number, space, unit. A product decision.
     `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers.
-44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
-    `digitsOf` (ui/src/units.ts): widths of 4, 7 or 10 digits, never narrower than the placeholder; in one group every number takes the widest. `textWidthOf`: a word short or mid, an address or a path wide; a settings column is at least a key and its control wide, and fills its box (#2988).
+44. An input's width never depends on its value or its range. Every number box has one width, narrow; every text box and menu has one width; an address or a path is long. A product decision.
+    `--number-box`, `--text-box` (ui/src/style.css); `isLong` (ui/src/units.ts) goes by the setting's key, example or default. A Tuner Level's row holds three numbers, so its boxes are one narrower width.
 45. Units are words: secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
     `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
 46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.

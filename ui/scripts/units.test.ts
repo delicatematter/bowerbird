@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { digitsOf, GB, PERCENT, textWidthOf, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit, placeholderOf, unitWords, wordAfter, type Unit } from "../src/units.ts";
-import { NOT_SET, rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
+import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit, unitWords, wordAfter, type Unit } from "../src/units.ts";
+import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
 /** What a field shows for `stored`, and what it stores when that shown number is typed back. */
@@ -45,17 +45,12 @@ test("text that is not a number stays as typed, so the field refuses it; empty s
   assert.equal(storedOf(" ", unit), undefined);
 });
 
-test("a field is as wide as its expected value, in a few steps", () => {
-  assert.equal(digitsOf(field("pruning.keep_activity", "span", { default: "30d" }), unitOf(field("pruning.keep_activity", "span", { default: "30d" }))), 4);
-  assert.equal(digitsOf(field("serve.port", "integer", { default: 9090, maximum: 65535 }), undefined), 7);
-  assert.equal(digitsOf(field("max_bytes", "integer", { maximum: 18446744073709552000 }), undefined), 10);
-});
-
-test("a text field is wide for an address or a path and as wide as its word otherwise", () => {
-  assert.equal(textWidthOf(field("qbittorrent.username", "text", { example: "admin" }), ""), "short");
-  assert.equal(textWidthOf(field("qbittorrent.url", "text", { example: "http://qb:80" }), ""), "wide");
-  assert.equal(textWidthOf(field("qbittorrent.save_path", "text", { example: "/downloads" }), ""), "wide");
-  assert.equal(textWidthOf(field("auth.oidc.client_id", "text"), "0123456789-abcdefghijklmn"), "mid");
+test("an address or a path is long by its key, example or default, never by the text typed", () => {
+  assert.equal(isLong(field("qbittorrent.username", "text", { example: "admin" })), false);
+  assert.equal(isLong(field("qbittorrent.url", "text", { example: "http://qb:80" })), true);
+  assert.equal(isLong(field("qbittorrent.save_path", "text", { default: "/downloads" })), true);
+  assert.equal(isLong(field("url", "text")), true);
+  assert.equal(isLong(field("auth.oidc.client_id", "text")), false);
 });
 
 test("time units are words: plural after a field, singular for 1 in a shown duration; data keeps its short form", () => {
@@ -122,14 +117,6 @@ test("the unit after a field is singular when the field reads 1", () => {
   assert.deepEqual(["1", " 1 ", "2", "1.5", ""].map((shown) => wordAfter(days, shown)), ["day", "day", "days", "days", "days"]);
   assert.equal(wordAfter(spanUnit("m"), "1"), "min");
   assert.equal(wordAfter(GB, "1"), GB.word);
-});
-
-test("a field is never narrower than its placeholder", () => {
-  for (const [key, shape] of [["rate_limit.daily", "frequency"], ["seeding.ratio", "number"], ["seeding.seed_time", "span"], ["at_once", "integer"]] as const) {
-    const one = field(key, shape, { nullable: true });
-    assert.equal(placeholderOf(one), NOT_SET);
-    assert.ok(digitsOf(one, unitOf(one)) >= NOT_SET.length, key);
-  }
 });
 
 test("every field with a unit offers the one list for its kind, in one order", () => {

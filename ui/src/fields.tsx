@@ -22,7 +22,7 @@ import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
-import { builtinOf, digitsOf, fittingUnit, menuUnits, placeholderOf, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
+import { builtinOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -666,11 +666,11 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
   );
 }
 
-/** A row for something that is no setting: its plain name, a hint by id if it has one, and its value, read-only (rule 5). */
-export function PlainRow({ name, tip, children, ...data }: { name: string; tip?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+/** A row for something that is no setting: its plain name, a hint by id if it has one, and its value, read-only (rule 5). `code`: named as a key. */
+export function PlainRow({ name, tip, code = false, children, ...data }: { name: string; tip?: string; code?: boolean; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   return (
     <div className="field" {...data}>
-      <FieldKey plain name={name}>
+      <FieldKey plain={!code} name={name}>
         <Help tip={tip} about={name} />
       </FieldKey>
       <div className="field-value">{children}</div>
@@ -857,7 +857,6 @@ export function Input(props: {
           label={label}
           describedBy={describedBy}
           unit={unit}
-          digits={digitsOf(field, unit)}
           stored={typeof value === "string" ? value : null}
           builtin={builtinOf(field)}
           placeholder={placeholderOf(field)}
@@ -947,7 +946,7 @@ function TextInput({ field, value, disabled, label, describedBy, onChange }: Typ
   ) : (
     <input
       type="text"
-      className={`text-${textWidthOf(field, text)}`}
+      className={isLong(field) ? "text-long" : undefined}
       aria-label={label}
       aria-describedby={describedBy}
       value={text}
@@ -975,7 +974,6 @@ function NumberInput(props: TypedProps) {
       {/* Text, not number: a number input empties itself on "abc", and that would send null. */}
       <input
         type="text"
-        className={`digits-${digitsOf(field)}`}
         inputMode={field.shape === "integer" ? "numeric" : "decimal"}
         aria-label={props.label}
         aria-describedby={props.describedBy}
@@ -1001,7 +999,6 @@ export function UnitInput(props: {
   stored: string | null | undefined;
   /** The unit of an empty field; a value opens in its own. */
   unit: Unit;
-  digits: Digits;
   /** The stored form of the value in force while none is stored: shown as any value is, and back once an emptied field is left. */
   builtin?: string;
   /** What an empty field with no built-in value shows. */
@@ -1035,7 +1032,6 @@ export function UnitInput(props: {
       <input
         type="text"
         id={props.id}
-        className={`digits-${props.digits}`}
         inputMode="decimal"
         aria-label={props.label}
         aria-describedby={props.describedBy}
