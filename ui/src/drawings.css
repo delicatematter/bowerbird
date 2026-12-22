@@ -25,7 +25,7 @@
 .port {
   --lens-axis: calc(18.5px * var(--projector));
   position: relative;
-  width: calc(38.6px * var(--projector));
+  width: calc(37.5px * var(--projector));
   height: calc(27.5px * var(--projector));
   background: url("/projector.svg") center / 100% 100% no-repeat;
 }
