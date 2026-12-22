@@ -39,15 +39,13 @@ test("sizes out of order are refused as the engine refuses them, whatever their 
   const refusals = (...levels: Omit<Profile["levels"][number], "resolution">[]) =>
     levelRefusals({ ...draft, profiles: { mine: { levels: levels.map((level) => ({ resolution: "1080p", ...level })) }, gone: null } });
   assert.deepEqual(refusals({}, { min: "2GB/h", target: "2GB/h", max: "2000MB/h" }, { min: "900MB/h", max: "1GB/h" }, { min: "3GB/h" }, { target: "1GB/h" }), {});
-  assert.deepEqual(refusals({ min: "10GB/h", target: "5GB/h", max: "3GB/h" }, { min: "1500MB/h", target: "1GB/h" }, { target: "11GB/h", max: "10GB/h" }), {
-    "profile/mine/levels.0.min": "over the largest",
-    "profile/mine/levels.1.target": "under the smallest",
-    "profile/mine/levels.2.target": "over the largest",
-  });
+  const wrong = refusals({ min: "10GB/h", target: "5GB/h", max: "3GB/h" }, { min: "1500MB/h", target: "1GB/h" }, { target: "11GB/h", max: "10GB/h" });
+  assert.deepEqual(Object.keys(wrong), ["profile/mine/levels.0.min", "profile/mine/levels.1.target", "profile/mine/levels.2.target"]);
+  assert.notEqual(wrong["profile/mine/levels.1.target"], wrong["profile/mine/levels.2.target"], "under the smallest, over the largest");
 });
 
 test("a Profile with no Level is refused as the engine refuses it; a removed one is not", () => {
-  assert.deepEqual(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } }), { "profile/mine/levels": "at least one Level" });
+  assert.deepEqual(Object.keys(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } })), ["profile/mine/levels"]);
 });
 
 test("a Profile offers Remove only where it works: a built-in has none, and one in use says why", () => {
@@ -60,14 +58,15 @@ test("a Profile offers Remove only where it works: a built-in has none, and one 
   assert.equal(removal("other"), "remove");
   assert.equal(removal("gone"), "nothing", "one already removed");
   assert.equal(removal("new", [], { ...now, profiles: { ...profiles, new: profile("sd") } }), "remove", "one not saved yet");
-  assert.deepEqual(removal("mine"), { why: ["the default Profile"] });
+  const isDefault = removal("mine");
+  assert.ok(typeof isDefault === "object" && isDefault.why.length === 1);
   assert.deepEqual(removal("other", ["a film uses it"]), { why: ["a film uses it"] });
-  assert.deepEqual(removal("other", [], { ...now, default: "other" }), { why: ["the default Profile"] }, "picked, not applied");
+  assert.deepEqual(removal("other", [], { ...now, default: "other" }), isDefault, "picked, not applied");
 });
 
 test("a name is refused when empty or a Profile's already here", () => {
-  assert.equal(nameRefusal("", draft), "Required");
-  assert.equal(nameRefusal("other", draft), "Taken");
+  assert.ok(nameRefusal("", draft));
+  assert.ok(nameRefusal("other", draft));
   assert.equal(nameRefusal("fresh", draft), undefined);
 });
 

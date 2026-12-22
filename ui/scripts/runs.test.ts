@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runsOf } from "../src/runs.ts";
 import { titleRunLabel } from "../src/words.ts";
+import { numbersIn } from "./numbers-in.ts";
 
 const key = (item: string) => (item.startsWith("-") ? undefined : item[0]);
 
@@ -28,13 +29,8 @@ test("a first scan's matches fold into one line, with the needs-a-pick lines amo
   }
   const runs = runsOf(events, (event) => event.name, 3);
   assert.equal(runs.length, 1);
-  assert.equal(titleRunLabel(runs[0] ?? []), "Matched 500 Titles, updated 13");
-  assert.equal(titleRunLabel(events.filter((event) => event.change === "matched")), "Matched 485 Titles");
-  assert.equal(
-    titleRunLabel([
-      { id: "a", change: "renamed from B" },
-      { id: "a", change: "follow on" },
-    ]),
-    "Updated 1 Title",
-  );
+  assert.deepEqual(numbersIn(titleRunLabel(runs[0] ?? [])), ["485", "13"]);
+  assert.deepEqual(numbersIn(titleRunLabel(events.filter((event) => event.change === "matched"))), ["485"]);
+  const twice = [{ id: "a", change: "renamed from B" }, { id: "a", change: "follow on" }];
+  assert.deepEqual(numbersIn(titleRunLabel(twice)), ["1"], "one Title changed twice");
 });

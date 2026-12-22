@@ -251,7 +251,7 @@ const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = 
 };
 
 /** A held Title a running Job is upgrading. */
-const UPGRADING = "Upgrading";
+export const UPGRADING = "Upgrading";
 
 /** Seasons newest first, Specials (season 0) last; an unnumbered group sorts as 0, before Specials. */
 export const newestFirst = <T extends { season: number | null }>(groups: T[]) =>
@@ -1982,7 +1982,7 @@ export function jobWord(
 }
 
 /** A Job holding a Shadow choice; a Title's page leaves such a Job out (#3079). */
-const SHADOWED_LABEL = "Shadowed";
+export const SHADOWED_LABEL = "Shadowed";
 
 /** A Job whose Parts another Job took: its row's word and its Job story's for that step (#1908). */
 const TAKEN_OVER_LABEL = "Taken over";
@@ -2018,7 +2018,7 @@ export function triesLabel(job: Pick<JobSummary, "state" | "refusals">): string 
 }
 
 /** A running Job's word: its Stage in the Want's words. Placing is processing to a person. */
-const STAGE_LABEL: Record<Stage, string> = {
+export const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",
   decide: "Choosing",
   fetch: "Downloading",

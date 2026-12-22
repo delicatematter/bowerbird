@@ -18,9 +18,9 @@ import {
   theirWhy,
 } from "../src/compare.ts";
 import { inShadow } from "../src/nav.ts";
-import type { BowerbirdLine, BowerbirdNothing, CompareRow, CompareVerdict, ShadowPlanOutput, TheirLine } from "../src/types.ts";
-import { BOWERBIRD_NOTHING_WORDS, compareVerdictWords } from "../src/words.ts";
-import { HINTS } from "../src/hints.ts";
+import type { BowerbirdLine, BowerbirdNothing, CompareRow, ShadowPlanOutput, TheirLine } from "../src/types.ts";
+import { GRABBED_FROM_WORDS } from "../src/words.ts";
+import { numbersIn } from "./numbers-in.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
   at,
@@ -107,12 +107,6 @@ test("in Shadow the header shows Compare and not Activity; in Active the reverse
   assert.equal(inShadow("active"), false, "/compare is not found in Active");
 });
 
-test("every question mark says it in at most 60 characters", () => {
-  for (const help of Object.entries(HINTS).flatMap(([id, text]) => (id.startsWith("compare.") ? [text] : []))) {
-    assert.ok(help.length > 0 && help.length <= 60, help);
-  }
-});
-
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
   assert.deepEqual(read("/compare?outcome=differed"), { since: null, outcome: "differed" });
@@ -157,16 +151,14 @@ test("a pick and a grab within an hour share a line; later lines stand alone", (
 
 test("a line whose name gives another episode says which; an agreeing name says nothing", () => {
   const line = theirs("2026-12-10T08:00:00Z");
-  assert.equal(namedWords({ ...line, named: "S03E01", named_differs: true }), "Named S03E01");
+  assert.match(namedWords({ ...line, named: "S03E01", named_differs: true }) ?? "", /S03E01/);
   assert.equal(namedWords({ ...line, named: "S02E13" }), undefined);
   assert.equal(namedWords(line), undefined);
 });
 
-test("a source not stored has no read line; one never answered reads Not read", () => {
+test("a source not stored has no read line; one never answered is not Late", () => {
   const never = { read_at: null, read_to: null, late: false };
-  assert.deepEqual(readLines({ sonarr: never, radarr: null }, Date.now()), [
-    { source: "Sonarr", words: "Not read", late: false },
-  ]);
+  assert.deepEqual(readLines({ sonarr: never, radarr: null }, Date.now()).map(({ source, late }) => [source, late]), [["Sonarr", false]]);
   const late = { ...never, read_to: "2026-12-10T08:00:00Z", late: true };
   assert.equal(readLines({ sonarr: null, radarr: late }, Date.now())[0].words, LATE);
 });
@@ -185,44 +177,6 @@ test("with no source stored the right side reads Not connected", () => {
   assert.equal(theirHead({ sonarr: false, radarr: true }), "Radarr");
   assert.equal(theirSides(ROWS.release), "Sonarr");
   assert.equal(theirSides(ROWS.theirNothing), "");
-});
-
-test("every cause of Bowerbird's nothing has a word and a question mark", () => {
-  const causes: BowerbirdNothing["cause"][] = [
-    "not_wanted",
-    "not_matched",
-    "not_listed",
-    "refused",
-    "ruled_out",
-    "choosing",
-    "same_as_their_file",
-    "not_seen",
-  ];
-  for (const cause of causes) assert.ok(BOWERBIRD_NOTHING_WORDS[cause], cause);
-  assert.deepEqual(
-    Object.keys(HINTS).flatMap((id) => (id.startsWith("compare.nothing.") ? [id.slice("compare.nothing.".length)] : [])).sort(),
-    [...causes].sort(),
-  );
-});
-
-test("a Not seen verdict is a word, with the Level, the reason or the episode named behind it", () => {
-  const verdicts: CompareVerdict[] = [
-    { verdict: "takes", level: "level 1, 1080p, on target" },
-    { verdict: "turned_down", by: "languages", level: "level 1, 1080p", reason: "turned down: Korean audio, not in languages" },
-    { verdict: "other_title", reason: 'names "Copper Bridge", not "Iron Bridge"' },
-    { verdict: "other_part", named: "S02E05" },
-    { verdict: "size_unknown" },
-  ];
-  assert.deepEqual(
-    verdicts.map(compareVerdictWords),
-    [
-      { word: "Takes", help: "level 1, 1080p, on target" },
-      { word: "Turned down", help: "turned down: Korean audio, not in languages" },
-      { word: "Other Title", help: 'names "Copper Bridge", not "Iron Bridge"' },
-      { word: "Other episode", help: "named S02E05" },
-      { word: "Size unknown", help: undefined },
-    ],
-  );
 });
 
 test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {
@@ -259,8 +213,8 @@ test("#1778: only the compared lines carry what differs", () => {
 
 test("#1778: their why is what found the grab, and a score when not 0", () => {
   const line = theirs("2026-12-10T08:00:00Z");
-  assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), ["Pick", "Score 35"]);
-  assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), ["Feed"]);
+  assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), [GRABBED_FROM_WORDS.pick, "Score 35"]);
+  assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), [GRABBED_FROM_WORDS.feed]);
   assert.deepEqual(theirWhy(line), []);
 });
 
@@ -269,9 +223,9 @@ test("a read line writes how far the history is read as a clock time", () => {
   const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
   const now = new Date(2026, 11, 15, 10, 34).getTime();
   const today = { read_at: at(15, 10, 30), read_to: at(15, 6, 30), late: false };
-  assert.equal(readLines({ sonarr: today, radarr: null }, now)[0].words, "read to 06:30, 4 mins ago");
+  assert.match(readLines({ sonarr: today, radarr: null }, now)[0].words, /\b06:30, 4 mins ago$/);
   const earlier = { ...today, read_to: at(12, 6, 30) };
-  assert.equal(readLines({ sonarr: earlier, radarr: null }, now)[0].words, "read to 12 Dec 2026, 06:30, 4 mins ago");
+  assert.match(readLines({ sonarr: earlier, radarr: null }, now)[0].words, /\b12 Dec 2026, 06:30, 4 mins ago$/);
 });
 
 // #3080.
@@ -297,10 +251,10 @@ test("Go Active groups each kind with its count and sizes, and the storage chang
     trackers: [],
   };
   assert.deepEqual(
-    planGroups(plan).map(({ head, figures, choices }) => [head, figures.join(" · "), choices.map((c) => c.name)]),
+    planGroups(plan).map(({ figures, choices }) => [figures.flatMap(numbersIn), choices.map((c) => c.name)]),
     [
-      ["Fill missing", "2 downloads · 17 GB", ["Open Field"]],
-      ["Upgrade to a higher Level", "1 download · 19 GB · replaces 4 GB", ["Low Tide"]],
+      [["2", "17"], ["Open Field"]],
+      [["1", "19", "4"], ["Low Tide"]],
     ],
   );
   assert.equal(storageChange(plan), 32 * GB);

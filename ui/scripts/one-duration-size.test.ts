@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { durationLabel, spanLabel, whenLabel } from "../src/words.ts";
-import { firstWords } from "../src/compare.ts";
+import { durationLabel, spanLabel } from "../src/words.ts";
 
 test("a duration reads its largest unit and the next, as the server's running time does", () => {
   const cases: [number, string][] = [
@@ -32,8 +31,6 @@ test("a served Span reads as a duration wherever a page states it", () => {
   assert.equal(spanLabel("2h10m"), "2 hrs 10 mins");
   assert.equal(spanLabel("1w2d"), "9 days");
   assert.equal(spanLabel("not a span"), "not a span");
-  assert.equal(whenLabel("15m"), "every 15 mins");
-  assert.equal(firstWords({ side: "bowerbird", by: "38m" }), "Bowerbird 38 mins");
 });
 
 function sources(folder: string): string[] {

@@ -56,13 +56,15 @@ function step(state: RestartState, input: RestartInput): RestartState {
   }
 }
 
+export const RESTART_WORDS = { back: "Back online", offline: "Offline", connecting: "Connecting…" } as const;
+
 /** What the line says at `now`; undefined: no line. */
 function words(state: RestartState, now: number): string | undefined {
-  if (state.backAt !== undefined) return now - state.backAt < BACK_MS ? "Back online" : undefined;
+  if (state.backAt !== undefined) return now - state.backAt < BACK_MS ? RESTART_WORDS.back : undefined;
   const since = lossStart(state);
   if (state.countdown && (since === undefined || now < since)) return `Restarting in ${durationLabel(state.countdown.seconds)}`;
   if (!shown(state, now) || since === undefined) return undefined;
-  return now - since >= OFFLINE_MS ? "Offline" : "Connecting…";
+  return now - since >= OFFLINE_MS ? RESTART_WORDS.offline : RESTART_WORDS.connecting;
 }
 
 /** Whether to ask `system_info` at `now`: only while the line waits for the server. */
@@ -159,7 +161,7 @@ export class RestartWatch {
     if (said !== this.said) {
       this.said = said;
       this.show(said);
-      if (said === "Offline") this.settle(new Error("Restart failed"));
+      if (said === RESTART_WORDS.offline) this.settle(new Error("Restart failed"));
     }
     if (asks(this.state, now)) this.poll();
     if (idle(this.state, now)) this.pause();

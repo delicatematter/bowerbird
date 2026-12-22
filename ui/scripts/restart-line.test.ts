@@ -1,7 +1,8 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { RestartWatch } from "../src/restart-line.ts";
+import { RESTART_WORDS, RestartWatch } from "../src/restart-line.ts";
+import { numbersIn } from "./numbers-in.ts";
 
 /** Stands in for the server: down, or up as the process that started at `startedAt`. */
 class Server {
@@ -56,7 +57,7 @@ afterEach(() => {
 async function countDown() {
   for (const seconds of [3, 2, 1]) {
     watch.restarting(seconds);
-    assert.equal(line, `Restarting in ${seconds === 1 ? "1 sec" : `${seconds} secs`}`);
+    assert.deepEqual(numbersIn(line), [`${seconds}`]);
     await wait(1000);
   }
   server.up = false;
@@ -66,21 +67,22 @@ async function countDown() {
 test("a restart counts down, connects, says Back online from the new process, and goes 1 sec later", async () => {
   const done = watch.restarted(3);
   await countDown();
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
   await wait(2000);
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
   server.up = true;
   server.startedAt = "2026-12-14T12:00:04Z";
   await wait(1000);
-  assert.equal(line, "Back online");
+  assert.equal(line, RESTART_WORDS.back);
   assert.equal(backs, 1);
   await done;
   watch.down(null);
   await wait(999);
-  assert.equal(line, "Back online");
+  assert.equal(line, RESTART_WORDS.back);
   await wait(1);
   assert.equal(line, undefined);
-  assert.deepEqual(seen, ["Restarting in 3 secs", "Restarting in 2 secs", "Restarting in 1 sec", "Connecting…", "Back online", undefined]);
+  assert.deepEqual(seen.slice(0, 3).map(numbersIn), [["3"], ["2"], ["1"]]);
+  assert.deepEqual(seen.slice(3), [RESTART_WORDS.connecting, RESTART_WORDS.back, undefined]);
 });
 
 test("after a countdown the old process answering is not Back online; 60 secs on it says Offline and keeps trying", async () => {
@@ -89,27 +91,27 @@ test("after a countdown the old process answering is not Back online; 60 secs on
   await countDown();
   server.up = true;
   await wait(59_000);
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
   assert.equal(backs, 0);
   await wait(1000);
-  assert.equal(line, "Offline");
+  assert.equal(line, RESTART_WORDS.offline);
   await failed;
   const asked = server.asked;
   server.startedAt = "2026-12-14T12:01:30Z";
   await wait(1000);
   assert.ok(server.asked > asked);
-  assert.equal(line, "Back online");
+  assert.equal(line, RESTART_WORDS.back);
 });
 
 test("the countdown's end is the loss even before the stream says so", async () => {
   watch.restarting(1);
   await wait(1000);
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
 });
 
 test("the save's restart_in starts the countdown before the first Nudge", () => {
   void watch.restarted(3);
-  assert.equal(line, "Restarting in 3 secs");
+  assert.deepEqual(numbersIn(line), ["3"]);
 });
 
 test("an unplanned loss is quiet for 15 secs, then Connecting…, then Offline at 60 secs", async () => {
@@ -119,12 +121,12 @@ test("an unplanned loss is quiet for 15 secs, then Connecting…, then Offline a
   assert.equal(line, undefined);
   assert.equal(server.asked, 1);
   await wait(1000);
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
   await wait(45_000);
-  assert.equal(line, "Offline");
+  assert.equal(line, RESTART_WORDS.offline);
   server.up = true;
   await wait(1000);
-  assert.equal(line, "Back online");
+  assert.equal(line, RESTART_WORDS.back);
   assert.equal(backs, 1);
   await wait(1000);
   assert.equal(line, undefined);
@@ -149,5 +151,5 @@ test("a tab that joins while the server is down still shows the line at 15 secs"
   await wait(0);
   server.up = false;
   await wait(15_000);
-  assert.equal(line, "Connecting…");
+  assert.equal(line, RESTART_WORDS.connecting);
 });

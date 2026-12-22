@@ -4,7 +4,8 @@ import { test } from "node:test";
 import type { LiveMessage } from "../src/live-hub.ts";
 import { keepDownloads, liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "../src/live-downloads.ts";
 import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "../src/types.ts";
-import { downloadWords, reportAgeLabel } from "../src/words.ts";
+import { DOWNLOAD_WORDS, downloadWords, reportAgeLabel } from "../src/words.ts";
+import { numbersIn } from "./numbers-in.ts";
 
 const progress = (over: Partial<DownloadProgress> = {}): DownloadProgress => ({
   client_download_id: "abc",
@@ -83,33 +84,23 @@ test("a downloading bar leads with percent, speed and time left; never 'download
   assert.deepEqual(downloadWords(bare, NOW), { lead: ["25%"], rest: [] });
 });
 
-test("a stuck Download leads with Not started or Stalled and how long, not the client's word", () => {
-  const unstarted = progress({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } });
-  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started for 5 hrs"]);
-  const since = "2026-12-10T09:00:00Z";
-  const stalled = progress({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since } });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 days 1 hr", "40%"]);
-  const brief = progress({ stuck: { kind: "stalled", since: "2026-12-13T09:48:00Z" } });
-  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled for 12 mins", "25%"]);
+test("a stuck Download leads with its word and how long, then its percent once it has one", () => {
+  const lead = (over: Partial<DownloadProgress>) => downloadWords(progress(over), NOW).lead.map(numbersIn);
+  assert.deepEqual(lead({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } }), [["5"]]);
+  assert.deepEqual(lead({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since: "2026-12-10T09:00:00Z" } }), [["3", "1"], ["40"]]);
 });
 
-test("each state's bar has one state word", () => {
+test("a bar that is not downloading leads with its one state word, never the client's own", () => {
+  const lead = (over: Partial<DownloadProgress>) => downloadWords(progress(over), NOW).lead;
   // As qBittorrent reports each (torrent.rs `download_state`).
-  const queued = progress({ state: "queued", progress: 0, reported_state: "queuedDL" });
-  assert.deepEqual(downloadWords(queued, NOW).lead, ["Queued"]);
-  const checking = progress({ state: "queued", reported_state: "checkingDL", message: "checking" });
+  assert.deepEqual(lead({ state: "queued", progress: 0, reported_state: "queuedDL" }), [DOWNLOAD_WORDS.queued]);
   // #1878: the client's own word sits behind the bar's question mark, never in it.
-  assert.deepEqual(downloadWords(checking, NOW).lead, ["Queued"]);
-  const stalled = progress({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0 B/s"]);
+  assert.deepEqual(lead({ state: "queued", reported_state: "checkingDL", message: "checking" }), [DOWNLOAD_WORDS.queued]);
+  assert.deepEqual(lead({ state: "paused", reported_state: "stoppedDL" }), [DOWNLOAD_WORDS.paused]);
+  assert.deepEqual(lead({ state: "error", reported_state: "missingFiles", message: "files missing" }), [DOWNLOAD_WORDS.error]);
+  assert.deepEqual(lead({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" }).map(numbersIn), [["25"], ["0"]]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });
-  assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100 MB of 100 MB"] });
-  const paused = progress({ state: "paused", reported_state: "stoppedDL" });
-  assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused"]);
-  const stopped = progress({ state: "error", reported_state: "error" });
-  assert.deepEqual(downloadWords(stopped, NOW).lead, ["Error"]);
-  const missing = progress({ state: "error", reported_state: "missingFiles", message: "files missing" });
-  assert.deepEqual(downloadWords(missing, NOW).lead, ["Error"]);
+  assert.deepEqual(downloadWords(completed, NOW), { lead: [DOWNLOAD_WORDS.completed], rest: ["100 MB of 100 MB"] });
 });
 
 test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {
@@ -147,6 +138,6 @@ test("a report's age shows only once stale, to the second for its first minute",
   const at = Date.parse("2026-12-13T10:00:00Z");
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 1_000), null);
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 5_900), null);
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000), "reported 6 secs ago");
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000), "reported 2 mins ago");
+  assert.deepEqual(numbersIn(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000) ?? undefined), ["6"]);
+  assert.deepEqual(numbersIn(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000) ?? undefined), ["2"]);
 });

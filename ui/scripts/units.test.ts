@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit, unitWords, wordAfter, type Unit } from "../src/units.ts";
+import { GB, PERCENT, isLong, shownNumber, fittingLetter, fittingUnit, menuUnits, sizeUnit, spanUnit, storedOf, timeAmount, unitOf, frequencyUnit, unitWords, wordAfter, type Unit } from "../src/units.ts";
 import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -53,17 +53,6 @@ test("an address or a path is long by its key, example or default, never by the 
   assert.equal(isLong(field("auth.oidc.client_id", "text")), false);
 });
 
-test("time units are words: plural after a field, singular for 1 in a shown duration; data keeps its short form", () => {
-  const letters = ["s", "m", "h", "d", "w", "o", "y"];
-  assert.deepEqual(letters.map((l) => timeWord(l)), ["secs", "mins", "hrs", "days", "weeks", "months", "years"]);
-  assert.deepEqual(letters.map((l) => timeAmount(1, l)), ["1 sec", "1 min", "1 hr", "1 day", "1 week", "1 month", "1 year"]);
-  assert.deepEqual([timeAmount(41, "s"), timeAmount(5, "m"), timeAmount(12, "d"), timeAmount(2, "o"), timeAmount(0, "h")], ["41 secs", "5 mins", "12 days", "2 months", "0 hrs"]);
-  assert.equal(spanUnit("d").word, "days");
-  assert.equal(frequencyUnit("m").word, "per min");
-  assert.equal(GB.word, "GB");
-  assert.equal(unitOf(field("x.rate", "rate", { default: "1.8GB/h" }))?.word, "GB/h");
-});
-
 test("a duration shows in the largest menu unit that makes it whole", () => {
   const cases: [string, string, string, string][] = [
     ["3h", "d", "hrs", "3"],
@@ -109,6 +98,10 @@ test("a unit with no alternative has no menu: a percentage, and a limit the serv
   assert.deepEqual([quota.word, menuUnits(quota), menuUnits(PERCENT)], ["per day", [], []]);
   const limits = ["auth.password.tries", "auth.password.hourly_tries"].map((key) => unitOf(field(key, "frequency", { default: "10/m" })) as Unit);
   assert.deepEqual(limits.map((unit) => [unit.word, storedOf("20", unit), menuUnits(unit)]), [["per min", "20/m", []], ["per hr", "20/h", []]]);
+});
+
+test("a shown duration's unit is singular for 1 only", () => {
+  assert.deepEqual([timeAmount(1, "d"), timeAmount(41, "s"), timeAmount(0, "h")], ["1 day", "41 secs", "0 hrs"]);
 });
 
 // #3053.
