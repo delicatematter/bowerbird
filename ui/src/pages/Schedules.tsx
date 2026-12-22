@@ -38,7 +38,7 @@ export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 const MISSING_WANTS = addressOf({ name: "", shown: "missing", sort: "state" });
 
-/** Each row edits in place; the page's Save, or Enter, sends what changed. */
+/** Each row edits in place; the page's Save sends what changed. */
 /** Fixed, so a Run now's new times move no column (rule 34). */
 const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["12rem", "5rem", "11rem", null, "9rem", "7.5rem"] };
 

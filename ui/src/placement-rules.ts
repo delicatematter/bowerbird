@@ -31,8 +31,20 @@ export const TAG_MAX_CHARS = 40;
 /** Past `TAG_MAX_CHARS` in its saved form, counted in code points as Rust counts chars. */
 export const tagTooLong = (tag: string) => [...tag].length > TAG_MAX_CHARS;
 
-/** Typed Tags, split at spaces and commas, each once. */
-export const tagsOf = (typed: string) => [...new Set(typed.split(/[\s,]+/).map(tagOf).filter(Boolean))];
+/** What Tags are compared by, as Rust compares them: `stand-up` and `standup` are one Tag. */
+const tagKey = (tag: string) => tagOf(tag).replaceAll("-", "");
+
+export const hasTag = (tags: string[], tag: string) => tags.some((other) => tagKey(other) === tagKey(tag));
+
+/** Typed Tags, split at commas alone, each once in its first spelling: `talk show` is the one Tag `talk-show`. */
+export const tagsOf = (typed: string) =>
+  typed
+    .split(",")
+    .map(tagOf)
+    .filter((tag, index, all) => tag !== "" && all.findIndex((other) => tagKey(other) === tagKey(tag)) === index);
+
+/** Tags as a field shows them, read back by `tagsOf`. */
+export const tagsText = (tags: string[]) => tags.join(", ");
 
 /** A rule of `kind` needing every typed Tag; `tags` left out when there are none, as Config writes it. */
 export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
@@ -71,13 +83,15 @@ export function put<T extends { id?: unknown; placement?: unknown }>(mediaPaths:
   return [...before, ...above, entry, ...after.filter((other) => !above.includes(other))];
 }
 
-/** The datalist for a Tags input: what is typed so far, then each known Tag not yet typed. */
+/**
+ * The datalist for a Tags input: what is typed so far, then each known Tag not yet typed. One being typed with a space
+ * is offered with spaces: the browser lists only what holds the typed text.
+ */
 export function tagSuggestions(typed: string, known: string[]): string[] {
-  const words = typed.split(/[\s,]+/);
-  const last = tagOf(words.pop() ?? "");
-  const before = words.filter(Boolean);
-  const have = new Set(before.map(tagOf));
+  const parts = typed.split(",").map((part) => part.trimStart());
+  const typing = parts.pop() ?? "";
+  const before = parts.map((part) => part.trimEnd()).filter(Boolean);
   return known
-    .filter((tag) => !have.has(tag) && tag.startsWith(last) && !(RULE_KINDS as readonly string[]).includes(tag))
-    .map((tag) => [...before, tag].join(" "));
+    .filter((tag) => !hasTag(before, tag) && tagKey(tag).startsWith(tagKey(typing)) && !(RULE_KINDS as readonly string[]).includes(tag))
+    .map((tag) => tagsText([...before, /\s/.test(typing) ? tag.replaceAll("-", " ") : tag]));
 }

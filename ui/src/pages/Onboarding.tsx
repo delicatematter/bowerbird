@@ -9,6 +9,7 @@ import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft
 import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
+import { enterStays } from "../modal";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
@@ -219,7 +220,6 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
     if (picked === undefined) return onNext();
     const item = draft.items[`tracker/${picked}`]?.item;
     const name = String(at(item, "name") ?? nameOf(String(at(item, "adapter"))));
-    // Enter in a field: a refused one is not sent, and says why.
     void sayDone("Add", draft.save().then((worked) => worked && { name }));
   };
   return (
@@ -227,10 +227,8 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
       <form
         className="sign-in-form tracker-step"
         noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (picked !== undefined || saved > 0) next();
-        }}
+        onKeyDown={enterStays}
+        onSubmit={(event) => event.preventDefault()}
       >
         <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
           <NewSite picked={picked} onPick={setPicked} />
@@ -268,7 +266,7 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
     void sayDone("Save", draft.save().then((worked) => worked && { name: DOWNLOAD_CLIENT_NAME }));
   };
   return (
-    <form noValidate onSubmit={next} ref={form}>
+    <form noValidate onKeyDown={enterStays} onSubmit={next} ref={form}>
       <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", ...(asksFolder ? [SAVE_PATH] : [])]} />
       <Refusals />
       <p className="actions">
@@ -294,7 +292,7 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
     save.run(() => call("schedule_set", { schedule_id: scan.id, on: true, when }), onNext);
   };
   return (
-    <form className="sign-in-form" onSubmit={submit}>
+    <form className="sign-in-form" onKeyDown={enterStays} onSubmit={submit}>
       <ScanHead mediaPath="" />
       <FormHold>
         <ScanEvery schedule={scan.name} every={typed ?? scan.when} refused={save.error && judged(save.error) ? save.error.message : undefined} onEvery={(every) => { setTyped(every); save.clear(); }} />
@@ -557,7 +555,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     );
   };
   return (
-    <form className="sign-in-form import-step" onSubmit={submit}>
+    <form className="sign-in-form import-step" onKeyDown={enterStays} onSubmit={submit}>
       <FormHold>
         {SOURCES.map(({ source, name, titles, placeholder }) => (
           <fieldset key={source}>

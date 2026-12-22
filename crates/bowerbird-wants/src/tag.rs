@@ -67,7 +67,11 @@ pub fn in_use(connection: &Connection) -> Result<Vec<Tag>, StoreError> {
     let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
     let keys = rows.collect::<Result<Vec<_>, _>>()?;
     // Every stored key was a Tag; one that no longer parses is not worth failing the list for.
-    Ok(keys.iter().filter_map(|raw| Tag::new(raw)).collect())
+    // Two spellings of one Tag list once.
+    let mut tags: Vec<Tag> = keys.iter().filter_map(|raw| Tag::new(raw)).collect();
+    tags.sort();
+    tags.dedup();
+    Ok(tags)
 }
 
 /// Sets the Tag's origin to `added` or `removed`, whatever it was: a person's word outlasts

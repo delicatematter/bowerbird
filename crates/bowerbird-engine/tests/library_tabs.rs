@@ -191,6 +191,10 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
         ),
         "every Media path counted, whichever is asked for"
     );
+    for spelled in ["standup", "stand-up", "stand up"] {
+        let listed = call(&world, json!({"held": null, "tags": [spelled]})).await;
+        assert_eq!(listed["total"], json!(2), "{spelled}");
+    }
 }
 
 /// A held Title with one file of `bytes` at `resolution`.

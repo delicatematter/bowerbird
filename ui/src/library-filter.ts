@@ -1,5 +1,6 @@
 // node --test has no bundler: imports name the file.
 import type { Kind, ListedTitle, Resolution, TitleSort } from "./types";
+import { hasTag } from "./placement-rules.ts";
 import { comparable } from "./search-results.ts";
 
 const RESOLUTIONS: Resolution[] = ["480p", "576p", "720p", "1080p", "2160p"];
@@ -154,7 +155,7 @@ function kept(row: ListedTitle, filter: LibraryFilter, watching: boolean, name: 
   return (
     (!name || comparable(title.name).includes(name)) &&
     (!filter.kind || title.kind === filter.kind) &&
-    filter.tags.every((tag) => title.tags.includes(tag)) &&
+    filter.tags.every((tag) => hasTag(title.tags, tag)) &&
     (!filter.profile || title.profile_id === filter.profile) &&
     (!years || (title.year !== null && title.year >= years.min_year && title.year <= years.max_year)) &&
     (!filter.locked || title.locked) &&

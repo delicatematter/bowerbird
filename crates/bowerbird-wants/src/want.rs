@@ -4665,7 +4665,8 @@ const SORT_NAME: &str = "CASE
 
 /// Every filter of a [`TitleFilter`], bound by [`FilterParams`]. `CROSS JOIN` keeps SQLite off
 /// the live-by-Media-path index, which walks every live file for each Title (wants.md has the
-/// timings). Locked is read at its stored key, `$.never_upgrade`.
+/// timings). Locked is read at its stored key, `$.never_upgrade`. Tags compare without `-`, as
+/// `Tag` does.
 const TITLE_FILTER: &str = concat!(
     "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
@@ -4677,8 +4678,9 @@ const TITLE_FILTER: &str = concat!(
     in_library!(),
     "))
          AND (:tags IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted_tag
-             WHERE coalesce(json_extract(title.body, '$.tags.' || json_quote(wanted_tag.value)),
-                 'removed') = 'removed'))
+             WHERE NOT EXISTS (SELECT 1 FROM json_each(title.body, '$.tags') AS tag
+                 WHERE replace(tag.key, '-', '') = replace(wanted_tag.value, '-', '')
+                 AND tag.value <> 'removed')))
          AND (:resolutions IS NULL OR (",
     in_library!(),
     " AND NOT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id

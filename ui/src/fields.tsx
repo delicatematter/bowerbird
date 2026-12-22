@@ -17,7 +17,6 @@ import { AskDelete } from "./delete";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
-import { previewed } from "./preview-dialog";
 import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
@@ -78,8 +77,6 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
-  /** Asked before `save`: Preview, when it would start work on many Titles. False keeps the edits, unsaved. */
-  before: () => Promise<boolean>;
   /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
   bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
@@ -342,7 +339,6 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       setSaving(false);
     }
   };
-  const before = () => previewed(saveInput(settings, items, secrets));
   // The page's own Save names nothing: the page it is on says what it holds.
   const savePage = () => save().then((worked) => worked && {});
   const pageSaving = useSaving();
@@ -362,17 +358,16 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     hold.attempt(false);
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} before={before} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} onSave={savePage} onCancel={cancel} />;
 
-  // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
-  // an Add box, is not ours.
+  // Escape in a Field or a Schedule's row cancels, as in a form; Enter saves nothing (rule 62). A key in a form of
+  // its own, or an Add box, is not ours.
   const keys = (event: KeyboardEvent) => {
     const input = event.target;
-    if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    if (event.key === "Enter") void (hold.held ? save() : pageSaving.run(savePage, before));
-    else cancel();
+    cancel();
   };
 
   return (
@@ -396,7 +391,6 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
         saving,
         failed,
         save,
-        before,
         bar: inHead ? bar("head") : undefined,
         written,
       }}
@@ -1147,14 +1141,32 @@ function ListInput(props: {
   errors?: ErrorLookup;
   onChange: (value: unknown) => void;
 }) {
-  const items = Array.isArray(props.value) ? props.value : [];
+  const saved = Array.isArray(props.value) ? props.value : [];
   const item = props.field.item;
+  // The row Enter opened under the last; no part of the value until something is typed, so left empty it refuses nothing.
+  const [opened, setOpened] = useState(false);
+  const group = useRef<HTMLDivElement>(null);
+  const focusLast = () => [...(group.current?.querySelectorAll<HTMLInputElement>(".list-row input") ?? [])].at(-1)?.focus();
+  useEffect(() => {
+    if (opened) focusLast();
+  }, [opened]);
+  const items = opened && item ? rowAdded(saved, item) : saved;
   const errorAt = (index: number, key?: string) => props.errors?.errorOf(key ? `${props.label}.${index}.${key}` : `${props.label}.${index}`);
   if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
     return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} errors={props.errors} onChange={props.onChange} />;
   }
-  const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
-  const remove = (index: number) => props.onChange(rowRemoved(items, index));
+  const set = (index: number, next: unknown) => {
+    if (index === saved.length) setOpened(false);
+    props.onChange(rowSet(index === saved.length ? items : saved, index, next));
+  };
+  const remove = (index: number) => (index === saved.length ? setOpened(false) : props.onChange(rowRemoved(saved, index)));
+  const nextRow = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (event.target.value.trim() === "") return;
+    if (opened) focusLast();
+    else setOpened(true);
+  };
   // A choice's first option would be a guess (Afrikaans for a language): the person picks it (#2029).
   const picked = item.shape === "group" ? item.fields.find((column) => column.shape === "choice" && mustGive(column)) : item.shape === "choice" ? item : undefined;
   const add =
@@ -1175,7 +1187,7 @@ function ListInput(props: {
         disabled={props.disabled}
       />
     ) : (
-      <ButtonSecondary label={`Add to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(items, item))}>Add</ButtonSecondary>
+      <ButtonSecondary label={`Add to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(saved, item))}>Add</ButtonSecondary>
     );
   if (item.shape === "group") {
     return (
@@ -1225,9 +1237,9 @@ function ListInput(props: {
     );
   }
   return (
-    <div className={`list-input${items.length > 0 ? " has-rows" : ""}`} role="group" aria-label={props.label} aria-describedby={props.describedBy}>
+    <div ref={group} className={`list-input${items.length > 0 ? " has-rows" : ""}`} role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {items.map((entry, index) => (
-        <span key={index} className="list-row">
+        <span key={index} className="list-row" onKeyDown={nextRow}>
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
           <BinButton remove word="Remove" what={rowWords(entry, item, props.label, index)} disabled={props.disabled} onDelete={() => remove(index)} />
           {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}

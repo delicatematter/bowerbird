@@ -15,7 +15,7 @@ import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, managed, NEEDS_CONDITION, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
-import { RULE_KINDS, kindsWord, tagSuggestions, tagsOf } from "../placement-rules";
+import { RULE_KINDS, kindsWord, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
 import { Switch } from "../switch";
 import { ruleWords } from "../placement-rule-list";
@@ -34,7 +34,7 @@ import {
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
-import { ItemErrors, Rules, saveItemsAsked, useItemAccess } from "./SettingsBlocks";
+import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
@@ -356,12 +356,12 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
 }
 
 function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; known: string[]; disabled?: boolean; onChange: (tags: string[]) => void }) {
-  // As typed, so a space between two Tags stays while the rules keep them parsed.
-  const [typed, setTyped] = useState(tags.join(" "));
+  // As typed, so a comma after a Tag stays while the rules keep them parsed.
+  const [typed, setTyped] = useState(tagsText(tags));
   const list = useId();
   useEffect(() => {
-    if (!same(tagsOf(typed), tags)) setTyped(tags.join(" "));
-  }, [tags.join(" ")]);
+    if (!same(tagsOf(typed), tags)) setTyped(tagsText(tags));
+  }, [tagsText(tags)]);
   return (
     <>
       <input
@@ -372,6 +372,12 @@ function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; kn
         list={list}
         value={typed}
         disabled={disabled}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          // Ready for the next one.
+          if (tags.length > 0) setTyped(`${tagsText(tags)}, `);
+        }}
         onChange={(event) => {
           setTyped(event.target.value);
           onChange(tagsOf(event.target.value));
@@ -528,7 +534,7 @@ function RemoveTracker({ id, name }: { id: string; name: string }) {
       <AskDelete
         what={`Tracker ${name}`}
         onDelete={async () => {
-          if (!(await saveItemsAsked([{ kind: "tracker", id, item: null }]))) return false;
+          await saveItems([{ kind: "tracker", id, item: null }]);
           // Past the leave guard: unsaved edits to a deleted Tracker have nothing to keep.
           redirect("/settings/trackers");
         }}

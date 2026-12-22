@@ -129,6 +129,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `useRefusal` and `FormHold` (ui/src/form-hold.tsx): a drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value.
 61. A settings group is laid out by itself: its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that. A product decision.
     `SettingsGroup` (ui/src/page-head.tsx) measures the key; `.settings-form` (ui/src/style.css) sets the columns.
+62. Enter never saves a form; only its button does. In a field it does that field's own job: the next row, the option left, a new line. It saves only where one field is the whole edit, as a Profile's name. A product decision.
+    `enterStays` (ui/src/modal.tsx).
 
 ## Tokens
 

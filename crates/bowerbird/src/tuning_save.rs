@@ -1,14 +1,14 @@
 //! What a save changes past itself: one that edits a Profile's Levels says how many running
 //! Downloads the edit rules out (#2777), one that changes a Profile, a point, a language, an
 //! upgrade threshold or a Tracker's points offers a search of the Titles it judges anew
-//! (#2792), refused while such a search runs, and one that adds a Media path has it scanned.
+//! (#2792), refused while such a search runs.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::title::name_and_year;
-use bowerbird_core::{ConfigKind, Kind, Library, OperationError, Profile, Scoring, date};
+use bowerbird_core::{ConfigKind, Kind, OperationError, Profile, Scoring, date};
 use bowerbird_engine::{Engine, EngineSettings, RankedRelease, ScoringSettings, Tuning};
 use bowerbird_indexers::{Indexers, Tracker};
 use bowerbird_settings::SettingsSection;
@@ -30,12 +30,6 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             let mut changed = numbers_changed(&save.before, &save.after);
             tuning.numbers = !changed.is_empty();
             for change in &save.changes {
-                if change.kind == Library::KEY {
-                    if let Some(Ok(edited)) = change.item.clone().map(serde_json::from_value) {
-                        joint.scans = engine.scans_of(&edited).await?;
-                    }
-                    continue;
-                }
                 if change.kind == Tracker::KEY {
                     let id = IndexerId::from(change.id.clone());
                     let after =
@@ -140,9 +134,8 @@ fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> B
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, UserId};
-    use bowerbird_core::store::event_log;
     use bowerbird_core::{
-        Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
+        Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, Kind, LibraryPath,
         PartState, Quality, Release, Resolution, Scope, Source,
     };
     use bowerbird_library::media_file;
@@ -535,46 +528,5 @@ mod tests {
         assert_eq!(saved["errors"], json!([]), "{saved}");
         call(&app, "library_search", json!({"action": "dismiss"})).await;
         assert_eq!(offered(&app).await, Vec::<String>::new());
-    }
-
-    /// Adding a Media path to a Library scanned before says one scan; before the first scan it
-    /// says none, as none is queued.
-    #[tokio::test]
-    async fn an_added_media_path_says_its_scan() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let app = films(dir.path()).await;
-        let more = dir.path().join("more");
-        std::fs::create_dir_all(&more).expect("folder");
-        let library = json!({"kind": "library", "id": "library", "item": {
-            "media_paths": [
-                {"id": "more", "path": more, "placement": [{"kind": "show"}]},
-                {"id": "films", "path": dir.path().join("films"), "placement": [{"kind": "film"}]}],
-            "default_for_films": "films", "default_for_shows": "films"}});
-        let plan = json!({"config": [library], "plan": true});
-        let first = call(&app, "settings_save", plan.clone()).await;
-        assert_eq!(
-            (&first["errors"], &first["scans"]),
-            (&json!([]), &Value::Null),
-            "{first}"
-        );
-        (app.store)
-            .call(|c| {
-                let scanned = Event::LibraryScanned {
-                    by: None,
-                    media_path_id: MediaPathId::new("films"),
-                    titles: 0,
-                    adopted: 0,
-                    known: 0,
-                    unmatched: 0,
-                    gone: 0,
-                    profiled: 0,
-                    replaced: Vec::new(),
-                };
-                event_log::append(c, &scanned)
-            })
-            .await
-            .expect("scan logged");
-        let then = call(&app, "settings_save", plan).await;
-        assert_eq!(then["scans"], 1, "{then}");
     }
 }

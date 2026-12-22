@@ -1,7 +1,9 @@
 //! Tags and the Classifier that fills them from metadata.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -13,9 +15,38 @@ use crate::text_enum;
 use crate::title::{Kind, Numbering};
 
 /// Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Tag(String);
+
+// Tags compare by their letters and digits alone, so `stand-up` and `standup` are one Tag
+// wherever two meet. An insert into a set or map keeps the
+// spelling already there.
+impl PartialEq for Tag {
+    fn eq(&self, other: &Self) -> bool {
+        self.key().eq(other.key())
+    }
+}
+
+impl Eq for Tag {}
+
+impl Ord for Tag {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.key().cmp(other.key())
+    }
+}
+
+impl PartialOrd for Tag {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for Tag {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key().for_each(|c| c.hash(state));
+    }
+}
 
 impl Tag {
     /// The most characters a Tag a person adds may hold. Not checked on read: a longer one
@@ -40,6 +71,11 @@ impl Tag {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// What Tags are compared by.
+    fn key(&self) -> impl Iterator<Item = char> {
+        self.0.chars().filter(|c| *c != '-')
     }
 
     /// Refuses any of `tags` past `MAX_CHARS`.
@@ -192,6 +228,20 @@ mod tests {
         for (raw, tag) in forms.forms {
             assert_eq!(Tag::new(&raw).map(|t| t.0), tag, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn stand_up_standup_and_stand_up_are_one_tag() {
+        let spelled = ["stand-up", "standup", "stand up"].map(|raw| Tag::new(raw).unwrap());
+        for a in &spelled {
+            for b in &spelled {
+                assert_eq!(a, b);
+            }
+        }
+        let mut kept = BTreeSet::new();
+        kept.extend(spelled);
+        assert_eq!(words(kept), ["stand-up"], "the first spelling stays");
+        assert_ne!(Tag::new("stand-up"), Tag::new("stand-up comedy"));
     }
 
     #[test]

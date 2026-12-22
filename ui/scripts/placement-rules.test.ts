@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { movedPast, put, ruleOf, tagSuggestions } from "../src/placement-rules.ts";
+import { movedPast, put, ruleOf, hasTag, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
 
 // #2518: a card moves past its neighbor in its column; Media paths of other columns between them stay put.
 test("a Media path moved past another lands just before or just after it", () => {
@@ -26,10 +26,22 @@ test("a rule of film and comedy saves as Config writes it", () => {
 });
 
 test("typed Tags are split, normalized and kept once", () => {
-  assert.deepEqual(ruleOf("film", " comedy, Horror  comedy "), { kind: "film", tags: ["comedy", "horror"] });
+  assert.deepEqual(ruleOf("film", " comedy, Horror , comedy"), { kind: "film", tags: ["comedy", "horror"] });
   assert.deepEqual(ruleOf("show", " , "), { kind: "show" });
 });
 
 test("suggestions keep what is typed and skip Tags already in it", () => {
-  assert.deepEqual(tagSuggestions("comedy h", ["comedy", "horror", "history", "film"]), ["comedy horror", "comedy history"]);
+  assert.deepEqual(tagSuggestions("comedy, h", ["comedy", "horror", "history", "film"]), ["comedy, horror", "comedy, history"]);
+  assert.deepEqual(tagSuggestions("talk s", ["talk-show", "comedy"]), ["talk show"]);
+});
+
+test("a Tag typed with a space is one Tag, and reads back as one", () => {
+  assert.deepEqual(ruleOf("show", "talk show"), { kind: "show", tags: ["talk-show"] });
+  assert.deepEqual(tagsOf("Stand-Up Comedy, late-night show"), ["stand-up-comedy", "late-night-show"]);
+  assert.deepEqual(tagsOf(tagsText(["talk-show", "comedy"])), ["talk-show", "comedy"]);
+});
+
+test("stand-up, standup and stand up are one Tag, the first spelling kept", () => {
+  for (const typed of ["stand-up", "standup", "stand up"]) assert.ok(hasTag(["standup"], typed) && hasTag(["stand-up"], typed), typed);
+  assert.deepEqual(tagsOf("stand up, standup, stand-up"), ["stand-up"]);
 });

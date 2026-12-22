@@ -24,7 +24,7 @@ import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter } from "../pag
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
 import { countOfWhole } from "../words";
-import { tagSuggestions, tagsOf } from "../placement-rules";
+import { hasTag, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
@@ -178,9 +178,9 @@ export function Library() {
                 label="Tag"
                 placeholder="Any Tag"
                 className="tag-filter"
-                value={filters.tags.join(" ")}
+                value={tagsText(filters.tags)}
                 onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
-                read={(text) => (whole ? knownTagsOf(text, knownTags) : tagsOf(text).join(" "))}
+                read={(text) => (whole ? knownTagsOf(text, knownTags) : tagsText(tagsOf(text)))}
                 takes="a Tag some Title has"
                 suggest={(typed) => tagSuggestions(typed, knownTags)}
               />
@@ -330,5 +330,5 @@ function OrganizeLibrary(props: Shared & { watching: boolean; onDoctor: () => vo
 /** Typed Tags, each one some Title shows, as the address holds them; undefined when one is not. */
 function knownTagsOf(text: string, known: string[]): string | undefined {
   const tags = tagsOf(text);
-  return tags.every((tag) => known.includes(tag)) ? tags.join(" ") : undefined;
+  return tags.every((tag) => hasTag(known, tag)) ? tagsText(tags) : undefined;
 }

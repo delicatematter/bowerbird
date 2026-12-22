@@ -14,6 +14,11 @@ const reachable = (box: HTMLElement) =>
 /** The dialogs open, the topmost last: it alone takes keys, and the page stays inert until all are gone. */
 const open: symbol[] = [];
 
+/** Enter in a form's field does not submit it: only its button does (rule 62). A field that acts on Enter does so itself. */
+export function enterStays(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.form === event.currentTarget) event.preventDefault();
+}
+
 /**
  * Tab cycles inside it; Escape from anywhere, Back and a click beside it call `onClose`; focus comes back to what opened
  * it.
@@ -87,7 +92,10 @@ export function Modal(props: {
         aria-label={props.label}
         aria-busy={props.busy || undefined}
         onSubmit={props.onSubmit ?? ((event) => event.preventDefault())}
-        onKeyDown={props.onKeyDown}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          enterStays(event);
+        }}
       >
         <InDialog.Provider value={true}>{props.children}</InDialog.Provider>
       </form>

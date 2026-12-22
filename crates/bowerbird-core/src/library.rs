@@ -472,4 +472,24 @@ mod tests {
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));
         assert!(!rule.matches(&title(Kind::Show, &["show"])));
     }
+
+    #[test]
+    fn a_rule_matches_a_tag_in_any_spelling() {
+        for (ruled, held) in [
+            ("stand-up", "standup"),
+            ("standup", "stand up"),
+            ("stand up", "stand-up"),
+        ] {
+            let rule = PlacementRule {
+                kind: Kind::Film,
+                tags: Tag::new(ruled).into_iter().collect(),
+            };
+            let title = Title {
+                id: crate::id::TitleId::generate(),
+                tags: Tag::new(held).into_iter().collect(),
+                ..Title::new(Kind::Film, "Quiet Harbor", None)
+            };
+            assert!(rule.matches(&title), "{ruled} {held}");
+        }
+    }
 }

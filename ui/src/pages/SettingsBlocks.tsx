@@ -2,7 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from "react";
 import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
@@ -10,7 +10,7 @@ import { AskDelete, type Delete } from "../delete";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
-import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
@@ -20,7 +20,6 @@ import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
-import { previewed } from "../preview-dialog";
 import { Switch } from "../switch";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
@@ -487,13 +486,6 @@ export async function saveItems(config: { kind: string; id: string; item: unknow
   }
 }
 
-/** `saveItems`, with Preview first when it would start work on many Titles; false when the person stops there. */
-export async function saveItemsAsked(config: Parameters<typeof saveItems>[0]): Promise<boolean> {
-  if (!(await previewed({ config }))) return false;
-  await saveItems(config);
-  return true;
-}
-
 /** The one Library item's fields; never removed whole (#1854). */
 function LibraryItem() {
   const kind = LIBRARY;
@@ -730,9 +722,8 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
   const asked: Delete = {
     what: `${configKindOne(kind) ?? kind} ${props.name ?? id}${reset ? " to built-in" : ""}`,
     word: reset ? "Reset" : "Delete",
-    // False: its Preview was canceled.
     onDelete: async () => {
-      if (!(await saveItemsAsked([{ kind, id, item: null }]))) return false;
+      await saveItems([{ kind, id, item: null }]);
       props.onDone?.();
     },
   };
@@ -933,10 +924,9 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       setRefused(undefined);
       queue.current.waiting++;
       queue.current.last = queue.current.last
-        .then(() => saveItemsAsked([{ kind: LIBRARY, id: LIBRARY, item: next }]))
+        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item: next }]))
         .then(
-          (saved) => {
-            if (!saved) return setSent(undefined);
+          () => {
             rebase(next);
             announceChange();
             onSaved?.();
@@ -1678,9 +1668,20 @@ export function Rules(props: {
   const [keys, setKeys] = useState<number[]>([]);
   // The row Add made: its Kind takes focus.
   const [added, setAdded] = useState<number>();
+  // The row Enter opened under the last: a rule only once a Tag is typed, so left empty it refuses nothing.
+  const [opened, setOpened] = useState<{ key: number; kind: RuleKind }>();
+  const openedTags = useRef<HTMLInputElement>(null);
   const rowKeys = keys.length === rules.length ? keys : rules.map(() => next.current++);
   if (rowKeys !== keys) setKeys(rowKeys);
   const set = (index: number, rule: PlacementRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
+  const openRow = (kind: RuleKind) => (opened ? openedTags.current?.focus() : setOpened({ key: next.current++, kind }));
+  const typeInto = (key: number, rule: PlacementRule) => {
+    if (!rule.tags?.length) return setOpened({ key, kind: rule.kind as RuleKind });
+    // The same key, so the field typed into stays.
+    setKeys([...rowKeys, key]);
+    setOpened(undefined);
+    onChange([...rules, rule]);
+  };
   return (
     <div className={`field${props.changed ? " changed" : ""}${props.errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
       <FieldKey name={name}>
@@ -1688,9 +1689,9 @@ export function Rules(props: {
       </FieldKey>
       <div className="field-value rules">
         {rules.length === 0 && props.empty && <span className="muted">{props.empty}</span>}
-        {rules.length > 0 && (
+        {(rules.length > 0 || opened) && (
           <ul className="rule-rows">
-            {rules.map((rule, index) => (
+            {[...rules.map((rule, index) => (
               <RuleRow
                 key={rowKeys[index]}
                 fresh={rowKeys[index] === added}
@@ -1701,12 +1702,25 @@ export function Rules(props: {
                 rule={rule}
                 tags={props.tags}
                 onChange={(next) => set(index, next)}
+                onEnter={openRow}
                 onRemove={() => {
                   setKeys(rowKeys.filter((_, at) => at !== index));
                   onChange(rules.filter((_, at) => at !== index));
                 }}
               />
-            ))}
+            )), opened && (
+              <RuleRow
+                key={opened.key}
+                tagsRef={openedTags}
+                list={`rule-tags-${id}-${opened.key}`}
+                n={rules.length + 1}
+                rule={{ kind: opened.kind }}
+                tags={props.tags}
+                onChange={(rule) => typeInto(opened.key, rule)}
+                onEnter={openRow}
+                onRemove={() => setOpened(undefined)}
+              />
+            )]}
           </ul>
         )}
         <ButtonSecondary
@@ -1729,11 +1743,11 @@ export function Rules(props: {
   );
 }
 
-/** One rule: its Kind, then Tags suggested from those Titles have. */
-function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; list: string; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+/** One rule: its Kind, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
+function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; untagged?: boolean; list: string; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
   const { rule } = props;
-  // As typed, so a space between two Tags stays while the rule keeps them parsed.
-  const [typed, setTyped] = useState((rule.tags ?? []).join(" "));
+  // As typed, so a comma after a Tag stays while the rule keeps them parsed.
+  const [typed, setTyped] = useState(tagsText(rule.tags ?? []));
   const [known, leave] = useRefusal(!rule.kind ? REQUIRED : props.untagged ? "at least one Tag" : undefined, typed);
   const error = known ?? props.error;
   const withTags = (kind: RuleKind | undefined, text: string) => {
@@ -1753,8 +1767,15 @@ function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; li
       <input
         aria-label={`Tags of rule ${props.n}`}
         placeholder="Tags"
+        ref={props.tagsRef}
+        autoFocus={props.tagsRef !== undefined}
         list={props.list}
         value={typed}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (rule.kind && tagsOf(typed).length > 0) props.onEnter(rule.kind as RuleKind);
+        }}
         onChange={(event) => {
           setTyped(event.target.value);
           props.onChange(withTags(rule.kind, event.target.value));

@@ -68,8 +68,6 @@ pub struct Joint {
     pub replacements: Vec<LikelyReplacement>,
     /// For a plan: [`SettingsSaveOutput::unknown`].
     pub unknown: u32,
-    /// [`SettingsSaveOutput::scans`].
-    pub scans: u32,
     /// [`SettingsSaveOutput::unchecked`].
     pub unchecked: Option<String>,
     /// Run once the save is written; never for a plan or a refused save.
@@ -343,9 +341,6 @@ pub struct SettingsSaveOutput {
     /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
-    /// Media paths it adds or points elsewhere, each scanned.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub scans: u32,
     /// Saved, but this could not be checked: qBittorrent did not say where it saves downloads,
     /// so they may land in a Media path.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -511,7 +506,7 @@ impl Operation for SettingsSave {
             }));
         }
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
-        let (mut searches, mut unknown, mut scans) = (0_u32, 0_u32, 0_u32);
+        let (mut searches, mut unknown) = (0_u32, 0_u32);
         let mut replacements = Vec::new();
         let mut unchecked = None;
         if prepared.is_some() || !input.config.is_empty() || !setting.is_empty() {
@@ -532,14 +527,12 @@ impl Operation for SettingsSave {
                     searches: queues,
                     replacements: replaces,
                     unknown: unsearched,
-                    scans: adds,
                     unchecked: unasked,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
                 replacements.extend(replaces);
                 unknown = unknown.saturating_add(unsearched);
-                scans = scans.saturating_add(adds);
                 then.extend(after);
                 unchecked = unchecked.or(unasked);
                 for refusal in refused {
@@ -577,7 +570,6 @@ impl Operation for SettingsSave {
                 replacements,
                 unknown,
                 ruled_out: if input.plan { ruled_out } else { 0 },
-                scans: if input.plan { scans } else { 0 },
                 unchecked: None,
                 errors,
                 settings: Vec::new(),
@@ -618,7 +610,6 @@ impl Operation for SettingsSave {
             replacements,
             unknown,
             ruled_out,
-            scans,
             unchecked,
         })
     }

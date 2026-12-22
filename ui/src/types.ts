@@ -5689,8 +5689,6 @@ export type SettingsSaveOutput = {
   restarting: boolean;
   /** Running Downloads its Profiles rule out, each replaced once another that fits is found. */
   ruled_out?: number;
-  /** Media paths it adds or points elsewhere, each scanned. */
-  scans?: number;
   /** Titles the save judges anew. It searches for none: `library_search` does. */
   searches?: number;
   /** The Secrets whose value changed. */

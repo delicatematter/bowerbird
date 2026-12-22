@@ -131,7 +131,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   };
 
   const changed = () => ({ ...changesOf(draft, saved), reset: [], secrets: {} });
-  const before = () => previewed(changed(), true);
+  const before = () => previewed(changed());
   const apply = async (): Promise<Outcome> => {
     const refused = (reason: ReactNode): Outcome => {
       setTimeout(stopAt); // Once React has drawn it.

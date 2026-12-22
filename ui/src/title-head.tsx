@@ -11,7 +11,7 @@ import { FieldError, judged } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
-import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
+import { hasTag, TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
 import type { PickAt } from "./release-pick";
 import { useFocusBack } from "./panel";
 import { heldRunningSeconds, offersRematch, rematchInput } from "./rematch";
@@ -572,7 +572,7 @@ export function TagEditor({ title }: { title: Title }) {
   const tooLong = tagTooLong(form);
   const mediaPaths = useMediaPaths();
   const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const offered = form ? tagSuggestions(form, knownTags).filter((tag) => !title.tags.includes(tag)) : [];
+  const offered = form ? tagSuggestions(form, knownTags).filter((tag) => !hasTag(title.tags, tag)) : [];
   const suggestions = useId();
   const add = (event: FormEvent) => {
     event.preventDefault();

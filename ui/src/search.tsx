@@ -480,7 +480,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
  * Adding a Want: the Title's own Profile, else this person's Default, for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
  * than one or it is read-only, and for a show its Numbering Tags, as `title_lookup` offers them.
- * Enter adds, Escape cancels; closing returns focus to what opened it.
+ * Escape cancels; closing returns focus to what opened it.
  */
 export function AddDialog(props: {
   pick: Pick;

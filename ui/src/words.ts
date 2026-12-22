@@ -2279,7 +2279,6 @@ export const PREVIEW_WORDS = {
   searches: "Searches",
   replacements: "Replacements",
   unknown: "Never searched, not in this estimate",
-  scans: "Scans",
   nothing: "Nothing is searched or replaced.",
   noDownloads: "Does not trigger downloads.",
   files: "Existing file and likely replacement",

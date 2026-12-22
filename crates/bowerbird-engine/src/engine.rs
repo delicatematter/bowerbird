@@ -1071,15 +1071,6 @@ impl Engine {
         }
     }
 
-    /// How many Media paths saving `edited` as the Library queues a scan of.
-    pub async fn scans_of(&self, edited: &Library) -> Result<u32, OperationError> {
-        let added = added_media_paths(self.inner.library_config.library().as_ref(), edited);
-        if added.is_empty() || !self.inner.store.call(|c| gauges::scanned_before(c)).await? {
-            return Ok(0);
-        }
-        Ok(u32::try_from(added.len()).unwrap_or(u32::MAX))
-    }
-
     /// Only for a Media path that never held a file: for one that did, a missing folder is a
     /// disk not mounted, and creating it would fill the disk underneath. `create_dir`, not
     /// `create_dir_all`: the parent must be there already.

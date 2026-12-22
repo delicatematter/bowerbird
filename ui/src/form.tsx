@@ -6,7 +6,7 @@ import { ErrorBox, Loading } from "./common";
 import { PageHead } from "./page-head";
 import { FormHold, useFormHold } from "./form-hold";
 import { stopAt, useDraft } from "./fields";
-import { Modal } from "./modal";
+import { enterStays, Modal } from "./modal";
 import { Link, navigate } from "./router";
 import type { Saved, Submit } from "./notice";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
@@ -21,21 +21,10 @@ type FormProps = {
   actions?: ReactNode;
   /** What it saved, for the Notice, or false when it did not. */
   onSubmit: () => Promise<Saved>;
-  /** Asked before it is sent; false sends nothing. */
-  before?: () => Promise<boolean>;
   children: ReactNode;
 };
 
-/** Enter in a field submits, as in a form whose focus may be on the form itself; a field that took it first keeps it. */
-function enterSubmits(event: KeyboardEvent<HTMLFormElement>) {
-  const target = event.target as HTMLElement;
-  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-  if (target.closest("button, select, textarea, a")) return;
-  event.preventDefault();
-  event.currentTarget.requestSubmit();
-}
-
-/** Escape cancels; Enter submits. */
+/** Escape cancels; Enter submits nothing. */
 const formKeys = (cancel: () => void) => (event: KeyboardEvent<HTMLFormElement>) => {
   if (event.key === "Escape" && !event.defaultPrevented) {
     event.preventDefault();
@@ -43,7 +32,7 @@ const formKeys = (cancel: () => void) => (event: KeyboardEvent<HTMLFormElement>)
     cancel();
     return;
   }
-  enterSubmits(event);
+  enterStays(event);
 };
 
 /** A field typed in after a save that worked is judged anew. */
@@ -86,12 +75,11 @@ export function Dialog(
       className={props.loading ? "dialog-waiting" : props.className}
       busy={props.loading}
       onClose={close}
-      onKeyDown={enterSubmits}
       onSubmit={(event) => {
         event.preventDefault();
         hold.attempt(true);
         if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
-        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold));
       }}
     >
       {props.loading ? (
@@ -148,7 +136,7 @@ export function FormPage(props: FormProps & PageParts) {
         event.preventDefault();
         hold.attempt(true);
         if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
-        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold));
       }}
     >
       <FormHold hold={hold}>
@@ -193,7 +181,6 @@ export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );
@@ -208,7 +195,6 @@ export function DraftPage(props: DraftForm & PageParts) {
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );

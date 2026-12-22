@@ -597,14 +597,13 @@ fn add_tags(
     title_id: &TitleId,
     labels: &[String],
 ) -> Result<u32, StoreError> {
-    let had: BTreeSet<String> = tag::list(connection, title_id)?
+    let mut had: BTreeSet<Tag> = tag::list(connection, title_id)?
         .into_iter()
-        .map(|tagged| tagged.tag.as_str().to_owned())
+        .map(|tagged| tagged.tag)
         .collect();
     let mut added = 0;
-    let new: BTreeSet<Tag> = labels.iter().filter_map(|label| Tag::new(label)).collect();
-    for tag in new {
-        if had.contains(tag.as_str()) {
+    for tag in labels.iter().filter_map(|label| Tag::new(label)) {
+        if !had.insert(tag.clone()) {
             continue;
         }
         tag::set(connection, title_id, &tag, TagOrigin::Added)?;
