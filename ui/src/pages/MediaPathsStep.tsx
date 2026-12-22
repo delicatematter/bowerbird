@@ -1,15 +1,15 @@
 import { FormHold, SubmitButton } from "../form-hold";
 import { useState, type CSSProperties } from "react";
-import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
+import { atFields, saveSettings } from "../settings-save";
 import { Switch } from "../switch";
 import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
-import type { SaveFieldError, SettingsSaveOutput } from "../types";
+import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
 
 type Entry = { id: string; path: string };
@@ -57,8 +57,8 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
     const saving = { ...item, media_paths: [...(Array.isArray(item.media_paths) ? item.media_paths : []), ...added], ...defaults };
     setRefused([]);
     void save.run(
-      () => call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config: [{ kind: "library", id: "library", item: saving }], secrets: {} }),
-      (saved) => (saved.errors.length > 0 ? setRefused(saved.errors) : onNext()),
+      () => saveSettings({ config: [{ kind: "library", id: "library", item: saving }] }).catch(atFields(setRefused)),
+      onNext,
     );
   };
   const under = (folder: string) => {
@@ -136,7 +136,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
           Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/storage">Settings › Library</Link>.
         </p>
         <ItemErrors errors={elsewhere} fields={[]} />
-        {save.error && <ErrorBox error={save.error} />}
+        {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <SubmitButton disabled={!allReady || save.pending} onClick={next}>
             Next

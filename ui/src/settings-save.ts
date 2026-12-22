@@ -1,0 +1,29 @@
+// The one sender of settings_save.
+// node --test runs this file, and node needs the extension on a runtime import.
+import { ApiError, call } from "./api.ts";
+import type { SaveFieldError, SettingsSaveInput, SettingsSaveOutput } from "./types";
+
+/** A save that wrote nothing: what it refused, value by value. */
+class SaveRefused extends ApiError {
+  readonly errors: SaveFieldError[];
+  constructor(errors: SaveFieldError[]) {
+    super({ kind: "invalid_input", message: errors.map((error) => error.message).join("; ") });
+    this.errors = errors;
+  }
+}
+
+/** Saves settings, Config items and Secrets, all or nothing. A refusal is a normal answer on the wire; here it throws. */
+export async function saveSettings(input: SettingsSaveInput): Promise<SettingsSaveOutput> {
+  const saved = await call<SettingsSaveOutput>("settings_save", input);
+  if (saved.errors.length > 0) throw new SaveRefused(saved.errors);
+  return saved;
+}
+
+/** What a thrown save refused, for a form that shows each at its field; empty when it failed another way. */
+export const refusedFields = (thrown: unknown): SaveFieldError[] => (thrown instanceof SaveRefused ? thrown.errors : []);
+
+/** For a save's `catch`: gives `show` what was refused, and throws on. */
+export const atFields = (show: (refused: SaveFieldError[]) => void) => (thrown: unknown): never => {
+  show(refusedFields(thrown));
+  throw thrown;
+};

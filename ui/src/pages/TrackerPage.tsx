@@ -1,5 +1,5 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
 import { AskDelete } from "../delete";
@@ -15,9 +15,11 @@ import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, managed, NEEDS_CONDITION, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
-import { RULE_KINDS, kindsWord, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
+import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
 import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
 import { Switch } from "../switch";
+import { saveSettings } from "../settings-save";
+import { TagsBox } from "../tags-box";
 import { ruleWords } from "../placement-rule-list";
 import { idsWithSecrets, isUnread, newTracker, newTrackerId, offeredAdapters, renamedSecrets, renamedTracker, switchedAdapter, variableRows, variableValue, type VariableRow } from "../tracker-add";
 import SECTIONS from "../tracker-sections.json";
@@ -34,7 +36,7 @@ import {
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
-import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
+import { ItemErrors, Rules, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
@@ -362,37 +364,23 @@ function SearchForSwitches({ field, access, tags, served, said }: { field: Field
 function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; known: string[]; disabled?: boolean; onChange: (tags: string[]) => void }) {
   // As typed, so a comma after a Tag stays while the rules keep them parsed.
   const [typed, setTyped] = useState(tagsText(tags));
-  const list = useId();
   useEffect(() => {
     if (!same(tagsOf(typed), tags)) setTyped(tagsText(tags));
   }, [tagsText(tags)]);
   return (
-    <>
-      <input
-        type="text"
-        aria-label="Tags"
-        placeholder="Tags"
-        autoFocus={tags.length === 0}
-        list={list}
-        value={typed}
-        disabled={disabled}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          // Ready for the next one.
-          if (tags.length > 0) setTyped(`${tagsText(tags)}, `);
-        }}
-        onChange={(event) => {
-          setTyped(event.target.value);
-          onChange(tagsOf(event.target.value));
-        }}
-      />
-      <datalist id={list}>
-        {tagSuggestions(typed, known).map((suggestion) => (
-          <option key={suggestion} value={suggestion} />
-        ))}
-      </datalist>
-    </>
+    <TagsBox
+      label="Tags"
+      autoFocus={tags.length === 0}
+      typed={typed}
+      known={known}
+      disabled={disabled}
+      // Ready for the next one.
+      onEnter={() => tags.length > 0 && setTyped(`${tagsText(tags)}, `)}
+      onType={(text) => {
+        setTyped(text);
+        onChange(tagsOf(text));
+      }}
+    />
   );
 }
 
@@ -405,7 +393,7 @@ function RuleRows({ field, access, tags, empty }: { field: Field; access: Access
   const errors = [...(error ? [error] : []), ...access.errorsUnder(field.key).map((under) => under.message)];
   const write = (next: PlacementRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
   return (
-    <Rules id={field.key} field={field} name={`${BASE}.${field.key}`} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
+    <Rules field={field} name={`${BASE}.${field.key}`} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
   );
 }
 
@@ -528,7 +516,7 @@ function RemoveTracker({ id, name }: { id: string; name: string }) {
       <AskDelete
         what={`Tracker ${name}`}
         onDelete={async () => {
-          await saveItems([{ kind: "tracker", id, item: null }]);
+          await saveSettings({ config: [{ kind: "tracker", id, item: null }] });
           // Past the leave guard: unsaved edits to a deleted Tracker have nothing to keep.
           redirect("/settings/trackers");
         }}

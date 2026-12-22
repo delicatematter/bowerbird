@@ -1,5 +1,5 @@
 // The parts of a Title's page that read more than `title_get`: its search, its Want, its match, its Tags and where it lands.
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ErrorBox, KindTag, PathName, ReleaseName, useAction, useLoad, useMediaPaths, Year } from "./common";
@@ -7,10 +7,11 @@ import { FieldError } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
-import { hasTag, TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
+import { hasTag, TAG_MAX_CHARS, tagOf, tagTooLong, typedTag } from "./placement-rules";
 import type { PickAt } from "./release-pick";
 import { offersRematch } from "./rematch";
 import { Link } from "./router";
+import { TagsBox } from "./tags-box";
 import { useRoots } from "./title-dialogs";
 import { placesOf } from "./title-places";
 import type {
@@ -237,31 +238,25 @@ export function TagAdder({ has, onAdd }: { has: string[]; onAdd: (tag: string) =
   const tooLong = tagTooLong(form);
   const mediaPaths = useMediaPaths();
   const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const offered = form ? tagSuggestions(form, knownTags).filter((tag) => !hasTag(has, tag)) : [];
-  const suggestions = useId();
-  const add = (event: FormEvent) => {
-    event.preventDefault();
+  const add = () => {
     if (!form || tooLong) return;
     onAdd(form);
     setTyped("");
   };
   return (
-    <form className="toolbar" onSubmit={add}>
-      <input
-        aria-label="Add Tag"
+    <div className="toolbar">
+      <TagsBox
+        label="Add Tag"
         placeholder="Add Tag"
-        list={suggestions}
-        value={typed}
-        aria-invalid={tooLong || undefined}
-        onChange={(event) => setTyped(typedTag(event.target.value))}
+        typed={typed}
+        known={form ? knownTags : []}
+        has={(tag) => hasTag(has, tag)}
+        invalid={tooLong}
+        onType={(text) => setTyped(typedTag(text))}
+        onEnter={add}
       />
-      <datalist id={suggestions}>
-        {offered.map((tag) => (
-          <option key={tag} value={tag} />
-        ))}
-      </datalist>
       {tooLong && <FieldError>At most {TAG_MAX_CHARS} characters</FieldError>}
-    </form>
+    </div>
   );
 }
 

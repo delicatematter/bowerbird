@@ -27,7 +27,7 @@ import {
   shownError,
 } from "../words";
 import { SavedSwitch } from "../saved-switch";
-import { saveItems } from "./SettingsBlocks";
+import { saveSettings } from "../settings-save";
 
 export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -160,7 +160,7 @@ function OnSwitch({ file, name, disabled }: { file: Item; name: string; disabled
       on={switchedOn(item)}
       disabled={disabled}
       label={`${name} on`}
-      onSet={(on) => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "on", on) }])}
+      onSet={(on) => saveSettings({ config: [{ kind: "tracker", id: file.id, item: withAt(item, "on", on) }] })}
     />
   );
 }

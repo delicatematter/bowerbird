@@ -9,6 +9,7 @@ import { ProfileSelect } from "./profile-select";
 import type { Submit } from "./notice";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
+import { refusedFields, saveSettings } from "./settings-save";
 import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
@@ -286,13 +287,22 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     return Object.keys(refused).length === 0;
   };
 
-  const saveSettings = async (): Promise<boolean> => {
+  const saveValues = async (): Promise<boolean> => {
     if (settingsChanges === 0) return true;
-    const saved = await call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets));
-    setErrors(saved.errors);
-    unplaced.current = saved.errors.length > 0 ? { kind: "invalid_input", message: saved.errors.map(refusalLine).join("; ") } : undefined;
+    let saved: SettingsSaveOutput;
+    try {
+      saved = await saveSettings(saveInput(settings, items, secrets));
+    } catch (thrown) {
+      const refused = refusedFields(thrown);
+      if (refused.length === 0) throw thrown;
+      setErrors(refused);
+      unplaced.current = { kind: "invalid_input", message: refused.map(refusalLine).join("; ") };
+      setWritten([]);
+      return false;
+    }
+    setErrors([]);
+    unplaced.current = undefined;
     setWritten(saved.config);
-    if (saved.errors.length > 0) return false;
     // Until the page shows what was saved, letting go of an edit would show the old value again.
     if (!saved.restarting) await readBack();
     // One edited again while its save was out keeps the newer edit.
@@ -325,7 +335,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     untold.current = undefined;
     try {
       const ownSaved = await saveOwn();
-      const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
+      const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveValues()]);
       const editsSaved = edits && edits.changes > 0 ? await edits.save() : true;
       const worked = ownSaved && schedulesSaved && settingsSaved && editsSaved;
       // The provider outlives a save: a field typed in next is judged once left again.

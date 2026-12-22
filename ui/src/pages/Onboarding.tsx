@@ -14,6 +14,7 @@ import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
 import { ScanHead } from "../scan";
+import { atFields, saveSettings } from "../settings-save";
 import { Switch } from "../switch";
 import { ButtonSecondary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
@@ -25,7 +26,6 @@ import type {
   ImportGetOutput,
   OnboardingGetOutput,
   SaveFieldError,
-  SettingsSaveOutput,
   SkipReason,
   SourceFound,
   ScheduleName,
@@ -543,6 +543,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     setFound(undefined);
     touched();
     setRefused((old) => old.filter((e) => e.field !== `compare.${source}.${key}`));
+    save.clear();
   };
   const ran = state.finished_at !== null || state.running;
   const next = () => {
@@ -551,13 +552,10 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     setRefused([]);
     save.run(
       async () => {
-        const saved = await call<SettingsSaveOutput>("settings_save", saving);
-        setRefused(saved.errors);
-        if (saved.errors.length > 0) return false;
+        const saved = await saveSettings(saving).catch(atFields(setRefused));
         if (saved.restarting) await restarted(saved.restart_in ?? 0);
-        return true;
       },
-      (done) => done && onNext(),
+      onNext,
     );
   };
   return (
@@ -654,7 +652,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
             ))}
           </ErrorBox>
         )}
-        {save.error && <ErrorBox error={save.error} />}
+        {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <HeldCheck disabled={checked.length === 0 || busy === "import" || state.running || save.pending} ask={check} />{" "}
           <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}

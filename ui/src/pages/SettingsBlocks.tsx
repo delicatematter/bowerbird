@@ -4,13 +4,13 @@ import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from "react";
 import { ResetIconButton } from "../icons";
-import { ApiError, call, type OperationError } from "../api";
+import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete, type Delete } from "../delete";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
-import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, tagsText, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
@@ -20,7 +20,9 @@ import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
+import { saveSettings } from "../settings-save";
 import { Switch } from "../switch";
+import { TagsBox } from "../tags-box";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
@@ -39,7 +41,6 @@ import type {
   SaveFieldError,
   SessionState,
   SettingsGetOutput,
-  SettingsSaveOutput,
   SystemInfoOutput,
   MediaPathCheckOutput,
 } from "../types";
@@ -478,14 +479,6 @@ function blank(fields: Field[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
 }
 
-/** Config items saved at once, without the page's Draft; a refusal throws its words. */
-export async function saveItems(config: { kind: string; id: string; item: unknown }[]): Promise<void> {
-  const saved = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config, secrets: {} });
-  if (saved.errors.length > 0) {
-    throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
-  }
-}
-
 /** The one Library item's fields; never removed whole (#1854). */
 function LibraryItem() {
   const kind = LIBRARY;
@@ -723,7 +716,7 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
     what: `${configKindOne(kind) ?? kind} ${props.name ?? id}${reset ? " to built-in" : ""}`,
     word: reset ? "Reset" : "Delete",
     onDelete: async () => {
-      await saveItems([{ kind, id, item: null }]);
+      await saveSettings({ config: [{ kind, id, item: null }] });
       props.onDone?.();
     },
   };
@@ -924,7 +917,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       setRefused(undefined);
       queue.current.waiting++;
       queue.current.last = queue.current.last
-        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item: next }]))
+        .then(() => saveSettings({ config: [{ kind: LIBRARY, id: LIBRARY, item: next }] }))
         .then(
           () => {
             rebase(next);
@@ -1622,7 +1615,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
           )}
         {placementField && (
           <Rules
-            id={id}
             field={placementField}
             rules={rules}
             tags={props.tags}
@@ -1646,7 +1638,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
 
 /** Placement rules, one row each with the bin, and Add under them for an empty row. */
 export function Rules(props: {
-  id: string;
   field: Field;
   /** The key as the page shows it. */
   name?: string;
@@ -1662,7 +1653,7 @@ export function Rules(props: {
   rowError?: (index: number) => string | undefined;
   onChange: (rules: PlacementRule[]) => void;
 }) {
-  const { id, field, name = field.key, rules, onChange } = props;
+  const { field, name = field.key, rules, onChange } = props;
   // Each row's own key, so a row removed above another leaves its typed Tags in place.
   const next = useRef(0);
   const [keys, setKeys] = useState<number[]>([]);
@@ -1697,7 +1688,6 @@ export function Rules(props: {
                 fresh={rowKeys[index] === added}
                 error={props.rowError?.(index)}
                 untagged={props.untagged?.(rule)}
-                list={`rule-tags-${id}-${rowKeys[index]}`}
                 n={index + 1}
                 rule={rule}
                 tags={props.tags}
@@ -1712,7 +1702,6 @@ export function Rules(props: {
               <RuleRow
                 key={opened.key}
                 tagsRef={openedTags}
-                list={`rule-tags-${id}-${opened.key}`}
                 n={rules.length + 1}
                 rule={{ kind: opened.kind }}
                 tags={props.tags}
@@ -1744,7 +1733,7 @@ export function Rules(props: {
 }
 
 /** One rule: its Kind, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
-function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; untagged?: boolean; list: string; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; error?: string; untagged?: boolean; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
   const { rule } = props;
   // As typed, so a comma after a Tag stays while the rule keeps them parsed.
   const [typed, setTyped] = useState(tagsText(rule.tags ?? []));
@@ -1764,28 +1753,18 @@ function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement 
           </option>
         ))}
       </select>
-      <input
-        aria-label={`Tags of rule ${props.n}`}
-        placeholder="Tags"
+      <TagsBox
+        label={`Tags of rule ${props.n}`}
         ref={props.tagsRef}
         autoFocus={props.tagsRef !== undefined}
-        list={props.list}
-        value={typed}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          if (rule.kind && tagsOf(typed).length > 0) props.onEnter(rule.kind as RuleKind);
-        }}
-        onChange={(event) => {
-          setTyped(event.target.value);
-          props.onChange(withTags(rule.kind, event.target.value));
+        typed={typed}
+        known={props.tags}
+        onEnter={() => rule.kind && tagsOf(typed).length > 0 && props.onEnter(rule.kind as RuleKind)}
+        onType={(text) => {
+          setTyped(text);
+          props.onChange(withTags(rule.kind, text));
         }}
       />
-      <datalist id={props.list}>
-        {tagSuggestions(typed, props.tags).map((suggestion) => (
-          <option key={suggestion} value={suggestion} />
-        ))}
-      </datalist>
       <BinButton word="Remove" what={`rule ${props.n}${typed ? `: ${typed}` : ""}`} onDelete={props.onRemove} />
       {error && <FieldError>{error}</FieldError>}
     </li>

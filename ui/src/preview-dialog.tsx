@@ -1,12 +1,13 @@
 // Preview: what a Tuner save changes, asked before it is saved. The server estimates it from what is stored.
 import { useEffect, useState } from "react";
 import { ActionList } from "./action-list";
-import { call, type OperationError } from "./api";
+import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
 import { Help, tipText } from "./help";
 import { Modal } from "./modal";
 import { previewRows, type LikelyReplacement, type Plan } from "./preview";
-import type { SettingsSaveInput, SettingsSaveOutput } from "./types";
+import { refusedFields, saveSettings } from "./settings-save";
+import type { SettingsSaveInput } from "./types";
 import { dotJoined, PREVIEW_WORDS, RELEASE_ROW_LABEL, sizeLabel } from "./words";
 
 /** The one Preview open: its plan, once known, and the person's answer. */
@@ -30,12 +31,12 @@ export function previewed(input: SettingsSaveInput): Promise<boolean> {
       if (!answered) show({ ...now, answer });
     };
     known({});
-    call<SettingsSaveOutput>("settings_save", { ...input, plan: true }).then(
-      (plan) => {
-        if (plan.errors.length === 0) known({ plan });
+    saveSettings({ ...input, plan: true }).then(
+      (plan) => known({ plan }),
+      (error: unknown) => {
+        if (refusedFields(error).length === 0) known({ error: toOperationError(error) });
         else if (!answered) answer(true);
       },
-      (error: unknown) => known({ error: toOperationError(error) }),
     );
   });
 }

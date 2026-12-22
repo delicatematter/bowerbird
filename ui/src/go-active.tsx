@@ -7,8 +7,9 @@ import { planGroups, storageChange } from "./compare";
 import { Dialog } from "./form";
 import { restarted } from "./live";
 import type { Saved } from "./notice";
+import { saveSettings } from "./settings-save";
 import { TrackerName } from "./tracker-names";
-import type { OperationError, PlannedChoice, SettingsSaveOutput, ShadowPlanOutput } from "./types";
+import type { OperationError, PlannedChoice, ShadowPlanOutput } from "./types";
 import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
 
 /** Go Active over the Compare page: the plan read once it opens. */
@@ -22,11 +23,7 @@ export function GoActive({ onClose }: { onClose: () => void }) {
   const switchToActive = async (): Promise<Saved> => {
     setRefused(undefined);
     try {
-      const saved = await call<SettingsSaveOutput>("settings_save", { values: { "server.mode": "active" } });
-      if (saved.errors.length > 0) {
-        setRefused({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
-        return false;
-      }
+      const saved = await saveSettings({ values: { "server.mode": "active" } });
       if (saved.restarting) await restarted(saved.restart_in ?? 0);
       // The header reads the mode once, at load: Compare leaves it on the reload.
       location.assign("/");

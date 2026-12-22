@@ -21,6 +21,7 @@ import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
 import { previewed } from "../preview-dialog";
+import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
 import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
@@ -62,7 +63,6 @@ import type {
   RankedRelease,
   ReleaseRankOutput,
   SaveFieldError,
-  SettingsSaveOutput,
   Title,
   TitleListOutput,
 } from "../types";
@@ -139,11 +139,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     };
     setFailed(undefined);
     try {
-      const answer = await call<SettingsSaveOutput>("settings_save", changed());
-      if (answer.errors.length > 0) {
-        setRefusals(answer.errors);
-        return refused(withCode(answer.errors.map(refusalLine).join("; ")));
-      }
+      const answer = await saveSettings(changed());
       const ruledOut = answer.ruled_out ?? 0;
       setRefusals([]);
       // After the save: it may name a Profile that save made.
@@ -153,6 +149,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       setEdited((now) => (now === edited ? null : now));
       return { answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined };
     } catch (error) {
+      const errors = refusedFields(error);
+      if (errors.length > 0) {
+        setRefusals(errors);
+        return refused(withCode(errors.map(refusalLine).join("; ")));
+      }
       // The save may have worked and only its Profile default been refused.
       announceChange();
       const failure = toOperationError(error);
@@ -169,11 +170,10 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     const holder = Object.keys(panelKeys.current).filter((to) => panelKeys.current[to] === key && draft.profiles[to] !== undefined).at(-1);
     return holder === undefined || holder === id ? key : `${id}/new`;
   };
-  const rename = async (from: string, to: string): Promise<string | undefined> => {
+  const rename = async (from: string, to: string): Promise<void> => {
     // One never saved is known to this page alone.
     if (saved.draft.profiles[from] !== undefined) {
-      const answer = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config: renameChanges(from, to, saved), secrets: {} });
-      if (answer.errors.length > 0) return answer.errors.map((error) => error.message).join("; ");
+      await saveSettings({ config: renameChanges(from, to, saved) });
       say({ word: DONE_LABEL.Save });
     }
     const key = panelKey(from);
@@ -182,7 +182,6 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     announceChange();
     setEdited((now) => now && renamed(now, from, to));
     setRefusals((now) => now.filter((refusal) => refusal.kind !== "profile" || refusal.id !== from));
-    return undefined;
   };
   const reset = () => {
     setEdited(null);
@@ -473,7 +472,7 @@ function Profiles({
   refusalAt,
   onRename,
   panelKey,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<string | undefined>; panelKey: (id: string) => string }) {
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
   const builtinBand = typeof band?.default === "string" ? band.default : undefined;
@@ -530,7 +529,7 @@ const resolutionWord = (resolution: LevelResolution) => (resolution === "sd" ? "
 function ProfilePanel(props: {
   id: string;
   nameRefusal: (name: string) => string | undefined;
-  onRename: (name: string) => Promise<string | undefined>;
+  onRename: (name: string) => Promise<void>;
   profile: Profile | null;
   was: Profile | null;
   /** Undefined for one not saved yet. */

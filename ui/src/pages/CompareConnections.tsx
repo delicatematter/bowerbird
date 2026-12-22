@@ -1,7 +1,7 @@
 // Settings > Connections: the Sonarr and Radarr Compare reads, one row each (#1806).
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { useState, type ReactNode } from "react";
-import { ApiError, call, type OperationError } from "../api";
+import { call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
@@ -11,12 +11,13 @@ import { Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
+import { refusedFields, saveSettings } from "../settings-save";
 import { AddressCell } from "../address-cell";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { REQUIRED } from "../words";
 import { at } from "../tree";
-import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
+import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } from "../types";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
@@ -117,8 +118,7 @@ function ConnectionRow(props: {
   const { connection, reached } = props;
   const { source, name } = connection;
   const remove = async () => {
-    const saved = await call<SettingsSaveOutput>("settings_save", { reset: [`compare.${source}`] });
-    if (saved.errors.length > 0) throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
+    await saveSettings({ reset: [`compare.${source}`] });
     // The key goes with it, unless a hand edit has another setting name the same Secret.
     const list = await call<SecretListOutput>("secret_list", {});
     const secret = list.secrets.find((entry) => entry.name === connection.keyName);
@@ -187,16 +187,16 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
   const save = () => {
     setBusy(true);
     setFailed(undefined);
-    return call<SettingsSaveOutput>("settings_save", connectionSave(source, url, key, stored?.keyName))
+    return saveSettings(connectionSave(source, url, key, stored?.keyName))
       .then(
-        (saved) => {
-          setErrors(saved.errors);
-          if (saved.errors.length > 0) return false;
+        () => {
           props.onDone(true);
           return { name };
         },
         (error: unknown) => {
-          setFailed(toOperationError(error));
+          const refused = refusedFields(error);
+          setErrors(refused);
+          if (refused.length === 0) setFailed(toOperationError(error));
           return false as const;
         },
       )

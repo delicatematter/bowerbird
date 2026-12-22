@@ -16,8 +16,8 @@ export function EditableTitle(props: {
   clean?: (typed: string) => string;
   /** Why a title cannot be saved. */
   refusal?: (title: string) => string | undefined;
-  /** Answers why it was refused. Absent: a plain title. */
-  onSave?: (title: string) => Promise<string | undefined>;
+  /** Throws why it was refused. Absent: a plain title. */
+  onSave?: (title: string) => Promise<void>;
 }) {
   const { title, label, clean, refusal, onSave } = props;
   const [typed, setTyped] = useState<string>();
@@ -57,9 +57,10 @@ export function EditableTitle(props: {
     if (!changed) return close(true);
     if (problem || busy) return;
     await saving.run(async () => {
-      const answer = await onSave(typed).catch((error: unknown) => toOperationError(error).message);
-      if (answer !== undefined) {
-        setRefused(answer);
+      try {
+        await onSave(typed);
+      } catch (error) {
+        setRefused(toOperationError(error).message);
         return false;
       }
       setSaved(typed);
