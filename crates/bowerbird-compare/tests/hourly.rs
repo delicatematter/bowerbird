@@ -1,7 +1,7 @@
 //! The poller's own loop, on the paused clock.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

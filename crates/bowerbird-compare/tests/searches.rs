@@ -3,7 +3,7 @@
 //! the first poll, so a grab after it is written after that poll (#1835).
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

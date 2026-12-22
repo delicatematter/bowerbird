@@ -10,7 +10,7 @@
     reason = "tests set up and read their own files"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::io::Write as _;

@@ -4,7 +4,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -541,7 +541,7 @@ async fn with_a_feed_the_backlog_search_goes_slowly_oldest_first() {
 
     // A day on: every Part is due for the backlog search, one per 15 minutes.
     let day = start + 24 * HOUR + MINUTE;
-    for offset in (0..HOUR).step_by(30) {
+    for offset in (0..HOUR).step_by(5 * 60) {
         h.run(day + offset).await;
     }
     let searched = h.indexer.searches.lock().unwrap().clone();
@@ -551,7 +551,7 @@ async fn with_a_feed_the_backlog_search_goes_slowly_oldest_first() {
         ["Alien", "Dune", "Up"],
         "oldest searched first, four an hour"
     );
-    for offset in (HOUR..2 * HOUR).step_by(30) {
+    for offset in (HOUR..2 * HOUR).step_by(5 * 60) {
         h.run(day + offset).await;
     }
     assert_eq!(h.indexer.searches(), 6, "nothing more within its rest");

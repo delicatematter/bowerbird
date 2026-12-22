@@ -4,7 +4,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -431,7 +431,7 @@ async fn replacing(
         general_offers.1,
         50,
     )]);
-    for at in (0..2 * 24 * 3600).step_by(15 * 60) {
+    for at in (0..2 * 24 * 3600).step_by(common::LOOK) {
         engine.pace_at(start + at).await;
         engine.tick_at(start + at).await.unwrap();
     }

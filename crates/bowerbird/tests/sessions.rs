@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-mod common;
+use crate::common;
 use common::{Serving, serve, serves_again, write_settings};
 
 const EMAIL: &str = "test@example.com";

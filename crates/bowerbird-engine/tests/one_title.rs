@@ -4,7 +4,7 @@
 //! the insert.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use bowerbird_compare::import::{FoundFile, Mapped, SourceItem, Upgrades, import_item};
 use bowerbird_core::id::{MediaPathId, ProfileId, UserId};

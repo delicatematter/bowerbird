@@ -1,7 +1,7 @@
 //! A pick reopens the Title's one request (BEHAVIORS.md 4.8), through want_add too.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

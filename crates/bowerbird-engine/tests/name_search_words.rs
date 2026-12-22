@@ -1,7 +1,7 @@
 //! BEHAVIORS.md 3.33 (#2643): a name search sends the name as Release names spell it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

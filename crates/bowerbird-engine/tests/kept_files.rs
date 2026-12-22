@@ -14,7 +14,7 @@ mod common;
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
@@ -64,6 +64,10 @@ fn release(name: &str, gb: u64) -> Release {
     }
 }
 
+/// One test at a time: each copies videos of several GB, in full where the disk shares no
+/// blocks, and together they fill CI's. Why this file is its own program too.
+static DISK: Mutex<()> = Mutex::new(());
+
 struct Harness {
     world: World,
     indexer: Arc<FakeFeed>,
@@ -71,10 +75,13 @@ struct Harness {
     registry: Registry,
     now: i64,
     title_id: Option<TitleId>,
+    /// Last: the World deletes its files first.
+    _disk: MutexGuard<'static, ()>,
 }
 
 impl Harness {
     fn new() -> Self {
+        let disk = DISK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut world = World::new();
         let indexer = FakeFeed::new(true);
         let plugins = Plugins {
@@ -93,6 +100,7 @@ impl Harness {
             registry,
             now: now(),
             title_id: None,
+            _disk: disk,
         }
     }
 

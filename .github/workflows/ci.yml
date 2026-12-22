@@ -187,7 +187,7 @@ jobs:
           if [ "$TESTS" = pages ]; then
             cargo test --locked --all-features -p bowerbird -p bowerbird-library
           else
-            .github/test.sh
+            cargo test --locked --all-features --workspace
           fi
 
   # Apart from the jobs that run dependencies' code: only this token may delete caches.

@@ -11,7 +11,7 @@
     reason = "tests lay out their own Library files"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -143,9 +143,9 @@ impl Harness {
         self.call("want_add", ask).await
     }
 
-    /// The worker for a day from `start`, at the backlog search's spacing.
+    /// The worker for a day from `start`.
     async fn run_a_day(&self, start: i64) {
-        for at in (0..DAY).step_by(15 * 60) {
+        for at in (0..DAY).step_by(common::LOOK) {
             self.engine.pace_at(start + at).await;
             self.engine.tick_at(start + at).await.unwrap();
         }

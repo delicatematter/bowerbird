@@ -6,12 +6,11 @@
 )]
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 
-mod common;
+use crate::common;
 
 use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, PartState, Registry};
-use bowerbird_engine::{Engine, OWN, Plugins};
-use bowerbird_library::LibraryScanInput;
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use common::World;
 use serde_json::{Value, json};
@@ -119,46 +118,5 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         again.unwrap()["media_paths"],
         json!(["films"]),
         "they ended"
-    );
-}
-
-/// #2690: a Profile change queued after two scans runs before them: every kind that is not
-/// bulk goes first.
-#[tokio::test]
-async fn a_profile_change_queued_behind_scans_runs_before_them() {
-    let lib = lib();
-    let (want, part) = lib
-        .world
-        .matched_film("Amber Field", 2019, "hd", PartState::Available, None)
-        .await;
-    let file = "Amber Field (2019)/Amber Field (2019).mkv";
-    let path = lib.world.path(format!("films/{file}"));
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, b"a film").unwrap();
-    (lib.world.store)
-        .call(move |c| common::hold(c, &part, "films", file, 6, r#"{"resolution":"720p"}"#))
-        .await
-        .unwrap();
-    let queued = lib.engine.queue_scans(LibraryScanInput::default(), OWN);
-    assert_eq!(queued.await.unwrap().len(), 2);
-    let change = json!({"kind": "title.set_profile", "title_id": want.title.id,
-        "profile_id": "uhd"});
-    lib.call("task_add", json!({"changes": [change]}))
-        .await
-        .unwrap();
-    let mut events = lib.world.bus.subscribe();
-
-    lib.engine.run_tasks().await;
-
-    let mut names = Vec::new();
-    while let Ok(logged) = events.try_recv() {
-        let name = logged.event.name();
-        if ["want_changed", "library_scanned"].contains(&name) {
-            names.push(name.to_owned());
-        }
-    }
-    assert_eq!(
-        names,
-        ["want_changed", "library_scanned", "library_scanned"]
     );
 }

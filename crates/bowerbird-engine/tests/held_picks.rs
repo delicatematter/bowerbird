@@ -11,7 +11,7 @@
     reason = "tests set up and remove their own files"
 )]
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -286,7 +286,7 @@ async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_aske
     // A better Release from the Feed, a day of rounds: the pick stays.
     lib.tracker.publish(vec![release_from("tracker", HELD)]);
     let start = now();
-    for at in (0..DAY).step_by(15 * 60) {
+    for at in (0..DAY).step_by(common::LOOK) {
         lib.run(start + at).await;
     }
     assert_eq!(lib.added(), [LOW], "nothing replaces a pick");

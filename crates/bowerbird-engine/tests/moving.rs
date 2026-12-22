@@ -7,7 +7,7 @@
 )]
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;

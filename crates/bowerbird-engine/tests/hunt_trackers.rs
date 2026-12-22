@@ -2,7 +2,7 @@
 //! used for the Title at the moment it chooses, whichever way the Release reached it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

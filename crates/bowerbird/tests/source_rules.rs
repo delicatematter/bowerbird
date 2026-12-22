@@ -103,6 +103,34 @@ fn no_test_sleeps() {
     );
 }
 
+/// With `autotests = false`, cargo never builds a file in `tests/` that nothing names, and its
+/// tests pass by not running.
+#[test]
+fn every_test_file_runs() {
+    let mut unnamed = Vec::new();
+    for (relative, _) in sources(&["tests"]) {
+        let path = workspace().join(&relative);
+        let (tests, name) = (path.parent().unwrap(), path.file_stem().unwrap());
+        let read = |file: PathBuf| fs::read_to_string(file).unwrap_or_default();
+        let manifest = read(tests.join("../Cargo.toml"));
+        if !tests.ends_with("tests") || !manifest.contains("autotests = false") {
+            continue;
+        }
+        let name = name.to_string_lossy();
+        let module = format!("mod {name};");
+        let main = read(tests.join("main.rs"));
+        if !main.lines().any(|line| line == module)
+            && !manifest.contains(&format!("path = \"tests/{name}.rs\""))
+        {
+            unnamed.push(relative);
+        }
+    }
+    assert!(
+        unnamed.is_empty(),
+        "add `mod <name>;` to the crate's tests/main.rs: {unnamed:#?}"
+    );
+}
+
 /// Every test function in the workspace's crates, by name. A heuristic: any `fn` after
 /// `#[test]` or `#[tokio::test]`, with other attributes or comments between.
 fn test_names() -> BTreeSet<String> {

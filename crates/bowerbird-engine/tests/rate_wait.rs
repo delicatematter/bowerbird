@@ -7,7 +7,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -188,9 +188,9 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
         h.hold(limit, 0, Some(until));
         let titles: Vec<_> = films.iter().map(|want| want.title.id.clone()).collect();
         assert_eq!(h.engine.queue_searches(titles, OWN).await.unwrap(), 5);
-        h.work(300).await;
+        h.work(60).await;
         h.restart().await;
-        h.work(300).await;
+        h.work(60).await;
 
         let waits = json!({"why": limit.why(), "until": date::timestamp(until)});
         for task in h.tasks().await {
@@ -203,7 +203,7 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
         h.no_failure().await;
 
         h.hold(limit, 0, None);
-        h.work(300).await;
+        h.work(60).await;
         assert_eq!(h.states().await, vec!["done"; 5], "{limit:?}");
         assert_eq!(h.trackers[0].searches(), 5, "{limit:?}: each once");
         h.no_failure().await;

@@ -1,6 +1,6 @@
 //! The relay's binary, started as the hosted image starts it.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
-mod common;
+use crate::common;
 
 use std::io::{BufRead as _, BufReader};
 use std::os::unix::fs::PermissionsExt as _;

@@ -8,7 +8,7 @@
     reason = "tests lay out their own Library files"
 )]
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

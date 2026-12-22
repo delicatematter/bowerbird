@@ -1,7 +1,7 @@
 //! Pick Release on an episode of a later season (BEHAVIORS.md 1.13).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

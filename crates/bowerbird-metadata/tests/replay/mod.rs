@@ -1,6 +1,7 @@
 //! Serves the answers `record.rs` recorded from the real TMDB, by the name
 //! [`fixture_name`] gives each call.
 #![allow(dead_code, reason = "each test file uses part of this module")]
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 //! BEHAVIORS.md 3.32 (#2636): a film asked by id and not found is asked once more by name.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

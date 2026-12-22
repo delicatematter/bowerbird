@@ -7,7 +7,7 @@
 )]
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -12,7 +12,7 @@
     reason = "tests lay out and delete their own Library files"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -217,10 +217,9 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    /// The backlog search and `missing_search` over a day from `start`, at the backlog search's
-    /// spacing.
+    /// The backlog search and `missing_search` over a day from `start`.
     async fn backlog_search_a_day(&self, start: i64) {
-        for at in (0..DAY).step_by(15 * 60) {
+        for at in (0..DAY).step_by(common::LOOK) {
             self.run(start + at).await;
         }
         self.engine.search_missing(start, true).await.unwrap();

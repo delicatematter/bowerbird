@@ -3,7 +3,7 @@
 //! does not stop writes, so each test records the probe's result rather than running it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

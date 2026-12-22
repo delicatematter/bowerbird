@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
-mod common;
+use crate::common;
 use common::{FOLDERS, serve, write_settings};
 
 /// Ends its process, by PID, however the test ends.

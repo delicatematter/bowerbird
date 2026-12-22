@@ -5,7 +5,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ fn torrent(videos: &[u64]) -> TorrentFile {
     )
 }
 
-/// Three days of searches over an adopted file, the Tracker offering [`NAME`] whose torrent
+/// Two days of searches over an adopted file, the Tracker offering [`NAME`] whose torrent
 /// holds a film of `video` bytes, by its Feed alone when `feed`: the file, how often the torrent was fetched, and what the
 /// client was given.
 async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
@@ -80,7 +80,7 @@ async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
         .await
         .unwrap();
     let start = now();
-    for at in (0..3 * 24 * 3600).step_by(15 * 60) {
+    for at in (0..2 * 24 * 3600 + 1).step_by(common::LOOK) {
         if feed && at == 24 * 3600 {
             tracker.publish([release.clone()]);
             engine.follow(start + at).await;
@@ -175,7 +175,7 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
         .await
         .unwrap();
     let start = now();
-    for at in (0..3 * 24 * 3600).step_by(15 * 60) {
+    for at in (0..2 * 24 * 3600 + 1).step_by(common::LOOK) {
         engine.pace_at(start + at).await;
         engine.tick_at(start + at).await.unwrap();
     }

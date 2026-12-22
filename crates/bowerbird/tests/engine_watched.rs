@@ -7,8 +7,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-#[path = "../../bowerbird-engine/tests/common/mod.rs"]
-mod common;
+use crate::engine_common as common;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

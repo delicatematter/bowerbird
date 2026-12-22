@@ -5,7 +5,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -177,7 +177,7 @@ impl Harness {
     /// A day of the schedule, then `releases` from the Feed.
     async fn a_day_then_feed(&self, start: i64, releases: Vec<Release>) {
         self.engine.follow(start).await;
-        for at in (0..DAY).step_by(15 * 60) {
+        for at in (0..DAY).step_by(common::LOOK) {
             self.engine.pace_at(start + at).await;
             self.engine.tick_at(start + at).await.unwrap();
         }

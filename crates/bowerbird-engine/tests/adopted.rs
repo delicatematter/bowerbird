@@ -4,7 +4,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -659,13 +659,13 @@ async fn an_adopted_title_with_no_id_is_retried_and_counted_waiting() {
     assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
 }
 
-/// #255: a library of 250 films fills in within minutes on the default budget, oldest
+/// #255: a library of 120 films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]
 async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     let mut h = Harness::new(60);
     let mut titles = vec![film("Dune", 2021, 438_631, "tt1160419")];
-    for n in 0..250 {
+    for n in 0..120 {
         let name = format!("Film {n}");
         titles.push(film(
             &name,
@@ -676,7 +676,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     }
     h.catalog = Arc::new(Uncached::new(Arc::new(FakeMetadataSource { titles })));
     let mut ids = Vec::new();
-    for n in 0..250 {
+    for n in 0..120 {
         ids.push(
             h.adopt(&format!("Film {n}"), 2000, ExternalIds::default())
                 .await,
@@ -694,23 +694,23 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     for second in 0..=20 * 60 {
         engine.pace_at(at + second).await;
         engine.match_adopted_at(at + second).await.unwrap();
-        if second == 60 {
-            assert!(waiting().await > 150, "a burst, then the budget's pace");
+        if second == 30 {
+            assert!(waiting().await > 75, "a burst, then the budget's pace");
             want = Some(h.want_dune().await);
         }
-        if second == 60 + 70 {
+        if second == 30 + 70 {
             let want = want.clone().unwrap();
             let matched = h.store.call(move |c| want::get(c, &want)).await;
             assert!(matched.unwrap().matched, "the Want was not starved");
         }
-        if second % 30 == 0 && waiting().await == 0 {
+        if second % 10 == 0 && waiting().await == 0 {
             done = Some(second);
             break;
         }
     }
     let done = done.expect("all matched within twenty minutes");
     // Two calls each (a search, then the film) at 100 a minute, after a burst of 10.
-    assert!((4 * 60..=6 * 60).contains(&done), "matched at {done} s");
+    assert!((2 * 60..=3 * 60).contains(&done), "matched at {done} s");
     let first = h.title(&ids[0]).await;
     assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
 }

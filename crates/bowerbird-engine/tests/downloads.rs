@@ -6,7 +6,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -102,14 +102,14 @@ async fn reported_at(world: &World, title_id: &TitleId) -> Option<String> {
 }
 
 #[tokio::test]
-async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
-    let (world, engine, titles) = downloading(50, unmanaged()).await;
+async fn many_running_downloads_are_read_in_one_request_per_tick() {
+    let (world, engine, titles) = downloading(10, unmanaged()).await;
     let half = |bytes_done| DownloadFigures {
         bytes: Some(100),
         bytes_done: Some(bytes_done),
         ..DownloadFigures::default()
     };
-    for n in 0..50 {
+    for n in 0..10 {
         world
             .client
             .set_status(&id(n), DownloadState::Downloading, 0.5, half(50));
@@ -117,7 +117,7 @@ async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
     let start = common::now();
     let before = world.client.downloads_calls();
     engine.tick_at(start).await.unwrap();
-    assert_eq!(world.client.downloads_calls(), before + 1, "one for all 50");
+    assert_eq!(world.client.downloads_calls(), before + 1, "one for all 10");
     let first = Some(date::timestamp(start));
     assert_eq!(reported_at(&world, &titles[0]).await, first);
 

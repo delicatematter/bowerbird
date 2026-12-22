@@ -10,7 +10,7 @@
     reason = "tests write their Downloads and read the Media path"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -2,7 +2,7 @@
 //! the Indexers, the Media paths and the held files (#1064, #1198).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

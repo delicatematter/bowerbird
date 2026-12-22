@@ -2,7 +2,7 @@
 //! HTTP client's timeouts at once.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use bowerbird_compare::import::ImportSource;
 use bowerbird_compare::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind};

@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads its fixtures")]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

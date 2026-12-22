@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-mod common;
+use crate::common;
 use common::{Serving, serve, serves_again, write_settings};
 
 const SAVE: &str = "/api/v1/operations/settings_save";

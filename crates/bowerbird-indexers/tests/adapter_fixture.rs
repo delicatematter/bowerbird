@@ -1,7 +1,7 @@
 //! Fixtures kept with an Adapter, through the operations: no key and no cookie in them.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

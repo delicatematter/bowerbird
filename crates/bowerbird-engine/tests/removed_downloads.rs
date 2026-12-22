@@ -8,7 +8,7 @@
     reason = "tests lay out their own Download, remove it as qBittorrent does and read their own Library"
 )]
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};

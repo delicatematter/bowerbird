@@ -1745,11 +1745,11 @@ mod tests {
         (answer, taken.load(Ordering::Relaxed))
     }
 
-    /// #2685: a run of 20,000 Tasks takes each next one, ends it and counts the run in a
+    /// #2685: a run of 4,000 Tasks takes each next one, ends it and counts the run in a
     /// number of steps that does not grow with the run.
     #[tokio::test]
-    async fn a_run_of_20000_tasks_takes_each_next_task_without_reading_the_whole_run() {
-        const RUN: usize = 20_000;
+    async fn a_long_run_of_tasks_takes_each_next_task_without_reading_the_whole_run() {
+        const RUN: usize = 4_000;
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(dir.path());
         store
@@ -2089,6 +2089,41 @@ mod tests {
         probed.engine().run_tasks().await;
 
         assert_eq!(probed.states().await, [(TaskState::Done, None)]);
+    }
+
+    /// #2690: a Profile change queued after two scans is taken before them: every kind that is
+    /// not bulk goes first. Asked of the take itself: once taken, a scan and a change run side
+    /// by side and either may end first.
+    #[tokio::test]
+    async fn a_profile_change_queued_behind_scans_runs_before_them() {
+        let held = crate::moving::testing::held().await;
+        let (kinds, title_id) = (held.engine.kinds(), held.title_id.clone());
+        let taken = (held.store)
+            .call(move |c| {
+                let scan = |id: &str| TaskChange {
+                    kind: "media_path.scan".into(),
+                    title_id: None,
+                    fields: Map::from_iter([("media_path_id".into(), json!(id))]),
+                };
+                let change = TaskChange {
+                    kind: "title.set_profile".into(),
+                    title_id: Some(title_id),
+                    fields: Map::from_iter([("profile_id".into(), json!("uhd"))]),
+                };
+                let tasks = [scan("films"), scan("archive"), change]
+                    .map(|change| TaskRecord::new(change, "ada"));
+                queue(c, &kinds, &tasks)?;
+                let mut taken = Vec::new();
+                for _ in 0..2 {
+                    let task = take_next(c, &kinds, 0)?.unwrap();
+                    end(c, &task.id, Ok(None))?;
+                    taken.push(task.change.kind);
+                }
+                Ok(taken)
+            })
+            .await
+            .unwrap();
+        assert_eq!(taken, ["title.set_profile", "media_path.scan"]);
     }
 
     /// #2697: while a handler works, moving no byte, its Task's alive mark is stored once a

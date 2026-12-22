@@ -5,7 +5,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;

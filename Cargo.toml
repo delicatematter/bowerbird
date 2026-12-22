@@ -108,11 +108,9 @@ todo = "deny"
 debug = "line-tables-only"
 incremental = false
 
+# Why: docs/architecture/build.md, "Dependencies optimized in dev".
 [profile.dev.package."*"]
 debug = false
-
-# Why: docs/architecture/build.md, "rars optimized in dev".
-[profile.dev.package.rars]
 opt-level = 3
 
 # Why: docs/architecture/build.md, "No cross-crate LTO in release".

@@ -6,7 +6,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -154,7 +154,7 @@ impl Harness {
     }
 
     async fn backlog_search_a_day(&self, start: i64) {
-        for at in (0..DAY).step_by(15 * 60) {
+        for at in (0..DAY).step_by(common::LOOK) {
             self.run(start + at).await;
         }
     }

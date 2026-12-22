@@ -10,7 +10,7 @@
     reason = "the test lays out its own Library"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

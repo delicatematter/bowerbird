@@ -1,7 +1,7 @@
 //! A person's act wakes the worker rather than waiting for its poll (#735).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

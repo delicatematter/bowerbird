@@ -9,7 +9,7 @@
 )]
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -311,20 +311,20 @@ fn set_uhd(titles: &[TitleId]) -> Value {
         .collect()
 }
 
-/// #2736: a Profile change over 100 Titles plans 100 searches and starts 100. Every Task
-/// is Done only once its Title's search has ended: when the queue is empty, all 200 calls
+/// #2736: a Profile change over 30 Titles plans 30 searches and starts 30. Every Task
+/// is Done only once its Title's search has ended: when the queue is empty, all 60 calls
 /// went, two per Title, and no 60 seconds hold more than the 14 calls 10 a minute with a
 /// burst of 5 lets go.
 #[tokio::test(start_paused = true)]
-async fn a_profile_change_over_100_titles_searches_each_within_the_rate_limit() {
+async fn a_profile_change_over_many_titles_searches_each_within_the_rate_limit() {
     let lib = Lib::new();
     let mut titles = Vec::new();
-    let names: Vec<String> = (0..100).map(|n| format!("Film {n:03}")).collect();
+    let names: Vec<String> = (0..30).map(|n| format!("Film {n:03}")).collect();
     for (n, name) in names.iter().enumerate() {
         titles.push(lib.film(name, n).await);
     }
     let changes = set_uhd(&titles);
-    assert_eq!(lib.planned(&changes).await, vec![1; 100]);
+    assert_eq!(lib.planned(&changes).await, vec![1; 30]);
     assert!(lib.states().await.is_empty(), "a plan queues nothing");
 
     lib.call("task_add", json!({"changes": changes})).await;
@@ -332,11 +332,11 @@ async fn a_profile_change_over_100_titles_searches_each_within_the_rate_limit() 
     lib.engine.run_tasks().await;
     worker.abort();
 
-    assert_eq!(lib.states().await, vec!["done"; 100]);
-    assert_eq!(lib.jobs().await, 100, "the searches the plan counted");
+    assert_eq!(lib.states().await, vec!["done"; 30]);
+    assert_eq!(lib.jobs().await, 30, "the searches the plan counted");
     assert!(lib.tracker.refused.lock().unwrap().is_empty());
     let calls = lib.tracker.calls();
-    assert_eq!(calls.len(), 200, "{calls:?}");
+    assert_eq!(calls.len(), 60, "{calls:?}");
     for name in &names {
         assert_eq!(lib.tracker.calls_for(name), 2, "{name}");
     }

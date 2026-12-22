@@ -10,7 +10,7 @@
     reason = "tests lay out their own Download and Library files"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

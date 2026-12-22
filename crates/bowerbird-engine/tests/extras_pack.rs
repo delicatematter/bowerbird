@@ -2,7 +2,7 @@
 //! size per hour is over every episode it holds.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

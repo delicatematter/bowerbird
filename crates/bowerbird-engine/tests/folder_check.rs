@@ -2,7 +2,7 @@
 //! when `statfs` names no kind it knows.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

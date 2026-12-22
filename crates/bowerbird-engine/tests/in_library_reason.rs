@@ -5,7 +5,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::{CallContext, Caller, Language, LanguagePoints, PartState, Tag, TagOrigin};

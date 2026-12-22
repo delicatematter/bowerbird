@@ -6,7 +6,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -343,7 +343,7 @@ async fn a_picked_file_is_kept_until_search_now() {
 
     h.tracker.publish(vec![release(BEST)]);
     let searches = h.tracker.searches();
-    for at in (MINUTE..DAY).step_by(15 * 60) {
+    for at in (MINUTE..DAY).step_by(common::LOOK) {
         h.run(start + at).await;
     }
     assert_eq!(h.added(), [LOW], "a better Release does not replace a pick");
@@ -630,7 +630,7 @@ async fn a_canceled_downloads_release_is_taken_again_by_the_next_search() {
         "{listed:#}"
     );
 
-    for at in (0..2 * DAY).step_by(15 * 60) {
+    for at in (0..2 * DAY).step_by(common::LOOK) {
         h.run(start + 4 * MINUTE + at).await;
         h.engine.search_missing(start + at, false).await.unwrap();
     }
@@ -651,7 +651,7 @@ async fn a_canceled_downloads_release_is_taken_again_from_a_feed() {
     h.cancel_download().await;
     h.run(start + MINUTE).await;
     h.tracker.publish(vec![release(BEST)]);
-    for at in (0..DAY / 2).step_by(15 * 60) {
+    for at in (0..DAY / 2).step_by(common::LOOK) {
         h.run(start + 2 * MINUTE + at).await;
     }
     assert_eq!(h.added(), [BEST, BEST]);
@@ -674,7 +674,7 @@ async fn a_canceled_download_of_a_canceled_want_is_not_taken_again() {
         .await
         .unwrap();
     h.tracker.publish(vec![release(BEST)]);
-    for at in (0..2 * DAY).step_by(15 * 60) {
+    for at in (0..2 * DAY).step_by(common::LOOK) {
         h.run(start + 2 * MINUTE + at).await;
         h.engine.search_missing(start + at, false).await.unwrap();
     }
@@ -738,7 +738,7 @@ async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
         ..release(BEST)
     };
     h.tracker.publish(vec![again]);
-    for at in (0..DAY / 2).step_by(15 * 60) {
+    for at in (0..DAY / 2).step_by(common::LOOK) {
         h.run(start + 8 * MINUTE + at).await;
     }
     assert_eq!(h.added(), [LOW, BEST, BEST]);

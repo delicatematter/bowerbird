@@ -1,5 +1,6 @@
 //! A stand-in Sonarr and Radarr serving hand-written answers, and a store to poll into.
 #![allow(dead_code, reason = "each test binary uses its part")]
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

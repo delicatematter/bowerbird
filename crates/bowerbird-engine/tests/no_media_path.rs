@@ -3,7 +3,7 @@
 //! With both defaults set, it goes to its Kind's default instead (#2127).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

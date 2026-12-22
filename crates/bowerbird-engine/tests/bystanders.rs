@@ -10,7 +10,7 @@
     reason = "tests lay out and read their own Library"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;

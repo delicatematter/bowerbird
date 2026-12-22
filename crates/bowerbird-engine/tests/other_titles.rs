@@ -2,7 +2,7 @@
 //! a Want's closest (BEHAVIORS.md 4.51).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

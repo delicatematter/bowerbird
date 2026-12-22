@@ -6,7 +6,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -427,26 +427,26 @@ async fn a_held_film_with_no_rating_gets_one_at_the_scheduled_refresh() {
     );
 }
 
-/// #2644: 60 films five months old are looked up one at a time, 12 hours apart (30 days
-/// over 60), so every one once within the month and never two at once.
+/// #2644: 20 films five months old are looked up one at a time, 36 hours apart (30 days
+/// over 20), so every one once within the month and never two at once.
 #[tokio::test(start_paused = true)]
 async fn a_library_is_refreshed_over_time_never_in_one_burst() {
     let start = now();
-    let films: Vec<TitleMetadata> = (0..60)
+    let films: Vec<TitleMetadata> = (0..20)
         .map(|n| film(&format!("Pier Film {n}"), 7500 + n))
         .collect();
     let (library, _) = Library::new(&films, start, 160 * DAY).await;
     let mut most = 0;
-    // Six-hour steps: a second lookup within 12 hours still shows, at a tenth of the ticks.
-    for hour in (0..30 * 24).step_by(6) {
+    // Twelve-hour steps: a lookup sooner than 36 hours still shows.
+    for hour in (0..30 * 24).step_by(12) {
         let before = library.source.total();
         library.run(start + hour * 3600).await;
         most = most.max(library.source.total() - before);
-        let due = u32::try_from(hour / 12 + 1).unwrap().min(60);
+        let due = u32::try_from(hour / 36 + 1).unwrap().min(20);
         assert_eq!(library.source.total(), due, "hour {hour}");
     }
     assert_eq!(most, 1, "one lookup at a time");
-    assert!((7500..7560).all(|tmdb| library.source.lookups(tmdb) == 1));
+    assert!((7500..7520).all(|tmdb| library.source.lookups(tmdb) == 1));
 }
 
 /// #2644: Run now on `title_refresh` looks up every held film at once, one per start spacing

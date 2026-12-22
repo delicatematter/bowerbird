@@ -1,5 +1,6 @@
 //! A form sign-in's Indexer against a site of the test's own.
-#![allow(dead_code, reason = "each test file uses part of it")]
+#![allow(dead_code, reason = "each test program uses part of it")]
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
 use std::path::Path;

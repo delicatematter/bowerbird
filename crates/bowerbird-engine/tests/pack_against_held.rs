@@ -13,7 +13,7 @@
     reason = "tests lay out their own Library files"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

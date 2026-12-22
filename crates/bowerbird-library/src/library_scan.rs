@@ -4792,14 +4792,12 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2381: `HELD` episodes recorded by a first scan, then left needing their headers read,
+    /// #2381: `count` episodes recorded by a first scan, then left needing their headers read,
     /// as files held before scans recorded their reads are.
-    /// Above the per-scan cap of 500 that #2381 removed.
-    const HELD: usize = 600;
-
-    async fn held_needing_headers(dir: &Path) -> (Store, PathBuf) {
+    async fn held_needing_headers(dir: &Path, count: usize) -> (Store, PathBuf) {
         let media_path = dir.join("media");
-        for (season, episode) in (1..=25).flat_map(|s| (1..=24).map(move |e| (s, e))) {
+        let episodes = (1..=25).flat_map(|s| (1..=24).map(move |e| (s, e)));
+        for (season, episode) in episodes.take(count) {
             touch(
                 &media_path,
                 &format!(
@@ -4814,12 +4812,15 @@ mod tests {
         (store, media_path)
     }
 
+    const HELD: usize = 48;
+
+    /// 600 files: above the per-scan cap of 500 that #2381 removed.
     #[tokio::test]
     async fn a_scan_reads_every_held_file_that_needs_its_headers() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let (store, media_path) = held_needing_headers(dir.path(), 600).await;
         let reader = Counted::default();
-        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        assert_eq!(opens(&store, &media_path, &reader).await, 600);
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
@@ -4828,7 +4829,7 @@ mod tests {
     #[tokio::test]
     async fn a_held_file_is_read_again_only_when_its_size_or_modified_time_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let (store, media_path) = held_needing_headers(dir.path(), HELD).await;
         let reader = Counted::default();
         assert_eq!(opens(&store, &media_path, &reader).await, HELD);
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
@@ -4913,7 +4914,7 @@ mod tests {
     #[tokio::test]
     async fn the_first_scan_by_another_header_reader_reads_every_held_file_once() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let (store, media_path) = held_needing_headers(dir.path(), HELD).await;
         let reader = Counted::default();
         assert_eq!(opens(&store, &media_path, &reader).await, HELD);
         for read_by in ["0000000000000000", bowerbird_core::build::identity()] {
@@ -4927,7 +4928,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_build_with_the_same_header_reader_reads_no_held_file() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let (store, media_path) = held_needing_headers(dir.path(), HELD).await;
         opens(&store, &media_path, &Counted::default()).await;
         let versions = store
             .call(|connection| {
@@ -4973,7 +4974,7 @@ mod tests {
     #[tokio::test]
     async fn a_scan_stopped_half_way_keeps_what_it_read_and_the_next_reads_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let (store, media_path) = held_needing_headers(dir.path(), HELD).await;
         let half = HELD / 2;
         let stops = Hangs {
             opens: Arc::default(),

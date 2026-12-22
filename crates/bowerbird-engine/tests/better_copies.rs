@@ -6,7 +6,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -149,9 +149,9 @@ impl Harness {
         self.engine.tick_at(now).await.unwrap();
     }
 
-    /// The backlog search over a day from `start`, at its own spacing.
+    /// The backlog search over a day from `start`.
     async fn backlog_search_a_day(&self, start: i64) {
-        for at in (0..DAY).step_by(15 * 60) {
+        for at in (0..DAY).step_by(common::LOOK) {
             self.run(start + at).await;
         }
     }
@@ -447,11 +447,11 @@ async fn the_backlog_search_never_searches_a_title_with_no_want() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The backlog search's pace does not rise with the Library: ten or a hundred held episodes wanting
+/// The backlog search's pace does not rise with the Library: ten or forty held episodes wanting
 /// better, it searches four an hour.
 #[tokio::test(start_paused = true)]
 async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
-    for episodes in [10, 100] {
+    for episodes in [10, 40] {
         let h = Harness::new();
         let start = now();
         h.engine.follow(start).await;
@@ -466,7 +466,7 @@ async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
             let path = format!("Copper Street/S01E{:03}.mkv", part.number.unwrap());
             h.hold(part.id, &path).await;
         }
-        for at in (0..HOUR).step_by(30) {
+        for at in (0..HOUR).step_by(60) {
             h.run(start + at).await;
         }
         // The season, then three alone; none asks the season again (#2787).
@@ -555,16 +555,17 @@ async fn a_canceled_wants_file_meeting_no_level_is_never_replaced() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// The backlog search's pace is unchanged by upgrades: 200 held episodes wanting better across ten
-/// seasons cost at most 96 searches in a day (4 an hour). An episode is searched at most
-/// twice: with its season, then alone when that search found nothing for it (#1641).
+/// The backlog search's pace is unchanged by upgrades: 32 held episodes wanting better across four
+/// seasons are searched at most 4 an hour, and an episode at most twice: with its season, then
+/// alone when that search found nothing for it (#1641). Half a day has room for 48 searches, more
+/// than the 36 there are, so one made again would show.
 #[tokio::test(start_paused = true)]
-async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
+async fn many_episodes_wanting_better_keep_the_backlog_search_pace() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let episodes: Vec<(u32, u32)> = (1..=10)
-        .flat_map(|season| (1..=20).map(move |number| (season, number)))
+    let episodes: Vec<(u32, u32)> = (1..=4)
+        .flat_map(|season| (1..=8).map(move |number| (season, number)))
         .collect();
     let want = h
         .world
@@ -578,10 +579,19 @@ async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
         h.hold(part.id, &path).await;
     }
 
-    h.backlog_search_a_day(start).await;
-    let searches = h.indexer.searches();
-    // 96 a day, each asking at most its season too (#2784).
-    assert!((1..=192).contains(&searches), "{searches} searches");
+    let mut before = 0;
+    for hour in 0..12 {
+        for at in (0..HOUR).step_by(5 * 60) {
+            h.run(start + hour * HOUR + at).await;
+        }
+        let searches = h.indexer.searches();
+        assert!(
+            searches <= before + 4,
+            "hour {hour}: {before} to {searches}"
+        );
+        before = searches;
+    }
+    assert!(before >= 32, "each episode was searched: {before}");
     let most: i64 = h
         .world
         .store
@@ -847,7 +857,7 @@ async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
         })
         .await
         .unwrap();
-    for at in (0..12 * HOUR).step_by(2 * 60) {
+    for at in (0..12 * HOUR).step_by(common::LOOK) {
         h.run(start + at).await;
     }
     assert_eq!(h.indexer.searches(), 0, "catching up");

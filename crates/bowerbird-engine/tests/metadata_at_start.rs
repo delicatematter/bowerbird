@@ -2,7 +2,7 @@
 //! `metadata_unavailable` Warning (#1739).
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

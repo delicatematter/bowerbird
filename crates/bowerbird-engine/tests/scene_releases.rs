@@ -10,7 +10,7 @@
     reason = "tests lay out their own Download and read their own Library"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

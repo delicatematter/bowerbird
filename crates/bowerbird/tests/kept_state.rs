@@ -17,11 +17,7 @@ use bowerbird_upstream::metadata_types::date;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-#[allow(
-    dead_code,
-    reason = "write_settings: this test starts on the fixture's own settings.yaml"
-)]
-mod common;
+use crate::common;
 use common::serve;
 
 const EMAIL: &str = "kept-state@example.com";

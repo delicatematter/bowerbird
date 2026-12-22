@@ -3,7 +3,7 @@
 //! episodes of the others that have not chosen, and those take no second Release.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

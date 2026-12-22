@@ -690,6 +690,11 @@ pub fn now() -> i64 {
 /// A day in seconds.
 pub const DAY: i64 = 86_400;
 
+/// The step of a walk over hours or days that asks whether something happens, not how fast. The
+/// worker looks far more often, but what is due stays due until its next look, so an hourly look
+/// sees the same at a fraction of the cost. A test of a pace steps by that pace.
+pub const LOOK: usize = 3600;
+
 /// Seven days in seconds.
 pub const WEEK: i64 = 7 * DAY;
 

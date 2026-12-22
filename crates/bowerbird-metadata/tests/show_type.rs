@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod replay;
+use crate::replay;
 
 use std::sync::Arc;
 

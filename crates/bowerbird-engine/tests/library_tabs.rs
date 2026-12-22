@@ -1,7 +1,7 @@
 //! The Library page's tabs: a Title is under the Media path `media_path_choice::choose` gives it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

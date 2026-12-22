@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::build;
 use serde_json::{Value, json};
 
-mod common;
+use crate::common;
 use common::{serve, write_settings};
 
 /// The names a build is handed its version and commit under, at run time instead.

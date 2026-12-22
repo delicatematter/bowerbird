@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# A file in tests/ is a module of tests/main.rs, or alone below: docs/architecture/build.md.
+autotests = false
 
 # Its own binary: of Bowerbird's crates it links only the one the client shares.
 [dependencies]
@@ -31,6 +33,14 @@ bowerbird-metadata.workspace = true
 rcgen.workspace = true
 # Paused time: a test reaches a 10 s deadline at once.
 tokio = { workspace = true, features = ["test-util"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[[test]]
+name = "soak"
+path = "tests/soak.rs"
 
 [lints]
 workspace = true

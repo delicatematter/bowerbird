@@ -5,7 +5,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -2982,7 +2982,7 @@ async fn held_sdr_on_target_reads_done_and_is_not_searched() {
     h.hold_2160p(18, None, true).await;
     h.fulfill().await;
     let start = now();
-    for at in (0..24 * HOUR).step_by(15 * 60) {
+    for at in (0..24 * HOUR).step_by(common::LOOK) {
         h.engine.pace_at(start + at).await;
         h.tick(start + at).await;
     }

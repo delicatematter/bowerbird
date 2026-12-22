@@ -4,7 +4,7 @@
 //! finds nothing that holds it (#1422).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

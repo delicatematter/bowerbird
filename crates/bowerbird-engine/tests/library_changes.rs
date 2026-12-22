@@ -1,6 +1,6 @@
 //! What the worker does when the Library's Config changes under it.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

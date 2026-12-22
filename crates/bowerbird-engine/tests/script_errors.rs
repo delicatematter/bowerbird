@@ -2,7 +2,7 @@
 //! Adapter Indexer polled by the Engine against a stand-in site.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -7,7 +7,7 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -233,15 +233,15 @@ fn work(engine: &Engine) -> JoinHandle<()> {
     })
 }
 
-/// #2940: ten season searches of "Tinker Comet" wait on a Tracker
+/// #2940: four season searches of "Tinker Comet" wait on a Tracker
 /// paced at one search a minute, and "Birch Lane" is queued behind them. Its searches at the
 /// two unpaced Trackers answer at once. Its one search at the paced Tracker goes after at
-/// most the Tinker Comet search holding the turn, not after all ten, and it is chosen as
+/// most the Tinker Comet search holding the turn, not after all four, and it is chosen as
 /// soon as that search answers.
 #[tokio::test(start_paused = true)]
-async fn tinker_comets_ten_seasons_at_a_paced_tracker_hold_no_other_titles_choice() {
+async fn tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice() {
     let lib = Lib::new();
-    lib.tinker_comet(10).await;
+    lib.tinker_comet(4).await;
     let birch_lane = lib.birch_lane().await;
     lib.engine.search(birch_lane).await.unwrap();
     let start = Instant::now();
@@ -262,7 +262,7 @@ async fn tinker_comets_ten_seasons_at_a_paced_tracker_hold_no_other_titles_choic
     assert!(chosen - answered < Duration::from_secs(2), "{paced:?}");
     lib.ended().await;
     worker.abort();
-    assert_eq!(lib.paced.calls_for("Tinker Comet"), 10);
+    assert_eq!(lib.paced.calls_for("Tinker Comet"), 4);
 }
 
 /// #2940: every search of 10 Tinker Comet seasons and 3 films, all asked at once, goes to

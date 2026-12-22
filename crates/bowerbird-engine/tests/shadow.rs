@@ -10,7 +10,7 @@
     reason = "tests lay out the files Sonarr or Radarr would place"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
