@@ -10483,6 +10483,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .map(|decision| decision.rules.clone())
             .unwrap_or_default(),
         compared: judged.compared.clone(),
+        release_id: Some(judged.release.id.clone()),
         bytes: judged.release.bytes,
         published_at: judged.release.published_at.clone(),
         category_language: judged.release.category_language,

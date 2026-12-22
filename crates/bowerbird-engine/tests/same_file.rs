@@ -10,9 +10,9 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::PartId;
+use bowerbird_core::id::{IndexerId, PartId, ReleaseId, UserId};
 use bowerbird_core::plugin::TorrentFile;
-use bowerbird_core::{PartState, Release};
+use bowerbird_core::{CallContext, Caller, PartState, Release};
 use bowerbird_engine::Plugins;
 use bowerbird_library::MediaFile;
 use bowerbird_library::media_file::{self, RecognizedBy};
@@ -193,4 +193,70 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
         .collect();
     assert_eq!(named, [Some(PACK.to_owned()), Some(PACK.to_owned())]);
     assert_eq!(tracker.fetched.lock().unwrap().len(), 1);
+}
+
+/// #3199. Mutation: `found` naming the Release by [`ReleaseId::of`]: its list is not found, so
+/// the row reads Same file?.
+#[tokio::test]
+async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() {
+    let world = World::new();
+    let tracker = FakeFeed::new(false);
+    // Archives: no video tells, so it is judged by its score.
+    let archives = torrent(&[]);
+    (tracker.torrents.lock().unwrap()).insert(NAME.into(), archives);
+    let indexer_id = IndexerId::new("t");
+    let release_id = ReleaseId::with_site_id(&indexer_id, NAME, Some("42"));
+    tracker.find(vec![Release {
+        id: release_id.clone(),
+        bytes: Some(HELD + 5000),
+        seeders: Some(50),
+        site_id: Some("42".into()),
+        ..common::release_from("t", NAME)
+    }]);
+    let profiles = common::profiles(json!({"p": {
+        "levels": [{ "resolution": "1080p", "target": "8GB/h" }],
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Glass Orchard", 2019, "p", PartState::Available, Some(120))
+        .await;
+    (world.store)
+        .call(move |c| {
+            let quality = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
+            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
+            common::hold(c, &part_id, "films", path, HELD, quality)
+        })
+        .await
+        .unwrap();
+    let title_id = want.title.id;
+    engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(now()).await.unwrap();
+
+    let registry = world.registry_with(&profiles, &engine);
+    let ask = |operation: &'static str, input: serde_json::Value| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let answer = registry.call(context, operation, input);
+        async move { answer.await.unwrap() }
+    };
+    let got = ask(
+        "title_get",
+        json!({"title_id": title_id, "file_lists": true}),
+    )
+    .await;
+    assert_eq!(
+        got["file_lists"],
+        json!([{"release_id": release_id, "files": [{"path": "Film/film.nfo", "bytes": 5000}]}])
+    );
+    let ranked = ask("release_rank", json!({"title_id": title_id})).await;
+    let row = (ranked["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == NAME)
+        .unwrap();
+    assert_eq!(row["ruled_out"], "Not better", "{row:#}");
 }

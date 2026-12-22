@@ -462,7 +462,7 @@
 **Revisit if:** the rows of a large Library outgrow the rest of the store.
 
 ### An adopted file is told by its exact length, from the torrent's file list
-**Chose:** a Release within 0.1% of an adopted file has its torrent file fetched once and its File list kept in `release_file_list`, by Release id. The file is that Release when a video in the list is as long, to the byte.
+**Chose:** a Release within 0.1% of an adopted file has its torrent file fetched once and its File list kept in `release_file_list`, by Release id; `title_get` serves it with `file_lists`. The file is that Release when a video in the list is as long, to the byte.
 **Over:** the listed size within 0.1% alone: a listing counts the .nfo and pictures, and two encodes may be that near. The list inside `last_search_result`: each search writes that row anew, so the list would be fetched again.
 **Because:** an exact match is safer than 0.1%. A torrent file fetched and never added to a client announces nothing.
 **Revisit if:** a Tracker counts a fetched torrent file as a download.

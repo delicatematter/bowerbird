@@ -497,6 +497,10 @@ pub enum StepDetail {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
         // The rest of what its Tracker said, so the Tuner ranks the search again (#2658).
+        /// Its Tracker's own torrent id is part of it, so its name alone does not give it;
+        /// absent on a step stored before #3199.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_id: Option<ReleaseId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bytes: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

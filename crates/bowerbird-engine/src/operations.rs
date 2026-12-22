@@ -5,10 +5,12 @@ use crate::EngineSettings;
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
+    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, ReleaseId, TitleId, WantId,
+    WarningId,
 };
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Rating, ReleaseDates, Stuck,
+    ClientDownload, ClientDownloadId, ClientState, DownloadFile, EpisodeOrder, Rating,
+    ReleaseDates, Stuck,
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
@@ -38,6 +40,7 @@ use crate::match_attempt::{self, MatchAttempt};
 use crate::moving::{MoveFile, TitleMoveOutput};
 use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
+use crate::same_file;
 
 pub fn register(
     registry: &mut Registry,
@@ -1320,6 +1323,17 @@ pub struct TitleGetInput {
     /// not `skipped`.
     #[serde(default)]
     pub held_or_wanted: bool,
+    /// Serve `file_lists`.
+    #[serde(default)]
+    pub file_lists: bool,
+}
+
+/// What a Release's torrent holds, as read to tell whether it is a held file.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ReleaseFiles {
+    pub release_id: ReleaseId,
+    /// Each path under the torrent's name. Empty for a magnet, or a torrent that did not read.
+    pub files: Vec<DownloadFile>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1353,6 +1367,9 @@ pub struct TitleGetOutput {
     /// A show's other Episode orders, each episode by its `tvdb_id`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
+    /// The file lists read of its Releases' torrents, when asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub file_lists: Vec<ReleaseFiles>,
 }
 
 /// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
@@ -1530,6 +1547,14 @@ impl Operation for TitleGet {
                     limit: u32::MAX,
                     ..job::Filter::default()
                 };
+                let mut file_lists = Vec::new();
+                if input.file_lists {
+                    file_lists.extend(
+                        (same_file::file_lists(connection, &id)?.into_iter())
+                            .map(|(release_id, files)| ReleaseFiles { release_id, files }),
+                    );
+                    file_lists.sort_by(|a, b| a.release_id.cmp(&b.release_id));
+                }
                 Ok(TitleGetOutput {
                     seasons,
                     media_files,
@@ -1558,6 +1583,7 @@ impl Operation for TitleGet {
                         WarningKind::FileLonger,
                     )?,
                     orders: want::orders(connection, &id)?,
+                    file_lists,
                 })
             })
             .await?)
@@ -2183,6 +2209,7 @@ mod tests {
                 title_id: title_id.clone(),
                 seasons,
                 held_or_wanted,
+                file_lists: false,
             };
             async move {
                 let context = CallContext {
@@ -2357,6 +2384,7 @@ mod tests {
                 title_id,
                 seasons: Vec::new(),
                 held_or_wanted: true,
+                file_lists: false,
             },
         )
         .await

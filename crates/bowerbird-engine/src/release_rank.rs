@@ -139,6 +139,7 @@ fn found(step: StepResult) -> Option<Release> {
         seeders,
         parts,
         size,
+        release_id,
         bytes,
         published_at,
         category_language,
@@ -153,7 +154,7 @@ fn found(step: StepResult) -> Option<Release> {
     // A step stored before #2658 has `size`, per Part, and no `bytes`.
     let bytes = bytes.or_else(|| size.map(|per_part| per_part.saturating_mul(parts.max(1) as u64)));
     Some(Release {
-        id: ReleaseId::of(&indexer_id, &name),
+        id: release_id.unwrap_or_else(|| ReleaseId::of(&indexer_id, &name)),
         indexer_id,
         name,
         link: DownloadLink::marked("", &Access::default()),
@@ -176,7 +177,7 @@ fn newest_each(steps: Vec<StepResult>) -> Vec<Release> {
     let mut seen = HashSet::new();
     let mut releases: Vec<Release> = (steps.into_iter().rev())
         .filter_map(found)
-        .filter(|release| seen.insert(release.id.clone()))
+        .filter(|release| seen.insert((release.indexer_id.clone(), release.name.clone())))
         .collect();
     releases.reverse();
     releases

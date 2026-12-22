@@ -861,6 +861,12 @@ export type Dismissal = {
   by: string;
 };
 
+export type DownloadFile = {
+  bytes: number;
+  /** Absolute, as Bowerbird sees it: the client maps its own paths if they differ. */
+  path: string;
+};
+
 /**
  * Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.
  * Each of its Indexer's secret values stands as a Secret marker; only [`Access::fill`]
@@ -3300,6 +3306,13 @@ export type ReleaseDates = {
   physical: string | null;
 };
 
+/** What a Release's torrent holds, as read to tell whether it is a held file. */
+export type ReleaseFiles = {
+  /** Each path under the torrent's name. Empty for a magnet, or a torrent that did not read. */
+  files: DownloadFile[];
+  release_id: ReleaseId;
+};
+
 /** A `release_` id; the same wherever it is seen. */
 export type ReleaseId = string;
 
@@ -3847,6 +3860,11 @@ export type StepDetail = {
    */
   per_hour: string | null;
   published_at?: string | null;
+  /**
+   * Its Tracker's own torrent id is part of it, so its name alone does not give it;
+   * absent on a step stored before #3199.
+   */
+  release_id?: ReleaseId | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
   /** Absent when accepted. */
@@ -5799,6 +5817,8 @@ export type TitleGetOutput = {
    * new one is placed.
    */
   file_incomplete?: Warning[];
+  /** The file lists read of its Releases' torrents, when asked for. */
+  file_lists?: ReleaseFiles[];
   /** Its open `file_longer` Warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
@@ -6826,6 +6846,8 @@ export type TaskListInput = {
 };
 
 export type TitleGetInput = {
+  /** Serve `file_lists`. */
+  file_lists?: boolean;
   /**
    * Serve the Parts and media files of every season with a Part held or wanted: one
    * not `skipped`.
