@@ -1,6 +1,17 @@
 # Release
 
-A release edits `version` under `[workspace.package]` in `Cargo.toml` and commits the `Cargo.lock` lines cargo rewrites with it (`cargo update -w`). Every crate inherits that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited, committed back or stored outside git.
+## Cutting a release
+
+`release.yml` runs `.github/release.sh`. It takes the newest commit on main whose image run passed and releases what is already built, under the version that build is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
+
+- With no such commit since the last `v` tag, it does nothing.
+- The release gets the tag `v<version>`, the titles of the pull requests merged since the last one, and `SHA256SUMS` beside a `bowerbird` binary for linux amd64 and arm64, taken out of the image.
+- The image gets the tags `<version>` and `latest`.
+- A run by hand is a dry run unless `dry_run` is off. The relay has no releases.
+
+## The version
+
+A new minor or major edits `version` under `[workspace.package]` in `Cargo.toml` and commits the `Cargo.lock` lines cargo rewrites with it (`cargo update -w`). Every crate inherits that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited, committed back or stored outside git.
 
 | In `Cargo.toml` | Commit on main | Its build's version |
 | --- | --- | --- |

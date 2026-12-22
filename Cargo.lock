@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-auth"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-compare"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "bowerbird-core",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-upstream",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "bowerbird-auth",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-files"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-library",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-http"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "bowerbird-core",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-indexers"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-library"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-rules",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-metadata"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "bowerbird-core",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-relay"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bowerbird-core",
@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-rules"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "regex",
@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-secrets"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-settings"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-secrets",
@@ -639,14 +639,14 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
 ]
 
 [[package]]
 name = "bowerbird-upstream"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-core",
  "schemars",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "bowerbird-wants"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bowerbird-auth",
  "bowerbird-core",

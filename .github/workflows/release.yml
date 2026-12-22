@@ -1,0 +1,46 @@
+name: release
+
+# Cuts a GitHub release of the newest main commit whose image is built (docs/release.md).
+on:
+  # The daily run starts once the first release is done.
+  # schedule:
+  #   - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print what it would release, and publish nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    # A real release comes from main only.
+    if: github.ref == 'refs/heads/main' || inputs.dry_run
+    runs-on: catflap-linux
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:40195180e7bde616@sha256:36d5a66fc243440b9018df3fa9285eb08ac6152c96609f24a1de40b7ca18e4c6
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: write # the tag and the release
+      packages: write # the image tags
+      actions: read # which commits have an image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # release.sh reads main's commits and the tags
+
+      - name: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ inputs.dry_run && 'dry-run' || 'publish' }}
+        run: .github/release.sh "$MODE"

@@ -17,8 +17,7 @@ Docker Compose:
 ```yaml
 services:
   bowerbird:
-    image: ghcr.io/delicatematter/bowerbird:main
-    platform: linux/amd64
+    image: ghcr.io/delicatematter/bowerbird:latest
     user: "0:0"
     restart: unless-stopped
     ports:
@@ -50,12 +49,12 @@ volumes:
 Or `docker run`:
 
 ```sh
-docker run -d --name bowerbird --platform linux/amd64 --user 0:0 --restart unless-stopped \
+docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
   -p 7979:7979 \
   -v bowerbird-state:/state -v bowerbird-secrets:/secrets \
   -v bowerbird-cache:/cache -v bowerbird-key:/key \
   -v /path/to/media:/media \
-  ghcr.io/delicatematter/bowerbird:main
+  ghcr.io/delicatematter/bowerbird:latest
 ```
 
 ## Agents
