@@ -3009,8 +3009,7 @@ export type Profile = {
   /**
    * How far off target a file may be.
    * 
-   * Measured from a Level's `target`. A file on target is never replaced by another of the
-   * same Level.
+   * Measured from a Level's `target`. A file further off wants better.
    */
   tolerance?: Percent | null;
 };
@@ -3039,8 +3038,7 @@ export type ProfileInput = {
   /**
    * How far off target a file may be.
    * 
-   * Measured from a Level's `target`. A file on target is never replaced by another of the
-   * same Level.
+   * Measured from a Level's `target`. A file further off wants better.
    */
   tolerance?: Percent | null;
 };

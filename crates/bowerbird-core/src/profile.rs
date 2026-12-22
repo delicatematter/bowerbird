@@ -28,8 +28,7 @@ pub struct Profile {
     pub levels: Vec<Level>,
     /// How far off target a file may be.
     ///
-    /// Measured from a Level's `target`. A file on target is never replaced by another of the
-    /// same Level.
+    /// Measured from a Level's `target`. A file further off wants better.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     // Served, so a form shows the value in force and marks it default (#2008).
     #[schemars(extend("default" = "20%"))]
