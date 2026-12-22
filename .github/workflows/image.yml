@@ -94,10 +94,15 @@ jobs:
           echo "$out"
           grep -qxF "bowerbird $VERSION ($GITHUB_SHA)" <<<"$out"
 
+      - name: third-party license texts
+        run: .github/third-party-notices.sh >"target/$CARGO_BUILD_TARGET/release/THIRD-PARTY-NOTICES"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bowerbird-${{ env.ARCH }}
-          path: target/${{ env.CARGO_BUILD_TARGET }}/release/bowerbird
+          path: |
+            target/${{ env.CARGO_BUILD_TARGET }}/release/bowerbird
+            target/${{ env.CARGO_BUILD_TARGET }}/release/THIRD-PARTY-NOTICES
           retention-days: 1
           if-no-files-found: error
 
@@ -167,7 +172,8 @@ jobs:
               root="$RUNNER_TEMP/rootfs-$bin-$arch" layer="$RUNNER_TEMP/$bin-$arch.tar"
               mkdir -p "$root"
               install -m 0755 "$RUNNER_TEMP/built/$bin-$arch/$bin" "$root/$bin"
-              tar --owner=0 --group=0 --numeric-owner -cf "$layer" -C "$root" "$bin"
+              install -m 0644 "$RUNNER_TEMP/built/$bin-$arch/THIRD-PARTY-NOTICES" "$root/"
+              tar --owner=0 --group=0 --numeric-owner -cf "$layer" -C "$root" "$bin" THIRD-PARTY-NOTICES
               # The four folders the binary defaults to, empty and the runtime user's alone.
               mkdir -p "$root/state" "$root/secrets" "$root/cache" "$root/key"
               tar --owner=65534 --group=65534 --numeric-owner --mode=0700 -rf "$layer" \

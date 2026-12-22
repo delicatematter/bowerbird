@@ -18,6 +18,12 @@
 **Because:** `catflap-linux` jobs have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static binary, baked into the CI image ([ci.md](ci.md)). `local/Dockerfile` exists only for the local Compose build, because a laptop has Docker and no crane; it is never published, and CI images stay crane-built.
 **Revisit if:** the image needs more than the binary.
 
+### Third-party licenses ship with the binary
+**Chose:** `.github/third-party-notices.sh` writes `/THIRD-PARTY-NOTICES` into each published image, and `release.sh` puts it beside the released binary: the license files of the linked crates, the UI's packages and Rust's standard library, read from the sources the build used.
+**Over:** `cargo-about`; a list kept in the repository; texts compiled into the binary.
+**Because:** most of these licenses ask that their text go with the binary. A short script needs no new tool in the CI image, and a list made with each image cannot go stale.
+**Revisit if:** the relay or the local build is given to others; neither has the file.
+
 ### The UI is embedded if built, a placeholder if not
 **Chose:** `bowerbird-ui`'s build script embeds `ui/dist` when it exists and a placeholder page otherwise; CI and the image workflow run `pnpm build` first and set `BOWERBIRD_UI_REQUIRED=1` so a missing build fails there.
 **Over:** a build script that runs pnpm, or committing the built assets.

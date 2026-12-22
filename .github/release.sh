@@ -46,10 +46,10 @@ tag="v$version"
 for arch in amd64 arm64; do
   name="bowerbird-$version-linux-$arch"
   mkdir "$work/$arch"
-  crane export --platform "linux/$arch" "$image@$digest" - | tar -x -C "$work/$arch" --no-same-owner bowerbird
+  crane export --platform "linux/$arch" "$image@$digest" - | tar -x -C "$work/$arch" --no-same-owner bowerbird THIRD-PARTY-NOTICES
   file -b "$work/$arch/bowerbird"
   mkdir -p "$work/assets"
-  tar --owner=0 --group=0 --numeric-owner -czf "$work/assets/$name.tar.gz" -C "$work/$arch" bowerbird
+  tar --owner=0 --group=0 --numeric-owner -czf "$work/assets/$name.tar.gz" -C "$work/$arch" bowerbird THIRD-PARTY-NOTICES
 done
 (cd "$work/assets" && sha256sum -- *.tar.gz >SHA256SUMS)
 
