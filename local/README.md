@@ -1,6 +1,6 @@
 # local
 
-Bowerbird from this checkout beside a real qBittorrent. qBittorrent's version is pinned: private trackers accept only client versions they know.
+Bowerbird from this checkout beside a real qBittorrent. Its version is pinned: private trackers accept only client versions they know.
 
 ```sh
 mkdir -p ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent} ~/Downloads/library/{downloads,movies,series,standup}

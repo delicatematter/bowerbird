@@ -1,8 +1,9 @@
-//! #2915: a downloaded file is checked for length and audio before it is placed. A 95-minute film can pass by its name for a held 60-minute special and replace it. `matching.refuse_replacement_of_other_length`
-//! refuses a file far from both the held file and the listed time; a video with no
-//! audio or only commentary is always refused. A refused Release leaves the held file as it was,
-//! and the next Release is taken. #2917: each `matching` switch saved off turns its check
-//! off. Videos are Matroska heads read by `HeaderReader`.
+//! #2915: a downloaded file is checked for length and audio before it is placed. A
+//! 95-minute film can pass by its name for a held 60-minute special and replace it.
+//! `matching.refuse_replacement_of_other_length` refuses a file far from both the held file and
+//! the listed time; a video with no audio or only commentary is always refused. A refused Release
+//! leaves the held file as it was, and the next Release is taken. #2917: each `matching` switch
+//! saved off turns its check off. Videos are Matroska heads read by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

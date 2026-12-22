@@ -2907,7 +2907,6 @@ table.config-rows td {
   color: var(--faint);
 }
 
-.name-year,
 td.added {
   white-space: nowrap;
 }
@@ -4265,10 +4264,6 @@ button.tip-value:active {
   flex: 0 1 calc(16ch + 26px);
 }
 
-.field-value > input.text-mid {
-  flex: 0 1 calc(28ch + 26px);
-}
-
 .field-value > .secret {
   flex: 0 1 calc(36ch + 26px);
 }
@@ -4389,10 +4384,6 @@ select {
 
 .list-row > .field-error {
   white-space: normal;
-}
-
-.list-row > input.text-wide {
-  flex-basis: 560px;
 }
 
 .list-row > button {

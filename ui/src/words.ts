@@ -26,7 +26,6 @@ import type {
   Span,
   BowerbirdNothing,
   ChoiceKind,
-  CompareDiff,
   AttemptOutcome,
   CompareVerdict,
   CompareOutcome,
@@ -1519,15 +1518,6 @@ function levelEnds(level?: LevelSummary): [number | null, number | null] {
   return [perHour(level?.two_hours.min), perHour(level?.two_hours.max)];
 }
 
-/** "2160p 4 GB/h to 45 GB/h, target 9 GB/h", or without a target "2160p 4 GB/h to 45 GB/h". */
-export function levelWords(level: LevelSummary): string {
-  const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
-  const [min, max] = levelEnds(level);
-  const target = perHour(level.two_hours.target);
-  const targetWords = target == null ? "" : `, target ${rateLabel(target)}`;
-  return `${resolution}${sizeRange(min, max, "/h")}${targetWords}`;
-}
-
 /**
  * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: as
  * `sizeLabel` rounds, or to as many places as the ends have, rounded away from an end it misses,
@@ -2234,10 +2224,6 @@ export const qualityTags = (quality: Quality): string[] =>
     quality.upscaled && "upscaled",
   ].filter((tag): tag is string => !!tag);
 
-/** A pick list row's quality: "WEB-DL 2160p, Dolby Vision + HDR10". */
-export const qualityLeadAndHdr = (quality: Quality) =>
-  [qualityLead(quality), hdrLabel(quality.hdr)].filter(Boolean).join(", ");
-
 // Kept in step with `bowerbird_core::words::quality_lead` by quality-words.cases.json.
 function leadWords(quality: Quality): string | undefined {
   const lead = [
@@ -2268,17 +2254,6 @@ export function endedReason(step: StepResult, tracker: (id: string) => string): 
 export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
   matched: "Matched",
   differed: "Differed",
-};
-
-/** What differs on a Differed row: a word each, and the side that chose nothing named by the other. */
-export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
-  release: "Release",
-  quality: "Quality",
-  hdr: "HDR",
-  tracker: "Tracker",
-  size: "Size",
-  bowerbird_nothing: "Only theirs",
-  their_nothing: "Only Bowerbird",
 };
 
 /** The Preview dialog, before a save of the Tuner or one that starts work. */

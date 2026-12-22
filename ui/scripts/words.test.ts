@@ -37,12 +37,12 @@ import {
   jobWord,
   ATTEMPT_OUTCOME_LABEL,
   TRACKER_STATE_WORDS,
-  levelWords,
   nameAndYear,
   newestFirst,
   notFoundLabel,
   partWord,
   percentValue,
+  perHour,
   perHourWithin,
   rateBytes,
   revisionWord,
@@ -55,6 +55,7 @@ import {
   seasonsLabel,
   sizeBytes,
   sizeLabel,
+  sizeRange,
   spanSeconds,
   titleState,
   tone,
@@ -68,7 +69,6 @@ import {
   withoutYear,
   qualityLabel,
   qualityLead,
-  qualityLeadAndHdr,
 } from "../src/words.ts";
 import { HINTS } from "../src/hints.ts";
 
@@ -504,26 +504,12 @@ test("a held file's upgrade word: none without a Profile, then Upgrade or Top", 
   assert.equal(unmet("no Level for 720p"), "No Level for 720p");
 });
 
-test("a Level reads in Rates", () => {
-  const level = {
-    resolution: "2160p",
-    two_hours: { min: "8GB", max: "90GB", target: "18GB" },
-  } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "2160p 4 GB/h to 45 GB/h, target 9 GB/h");
-});
-
-test("a Level without a target reads its range, the same way (#1009)", () => {
+test("a measured Rate rounds away from the end it misses (#1009)", () => {
   const level = {
     resolution: "1080p",
     two_hours: { min: "1.8GB", max: "20GB", target: null },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "1080p 900 MB/h to 10 GB/h");
   assert.equal(perHourWithin(10.04e9, level), "10.1 GB/h");
-  const any = {
-    resolution: "any",
-    two_hours: { min: "0B", max: "400GB", target: null },
-  } as unknown as LevelSummary;
-  assert.equal(levelWords(any), "up to 200 GB/h");
 });
 
 test("a far moment reads today and its clock, its day this year, its year when far off (#770)", () => {
@@ -535,17 +521,10 @@ test("a far moment reads today and its clock, its day this year, its year when f
   assert.equal(momentLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });
 
-test("a Level's Rates read as saved, never rounded (#828)", () => {
-  const level = {
-    resolution: "1080p",
-    two_hours: { min: "4.44GB", max: "4.62GB", target: "4.51GB" },
-  } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "1080p 2.22 GB/h to 2.31 GB/h, target 2.255 GB/h");
-  const fine = {
-    resolution: "1080p",
-    two_hours: { min: null, max: "4.246913578GB", target: null },
-  } as unknown as LevelSummary;
-  assert.equal(levelWords(fine), "1080p up to 2.123456789 GB/h", "to the byte (#1441)");
+test("a range of Rates reads as saved, never rounded (#828)", () => {
+  assert.equal(sizeRange(perHour("4.44GB"), perHour("4.62GB"), "/h"), "2.22 GB/h to 2.31 GB/h");
+  assert.equal(sizeRange(null, perHour("4.246913578GB"), "/h"), "up to 2.123456789 GB/h", "to the byte (#1441)");
+  assert.equal(sizeRange(perHour("0B"), perHour("400GB"), "/h"), "up to 200 GB/h");
 });
 
 test("a Release's Rate reads on the side of its Level's range it is on (#844)", () => {
@@ -735,13 +714,6 @@ test("a changed value hides a URL's password and reads an empty string as not se
   assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
   assert.equal(changedValueWords("see a@example.org"), "see a@example.org");
   assert.equal(changedValueWords(""), "Not set");
-});
-
-test("#2249: a pick list row tells Dolby Vision alone from Dolby Vision over HDR10", () => {
-  const pack = { audio: null, codec: "h265", modifier: null, resolution: "2160p", size: null, source: "web_dl", three_d: false } as const;
-  assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision" }), "WEB-DL 2160p, Dolby Vision");
-  assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision_hdr10" }), "WEB-DL 2160p, Dolby Vision + HDR10");
-  assert.equal(qualityLeadAndHdr({ ...pack, hdr: null }), "WEB-DL 2160p");
 });
 
 /** The server's words as a page reads them: a size or rate as number, space, unit (design rule 43). */

@@ -109,9 +109,9 @@ mod tests {
         serde_json::from_value(rewrite(item).expect("rewritten")).expect("a Library")
     }
 
-    /// A Library with three Media paths, as `kept_state` holds it.
+    /// The Media paths `kept_state` holds.
     #[test]
-    fn library_places_as_before() {
+    fn three_media_paths_place_as_before() {
         let old = json!({
             "default_media_path": "movies",
             "media_paths": {
