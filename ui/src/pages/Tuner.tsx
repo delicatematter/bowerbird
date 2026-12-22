@@ -87,7 +87,7 @@ export function Tuner() {
   if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
-    { languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    { languages: engine.languages },
     settings.value.values.scoring as SavedScoring,
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
@@ -262,14 +262,14 @@ type RefusalAt = (key: string) => string | undefined;
 type Ranked = { known: boolean; differs: boolean };
 
 const WAIT = "scoring.wait_for_better";
-const LANGUAGE_SETTINGS = ["languages", "upgrade_language_when_done"] as const;
+const LANGUAGES = "engine.languages";
 
 /** Every refusal key a field on the page shows; none shows a Profile's description. */
 function shownKeys(draft: Draft, fields: Field[]): Set<string> {
   const keys = [
     ...Object.keys(draft.scoring).map((key) => `scoring.${key}`),
     WAIT,
-    ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
+    ...(fieldAt(fields, LANGUAGES) ? [LANGUAGES] : []),
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/film_points`, `tracker/${id}/show_points`]),
   ];
   for (const [id, profile] of Object.entries(draft.profiles)) {
@@ -406,25 +406,17 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
   );
 }
 
-/** An `engine` setting's row, under its key. */
-function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionProps & { name: (typeof LANGUAGE_SETTINGS)[number]; fields: Field[] }) {
-  const key = `engine.${name}`;
-  const field = fieldAt(fields, key);
-  if (!field) return null;
-  return (
-    <Row name={key} tip={key} changed={!same(draft.engine[name], saved.draft.engine[name])} judge={{ field, value: draft.engine[name] }} refused={refusalAt(key)}>
-      <Input field={field} label={key} value={draft.engine[name]} disabled={false} onChange={(value) => edit((d) => void (d.engine[name] = value))} />
-    </Row>
-  );
-}
-
-function Languages(props: SectionProps & { fields: Field[] }) {
+function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
+  const field = fieldAt(fields, LANGUAGES);
+  const { languages } = draft.engine;
   return (
     <div className="tuner-group">
       <SettingsGroup title="Languages">
-        {LANGUAGE_SETTINGS.map((name) => (
-          <EngineSetting key={name} name={name} {...props} />
-        ))}
+        {field && (
+          <Row name={LANGUAGES} tip={LANGUAGES} changed={!same(languages, saved.draft.engine.languages)} judge={{ field, value: languages }} refused={refusalAt(LANGUAGES)}>
+            <Input field={field} label={LANGUAGES} value={languages} disabled={false} onChange={(value) => edit((d) => void (d.engine.languages = value))} />
+          </Row>
+        )}
       </SettingsGroup>
     </div>
   );

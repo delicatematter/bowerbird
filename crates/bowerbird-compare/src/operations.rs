@@ -38,11 +38,10 @@ pub fn register(
         store: store.clone(),
         explain: ReleaseExplain::new(
             profiles.clone(),
-            bowerbird_engine::chain_settings_of(engine_settings.clone(), storage, matching),
+            bowerbird_engine::chain_settings_of(engine_settings, storage, matching),
             bowerbird_wants::want::title_of(store.clone()),
             decide_of,
         ),
-        engine_settings,
         order_of,
     })?;
     registry.register(ShadowPlan {

@@ -19,7 +19,6 @@ use bowerbird_core::{
 use bowerbird_library::media_file;
 use bowerbird_rules::{
     CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
-    WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_wants::want;
@@ -320,8 +319,6 @@ impl Subject {
             holders: &self.inputs.holders,
             uncounted: &self.inputs.uncounted,
             left_out: &self.inputs.left_out,
-            done: self.inputs.done,
-            when_done: read.when_done,
             same_named: &self.inputs.same_named,
             file_lists: &self.inputs.file_lists,
         }
@@ -594,7 +591,6 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
 /// What Decide reads of the `engine` settings for a Title.
 pub(crate) struct DecideSettings {
     pub(crate) languages: Languages,
-    pub(crate) when_done: WhenDone,
     pub(crate) allow_unchecked_files: bool,
     pub(crate) names: NameChecks,
 }
@@ -892,7 +888,6 @@ pub fn decide_of(
             let order = decide::tracker_order(indexers.as_ref(), &subject.title);
             let at = DecideSettings {
                 languages: Languages::new(&settings.languages, &subject.title),
-                when_done: settings.when_done(),
                 allow_unchecked_files,
                 names,
             };
@@ -943,7 +938,6 @@ impl Engine {
             order: decide::tracker_order(indexers, title),
             read: DecideSettings {
                 languages: self.languages(title),
-                when_done: self.when_done(),
                 allow_unchecked_files: self.allow_unchecked_files(),
                 names: self.name_checks(),
             },
@@ -1643,7 +1637,6 @@ impl Engine {
             uncounted: HashSet::new(),
             left_out: HashMap::new(),
             held_from: Vec::new(),
-            done: false,
             same_named,
             orders: metadata.orders.clone(),
         };

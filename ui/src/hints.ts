@@ -35,7 +35,6 @@ export const HINTS: Record<string, string> = {
   "scoring.on_target": "Points for a file at the Level's target size.",
   "scoring.recorded_from_tv": "Points for a TV recording, like HDTV.",
   "scoring.upscaled": "Points for a Release marked as upscaled.",
-  "engine.upgrade_language_when_done": "Swaps a finished file for a language with more points.",
   "storage.downloads_apart": "Removing a download in here could remove a Library file.",
   "storage.scan_reads_only": "A scan only reads; files change on your ask or an upgrade.",
   "matching.another_episode": "Refuses a file named for a different episode or show.",

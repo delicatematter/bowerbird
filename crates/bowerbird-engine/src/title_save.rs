@@ -494,7 +494,7 @@ impl Engine {
             // A match saved with it lifts this one.
             .filter(|why| !(input.match_ids.is_some() && *why == NotSearched::NotMatched));
         let profiles = self.inner.plugins.profiles.clone();
-        let (languages, when_done) = (self.listed_languages(), self.when_done());
+        let languages = self.listed_languages();
         let (asked, saving) = (input.clone(), writing.clone());
         let mut planned = (self.inner.store)
             .call(move |c| {
@@ -522,7 +522,7 @@ impl Engine {
                 let groups = if unsearched.is_some_and(|why| !why.waits()) {
                     Vec::new()
                 } else if wider {
-                    search_now(&transaction, &profiles, (&languages, when_done), &title)?
+                    search_now(&transaction, &profiles, &languages, &title)?
                 } else if saving.matched.is_some() || asked.searches() {
                     let mut groups =
                         search_asked_now(&transaction, &title, saving.matched.is_some())?;

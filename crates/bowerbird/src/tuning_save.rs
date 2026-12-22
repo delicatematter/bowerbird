@@ -123,9 +123,8 @@ fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> B
     };
     let known = serde_json::to_value(Scoring::default()).unwrap_or_default();
     let points = known.as_object().into_iter().flat_map(Map::keys);
-    let languages = ["languages", "upgrade_language_when_done"];
     (points.map(|name| (ScoringSettings::KEY, name.as_str())))
-        .chain(languages.map(|name| (EngineSettings::KEY, name)))
+        .chain([(EngineSettings::KEY, "languages")])
         .filter(|(key, name)| changed(key, name))
         .map(|(key, name)| format!("{key}.{name}"))
         .collect()

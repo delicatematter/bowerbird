@@ -36,8 +36,8 @@ text_enum! {
         ScoreUp = "score_up",
         /// The score is not higher than the file's by `scoring`'s upgrade threshold.
         ScoreShort = "score_short",
-        /// The Want is done: a better language standing replaces only by
-        /// `engine.upgrade_language_when_done`.
+        /// The Want was done and the language not better. Removed: a done Want replaces by
+        /// points alone. Older events still read.
         Done = "done",
         /// The Release is the file held, from whichever Tracker.
         SameFile = "same_file",

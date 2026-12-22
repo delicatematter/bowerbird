@@ -1,5 +1,4 @@
-//! BEHAVIORS.md 2.9 (#2103): `engine.upgrade_language_when_done` says whether a done Want takes
-//! a copy in a language with more points from a Feed. The film is English, `original` at 200
+//! BEHAVIORS.md 2.9: a done Want replaces a file for its language by points alone, from a Feed. The film is English, `original` at 200
 //! points and `hungarian` at 100.
 #![allow(
     clippy::unwrap_used,
@@ -63,10 +62,9 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(upgrade_language_when_done: bool, indexer: Arc<FakeFeed>) -> Self {
+    fn new(indexer: Arc<FakeFeed>) -> Self {
         let world = World::new();
         let settings = EngineSettings {
-            upgrade_language_when_done,
             languages: vec![
                 LanguagePoints::new(Language::Original, 200),
                 LanguagePoints::new(Language::Hungarian, 100),
@@ -195,21 +193,17 @@ impl Harness {
     }
 }
 
-/// Switched on, a done film in Hungarian takes the original from a Feed, alone or beside
-/// another language, and no search runs. Switched off, it takes nothing and wants nothing
-/// better.
+/// A done film in Hungarian takes the original from a Feed, alone or beside another language,
+/// and no search runs.
 #[tokio::test(start_paused = true)]
-async fn the_switch_says_whether_a_done_film_swaps_for_a_language_with_more_points() {
+async fn a_done_film_swaps_for_a_language_with_more_points() {
     for offered in [ORIGINAL, BESIDE, MULTI] {
-        for on in [true, false] {
-            let h = Harness::new(on, FakeFeed::new(true));
-            let title_id = h.done_film(DUB).await;
-            assert_eq!(h.wants_better(&title_id).await, on, "{offered} on: {on}");
-            h.a_day_then_feed(now(), vec![release(offered, 5)]).await;
-            assert_eq!(h.indexer.searches(), 0, "{offered} on: {on}");
-            let expected: &[&str] = if on { &[offered] } else { &[] };
-            assert_eq!(h.taken(), expected, "{offered} on: {on}");
-        }
+        let h = Harness::new(FakeFeed::new(true));
+        let title_id = h.done_film(DUB).await;
+        assert!(h.wants_better(&title_id).await, "{offered}");
+        h.a_day_then_feed(now(), vec![release(offered, 5)]).await;
+        assert_eq!(h.indexer.searches(), 0, "{offered}");
+        assert_eq!(h.taken(), [offered]);
     }
 }
 
@@ -217,7 +211,7 @@ async fn the_switch_says_whether_a_done_film_swaps_for_a_language_with_more_poin
 #[tokio::test(start_paused = true)]
 async fn a_done_film_held_beside_another_language_is_never_swapped() {
     for held in [BESIDE, MULTI] {
-        let h = Harness::new(true, FakeFeed::new(true));
+        let h = Harness::new(FakeFeed::new(true));
         let title_id = h.done_film(held).await;
         assert!(!h.wants_better(&title_id).await, "{held}");
         h.a_day_then_feed(now(), vec![release(ORIGINAL, 500), release(DUB, 500)])
@@ -226,10 +220,10 @@ async fn a_done_film_held_beside_another_language_is_never_swapped() {
     }
 }
 
-/// Locked wins over the switch.
+/// Locked wins over points.
 #[tokio::test(start_paused = true)]
 async fn a_locked_film_is_never_swapped_for_a_language() {
-    let h = Harness::new(true, FakeFeed::new(true));
+    let h = Harness::new(FakeFeed::new(true));
     let title_id = h.done_film(DUB).await;
     let set = json!({ "title_id": title_id, "locked": true });
     h.call("title_set", set).await;

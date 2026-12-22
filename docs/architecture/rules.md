@@ -71,10 +71,10 @@
 **Because:** a product decision. Asked whether a name listing the original beside another language counts: "yes when both". A name that names two languages determines both; a `MULTi` beside one determines nothing more, save the German `ML` convention (Radarr reads it the same way). A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
-### Each language has its own points; a done Want upgrades to a better one by a switch
-**Chose:** each entry of `engine.languages` is a language with its points, 100 for one added. They are one row of the score, for choosing and replacing alike. `engine.upgrade_language_when_done` (default on) lets a done Want take a Feed copy in a language with more points, by the usual upgrade threshold; off, it takes none for its language.
-**Over:** an ordered list with one penalty per place, and a penalty for a second language in the name.
-**Because:** a product decision.
+### Each language has its own points, for a done Want too
+**Chose:** each entry of `engine.languages` is a language with its points, 100 for one added. They are one row of the score, for choosing and replacing alike. A done Want is no exception: a copy replaces its file by the usual upgrade threshold, to a language with more points or fewer.
+**Over:** an ordered list with one penalty per place, a penalty for a second language in the name, and a switch, `engine.upgrade_language_when_done`, for done Wants.
+**Because:** a product decision. The score alone decides.
 **Revisit if:** people want the extra track of a second language kept out again.
 
 ### A Check judges a stated language only for a Title

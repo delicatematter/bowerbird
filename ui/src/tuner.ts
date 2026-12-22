@@ -7,7 +7,7 @@ import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, Ranke
 export const TUNER_PATH = "/settings/tuner";
 
 /** The Settings sections the page edits, by key. */
-export type Engine = { languages: unknown; upgrade_language_when_done: unknown };
+export type Engine = { languages: unknown };
 export type Scoring = Record<string, number>;
 /** The `scoring` section as saved: its points, and how long a Feed's Release waits. */
 export type SavedScoring = { wait_for_better?: unknown };

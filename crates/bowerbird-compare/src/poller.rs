@@ -145,13 +145,10 @@ impl Poller {
     /// were kept.
     async fn search(&self) -> usize {
         let (profiles, languages) = (self.profiles.clone(), (self.languages)());
-        let when_done = self.engine.when_done();
         let now = date::now_seconds();
         let due = self
             .store
-            .call(move |connection| {
-                compare_search::due(connection, &profiles, (&languages, when_done), now)
-            })
+            .call(move |connection| compare_search::due(connection, &profiles, &languages, now))
             .await;
         let due = match due {
             Ok(due) => due,

@@ -257,9 +257,8 @@ impl Engine {
 /// no number reaches it. The store's thread only.
 fn opens_a_file(connection: &Connection, reach: &Reach) -> Result<bool, StoreError> {
     let title = &reach.title;
-    let looking = |(_, by): &Judging| Looking::of(connection, &title.id, by.read.when_done);
-    let (before, after) = (looking(&reach.before)?, looking(&reach.after)?);
-    if after == Looking::Nothing {
+    let looking = Looking::of(connection, &title.id)?;
+    if looking == Looking::Nothing {
         return Ok(false);
     }
     let gained = most_gained(reach);
@@ -272,10 +271,10 @@ fn opens_a_file(connection: &Connection, reach: &Reach) -> Result<bool, StoreErr
             continue;
         }
         let held = held_on_disk(connection, &part, &file, title.kind, &running)?;
-        let wants_better = |(profile, by): &Judging, looking| {
+        let wants_better = |(profile, by): &Judging| {
             HeldJudgment::of(profile, &held, held.spoken(&by.read.languages)).wants_better(looking)
         };
-        if wants_better(&reach.after, after) && !wants_better(&reach.before, before) {
+        if wants_better(&reach.after) && !wants_better(&reach.before) {
             return Ok(true);
         }
         // Its language scores the same on both sides: a better language makes a file want

@@ -16,11 +16,10 @@ use bowerbird_core::{
     CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, LanguagePoints,
     Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
 };
-use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
 use bowerbird_rules::{
     ChainSettings, CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain,
-    ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet, WhenDone,
+    ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet,
 };
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, TrackerOrderOf};
@@ -425,7 +424,6 @@ pub(crate) struct CompareList {
     pub(crate) settings: Live<CompareSettings>,
     pub(crate) store: Store,
     pub(crate) explain: ReleaseExplain,
-    pub(crate) engine_settings: Live<EngineSettings>,
     pub(crate) order_of: TrackerOrderOf,
 }
 
@@ -464,7 +462,6 @@ impl Operation for CompareList {
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
         let (profiles, chain) = (self.explain.profiles(), self.explain.settings());
-        let when_done = self.engine_settings.get().when_done();
         let (store_profiles, store_languages) = (profiles.clone(), chain.languages.clone());
         let order_of = self.order_of.clone();
         let (found, warnings, reads) = self
@@ -484,7 +481,7 @@ impl Operation for CompareList {
                 let found = compare(
                     connection,
                     (&store_profiles, &order_of),
-                    (&store_languages, when_done),
+                    &store_languages,
                     since,
                     &sources,
                 )?;
@@ -793,7 +790,7 @@ fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
 fn compare(
     connection: &Connection,
     profiles: (&Profiles, &TrackerOrderOf),
-    (languages, when_done): (&[LanguagePoints], WhenDone),
+    languages: &[LanguagePoints],
     since: i64,
     sources: &[ImportSource],
 ) -> Result<Vec<(CompareRow, Pending)>, StoreError> {
@@ -949,7 +946,7 @@ fn compare(
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.choices().next().is_none() && entry.grabs().next().is_some())
         .collect();
-    let (mut why, mut held) = why_nothing(connection, profiles, (languages, when_done), &missed)?;
+    let (mut why, mut held) = why_nothing(connection, profiles, languages, &missed)?;
     // A search that would have taken nothing says why itself. A row already Not seen keeps
     // its verdict.
     for (key, entry) in &missed {
@@ -1529,7 +1526,7 @@ type WhyNothings = HashMap<Key, (WhyNothing, Option<u32>)>;
 fn why_nothing(
     connection: &Connection,
     (profiles, order_of): (&Profiles, &TrackerOrderOf),
-    (languages, when_done): (&[LanguagePoints], WhenDone),
+    languages: &[LanguagePoints],
     missed: &[(&Key, &Joined)],
 ) -> Result<(WhyNothings, HashMap<Key, Facts>), StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
@@ -1602,7 +1599,7 @@ fn why_nothing(
                     if !bowerbird_engine::looks_for_better(
                         connection,
                         profiles,
-                        (languages, when_done),
+                        languages,
                         &part.part_id,
                         &file,
                     )? =>

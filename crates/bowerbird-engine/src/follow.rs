@@ -754,7 +754,6 @@ impl Engine {
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
-        let when_done = self.when_done();
         let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
         // Decide parses and judges every Release: CPU work.
@@ -776,8 +775,6 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 left_out: &inputs.left_out,
-                done: inputs.done,
-                when_done,
                 same_named: &inputs.same_named,
                 file_lists: &inputs.file_lists,
             };

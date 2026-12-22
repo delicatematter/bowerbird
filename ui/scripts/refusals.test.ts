@@ -48,7 +48,7 @@ test("a wrong value says why once typing pauses; an empty one waits to be left",
 });
 
 const draft = {
-  engine: { languages: ["original"], upgrade_language_when_done: false },
+  engine: { languages: ["original"] },
   scoring: { target: 200 },
   wait: "6h",
   trackers: { one: { film_points: 1, show_points: 2 } },

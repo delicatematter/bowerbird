@@ -25,7 +25,7 @@ use bowerbird_library::doctor::{self, Finding};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
-use bowerbird_rules::{Profiles, WhenDone};
+use bowerbird_rules::Profiles;
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
@@ -1484,7 +1484,7 @@ impl Operation for TitleGet {
         let profiles = self.profiles.clone();
         let library_config = self.library_config.clone();
         let settings = self.settings.get();
-        let (languages, when_done) = (settings.languages.clone(), settings.when_done());
+        let languages = settings.languages.clone();
         Ok(self
             .store
             .call(move |connection| {
@@ -1553,7 +1553,7 @@ impl Operation for TitleGet {
                 let media_files = judged(
                     connection,
                     &profiles,
-                    (&languages, when_done),
+                    &languages,
                     &summary.title,
                     &served,
                     &outside,
@@ -1623,14 +1623,14 @@ impl Operation for TitleGet {
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
-    (order, when_done): (&[LanguagePoints], WhenDone),
+    order: &[LanguagePoints],
     title: &Title,
     parts: &[&DatedPart],
     outside: &HashSet<PartId>,
     files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
     let mut judgments = HashMap::new();
-    let looking = Looking::of(connection, &title.id, when_done)?;
+    let looking = Looking::of(connection, &title.id)?;
     if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
         let mut compiled = HashMap::new();
         for DatedPart { part, .. } in parts.iter().copied() {

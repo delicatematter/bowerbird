@@ -1,6 +1,7 @@
 //! Before settings load, a start gives what an older build wrote its place in the ranking's
 //! settings: each name in `engine.languages` gets the default points, and `engine.points` and
-//! `engine.min_increase` move to `scoring`. No other key is read.
+//! `engine.min_increase` move to `scoring`. `engine.upgrade_language_when_done`, a setting no
+//! longer there, is dropped. No other key is read.
 
 use bowerbird_core::{Language, LanguagePoints, Scoring};
 use serde_json::{Map, Value, json};
@@ -13,7 +14,8 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<bool> {
         &folders.state,
         |file| {
             let listed = list_points(file);
-            move_scoring(file) || listed
+            let dropped = drop_language_switch(file);
+            move_scoring(file) || listed || dropped
         },
     )?)
 }
@@ -34,6 +36,17 @@ fn list_points(file: &mut Map<String, Value>) -> bool {
         }
     }
     rewrote
+}
+
+fn drop_language_switch(file: &mut Map<String, Value>) -> bool {
+    let Some(engine) = file.get_mut("engine").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let dropped = engine.remove("upgrade_language_when_done").is_some();
+    if engine.is_empty() {
+        file.remove("engine");
+    }
+    dropped
 }
 
 /// A key `scoring` does not have is dropped: its points are gone.
@@ -103,5 +116,29 @@ mod tests {
         );
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains("multilanguage"), "{text}");
+    }
+
+    #[test]
+    fn a_start_drops_the_language_switch_of_an_older_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = Folders::under(dir.path());
+        std::fs::create_dir_all(&folders.state).unwrap();
+        let file = folders.state.join(SETTINGS_FILE);
+        for (written, left) in [
+            ("engine:\n  upgrade_language_when_done: false\n", false),
+            (
+                "engine:\n  languages: [{language: hungarian, points: 5}]\n  upgrade_language_when_done: true\n",
+                true,
+            ),
+        ] {
+            std::fs::write(&file, written).unwrap();
+            assert!(run(&folders).unwrap());
+            let mut settings = Settings::load(&folders.state).unwrap();
+            let engine = settings.section::<EngineSettings>().unwrap().get();
+            assert_eq!(engine.languages.len(), 1);
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(text.contains("hungarian"), left, "{text}");
+            assert!(!text.contains("upgrade_language_when_done"), "{text}");
+        }
     }
 }

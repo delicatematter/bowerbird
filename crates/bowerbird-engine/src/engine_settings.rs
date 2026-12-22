@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::{Frequency, Language, LanguagePoints, Span, ValidationError, language_words};
-use bowerbird_rules::{ChainSettings, ChainSettingsOf, LanguagesOf, WhenDone};
+use bowerbird_rules::{ChainSettings, ChainSettingsOf, LanguagesOf};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use crate::storage_settings::StorageSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done"]))]
+#[schemars(extend("x-order" = ["languages"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -37,11 +37,6 @@ pub struct EngineSettings {
     /// `original` is the film's or show's own. A release is in the listed language with the
     /// most points its name states, or in `original` when it states none. Order means nothing.
     pub languages: Vec<LanguagePoints>,
-    /// Let a done film or show take a language with more points.
-    ///
-    /// The copy's score must still be `scoring`'s upgrade threshold above the file's. When off, a done Want
-    /// takes none for its language. An open Want is the same either way.
-    pub upgrade_language_when_done: bool,
 }
 
 impl Default for EngineSettings {
@@ -53,21 +48,11 @@ impl Default for EngineSettings {
             start_spacing_seconds: 60,
             adopted_calls: Frequency::new(100, Span::minutes(1)),
             languages: vec![Language::Original.into()],
-            upgrade_language_when_done: true,
         }
     }
 }
 
 impl EngineSettings {
-    /// What a done Want takes, by `upgrade_language_when_done`.
-    pub fn when_done(&self) -> WhenDone {
-        if self.upgrade_language_when_done {
-            WhenDone::LevelOrLanguage
-        } else {
-            WhenDone::LevelOnly
-        }
-    }
-
     pub(crate) fn match_backoff(&self) -> Backoff {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
     }

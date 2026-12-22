@@ -15,7 +15,7 @@ use bowerbird_core::{
 use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Score, words};
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
-    TrackerOrder, Unmet, WhenDone,
+    TrackerOrder, Unmet,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -220,9 +220,6 @@ pub(crate) struct Wanted<'a> {
     /// one leaves it alone.
     pub uncounted: &'a HashSet<PartId>,
     pub left_out: &'a HashMap<PartId, LeftOut>,
-    /// Its Want is done: a held file is replaced only by what `when_done` takes.
-    pub done: bool,
-    pub when_done: WhenDone,
     /// What each Release's torrent holds, where it was read.
     pub file_lists: &'a FileLists,
     /// The other known Titles a Release under its name may be (`want::same_named`).
@@ -1186,8 +1183,7 @@ fn upgrade(
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
         return Ok(incomplete(profile, wanted, part_id, offered));
     };
-    let done = wanted.done.then_some(wanted.when_done);
-    let mut comparison = betters(profile, done, (on_disk, wanted.languages), offered);
+    let mut comparison = betters(profile, (on_disk, wanted.languages), offered);
     comparison.parts = runs(wanted, std::slice::from_ref(part_id));
     let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
     let refused = if let Some(held_as) = same.of(part_id) {
@@ -1226,7 +1222,7 @@ fn incomplete(
     offered: Offered<'_>,
 ) -> Option<Comparison> {
     let file = wanted.incomplete.get(part_id)?;
-    let mut comparison = betters(profile, None, (file, wanted.languages), offered)
+    let mut comparison = betters(profile, (file, wanted.languages), offered)
         .with_reason(ComparisonReason::HeldIncomplete);
     comparison.held.incomplete = true;
     comparison.parts = runs(wanted, std::slice::from_ref(part_id));
@@ -1234,22 +1230,16 @@ fn incomplete(
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
-/// as Decide would have taken it (#1210). `done` is `None` for an open Want.
+/// as Decide would have taken it (#1210).
 pub(crate) fn betters(
     profile: &CompiledProfile,
-    done: Option<WhenDone>,
     (held, languages): (&Held, &Languages),
     offered: Offered<'_>,
 ) -> Comparison {
     let provenance = offered.provenance(held);
     let on_disk = (&held.quality, held.measured, held.spoken(languages));
     let candidate = (offered.quality, offered.fit, offered.spoken);
-    match done {
-        Some(when_done) => {
-            profile.upgrade_when_done(on_disk, candidate, &provenance, when_done, offered.kind)
-        }
-        None => profile.upgrade(on_disk, candidate, &provenance, offered.kind),
-    }
+    profile.upgrade(on_disk, candidate, &provenance, offered.kind)
 }
 
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
@@ -1722,8 +1712,6 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             left_out: &HashMap::new(),
-            done: false,
-            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             file_lists,
             orders: &Orders::default(),
@@ -1823,8 +1811,6 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             left_out: &HashMap::new(),
-            done: false,
-            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             file_lists,
             orders: &Orders::default(),
@@ -1880,8 +1866,6 @@ mod tests {
                 holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
                 left_out: &HashMap::new(),
-                done: false,
-                when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
                 file_lists: &FileLists::new(),
                 orders: &Orders::default(),
@@ -2095,8 +2079,6 @@ mod tests {
                 holders: &HashMap::new(),
                 uncounted: &HashSet::new(),
                 left_out: &HashMap::from([(part_id(11), LeftOut::ByNobody)]),
-                done: false,
-                when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
                 file_lists: &FileLists::new(),
                 orders: &Orders::default(),
@@ -2199,8 +2181,6 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             left_out: &HashMap::new(),
-            done: false,
-            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             file_lists: &FileLists::new(),
             orders: &orders,
@@ -2378,8 +2358,6 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             left_out: &HashMap::new(),
-            done: false,
-            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             file_lists: &FileLists::new(),
             orders: &Orders::default(),
@@ -2530,8 +2508,6 @@ mod tests {
             holders: &holders,
             uncounted: &HashSet::new(),
             left_out: &HashMap::new(),
-            done: false,
-            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             file_lists: &FileLists::new(),
             orders: &Orders::default(),
