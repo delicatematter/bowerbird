@@ -6,12 +6,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::Metadata;
 use std::sync::Arc;
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
-    Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, PartState, Resolution,
-    text_enum,
+    Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
+    Resolution, text_enum,
 };
 use bowerbird_rules::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{want, warning};
@@ -604,6 +605,12 @@ fn metadata(library: &Library, at: &FileAt) -> std::io::Result<Option<Metadata>>
 /// The file to keep, or why nothing may be dropped for it.
 fn kept_on_disk(library: &Library, kept: &FileAt) -> Result<Metadata, String> {
     let path = &kept.path;
+    let outside = |media_path: &MediaPath| {
+        confined::leads_outside(&media_path.path, &media_path.path.join(path.as_str()))
+    };
+    if library.media_path(&kept.media_path_id).is_some_and(outside) {
+        return Err(format!("{path} leads out of its Media path"));
+    }
     match metadata(library, kept) {
         Ok(Some(found)) if !found.is_file() => Err(format!("{path} is not a file")),
         Ok(Some(found)) if found.len() == 0 => Err(format!("{path} is empty")),

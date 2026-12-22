@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path};
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
@@ -146,13 +147,25 @@ impl Operation for LibraryAdopt {
         }
         let media_path = media_path_dir(&self.library_config, &input.media_path_id)?;
         let file = media_path.join(input.path.as_str());
-        let bytes = tokio::task::spawn_blocking(move || std::fs::metadata(&file))
-            .await
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
-            .map_err(|e| {
-                OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
-                    .with_hint("scan the Media path again; the file may have moved")
-            })?;
+        let (found, outside) = tokio::task::spawn_blocking(move || {
+            let outside = confined::leads_outside(&media_path, &file);
+            (std::fs::metadata(&file), outside)
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        if outside {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("{} leads out of its Media path", input.path),
+            )
+            .with_hint(
+                "a symlink out of a Media path is not followed; put the file itself there",
+            ));
+        }
+        let bytes = found.map_err(|e| {
+            OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
+                .with_hint("scan the Media path again; the file may have moved")
+        })?;
         if !bytes.is_file() || !is_main_video(Path::new(input.path.as_str())) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,

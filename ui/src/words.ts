@@ -1269,6 +1269,7 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   no_show_folder: "Outside a show folder",
   not_utf8: "Name not UTF-8",
   unreadable: "Unreadable",
+  leads_outside: "Links outside",
   auto_adopt_off: "New, not taken in",
   unscanned: "Unscanned",
   removed: "Title removed",

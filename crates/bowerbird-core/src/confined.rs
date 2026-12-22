@@ -87,11 +87,46 @@ pub fn inside(dir: &Path, path: &Path) -> io::Result<PathBuf> {
     Ok(resolved)
 }
 
+/// Whether `path`, every symlink and `..` resolved, lies outside `root`, itself resolved: a
+/// root may be a symlink a person set up. False when nothing is at `path`.
+pub fn leads_outside(root: &Path, path: &Path) -> bool {
+    let Ok(resolved) = fs::canonicalize(path) else {
+        return false;
+    };
+    !fs::canonicalize(root).is_ok_and(|root| resolved.starts_with(root))
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    #[test]
+    fn a_path_leads_outside_only_past_its_resolved_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (own, root) = (dir.path().join("own"), dir.path().join("root"));
+        fs::create_dir_all(own.join("job")).unwrap();
+        fs::create_dir_all(dir.path().join("own too")).unwrap();
+        for file in ["own/film.mkv", "outside.mkv", "own too/film.mkv"] {
+            fs::write(dir.path().join(file), b"film").unwrap();
+        }
+        symlink(&own, &root).unwrap();
+        symlink("../film.mkv", own.join("job/in.mkv")).unwrap();
+        symlink("../outside.mkv", own.join("out.mkv")).unwrap();
+        symlink("../own too", own.join("beside")).unwrap();
+        for (path, outside) in [
+            ("film.mkv", false),
+            ("job/in.mkv", false),
+            ("job/../film.mkv", false),
+            ("not there", false),
+            ("out.mkv", true),
+            ("../outside.mkv", true),
+            ("beside/film.mkv", true),
+        ] {
+            assert_eq!(leads_outside(&root, &root.join(path)), outside, "{path}");
+        }
+    }
 
     #[test]
     fn nothing_outside_the_folder_is_touched() {

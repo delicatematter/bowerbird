@@ -645,6 +645,12 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
         let held = second.with_file_name("Tide and Timber (2003).mkv");
         std::os::unix::fs::symlink(held, second).unwrap();
     };
+    let outside = |second: &Path| {
+        let films = second.ancestors().nth(2).unwrap();
+        let elsewhere = films.with_file_name("elsewhere.mkv");
+        std::fs::rename(second, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(elsewhere, second).unwrap();
+    };
     let hard_link = |second: &Path| {
         std::fs::remove_file(second).unwrap();
         let held = second.with_file_name("Tide and Timber (2003).mkv");
@@ -652,7 +658,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
     };
     let nothing = |_: &Path| {};
     let one_file = format!("{TIDE_DVD} and {TIDE} are one file");
-    let cases: [Case; 8] = [
+    let cases: [Case; 9] = [
         (
             &remove,
             TIDE_DVD,
@@ -666,6 +672,12 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
             format!("{TIDE_DVD} is empty"),
         ),
         (&symlink, TIDE_DVD, TIDE, one_file.clone()),
+        (
+            &outside,
+            TIDE_DVD,
+            TIDE,
+            format!("{TIDE_DVD} leads out of its Media path"),
+        ),
         (&hard_link, TIDE_DVD, TIDE, one_file),
         (
             &nothing,

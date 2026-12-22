@@ -657,7 +657,16 @@ fn with_later_volumes(path: &Path, first: rars::Archive) -> Result<Vec<rars::Arc
             Some(width) => volume_name::part_style(path, index, width),
             None => volume_name::old_style(path, index),
         };
-        match next.filter(|next| more || next.exists()) {
+        let next = next.filter(|next| more || next.exists());
+        if let (Some(next), Some(folder)) = (&next, path.parent())
+            && confined::leads_outside(folder, next)
+        {
+            return Err(Extract::Unread(format!(
+                "volume {} of the set is a symlink out of its folder",
+                index + 1
+            )));
+        }
+        match next {
             Some(next) => match read_volume(&next) {
                 Err(Extract::CannotRead(error)) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(missing(index));
@@ -1371,6 +1380,24 @@ mod tests {
             ),
             "a name that leaves the folder"
         );
+    }
+
+    #[test]
+    fn a_later_volume_linked_from_outside_its_folder_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("film");
+        std::fs::create_dir_all(&folder).unwrap();
+        let first = folder.join("film.part1.rar");
+        std::fs::write(&first, VOLUMES[0]).unwrap();
+        for (index, bytes) in VOLUMES.iter().enumerate().skip(1) {
+            let name = format!("film.part{}.rar", index + 1);
+            std::fs::write(dir.path().join(&name), bytes).unwrap();
+            std::os::unix::fs::symlink(dir.path().join(&name), folder.join(&name)).unwrap();
+        }
+        assert!(matches!(
+            open_rar(&first),
+            Err(Extract::Unread(why)) if why == "volume 2 of the set is a symlink out of its folder"
+        ));
     }
 
     #[test]

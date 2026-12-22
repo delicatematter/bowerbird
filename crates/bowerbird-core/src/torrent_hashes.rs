@@ -1,6 +1,7 @@
 //! The info hashes and the file list a torrent file carries, read from its bencoded `info`
 //! dictionary.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use sha1::{Digest, Sha1};
@@ -20,9 +21,10 @@ pub enum TorrentHashes {
 
 impl TorrentHashes {
     /// Hashes the `info` dictionary exactly as the file holds it. `None` when it is not a
-    /// torrent: no `info`, or one with neither `pieces` (v1) nor `meta version` 2.
+    /// torrent: no `info`, a dictionary repeating a key, or an `info` with neither `pieces` (v1)
+    /// nor `meta version` 2.
     pub fn of(torrent: &[u8]) -> Option<Self> {
-        let info = dict_value(torrent, b"info")?;
+        let info = info(torrent)?;
         let v2 = (dict_value(info, b"meta version") == Some(b"i2e")).then(|| {
             let digest = Sha256::digest(info);
             let mut cut = [0; 20];
@@ -60,7 +62,7 @@ impl TorrentHashes {
 /// v2's `file tree`. `None` when it is not a torrent, a file entry does not read, or the paths
 /// come to more than [`MAX_PATH_BYTES`].
 pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
-    let info = dict_value(torrent, b"info")?;
+    let info = info(torrent)?;
     let name = PathBuf::from(text(dict_value(info, b"name")?)?);
     let mut room = MAX_PATH_BYTES;
     if let Some(files) = dict_value(info, b"files") {
@@ -126,6 +128,13 @@ const MAX_PATH_BYTES: usize = 16_000_000;
 /// Deep enough for any real torrent, shallow enough that a hostile file cannot overflow
 /// the stack.
 const MAX_DEPTH: usize = 32;
+
+/// The `info` dictionary. `None` when the torrent does not read to its end or a dictionary in
+/// it repeats a key: another reader could take the other value.
+fn info(torrent: &[u8]) -> Option<&[u8]> {
+    skip(torrent, 0, 0)?;
+    dict_value(torrent, b"info")
+}
 
 /// The raw bytes of `wanted`'s value in the dictionary `dict`.
 fn dict_value<'a>(dict: &'a [u8], wanted: &[u8]) -> Option<&'a [u8]> {
@@ -203,7 +212,19 @@ fn skip(data: &[u8], at: usize, depth: usize) -> Option<usize> {
     }
     match data.get(at)? {
         b'i' => Some(at + data.get(at..)?.iter().position(|&b| b == b'e')? + 1),
-        b'l' | b'd' => {
+        b'd' => {
+            let mut keys = HashSet::new();
+            let mut next = at + 1;
+            while *data.get(next)? != b'e' {
+                let (key, value) = string(data, next)?;
+                if !keys.insert(key) {
+                    return None;
+                }
+                next = skip(data, value, depth + 1)?;
+            }
+            Some(next + 1)
+        }
+        b'l' => {
             let mut next = at + 1;
             while *data.get(next)? != b'e' {
                 next = skip(data, next, depth + 1)?;
@@ -323,6 +344,23 @@ mod tests {
                 assert_eq!(files, read.then_some(count));
             }
         }
+    }
+
+    #[test]
+    fn a_torrent_with_a_repeated_key_is_refused() {
+        for info in [
+            "d6:lengthi1e4:name1:a4:name1:b6:pieces0:e",
+            "d5:filesld6:lengthi1e6:lengthi2e4:pathl1:aeee4:name1:a6:pieces0:e",
+            "d9:file treed1:ad0:d6:lengthi1eee1:ad0:d6:lengthi2eeee12:meta versioni2e4:name1:ae",
+        ] {
+            let torrent = torrent(info.as_bytes());
+            assert_eq!(TorrentHashes::of(&torrent), None, "{info}");
+            assert_eq!(torrent_files(&torrent), None, "{info}");
+        }
+        let info = "d6:lengthi1e4:name1:a6:pieces0:e";
+        assert!(TorrentHashes::of(&torrent(info.as_bytes())).is_some());
+        let twice = format!("d4:info{info}4:info{info}e");
+        assert_eq!(TorrentHashes::of(twice.as_bytes()), None);
     }
 
     #[test]

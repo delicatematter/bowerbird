@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::plugin::Parser as _;
@@ -313,10 +314,10 @@ const RECYCLE_BINS: [&str; 3] = ["#recycle", "@Recycle", "$RECYCLE.BIN"];
 /// entered, so a loop of links ends. A recycle bin is not entered: a deleted file kept
 /// there is gone, not moved.
 fn videos(root: &Path, dir: &str, found: &mut Vec<(LibraryPath, u64)>) {
-    let Ok(inside) = entries(&root.join(dir)) else {
+    let Ok(inside) = entries(root, &root.join(dir)) else {
         return;
     };
-    for entry in inside {
+    for entry in inside.into_iter().filter(|entry| !entry.leads_outside) {
         let Some(name) = entry.name.to_str() else {
             continue;
         };
@@ -505,7 +506,8 @@ fn commit(
     for each in moves {
         let still = !in_flight::contains(&transaction, &each.to_media_path, &each.to)?
             && not_found(&each.from_root.join(each.from.as_str()))
-            && each.to_root.join(each.to.as_str()).is_file();
+            && each.to_root.join(each.to.as_str()).is_file()
+            && !confined::leads_outside(&each.to_root, &each.to_root.join(each.to.as_str()));
         if !still {
             continue;
         }
@@ -535,6 +537,21 @@ mod tests {
     use bowerbird_core::{Kind, PartState};
 
     use super::*;
+
+    /// A moved file is looked for only among what lies inside the Media path.
+    #[test]
+    fn a_video_linked_from_outside_is_never_a_moved_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        fs::create_dir_all(root.join("Film")).unwrap();
+        fs::write(root.join("Film/film.mkv"), b"film").unwrap();
+        fs::write(dir.path().join("outside.mkv"), b"film").unwrap();
+        std::os::unix::fs::symlink("../../outside.mkv", root.join("Film/out.mkv")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), root.join("up")).unwrap();
+        let mut found = Vec::new();
+        videos(&root, "", &mut found);
+        assert_eq!(found, [(LibraryPath::new("Film/film.mkv"), 4)]);
+    }
 
     fn film(name: &str, year: u16) -> Title {
         Title {

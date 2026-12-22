@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::{Component, Path, PathBuf};
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::event_log;
@@ -149,6 +150,11 @@ impl MediaPaths {
         absent.map(|(id, _)| id.clone()).collect()
     }
 
+    fn leads_outside(&self, id: &MediaPathId, path: &Path) -> bool {
+        let root = self.0.iter().find(|(each, _)| each == id);
+        root.is_some_and(|(_, root)| confined::leads_outside(root, path))
+    }
+
     /// The Media path holding `path`, and the path inside it. A path with `..` lies under none.
     pub fn locate(&self, path: &Path) -> Option<(MediaPathId, LibraryPath)> {
         self.0.iter().find_map(|(id, media_path)| {
@@ -179,7 +185,7 @@ pub struct FoundFile {
 pub struct Located {
     /// Under a Media path and on disk.
     pub found: Vec<FoundFile>,
-    /// Under no Media path.
+    /// Under no Media path, or a symlink leads it out of its own.
     pub outside: Vec<SourceFile>,
     /// Under a Media path that may not be mounted, so held there.
     pub absent: Vec<(MediaPathId, SourceFile)>,
@@ -210,6 +216,10 @@ pub fn find_files(
         };
         if absent.contains(&media_path_id) {
             located.absent.push((media_path_id, file.clone()));
+            continue;
+        }
+        if media_paths.leads_outside(&media_path_id, &file.path) {
+            located.outside.push(file.clone());
             continue;
         }
         match std::fs::metadata(&file.path) {
@@ -619,6 +629,29 @@ mod tests {
         let library: Library =
             serde_json::from_value(serde_json::json!({ "media_paths": media_paths })).unwrap();
         MediaPaths::of(Some(&library))
+    }
+
+    #[test]
+    fn a_file_linked_from_outside_its_media_path_is_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let (films, link) = (dir.path().join("films"), dir.path().join("link"));
+        std::fs::create_dir_all(&films).unwrap();
+        std::fs::write(films.join("film.mkv"), b"film").unwrap();
+        std::fs::write(dir.path().join("outside.mkv"), b"film").unwrap();
+        std::os::unix::fs::symlink("../outside.mkv", films.join("out.mkv")).unwrap();
+        // The Media path itself may be a link.
+        std::os::unix::fs::symlink(&films, &link).unwrap();
+        let media_paths = media_paths(&[("films", link.to_str().unwrap())]);
+        let files = ["film.mkv", "out.mkv"].map(|name| SourceFile {
+            path: link.join(name),
+            episodes: Vec::new(),
+            cutoff_met: None,
+        });
+        let located = find_files(&media_paths, &BTreeSet::new(), &files);
+        let found: Vec<&str> = located.found.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(found, ["film.mkv"]);
+        assert_eq!(located.outside.len(), 1);
+        assert_eq!(located.outside[0].path, link.join("out.mkv"));
     }
 
     #[test]

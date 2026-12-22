@@ -38,7 +38,7 @@ pub fn absent<E>(
 
 /// The Media path's top folder as the scan's walk reads it, unless it is absent.
 pub(crate) fn top(path: &Path, recorded: usize) -> Result<Vec<Entry>, Absent> {
-    let top = entries(path).map_err(|error| unreadable(path, &error))?;
+    let top = entries(path, path).map_err(|error| unreadable(path, &error))?;
     if top.is_empty()
         && let Some(absent) = empty(path, recorded)
     {

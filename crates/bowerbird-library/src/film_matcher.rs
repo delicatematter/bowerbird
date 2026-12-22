@@ -80,6 +80,8 @@ text_enum! {
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",
+        /// A symlink out of the Media path: never followed.
+        LeadsOutside = "leads_outside",
         /// A new file, with the Library's `add_files_found_on_disk` off.
         AutoAdoptOff = "auto_adopt_off",
         /// Ignored at the last scan, not since: the next scan takes it in or lists

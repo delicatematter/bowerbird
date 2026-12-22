@@ -5,6 +5,7 @@ use std::io::Read as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use bowerbird_core::confined;
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
 use bowerbird_core::{LibraryPath, Resolution};
 use regex::Regex;
@@ -24,13 +25,22 @@ static TITLE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?is)<movie[^>]*>.*?<title>\s*([^<]+?)\s*</title>"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<year>\s*(\d{4})\s*</year>"));
 
-/// `Ok(None)` for a container the reader does not read.
+/// `Ok(None)` for a container the reader does not read. A path leading out of the Media path is
+/// not opened.
 pub(crate) async fn read(
     reader: &dyn ContainerReader,
     media_path: &Path,
     path: &LibraryPath,
 ) -> Result<Option<Container>, ReadFailure> {
-    let read = reader.read(&media_path.join(path.as_str())).await;
+    let (root, file) = (media_path.to_owned(), media_path.join(path.as_str()));
+    let outside = tokio::task::spawn_blocking(move || confined::leads_outside(&root, &file))
+        .await
+        .unwrap_or(true);
+    let read = if outside {
+        Err(ReadFailure::cannot_open("it leads out of its Media path"))
+    } else {
+        reader.read(&media_path.join(path.as_str())).await
+    };
     if let Err(failure) = &read {
         tracing::debug!(path = %path, why = %failure.why, error = %failure, "reading a container");
     }
@@ -61,7 +71,8 @@ pub(crate) async fn clues(
         })
         .unwrap_or_default();
     let in_folder = path.as_str().contains('/');
-    let nfo = tokio::task::spawn_blocking(move || nfo_beside(&video, in_folder))
+    let root = media_path.to_owned();
+    let nfo = tokio::task::spawn_blocking(move || nfo_beside(&root, &video, in_folder))
         .await
         .unwrap_or_default();
     clues.title = clues.title.or(nfo.title);
@@ -73,9 +84,12 @@ pub(crate) async fn clues(
 
 /// `<video stem>.nfo`, else Kodi's `movie.nfo` in the same folder. A film loose at the
 /// Media path has no folder of its own, so a `movie.nfo` there would speak for every one.
-fn nfo_beside(video: &Path, in_folder: bool) -> Clues {
+fn nfo_beside(media_path: &Path, video: &Path, in_folder: bool) -> Clues {
     let movie_nfo = in_folder.then(|| video.with_file_name("movie.nfo"));
     for candidate in std::iter::once(video.with_extension("nfo")).chain(movie_nfo) {
+        if confined::leads_outside(media_path, &candidate) {
+            continue;
+        }
         let Ok(file) = std::fs::File::open(&candidate) else {
             continue;
         };
@@ -108,6 +122,51 @@ mod tests {
     use bowerbird_core::ExternalIds;
 
     use super::*;
+
+    #[test]
+    fn an_nfo_linked_from_outside_the_media_path_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        std::fs::create_dir_all(media_path.join("Film")).unwrap();
+        let nfo = "<movie><title>Die Hard</title><year>1988</year></movie>";
+        let outside = dir.path().join("outside.nfo");
+        std::fs::write(&outside, nfo).unwrap();
+        std::os::unix::fs::symlink(&outside, media_path.join("Film/film.nfo")).unwrap();
+        let linked = nfo_beside(&media_path, &media_path.join("Film/film.mkv"), true);
+        assert_eq!(linked, Clues::default());
+        std::fs::write(media_path.join("Film/movie.nfo"), nfo).unwrap();
+        let beside = nfo_beside(&media_path, &media_path.join("Film/other.mkv"), true);
+        assert_eq!(beside.year, Some(1988));
+    }
+
+    /// A reader that would answer for any file.
+    struct Any;
+
+    impl ContainerReader for Any {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            Box::pin(async { Ok(Some(Container::default())) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_linked_from_outside_the_media_path_is_not_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(&films).unwrap();
+        std::fs::write(films.join("film.mkv"), b"film").unwrap();
+        std::fs::write(dir.path().join("outside.mkv"), b"film").unwrap();
+        std::os::unix::fs::symlink("../outside.mkv", films.join("out.mkv")).unwrap();
+        std::os::unix::fs::symlink("film.mkv", films.join("in.mkv")).unwrap();
+        for (path, opened) in [("film.mkv", true), ("in.mkv", true), ("out.mkv", false)] {
+            let got = read(&Any, &films, &LibraryPath::new(path)).await;
+            assert_eq!(got.is_ok(), opened, "{path}");
+        }
+    }
 
     #[test]
     fn reads_an_nfo() {

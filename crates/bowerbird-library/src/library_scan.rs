@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
@@ -2271,8 +2272,14 @@ fn walk(media_path: &Path, top: Vec<Entry>) -> Walked {
             walked.unmatched(entry.name.to_string_lossy(), Unmatchable::NotUtf8);
             continue;
         };
+        if entry.leads_outside {
+            if entry.is_dir || is_main_video(Path::new(name)) {
+                walked.unmatched(name, Unmatchable::LeadsOutside);
+            }
+            continue;
+        }
         if entry.is_dir {
-            let Ok(inside) = entries(&media_path.join(name)) else {
+            let Ok(inside) = entries(media_path, &media_path.join(name)) else {
                 walked.unmatched(name, Unmatchable::Unreadable);
                 continue;
             };
@@ -2306,9 +2313,10 @@ fn looks_like_show(inside: &[Entry]) -> bool {
 }
 
 /// Whether a folder inside holds a video, a disc or a season (`Unmatchable::TitlesBelow`).
-fn holds_title_folders(folder: &Path, inside: &[Entry]) -> bool {
-    inside.iter().filter(|entry| entry.is_dir).any(|entry| {
-        let Ok(below) = entries(&folder.join(&entry.name)) else {
+fn holds_title_folders(media_path: &Path, folder: &Path, inside: &[Entry]) -> bool {
+    let mut folders = (inside.iter()).filter(|entry| entry.is_dir && !entry.leads_outside);
+    folders.any(|entry| {
+        let Ok(below) = entries(media_path, &folder.join(&entry.name)) else {
             return false;
         };
         looks_like_show(&below)
@@ -2334,17 +2342,26 @@ fn holds_disc(entries: &[Entry]) -> bool {
 
 fn film_folder(media_path: &Path, name: &str, entries: Vec<Entry>, walked: &mut Walked) {
     let disc = holds_disc(&entries);
-    let (mut videos, rest): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| {
+    let (videos, rest): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| {
         let path = Path::new(&entry.name);
         !entry.is_dir && is_main_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
     });
+    let (outside, mut videos): (Vec<Entry>, Vec<Entry>) =
+        videos.into_iter().partition(|entry| entry.leads_outside);
+    for entry in &outside {
+        let path = format!("{name}/{}", entry.name.to_string_lossy());
+        walked.unmatched(path, Unmatchable::LeadsOutside);
+    }
+    if videos.is_empty() && !outside.is_empty() {
+        return;
+    }
     // Largest first: that one is the film, or the set it is a piece of; any other is a
     // second cut or a stray.
     videos.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
     if videos.is_empty() {
         let reason = if disc {
             Unmatchable::DiscFolder
-        } else if holds_title_folders(&media_path.join(name), &rest) {
+        } else if holds_title_folders(media_path, &media_path.join(name), &rest) {
             Unmatchable::TitlesBelow
         } else {
             Unmatchable::NoVideo
@@ -2571,6 +2588,10 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
         if entry.is_dir || !is_main_video(Path::new(file)) {
             return;
         }
+        if entry.leads_outside {
+            walked.unmatched(format!("{folder}/{file}"), Unmatchable::LeadsOutside);
+            return;
+        }
         files.push(EpisodeFile {
             path: format!("{folder}/{file}"),
             bytes: entry.bytes,
@@ -2588,7 +2609,11 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
             continue;
         };
         let folder = format!("{name}/{}", entry.name.to_string_lossy());
-        let Ok(season_files) = entries(&media_path.join(&folder)) else {
+        if entry.leads_outside {
+            walked.unmatched(folder, Unmatchable::LeadsOutside);
+            continue;
+        }
+        let Ok(season_files) = entries(media_path, &media_path.join(&folder)) else {
             walked.unmatched(folder, Unmatchable::Unreadable);
             continue;
         };
@@ -2686,6 +2711,8 @@ pub(crate) struct Entry {
     pub(crate) name: std::ffi::OsString,
     pub(crate) is_dir: bool,
     pub(crate) bytes: u64,
+    /// A symlink out of the Media path: listed, never followed.
+    pub(crate) leads_outside: bool,
 }
 
 /// Folder entries and file headers read by every scan in this process: a scan Task that sees
@@ -2715,8 +2742,8 @@ impl ContainerReader for Counted {
 }
 
 /// Sorted by name so a report reads in order. Hidden names and dangling symlinks are skipped:
-/// a bare mount point may hold them. Follows symlinks.
-pub(crate) fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
+/// a bare mount point may hold them. Follows symlinks that stay inside `media_path`.
+pub(crate) fn entries(media_path: &Path, dir: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -2728,7 +2755,9 @@ pub(crate) fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
         let Ok(metadata) = fs::metadata(entry.path()) else {
             continue;
         };
+        let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
         entries.push(Entry {
+            leads_outside: link && confined::leads_outside(media_path, &entry.path()),
             name,
             is_dir: metadata.is_dir(),
             bytes: metadata.len(),
@@ -2775,7 +2804,7 @@ mod tests {
         media_path: &Path,
         add_files_found_on_disk: bool,
     ) -> (Adoption, Vec<Unmatched>) {
-        let mut walked = walk(media_path, entries(media_path).unwrap());
+        let mut walked = walk(media_path, entries(media_path, media_path).unwrap());
         walked.settle_sets(&HashMap::new());
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
@@ -2846,7 +2875,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let walked = walk(&media_path, entries(&media_path).unwrap());
+        let walked = walk(&media_path, entries(&media_path, &media_path).unwrap());
 
         touch(&media_path, new, 2000);
         let part = part_id.clone();
@@ -5961,7 +5990,7 @@ mod tests {
         touch(dir.path(), "Empty (2020)/Season 01/notes.nfo", 1);
         touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 100);
 
-        let walked = walk(dir.path(), entries(dir.path()).unwrap());
+        let walked = walk(dir.path(), entries(dir.path(), dir.path()).unwrap());
         for (path, expected) in &cases {
             let found = walked.shows.iter().find_map(|show| {
                 let episode = show.episodes.iter().find(|e| e.path.as_str() == *path)?;
@@ -6307,6 +6336,96 @@ mod tests {
                 3
             )
         );
+    }
+
+    /// What a symlink brings in from outside the Media path is listed and never read or taken
+    /// in, by a scan or by hand; a link that stays inside is followed, as is a Media path that
+    /// is a link itself.
+    #[tokio::test]
+    async fn a_symlink_out_of_the_media_path_is_listed_and_not_followed() {
+        use crate::unmatched::{LibraryAdopt, LibraryAdoptInput};
+        use bowerbird_core::{CallContext, Caller};
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (real, media_path) = (dir.path().join("real"), dir.path().join("media"));
+        let outside = dir.path().join("outside");
+        touch(&real, "Heat (1995)/Heat (1995).mkv", 2000);
+        touch(&real, "Show (2010)/Season 01/Show - S01E01.mkv", 2000);
+        touch(&real, "store/Up (2009)/Up (2009).mkv", 2000);
+        touch(&outside, "Alien (1979)/Alien (1979).mkv", 2000);
+        touch(&outside, "Season 02/Show - S02E01.mkv", 2000);
+        fs::create_dir_all(real.join("Dune (2021)")).unwrap();
+        symlink(&real, &media_path).unwrap();
+        symlink(outside.join("Alien (1979)"), real.join("Alien (1979)")).unwrap();
+        let alien = outside.join("Alien (1979)/Alien (1979).mkv");
+        symlink(&alien, real.join("Dune (2021)/Dune (2021).mkv")).unwrap();
+        symlink(
+            outside.join("Season 02"),
+            real.join("Show (2010)/Season 02"),
+        )
+        .unwrap();
+        symlink("../store/Up (2009)", real.join("Show (2010)/extras")).unwrap();
+        symlink("store/Up (2009)", real.join("Up (2009)")).unwrap();
+
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let media = MediaPathId::new("media");
+        let id = media.clone();
+        let mut recorded = (store.call(move |c| media_file::live_paths(c, &id)).await).unwrap();
+        recorded.sort();
+        assert_eq!(
+            recorded,
+            [
+                "Heat (1995)/Heat (1995).mkv",
+                "Show (2010)/Season 01/Show - S01E01.mkv",
+                "Up (2009)/Up (2009).mkv",
+            ]
+            .map(LibraryPath::new)
+        );
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let listed = LibraryUnmatched::bare(&store)
+            .call(context(), LibraryUnmatchedInput::default())
+            .await
+            .unwrap();
+        let mut outside: Vec<String> = (listed.page.items.iter())
+            .filter(|item| item.reason == Unmatchable::LeadsOutside)
+            .map(|item| item.path.to_string())
+            .collect();
+        outside.sort();
+        let film = "Dune (2021)/Dune (2021).mkv";
+        assert_eq!(outside, ["Alien (1979)", film, "Show (2010)/Season 02"]);
+
+        let adopt = LibraryAdopt {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+        };
+        let input = LibraryAdoptInput {
+            media_path_id: media,
+            path: LibraryPath::new(film),
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+            ids: ExternalIds::default(),
+            episode: None,
+        };
+        let refused = adopt.call(context(), input).await.unwrap_err();
+        assert!(refused.message.contains("leads out"), "{refused:?}");
+
+        // A recorded file now reached only through such a link is there, not gone.
+        let heat = real.join("Heat (1995)/Heat (1995).mkv");
+        let moved = dir.path().join("outside/heat.mkv");
+        fs::rename(&heat, &moved).unwrap();
+        symlink(&moved, &heat).unwrap();
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let id = MediaPathId::new("media");
+        let mut still = (store.call(move |c| media_file::live_paths(c, &id)).await).unwrap();
+        still.sort();
+        assert_eq!(still, recorded);
     }
 
     /// A file a person adopted and a folder they ignored are settled: neither is listed by

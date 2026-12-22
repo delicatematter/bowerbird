@@ -6,6 +6,7 @@ use bowerbird_core::{
 };
 
 use bowerbird_core::title::without_year;
+use sha2::{Digest as _, Sha256};
 
 use crate::folder_id;
 use crate::library_scan::Joined;
@@ -30,7 +31,8 @@ pub enum ExistingFolder {
 /// path. `parts` are the Parts the file holds, the first giving its season: two episodes
 /// are `S01E05-E06`. `parsed` is the placed file's Release, for its quality. Inside
 /// `existing` when the Title has a folder already; a folder made anew needs the Title's
-/// year. A missing value drops its brackets.
+/// year. A missing value drops its brackets. A name too long is cut in its title and its episode
+/// list only, and ends in [`cut_mark`].
 pub fn placed_path(
     title: &Title,
     parts: &[&Part],
@@ -42,8 +44,10 @@ pub fn placed_path(
         return Err(NamingError(format!("no Part of {} to name", title.name)));
     };
     // An episode file carries no year, so it keeps the name whole.
-    let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
-    let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
+    let full = match part.season {
+        Some(_) => safe(&title.name),
+        None => safe(without_year(&title.name, title.year)),
+    };
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
     // Only stated HDR: a disc image's source reading comes back from this name when parsed.
     let quality = parsed.quality.as_file(None);
@@ -53,15 +57,29 @@ pub fn placed_path(
     let tidy = |text: &str| {
         tidy(text).ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))
     };
-    let file = match part.season {
-        Some(_) => format!(
-            "{name} - S{}E{} [{quality}][{hdr}]",
-            padded(part.season),
-            episode_numbers(parts).unwrap_or_default()
-        ),
-        None => format!("{bare} ({year}) [{quality}][{hdr}]"),
+    let named = |name: &str, episodes: &str| match part.season {
+        Some(_) => {
+            let season = padded(part.season);
+            format!("{name} - S{season}E{episodes} [{quality}][{hdr}]")
+        }
+        None => format!("{name} ({year}) [{quality}][{hdr}]"),
     };
-    let file = format!("{}.{extension}", tidy(&file)?);
+    let numbers = episode_numbers(parts);
+    let whole = named(&full, &all_numbers(&numbers));
+    let stem = if full.len() <= TITLE_BYTES && whole.len() <= STEM_BYTES {
+        tidy(&whole)?
+    } else {
+        let mark = cut_mark(&whole);
+        let room = STEM_BYTES.saturating_sub(mark.len());
+        let around = named("", &first_numbers(&numbers, 0)).len();
+        let name = clip(&full, room.saturating_sub(around).min(TITLE_BYTES));
+        let left = room.saturating_sub(named(name, "").len());
+        format!(
+            "{}{mark}",
+            tidy(&named(name, &first_numbers(&numbers, left)))?
+        )
+    };
+    let file = format!("{stem}.{extension}");
     let folder = match existing {
         Some(ExistingFolder::Folder(folder)) if folder.as_str().is_empty() => {
             return Ok(LibraryPath::new(file));
@@ -115,11 +133,9 @@ pub fn piece_path(placed: &LibraryPath, joined: Joined, number: u32) -> LibraryP
     ))
 }
 
-/// `05`, or `05-E06` for a multi-episode file: the run form Jellyfin and Plex read. A longer
-/// run is first to last (`05-E08`); numbers with a gap are each written (`01-E03-E05`). The
-/// file sits in the first Part's season folder, so only that season's numbers are written.
-fn episode_numbers(parts: &[&Part]) -> Option<String> {
-    let season = parts.first()?.season;
+/// The numbers of the Parts in the first one's season, whose folder the file sits in.
+fn episode_numbers(parts: &[&Part]) -> Vec<u32> {
+    let season = parts.first().and_then(|part| part.season);
     let mut numbers: Vec<u32> = parts
         .iter()
         .filter(|part| part.season == season)
@@ -127,13 +143,50 @@ fn episode_numbers(parts: &[&Part]) -> Option<String> {
         .collect();
     numbers.sort_unstable();
     numbers.dedup();
-    let (&first, &last) = (numbers.first()?, numbers.last()?);
+    numbers
+}
+
+/// `05`, or `05-E06` for a multi-episode file: the run form Jellyfin and Plex read. A longer
+/// run is first to last (`05-E08`); numbers with a gap are each written (`01-E03-E05`).
+fn all_numbers(numbers: &[u32]) -> String {
     let run = numbers.windows(2).all(|pair| pair[1] == pair[0] + 1);
-    if run && numbers.len() > 2 {
-        numbers = vec![first, last];
+    let written: Vec<String> = match numbers {
+        [first, .., last] if run => vec![format!("{first:02}"), format!("{last:02}")],
+        _ => numbers.iter().map(|n| format!("{n:02}")).collect(),
+    };
+    written.join("-E")
+}
+
+/// [`all_numbers`] when it fits `room` bytes, else as many first numbers as do and a count:
+/// `01-E03-E05 +97 more`. A first-to-last range would claim episodes the file lacks. The first
+/// number stays whatever `room` is.
+fn first_numbers(numbers: &[u32], room: usize) -> String {
+    let all = all_numbers(numbers);
+    if numbers.len() < 2 || all.len() <= room {
+        return all;
     }
-    let written: Vec<String> = numbers.iter().map(|n| format!("{n:02}")).collect();
-    Some(written.join("-E"))
+    let mut kept = String::new();
+    for count in 1..numbers.len() {
+        let written: Vec<String> = (numbers[..count].iter())
+            .map(|n| format!("{n:02}"))
+            .collect();
+        let cut = format!("{} +{} more", written.join("-E"), numbers.len() - count);
+        if count > 1 && cut.len() > room {
+            break;
+        }
+        kept = cut;
+    }
+    kept
+}
+
+/// ` [` 12 letters `]` from the name before it was cut, so two names alike up to the cut stay
+/// apart. Letters only: the Parser reads digits as numbers.
+fn cut_mark(whole: &str) -> String {
+    let digest = Sha256::digest(whole);
+    let letters: String = (digest.iter().take(12))
+        .map(|byte| char::from(b'a' + byte % 26))
+        .collect();
+    format!(" [{letters}]")
 }
 
 /// Radarr's quality names: what the films on disk carry and what the Parser reads back.
@@ -193,6 +246,10 @@ fn safe(name: &str) -> String {
 /// (`DestinationPath::placing_path`). Capping the title leaves room for the year, quality,
 /// episode and extension.
 const TITLE_BYTES: usize = 140;
+
+/// The most a placed file's name holds before its extension: 255 bytes less the placing name's
+/// 33, a piece's ` - part99` and the extension.
+const STEM_BYTES: usize = 200;
 
 /// `text` cut to at most `max` bytes, on a character boundary.
 fn clip(text: &str, max: usize) -> &str {
@@ -449,10 +506,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            assert!(
-                path.as_str().ends_with(" (2021) [Bluray-1080p].mkv"),
-                "{path}"
-            );
+            assert!(path.as_str().contains(" (2021) [Bluray-1080p] ["), "{path}");
             let placing = DestinationPath::new(path.as_str())
                 .placing_path(&job)
                 .unwrap();
@@ -460,6 +514,65 @@ mod tests {
                 assert!(component.as_os_str().len() <= 255, "{placing:?}");
             }
         }
+    }
+
+    /// The placing name of piece 99 of `path`, the longest its file is ever called.
+    fn longest(path: &LibraryPath) -> usize {
+        let piece = piece_path(path, Joined::Length, 99);
+        let job = bowerbird_core::id::JobId::generate();
+        let placing = DestinationPath::new(piece.as_str()).placing_path(&job);
+        placing.unwrap().file_name().unwrap().len()
+    }
+
+    fn episodes(name: &str, numbers: &[u32], release: &str) -> LibraryPath {
+        let title = Title {
+            kind: Kind::Show,
+            ..title(name, Some(2021))
+        };
+        let parts: Vec<Part> = numbers.iter().map(|&n| part(Some(2), Some(n))).collect();
+        let parts: Vec<&Part> = parts.iter().collect();
+        placed_path(&title, &parts, &ShowParser.parse(release), "mkv", None).unwrap()
+    }
+
+    #[test]
+    fn a_long_episode_list_names_the_first_ones_and_counts_the_rest() {
+        let numbers: Vec<u32> = (0..100).map(|n| n * 2 + 1).collect();
+        let release = "Moss.Lane.S02E01.2160p.UHD.BluRay.REMUX.DV.HDR10Plus.HEVC-GROUP";
+        for name in ["Moss Lane".to_owned(), "日本".repeat(60), "Ü".repeat(150)] {
+            let path = episodes(&name, &numbers, release);
+            assert!(longest(&path) <= 255, "{path}");
+            let file = path.as_str().rsplit('/').next().unwrap();
+            let (_, rest) = file.split_once(" - S02E").unwrap();
+            let (list, rest) = rest.split_once(" +").unwrap();
+            let (more, rest) = rest.split_once(" more [").unwrap();
+            assert!(rest.starts_with("Remux-2160p]"), "{file}");
+            let named: Vec<u32> = list.split("-E").map(|n| n.parse().unwrap()).collect();
+            assert_eq!(named, numbers[..named.len()], "{file}");
+            assert_eq!(more.parse::<usize>().unwrap(), 100 - named.len(), "{file}");
+            let back = ShowParser.parse_file(file);
+            assert_eq!((back.seasons, back.numbers), (vec![2], named), "{file}");
+            assert_eq!(back.quality.resolution, Some(Resolution::P2160), "{file}");
+        }
+    }
+
+    /// Alike to where they are cut, and different past it.
+    #[test]
+    fn two_names_cut_alike_stay_apart_and_one_is_named_the_same_twice() {
+        let release = "Moss.Lane.S02E01.1080p.WEB-DL-GROUP";
+        let mut numbers: Vec<u32> = (0..100).map(|n| n * 2 + 1).collect();
+        let first = episodes("Moss Lane", &numbers, release);
+        assert_eq!(first, episodes("Moss Lane", &numbers, release));
+        numbers[99] += 1;
+        assert_ne!(first, episodes("Moss Lane", &numbers, release));
+
+        let film = |ending: &str| {
+            let title = title(&format!("{}{ending}", "N".repeat(200)), Some(2021));
+            let parsed = FilmParser.parse("Long.2021.1080p.BluRay.x264-GROUP");
+            let loose = ExistingFolder::Folder(LibraryPath::new(""));
+            placed_path(&title, &[&part(None, None)], &parsed, "mkv", Some(&loose)).unwrap()
+        };
+        assert_ne!(film("One"), film("Two"));
+        assert_eq!(film("One"), film("One"));
     }
 
     #[test]

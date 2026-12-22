@@ -40,6 +40,10 @@ struct Show {
 impl Show {
     /// Moss Lane, season 2 episodes 5 and 6, wanted under 1080p web then 720p web.
     async fn new() -> Self {
+        Self::with(&[5, 6]).await
+    }
+
+    async fn with(numbers: &[u32]) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
@@ -51,7 +55,7 @@ impl Show {
             number: Some(number),
             name: None,
             release_dates: ReleaseDates {
-                air: Some(format!("2026-01-{number:02}")),
+                air: Some("2026-01-05".to_owned()),
                 ..ReleaseDates::default()
             },
             tvdb_id: None,
@@ -61,7 +65,7 @@ impl Show {
                 tmdb_id: Some(10_013),
                 ..ExternalIds::default()
             },
-            parts: vec![episode(5), episode(6)],
+            parts: numbers.iter().map(|&number| episode(number)).collect(),
             ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2021))
         };
         let indexer = FakeFeed::new(true);
@@ -219,4 +223,22 @@ async fn a_double_episode_file_replaces_both_singles() {
         show.live().await,
         [in_season(DOUBLE_1080), in_season(DOUBLE_1080)]
     );
+}
+
+/// The name has no room for 60 episodes with gaps; the rows hold them all, and a scan after
+/// placing changes none.
+#[tokio::test]
+async fn a_file_whose_name_leaves_episodes_out_holds_them_all_after_a_scan() {
+    let numbers: Vec<u32> = (0..60).map(|n| n * 2 + 1).collect();
+    let mut show = Show::with(&numbers).await;
+    let codes: String = numbers.iter().map(|n| format!("E{n:02}")).collect();
+    show.grab(&format!("S02{codes}.1080p"), &[]).await;
+    let [name] = &show.season()[..] else {
+        panic!("one file: {:?}", show.season());
+    };
+    assert!(name.contains(" more [WEBDL-1080p] ["), "{name}");
+    let held = vec![in_season(name); 60];
+    assert_eq!(show.live().await, held);
+    show.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(show.live().await, held);
 }

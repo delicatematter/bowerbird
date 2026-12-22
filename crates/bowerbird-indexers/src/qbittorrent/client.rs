@@ -2,6 +2,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use bowerbird_core::confined;
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, FetchedLink,
     RemoveFiles,
@@ -434,15 +435,23 @@ impl Qbittorrent {
         }
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
-        files
-            .into_iter()
-            .map(|file| {
-                Ok(DownloadFile {
-                    path: content_path(&root, &file.name)?,
-                    bytes: file.size,
+        tokio::task::spawn_blocking(move || {
+            files
+                .into_iter()
+                .map(|file| {
+                    let path = content_path(&root, &file.name)?;
+                    if follows_out(&root, &file.name) {
+                        return Err(leads_out(&file.name));
+                    }
+                    Ok(DownloadFile {
+                        path,
+                        bytes: file.size,
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
+        .await
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
     }
 
     async fn delete(
@@ -536,14 +545,28 @@ fn content_path(root: &Path, name: &str) -> Result<PathBuf, OperationError> {
         .components()
         .all(|component| matches!(component, Component::Normal(_)));
     if !normal || name.is_empty() {
-        // Internal, not Unavailable like `parse`: this stops the Job instead of retrying
-        // a name that will never change.
-        return Err(OperationError::new(
-            ErrorKind::Internal,
-            format!("qBittorrent file name {name:?} leads outside its Download"),
-        ));
+        return Err(leads_out(name));
     }
     Ok(root.join(relative))
+}
+
+/// Whether a symlink leads the file `name` out of its Download: the first folder or file of
+/// `name` under the save path `root`, which other Downloads share.
+fn follows_out(root: &Path, name: &str) -> bool {
+    let Some(top) = Path::new(name).components().next() else {
+        return false;
+    };
+    let top = root.join(top);
+    top.is_symlink() || confined::leads_outside(&top, &root.join(name))
+}
+
+/// Internal, not Unavailable like `parse`: this stops the Job instead of retrying a name
+/// that will never change.
+fn leads_out(name: &str) -> OperationError {
+    OperationError::new(
+        ErrorKind::Internal,
+        format!("qBittorrent file name {name:?} leads outside its Download"),
+    )
 }
 
 async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationError> {
@@ -666,6 +689,39 @@ mod tests {
             "",
         ] {
             assert!(content_path(root, name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_symlink_leading_out_of_the_download_is_refused() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (saved, root) = (dir.path().join("saved"), dir.path().join("root"));
+        std::fs::create_dir_all(saved.join("Film/Sub")).unwrap();
+        std::fs::create_dir_all(saved.join("Other")).unwrap();
+        for file in ["Film/film.mkv", "Film/Sub/a.mkv", "Other/other.mkv"] {
+            std::fs::write(saved.join(file), b"video").unwrap();
+        }
+        std::fs::write(dir.path().join("private"), b"private").unwrap();
+        // The save path itself may be a link.
+        symlink(&saved, &root).unwrap();
+        symlink(dir.path().join("private"), saved.join("Film/out.mkv")).unwrap();
+        symlink("../Other/other.mkv", saved.join("Film/other.mkv")).unwrap();
+        symlink(dir.path(), saved.join("Film/up")).unwrap();
+        symlink("Sub/a.mkv", saved.join("Film/within.mkv")).unwrap();
+        symlink(dir.path().join("private"), saved.join("single.mkv")).unwrap();
+        symlink("Other", saved.join("Linked")).unwrap();
+        for (name, out) in [
+            ("Film/film.mkv", false),
+            ("Film/within.mkv", false),
+            ("Film/not there yet.mkv", false),
+            ("Film/out.mkv", true),
+            ("Film/other.mkv", true),
+            ("Film/up/private", true),
+            ("single.mkv", true),
+            ("Linked/other.mkv", true),
+        ] {
+            assert_eq!(follows_out(&root, name), out, "{name}");
         }
     }
 }

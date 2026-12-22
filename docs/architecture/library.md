@@ -79,13 +79,13 @@
 **Revisit if:** the Parser stops reading these names.
 
 ### A multi-episode file names every episode
-**Chose:** a file holding S02E05 and S02E06 is `Show - S02E05-E06 [Quality]`; a longer run is first to last (`S02E05-E08`), and numbers with a gap are each written (`S02E01-E03-E05`). A scan reads the name back to the same episodes. Files already on disk keep their names.
+**Chose:** a file holding S02E05 and S02E06 is `Show - S02E05-E06 [Quality]`; a longer run is first to last (`S02E05-E08`), and numbers with a gap are each written (`S02E01-E03-E05`). A list too long for the name gives its first numbers and a count (`S02E01-E03-E05 +97 more`): a range would claim episodes the file lacks. The rows hold every episode, so a scan of a recorded file reads none from its name. A scan reads the name back to the same episodes. Files already on disk keep their names.
 **Over:** `S02E05E06`, or naming the first episode only.
 **Because:** `S02E05-E06` is the form Plex documents and Jellyfin reads, as a run from first to last; a name with the first episode only hides the second from them and from a person. Packed `E05E06` is one Plex does not list.
 **Revisit if:** a media server reads the run differently; a file holds episodes from two seasons (only the first season's numbers are written, since the file sits in its folder); or gap files turn up (Jellyfin reads `S02E01-E03-E05` as 1 to 5).
 
 ### A long title is cut, not the name around it
-**Chose:** the title in a name is at most 140 bytes, cut on a character boundary; year, quality, episode and extension stay whole.
+**Chose:** the title in a name is at most 140 bytes, less when the rest needs the room, cut on a character boundary; year, quality and extension stay whole, and an episode list gives its first numbers and a count. A cut file name ends in 12 letters hashed from the whole name (`[qkzmwhtbxofa]`), so two names alike up to the cut stay apart.
 **Over:** cutting the whole name to fit, or refusing to place.
 **Because:** a file name holds 255 bytes and the placing name adds about 33, so a long or non-Latin title made Place fail; the quality tag is what the Parser reads back on a rescan.
 **Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.
