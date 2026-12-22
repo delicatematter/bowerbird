@@ -6682,8 +6682,8 @@ table.file-copies .file-copies-path {
   width: calc(4ch + 26px);
 }
 
-.unit-input input.digits-6 {
-  width: calc(6ch + 26px);
+.unit-input input.digits-7 {
+  width: calc(7ch + 26px);
 }
 
 .unit-input input.digits-10 {
@@ -6694,6 +6694,11 @@ table.file-copies .file-copies-path {
   color: var(--faint);
   font-weight: 400;
   line-height: normal;
+}
+
+/* As dim as a menu is beside a disabled field. */
+.unit-input input:disabled + span.unit {
+  opacity: 0.5;
 }
 
 .unit-input select.unit-menu {

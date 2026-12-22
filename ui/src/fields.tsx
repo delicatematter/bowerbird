@@ -22,7 +22,7 @@ import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
-import { digitsOf, fittingUnit, menuUnits, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
+import { builtinOf, digitsOf, fittingUnit, menuUnits, placeholderOf, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -901,15 +901,6 @@ export function Input(props: {
   }
 }
 
-/**
- * The value an emptied input goes back to once left: the Field's built-in one, shown as any value is. None for a
- * nullable Field, where empty is a choice of none.
- */
-const builtinOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
-
-/** What an empty input with no built-in value shows (#1805). */
-const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
-
 /** What typed `text` drafts: an emptied input follows the built-in value, if there is one. */
 const drafted = (field: Field, text: string) => (text.trim() === "" && builtinOf(field) !== undefined ? undefined : fromText(field, text));
 
@@ -971,13 +962,12 @@ function NumberInput(props: TypedProps) {
     if (text.trim() === "" && shown === builtinOf(field)) return;
     if (!same(fromText(field, text), value)) setText(shown);
   }, [value]);
-  const unit = unitOf(field);
   return (
     <span className="unit-input">
       {/* Text, not number: a number input empties itself on "abc", and that would send null. */}
       <input
         type="text"
-        className={`digits-${digitsOf(field, unit)}`}
+        className={`digits-${digitsOf(field)}`}
         inputMode={field.shape === "integer" ? "numeric" : "decimal"}
         aria-label={props.label}
         aria-describedby={props.describedBy}
@@ -990,7 +980,6 @@ function NumberInput(props: TypedProps) {
         }}
         onBlur={() => text.trim() === "" && setText(shown)}
       />
-      {unit && <span className="unit">{wordAfter(unit, text)}</span>}
     </span>
   );
 }

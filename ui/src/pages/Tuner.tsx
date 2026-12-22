@@ -10,7 +10,7 @@ import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
 import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
-import { GB_PER_HOUR, PERCENT } from "../units";
+import { GB_PER_HOUR, PERCENT, timeAmount } from "../units";
 import { ButtonSecondary } from "../button";
 import { levelRange, type LevelRange } from "../level-range";
 import { EditableTitle } from "../editable-title";
@@ -467,8 +467,8 @@ function General(props: SectionProps & { fields: Field[] }) {
 
 /** The running times the two size columns show, in minutes. */
 const LENGTHS: [number, string][] = [
-  [30, "30 min"],
-  [90, "90 min"],
+  [30, timeAmount(30, "m")],
+  [90, timeAmount(90, "m")],
 ];
 
 function Profiles({

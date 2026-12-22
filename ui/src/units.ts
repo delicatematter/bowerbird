@@ -1,17 +1,15 @@
 // The unit after a field (design language rule 43): a menu where the value has more than one, else plain text. The
 // stored form never changes shape: 1.5 typed in hours stores `1h30m`. Only `UnitInput` converts.
 import type { Field } from "./types.ts";
-import { percentValue, rateBytes, sizeBytes, spanSeconds } from "./words.ts";
+import { NOT_SET, percentValue, rateBytes, sizeBytes, spanSeconds } from "./words.ts";
 
 export type Unit = {
-  /** What stands after the field: `hrs`, `GB/h`, `%`. */
+  /** What stands after the field: `hrs`, `per min`, `GB/h`, `%`. */
   word: string;
   /** The stored value's number in this unit; null when it does not read. */
   number: (stored: string) => number | null;
   /** The value to store for a number typed in this unit. */
   stored: (number: number) => string;
-  /** Whole numbers only: a count of calls or a port. */
-  whole?: boolean;
   /** A length of time: its unit letter (`h`), so its word is singular for 1. */
   letter?: string;
   /** Its name in `menu`. */
@@ -157,7 +155,7 @@ export const PERCENT: Unit = { word: "%", number: percentValue, stored: (number)
 export function frequencyUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 60;
   return {
-    word: `/${timeWord(letter, 1)}`,
+    word: `per ${timeWord(letter, 1)}`,
     key: letter,
     menu: FREQUENCIES,
     number: (stored) => {
@@ -181,16 +179,6 @@ const frequencyLetter = (frequency: string) => {
 };
 const FREQUENCIES: Menu = { keys: TIME_MENU, unit: frequencyUnit, of: frequencyLetter };
 
-/** A plain number whose key names its unit: `engine.poll_interval_seconds` is in seconds. */
-const NAMED: [suffix: string, word: string][] = [
-  ["_seconds", timeWord("s")],
-  ["_minutes", timeWord("m")],
-  ["_hours", timeWord("h")],
-  ["_days", timeWord("d")],
-];
-
-const plain = (word: string, whole: boolean): Unit => ({ word, number: (stored) => (stored.trim() === "" ? null : Number(stored)), stored: (number) => String(number), whole });
-
 /**
  * A Field's unit while it is empty: the unit of its built-in value, else of its served example. Undefined for a field
  * that has none. A size or rate with neither reads GB.
@@ -203,16 +191,11 @@ export function unitOf(field: Field): Unit | undefined {
     case "rate":
       return sizeUnit(SIZE_UNITS.find((size) => given?.endsWith(`${size}/h`)) ?? "GB", true);
     case "percent":
-      return field.key === "ask_when_missing_more_than" ? { ...PERCENT, word: "% of files" } : PERCENT;
+      return PERCENT;
     case "frequency":
       // The server takes a quota per day alone.
       if (field.key.endsWith(".daily")) return { ...frequencyUnit("d"), menu: undefined };
       return frequencyUnit((given && frequencyLetter(given)) || "m");
-    case "integer":
-    case "number": {
-      const word = NAMED.find(([suffix]) => field.key.endsWith(suffix))?.[1];
-      return word ? plain(word, field.shape === "integer") : undefined;
-    }
     default:
       return undefined;
   }
@@ -234,7 +217,19 @@ export function storedOf(text: string, unit: Unit): string | undefined {
 }
 
 /** A value with its unit, as a read-only place writes it: `1.5 hrs`. */
-export const unitWords = (stored: string, unit: Unit) => `${shownNumber(stored, unit)} ${unit.word}`;
+export const unitWords = (stored: string, unit: Unit) => {
+  const shown = shownNumber(stored, unit);
+  return `${shown} ${wordAfter(unit, shown)}`;
+};
+
+/**
+ * The value an emptied input goes back to once left: the Field's built-in one, shown as any value is. None for a
+ * nullable Field, where empty is a choice of none.
+ */
+export const builtinOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
+
+/** What an empty input with no built-in value shows (#1805). */
+export const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
 /** A text input's width (rule 44): an address or a path is wide; a name or a word is as wide as the longest of its example, default and value. */
 export type TextWidth = "short" | "mid" | "wide";
@@ -247,14 +242,15 @@ export function textWidthOf(field: Field, text: string): TextWidth {
 }
 
 /** The width steps, in digits: a few, so fields on a page line up (design language rule 44). */
-export const DIGIT_STEPS = [4, 6, 10] as const;
+export const DIGIT_STEPS = [4, 7, 10] as const;
 export type Digits = (typeof DIGIT_STEPS)[number];
 
-/** How wide a field is: its built-in value's and its upper bound's digits, room for a decimal, at the next step. */
-export function digitsOf(field: Field, unit: Unit | undefined): Digits {
+/** How wide a field is, at the next step: its built-in value's and its upper bound's digits with room for a decimal, and its placeholder whole. */
+export function digitsOf(field: Field, unit?: Unit): Digits {
   const shown = (value: unknown) => (typeof value === "number" ? String(value) : typeof value === "string" && unit ? shownNumber(value, unit) : "");
   const longest = Math.max(shown(field.default).length, field.maximum == null ? 0 : String(field.maximum).length);
-  if (longest === 0) return 6;
-  const wanted = longest + (unit?.whole || field.shape === "integer" ? 0 : 2);
+  const placeholder = placeholderOf(field);
+  const empty = placeholder === undefined ? 0 : (unit ? shownNumber(placeholder, unit) : placeholder).length;
+  const wanted = Math.max(longest === 0 ? 5 : longest + (["integer", "percent"].includes(field.shape) ? 0 : 2), empty);
   return DIGIT_STEPS.find((step) => step >= wanted) ?? 10;
 }
