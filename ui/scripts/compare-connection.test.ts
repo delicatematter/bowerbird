@@ -1,17 +1,13 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { startInShadow } from "../src/compare-connection.ts";
+import { connectionsSave } from "../src/compare-connection.ts";
 
-const given = {
-  radarr: { url: " http://radarr:7878 ", api_key: "made-up-radarr-key" },
-  sonarr: { url: "", api_key: "" },
-};
+const none = { url: "", api_key: "" };
 
-test("Start in Shadow on: one save of the mode and each source given, its key a Secret", () => {
-  assert.deepEqual(startInShadow(true, given), {
+test("setup's connections: one save of each source given, its key a Secret, and no mode", () => {
+  assert.deepEqual(connectionsSave({ radarr: { url: " http://radarr:7878 ", api_key: "made-up-radarr-key" }, sonarr: none }), {
     values: {
-      "server.mode": "shadow",
       "compare.radarr.url": "http://radarr:7878",
       "compare.radarr.api_key": "compare.radarr.api_key",
     },
@@ -19,14 +15,13 @@ test("Start in Shadow on: one save of the mode and each source given, its key a 
   });
 });
 
-test("Start in Shadow off: nothing is saved", () => {
-  assert.equal(startInShadow(false, given), undefined);
+test("setup's connections: no address given saves nothing", () => {
+  assert.equal(connectionsSave({ radarr: none, sonarr: none }), undefined);
 });
 
-test("Start in Shadow: an address without a key names no Secret, so the save refuses it", () => {
-  const noKey = { radarr: { url: "http://radarr:7878", api_key: "" }, sonarr: { url: "", api_key: "" } };
-  assert.deepEqual(startInShadow(true, noKey), {
-    values: { "server.mode": "shadow", "compare.radarr.url": "http://radarr:7878" },
+test("setup's connections: an address without a key names no Secret, so the save refuses it", () => {
+  assert.deepEqual(connectionsSave({ radarr: { url: "http://radarr:7878", api_key: "" }, sonarr: none }), {
+    values: { "compare.radarr.url": "http://radarr:7878" },
     secrets: {},
   });
 });

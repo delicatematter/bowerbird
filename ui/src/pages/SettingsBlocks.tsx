@@ -16,6 +16,8 @@ import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
+import { GoActive } from "../go-active";
+import { inShadow } from "../nav";
 import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
@@ -35,6 +37,7 @@ import type {
   Item,
   JellyfinTestOutput,
   MediaPathStatus,
+  Mode,
   PlexTestOutput,
   Reached,
   PlacementRule,
@@ -52,6 +55,7 @@ import {
   EXPLAIN_LABEL,
   FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
+  GO_ACTIVE_WORDS,
   MEDIA_PATH_PROMISE,
   UNSORTED_LABEL,
   PROBE_LABEL,
@@ -66,6 +70,7 @@ import {
   ALLOWED_EMAILS,
   ALLOWS_NO_ONE,
   REQUIRED,
+  SHADOW,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -133,7 +138,7 @@ export function SettingValues({ page, only, title, add, after }: { page: Setting
   return <Values page={page} only={only} title={title} add={add} after={after} />;
 }
 
-/** `?key=server.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
+/** `?key=server.mode` lands on that field once the page is `ready`. */
 function useLanding(ready: boolean) {
   const landing = useLocation().query.get("key");
   useEffect(() => {
@@ -299,7 +304,15 @@ export function Server() {
   const access = settingsAccess(loaded.value, draft, "advanced");
   return (
     <SettingsGroup title="Server" data-section="server">
-      {section.fields.map((field) => (field.key === LETS_ENCRYPT ? <LetsEncrypt key={field.key} /> : <FieldEditor key={field.key} field={field} access={access} />))}
+      {section.fields.map((field) =>
+        field.key === LETS_ENCRYPT ? (
+          <LetsEncrypt key={field.key} />
+        ) : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
+          <LeaveShadow key={field.key} />
+        ) : (
+          <FieldEditor key={field.key} field={field} access={access} />
+        ),
+      )}
     </SettingsGroup>
   );
 }
@@ -324,6 +337,22 @@ export function Matching() {
         <FieldEditor key={field.key} field={field} access={access} />
       ))}
     </SettingsGroup>
+  );
+}
+
+const MODE = "server.mode";
+
+/** `server.mode` while it is Shadow: Active is reached only through Go Active, which lists what it will download. */
+function LeaveShadow() {
+  const [going, setGoing] = useState(false);
+  return (
+    <PlainRow name={MODE} tip={MODE} code data-key={MODE}>
+      <span className="pill">{SHADOW}</span>{" "}
+      <button type="button" onClick={() => setGoing(true)}>
+        {GO_ACTIVE_WORDS.title}…
+      </button>
+      {going && <GoActive onClose={() => setGoing(false)} />}
+    </PlainRow>
   );
 }
 

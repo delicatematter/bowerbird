@@ -5,6 +5,7 @@ import { call } from "./api";
 import { ErrorBox, toOperationError, useLoad } from "./common";
 import { planGroups, storageChange } from "./compare";
 import { Dialog } from "./form";
+import { useMissing } from "./hard-errors";
 import { restarted } from "./live";
 import type { Saved } from "./notice";
 import { saveSettings } from "./settings-save";
@@ -12,8 +13,8 @@ import { TrackerName } from "./tracker-names";
 import type { OperationError, PlannedChoice, ShadowPlanOutput } from "./types";
 import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
 
-/** Go Active over the Compare page: the plan read once it opens. */
-export function GoActive({ onClose }: { onClose: () => void }) {
+/** Go Active: the one way from Shadow to Active on every page. The plan is read once it opens. */
+export function GoActive({ onClose, onSwitched }: { onClose: () => void; onSwitched?: () => void }) {
   const plan = useLoad(
     "shadow_plan",
     () => call<ShadowPlanOutput>("shadow_plan", {}),
@@ -25,8 +26,8 @@ export function GoActive({ onClose }: { onClose: () => void }) {
     try {
       const saved = await saveSettings({ values: { "server.mode": "active" } });
       if (saved.restarting) await restarted(saved.restart_in ?? 0);
-      // The header reads the mode once, at load: Compare leaves it on the reload.
-      location.assign("/");
+      onSwitched?.();
+      onClose();
       return {};
     } catch (error) {
       setRefused(toOperationError(error));
@@ -35,19 +36,28 @@ export function GoActive({ onClose }: { onClose: () => void }) {
   };
   const failed = plan.status === "failed" ? plan.error : refused;
   return (
-    <GoActiveDialog plan={plan.status === "ready" ? plan.value : undefined} onClose={onClose} onSwitch={switchToActive}>
+    <GoActiveDialog plan={plan.status === "ready" ? plan.value : undefined} missing={useMissing()} onClose={onClose} onSwitch={switchToActive}>
       {failed && <ErrorBox error={failed} />}
     </GoActiveDialog>
   );
 }
 
 /** The dialog alone, drawn from `plan`; Loading until it is given. */
-export function GoActiveDialog(props: { plan?: ShadowPlanOutput; onClose: () => void; onSwitch: () => Promise<Saved>; children?: ReactNode }) {
-  const { plan } = props;
+export function GoActiveDialog(props: { plan?: ShadowPlanOutput; /** What keeps Active from downloading, a sentence each. */ missing?: string[]; onClose: () => void; onSwitch: () => Promise<Saved>; children?: ReactNode }) {
+  const { plan, missing = [] } = props;
   return (
     <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit="Switch to Active" loading={!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
       {plan && (
         <>
+          {missing.length > 0 && (
+            <ErrorBox>
+              {missing.map((line) => (
+                <p key={line} className="error-message">
+                  {line}
+                </p>
+              ))}
+            </ErrorBox>
+          )}
           <ActionList groups={groupsOf(plan)} />
           <h3 className="type-name tone-primary go-active-then">{GO_ACTIVE_WORDS.thenHead}</h3>
           <ul className="type-body tone-info go-active-then-lines">

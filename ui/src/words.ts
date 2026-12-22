@@ -2327,6 +2327,9 @@ export function timeLeftLabel(startedAt: string | null, done: number, of: number
   return `about ${durationLabel(Math.max(60, each * (of - done)))} left`;
 }
 
+/** The mode, where a page says it is on. */
+export const SHADOW = "Shadow";
+
 /** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
 export const GO_ACTIVE_WORDS = {
   title: "Go Active",

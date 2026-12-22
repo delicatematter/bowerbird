@@ -7,7 +7,7 @@ import { Activity } from "./pages/Activity";
 import { Compare } from "./pages/Compare";
 import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH } from "./compare";
-import { showsCompare } from "./nav";
+import { inShadow } from "./nav";
 import { Library } from "./pages/Library";
 import { TrackerPage } from "./pages/TrackerPage";
 import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
@@ -27,7 +27,7 @@ import { Notice } from "./notice";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
 import { LibrarySearch } from "./pages/LibrarySearch";
 import { Preview } from "./preview-dialog";
-import { countOf } from "./words";
+import { SHADOW, countOf } from "./words";
 import { followPageName } from "./page-name";
 import { HardErrors } from "./hard-errors";
 import { TaskBar } from "./task-bar";
@@ -103,6 +103,11 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <img src="/bowerbird-icon.svg" alt="" width="40" height="40" />
           Bowerbird
         </Link>
+        {mode && inShadow(mode) && (
+          <span className="pill site-mode">
+            {SHADOW} <Help tip="server.mode" about={SHADOW} />
+          </span>
+        )}
         <nav>
           <Link to="/" current={path === "/" || tab === "library"}>
             <span className="nav-word">Library</span>
@@ -114,7 +119,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
             <span className="nav-word">Downloads</span>
           </Link>
           {mode &&
-            (showsCompare(mode) ? (
+            (inShadow(mode) ? (
               <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
                 <span className="nav-word">Compare</span>
               </Link>
@@ -218,7 +223,7 @@ function useTheme() {
   }, [name]);
 }
 
-/** The mode this process started in; the reload after a restart reads it again. */
+/** The mode this process started in; a restart reads it again. */
 function useMode(): Mode | undefined {
   const info = useLoad(
     "system_info",
@@ -238,11 +243,11 @@ export function Page(props: {
 }) {
   const { path, mode, user, onChanged, onTitleTab } = props;
   if (path === "/") return <Library />;
-  if (path === ONBOARDING_PATH) return <Onboarding />;
+  if (path === ONBOARDING_PATH) return <Onboarding mode={mode} />;
   if (path === "/wants") return <Wants />;
   if (path === DOWNLOADS_PATH) return <Downloads />;
   if (path === "/activity") return <Activity />;
-  if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
+  if (path === COMPARE_PATH) return !mode ? <Loading /> : inShadow(mode) ? <Compare /> : <NotFound />;
   if (path === ADAPTERS) return <AdaptersAddress />;
   if (path === LIBRARY_SEARCH_PATH) return <LibrarySearch />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];

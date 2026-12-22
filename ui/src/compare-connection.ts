@@ -34,14 +34,15 @@ export function connectionSave(source: Source, url: string, typedKey: string, na
   return { values, secrets };
 }
 
+/** Setup's Start in Shadow: saved as the switch turns on, so nothing after it runs in Active. */
+export const START_IN_SHADOW: SettingsSaveInput = { values: { "server.mode": "shadow" } };
+
 /**
- * Setup's Start in Shadow: one save of the mode and each source given as its Compare connection.
- * An address without a key names no Secret, so the save refuses it there and then. Off, nothing is
- * saved.
+ * One save of each source given as its Compare connection; undefined when none is. An address without a key
+ * names no Secret, so the save refuses it there and then.
  */
-export function startInShadow(on: boolean, given: Given): SettingsSaveInput | undefined {
-  if (!on) return undefined;
-  const values: Record<string, unknown> = { "server.mode": "shadow" };
+export function connectionsSave(given: Given): SettingsSaveInput | undefined {
+  const values: Record<string, unknown> = {};
   const secrets: Record<string, string> = {};
   for (const source of ["radarr", "sonarr"] as const) {
     const { url, api_key } = given[source];
@@ -50,5 +51,5 @@ export function startInShadow(on: boolean, given: Given): SettingsSaveInput | un
     Object.assign(values, saved.values);
     Object.assign(secrets, saved.secrets);
   }
-  return { values, secrets };
+  return Object.keys(values).length > 0 ? { values, secrets } : undefined;
 }

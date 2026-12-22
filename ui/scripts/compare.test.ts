@@ -17,7 +17,7 @@ import {
   theirSides,
   theirWhy,
 } from "../src/compare.ts";
-import { showsCompare } from "../src/nav.ts";
+import { inShadow } from "../src/nav.ts";
 import type { BowerbirdLine, BowerbirdNothing, CompareRow, CompareVerdict, ShadowPlanOutput, TheirLine } from "../src/types.ts";
 import { BOWERBIRD_NOTHING_WORDS, compareVerdictWords } from "../src/words.ts";
 import { HINTS } from "../src/hints.ts";
@@ -103,8 +103,8 @@ const ROWS = {
 };
 
 test("in Shadow the header shows Compare and not Activity; in Active the reverse", () => {
-  assert.equal(showsCompare("shadow"), true);
-  assert.equal(showsCompare("active"), false, "/compare is not found in Active");
+  assert.equal(inShadow("shadow"), true);
+  assert.equal(inShadow("active"), false, "/compare is not found in Active");
 });
 
 test("every question mark says it in at most 60 characters", () => {

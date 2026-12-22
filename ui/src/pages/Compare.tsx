@@ -30,7 +30,7 @@ import { Comparisons, HeldFacts } from "../comparison";
 import { GoActive } from "../go-active";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
-import { Link, redirect, useLocation } from "../router";
+import { Link, navigate, redirect, useLocation } from "../router";
 import { TrackerName } from "../tracker-names";
 import type {
   BowerbirdLine,
@@ -98,7 +98,7 @@ export function Compare() {
           </>
         }
       />
-      {going && <GoActive onClose={() => setGoing(false)} />}
+      {going && <GoActive onClose={() => setGoing(false)} onSwitched={() => navigate("/")} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.last && list.loading && <Loading />}
       {list.last && list.items && (

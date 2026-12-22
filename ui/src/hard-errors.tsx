@@ -75,6 +75,11 @@ export function useClientDown(): string | undefined {
   return down && hardErrorWords(down);
 }
 
+/** What keeps Active from downloading: no working download client, no working Tracker. */
+export function useMissing(): string[] {
+  return (useHardErrors() ?? []).filter(({ kind }) => kind === "download_client" || kind === "trackers").map(hardErrorWords);
+}
+
 /** A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings. */
 function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
   if (path === DOWNLOADS_PATH) return error.kind === "download_client";

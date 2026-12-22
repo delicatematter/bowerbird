@@ -4,12 +4,14 @@ import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { SecretBox } from "../secret-box";
-import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
+import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionsSave, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft } from "../fields";
 import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
+import { GoActive } from "../go-active";
 import { enterStays } from "../modal";
+import { inShadow } from "../nav";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
@@ -24,8 +26,10 @@ import type {
   ImportCheckOutput,
   ImportCounts,
   ImportGetOutput,
+  Mode,
   OnboardingGetOutput,
   SaveFieldError,
+  SettingsSaveInput,
   SkipReason,
   SourceFound,
   ScheduleName,
@@ -63,7 +67,7 @@ const SET_LATER: Partial<Record<Step, string>> = {
 /** A step's Skip; `left` is what stays as it is, as the step shows it. */
 type SkipButton = (left?: string) => ReactNode;
 
-export function Onboarding() {
+export function Onboarding({ mode }: { mode?: Mode }) {
   const { query } = useLocation();
   const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
@@ -125,7 +129,7 @@ export function Onboarding() {
       </ol>
       {step === "paths" && <MediaPathsStep onNext={() => go("tracker")} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
-      {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
+      {step === "import" && <ImportStep mode={mode} onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
       {step === "scan" && <FirstScan onNext={() => go("agent")} skip={skip} />}
       {step === "agent" && <AgentStep pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
@@ -447,8 +451,8 @@ function HeldNext({ disabled, held: saves, onClick }: { disabled: boolean; held:
   );
 }
 
-/** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only by Start in Shadow. */
-function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
+/** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only in Shadow. */
+function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; skip: SkipButton }) {
   const choices = useChoices();
   const run = useLoad("import_get", loadImport, importChanged);
   const media_paths = useMediaPaths();
@@ -463,12 +467,15 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   const [error, setError] = useState<OperationError>();
   // The last run's own error is about what it was given.
   const [edited, setEdited] = useState(false);
-  const [shadow, setShadow] = useState(false);
+  // From the click until this process's mode is read again after the restart.
+  const [turning, setTurning] = useState(false);
+  const [going, setGoing] = useState(false);
+  const shadow = turning || (mode !== undefined && inShadow(mode));
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
   const settings = useSettings();
   const fields = settings.status === "ready" ? settings.value.fields : [];
-  const mode = fieldAt(fields, "server.mode");
+  const modeField = fieldAt(fields, "server.mode");
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
@@ -546,19 +553,39 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     save.clear();
   };
   const ran = state.finished_at !== null || state.running;
+  const settle = async (input: SettingsSaveInput) => {
+    const saved = await saveSettings(input).catch(atFields(setRefused));
+    if (saved.restarting) await restarted(saved.restart_in ?? 0);
+    return true;
+  };
+  // At once, not at Next: Import and every later step then run in the mode chosen.
+  const turn = (on: boolean) => {
+    if (!on) return setGoing(true);
+    setTurning(true);
+    void save.run(() => settle(START_IN_SHADOW), setTurning).then((worked) => worked || setTurning(false));
+  };
+  // Shadow reads the addresses from now on, so one that does not answer is shown here, not saved.
   const next = () => {
-    const saving = startInShadow(shadow, given);
+    const saving = shadow ? connectionsSave(given) : undefined;
     if (!saving) return onNext();
-    setRefused([]);
-    save.run(
+    void save.run(
       async () => {
-        const saved = await saveSettings(saving).catch(atFields(setRefused));
-        if (saved.restarting) await restarted(saved.restart_in ?? 0);
+        if (!found) {
+          setError(undefined);
+          try {
+            setFound(await call<ImportCheckOutput>("import_check", input()));
+          } catch (e) {
+            setError(toOperationError(e));
+            return false;
+          }
+        }
+        return settle(saving);
       },
-      onNext,
+      (done) => done && onNext(),
     );
   };
   return (
+    <>
     <form className="sign-in-form import-step" onKeyDown={enterStays} onSubmit={submit}>
       <FormHold>
         {SOURCES.map(({ source, name, titles, placeholder }) => (
@@ -640,8 +667,8 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
         </label>
         {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
         <label className="check">
-          <Switch on={shadow} label="Start in Shadow" busy={save.pending} onChange={setShadow} /> Start in Shadow{" "}
-          {mode && <HelpMark field={mode} name="Start in Shadow" />}
+          <Switch on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
+          {modeField && <HelpMark field={modeField} name="Start in Shadow" />}
         </label>
         {elsewhere.length > 0 && (
           <ErrorBox>
@@ -687,5 +714,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
         )}
       </FormHold>
     </form>
+    {going && <GoActive onClose={() => setGoing(false)} onSwitched={() => setTurning(false)} />}
+    </>
   );
 }

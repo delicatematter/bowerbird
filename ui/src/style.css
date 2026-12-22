@@ -765,6 +765,11 @@ button[aria-busy="true"] {
   gap: 9px;
 }
 
+/* The mode, beside the name. */
+.site-mode {
+  flex: none;
+}
+
 .site-header nav {
   display: flex;
   align-self: stretch;
