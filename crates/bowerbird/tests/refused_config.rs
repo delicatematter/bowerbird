@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "test; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test writes its own files")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -285,6 +285,7 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
                 }],
                 None,
                 BTreeMap::new(),
+                BTreeSet::new(),
                 &Caller::User(bowerbird_core::id::UserId::generate()),
             )
             .await

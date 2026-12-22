@@ -150,6 +150,9 @@ export const REMOVED_LABEL = "Removed";
 /** What a Save or Add button says once its save worked. */
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
 
+/** The Tuner's Save, when only its last step failed. */
+export const DEFAULT_NOT_SAVED = "Saved, but not the default Profile";
+
 /** What the same button reads while its request runs. */
 export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
 

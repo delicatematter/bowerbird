@@ -70,8 +70,6 @@ type Draft = {
   setSchedule: (id: string, edit: ScheduleEdit, original: ScheduleEdit) => void;
   /** `undefined` drops it. */
   setSecret: (name: string, value: string | undefined) => void;
-  /** A Secret a field stopped naming: removed after Save unless something still names it. */
-  forgetSecret: (name: string) => void;
   /** `undefined` drops it. */
   setOwn: (name: string, edit: OwnEdit | undefined) => void;
   changes: number;
@@ -169,7 +167,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [own, setOwnEdits] = useState<Record<string, OwnEdit>>({});
   const [ownErrors, setOwnErrors] = useState<Record<string, string>>({});
-  const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
@@ -253,20 +250,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     return Object.keys(refused).length === 0;
   };
 
-  const forgetSecret = (name: string) => setForgotten((old) => (old.includes(name) ? old : [...old, name]));
-
-  // After the save, and its restart: secret_remove reads what names a Secret from the saved settings.
-  const removeUnused = (names: string[]) =>
-    Promise.all(
-      names.map((name) =>
-        call("secret_remove", { name }).catch((error: unknown) => {
-          // Still named, or never set: nothing to remove.
-          const kind = toOperationError(error).kind;
-          if (kind !== "conflict" && kind !== "not_found") throw error;
-        }),
-      ),
-    );
-
   const setSchedule = (id: string, edit: ScheduleEdit, original: ScheduleEdit) => {
     setScheduleErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => key !== id)));
     setSchedules((draft) => draftSchedule(draft, id, edit, original));
@@ -292,11 +275,12 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     return Object.keys(refused).length === 0;
   };
 
-  const saveValues = async (): Promise<boolean> => {
+  /** With `plan` it only asks whether the save would be refused. */
+  const saveValues = async (plan = false): Promise<boolean> => {
     if (settingsChanges === 0) return true;
     let saved: SettingsSaveOutput;
     try {
-      saved = await saveSettings(saveInput(settings, items, secrets));
+      saved = await saveSettings({ ...saveInput(settings, items, secrets), plan });
     } catch (thrown) {
       const refused = refusedFields(thrown);
       if (refused.length === 0) throw thrown;
@@ -307,6 +291,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     }
     setErrors([]);
     unplaced.current = undefined;
+    if (plan) return true;
     setWritten(saved.config);
     // Until the page shows what was saved, letting go of an edit would show the old value again.
     if (!saved.restarting) await readBack();
@@ -315,11 +300,8 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     setSettings(newer(settings));
     setItems((now) => itemsLeft(now, items));
     setSecrets(newer(secrets));
-    setForgotten([]);
-    const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();
-    if (saved.restarting || forgotten.length > 0) {
-      void applied
-        .then(() => removeUnused(forgotten))
+    if (saved.restarting) {
+      void restarted(saved.restart_in ?? 0)
         .then(announceChange)
         .catch((error: unknown) => setFailed(toOperationError(error)));
     }
@@ -339,10 +321,10 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     setFailed(undefined);
     untold.current = undefined;
     try {
-      const ownSaved = await saveOwn();
-      const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveValues()]);
-      const editsSaved = edits && edits.changes > 0 ? await edits.save() : true;
-      const worked = ownSaved && schedulesSaved && settingsSaved && editsSaved;
+      // Several requests: the settings, which only the server can judge, are checked first, so a refused one stores
+      // nothing (#3284). They are saved after the others, as that may restart Bowerbird.
+      const mixed = settingsChanges > 0 && changes > settingsChanges;
+      const worked = (!mixed || (await saveValues(true))) && (await saveOwn()) && (await saveSchedules()) && (await saveValues()) && (!edits?.changes || (await edits.save()));
       // The provider outlives a save: a field typed in next is judged once left again.
       if (worked) hold.attempt(false);
       // Once React has drawn the refusals. One that no field here shows is said in the form's error place.
@@ -368,7 +350,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     setSettings({});
     setItems({});
     setSecrets({});
-    setForgotten([]);
     setSchedules({});
     setScheduleErrors({});
     setOwnEdits({});
@@ -396,7 +377,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
         setItem,
         setSchedule,
         setSecret,
-        forgetSecret,
         setOwn,
         changes,
         saving,
@@ -1121,7 +1101,7 @@ function SecretInput(props: {
   const missing = props.fresh && !props.disabled && mustGive(props.field) && list.status === "ready" && !isSet && !pending;
   const [refused, leave] = useRefusal(missing ? REQUIRED : undefined, pending);
   const type = (text: string) => {
-    // Emptying a nullable field that names a Secret removes it at save (#2975).
+    // Emptying a nullable field that names a Secret names none, and the save deletes it (#2975).
     if (text === "" && props.field.nullable && named !== null) return clear();
     // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
     const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, own, text);
@@ -1131,7 +1111,6 @@ function SecretInput(props: {
   };
   function clear() {
     draft.setSecret(name, undefined);
-    if (named !== null) draft.forgetSecret(named);
     setBefore(undefined);
     props.onChange(null);
   }

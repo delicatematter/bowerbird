@@ -24,15 +24,15 @@ export type Draft = {
   default: string;
 };
 
-/** What is saved, as a Draft. Apply sends a Tracker's item back whole. */
-export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; library: Item | undefined };
+/** What is saved, as a Draft, and each Tracker and Profile as its file holds it: an edit is sent with the item it was made on (`was`). */
+export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; profileItems: Record<string, unknown>; library: Item | undefined };
 
 /** The Library's one key that names a Profile. */
 type NamesAProfile = { profile_for_files_found_on_disk?: string };
 
 type Points = { film_points?: number; show_points?: number };
 
-export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: SavedScoring, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
+export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: SavedScoring, trackers: Item[], profiles: ProfileListOutput, profileItems: Item[], library: Item | undefined): Saved {
   const draft: Draft = {
     engine,
     scoring: scoring as Scoring,
@@ -49,13 +49,14 @@ export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: S
   return {
     draft,
     trackerItems: Object.fromEntries(trackers.map(({ id, item }) => [id, item])),
+    profileItems: Object.fromEntries(profileItems.map(({ id, item }) => [id, item])),
     library,
   };
 }
 
 /** The save that renames a Profile, as it is saved: its unsaved edits stay on the page. The Library names a Profile too. */
 export function renameChanges(from: string, to: string, saved: Saved): Change[] {
-  const changes: Change[] = [{ kind: "profile", id: to, item: saved.draft.profiles[from], renamed_from: from }];
+  const changes: Change[] = [{ kind: "profile", id: to, item: saved.profileItems[from] ?? saved.draft.profiles[from], renamed_from: from }];
   const library = saved.library?.item as NamesAProfile | undefined;
   if (saved.library && library?.profile_for_files_found_on_disk === from) {
     changes.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: to }, was: library });
@@ -69,6 +70,25 @@ export function renamed(draft: Draft, from: string, to: string): Draft {
   return { ...draft, profiles: { ...rest, [to]: profile }, default: draft.default === from ? to : draft.default };
 }
 
+/** What the edits began on, with a Profile's rename, which saves at once. */
+export function renamedSaved(saved: Saved, from: string, to: string): Saved {
+  const move = <T,>({ [from]: item, ...rest }: Record<string, T>): Record<string, T> => (item === undefined ? rest : { ...rest, [to]: item });
+  return { ...saved, draft: renamed(saved.draft, from, to), profileItems: move(saved.profileItems) };
+}
+
+/** `profile`'s edits on the item as its file holds it: `profile_list` fills in the defaults, which the file leaves out. */
+function profileOnto(stored: unknown, profile: Profile, was: Profile | null | undefined): Record<string, unknown> {
+  const item = { ...(stored as Record<string, unknown>) };
+  for (const key of new Set([...Object.keys(profile), ...Object.keys(was ?? {})])) {
+    const value = at(profile, key);
+    if (same(value, at(was, key))) continue;
+    if (value === undefined) delete item[key];
+    else item[key] = value;
+  }
+  return item;
+}
+
+/** `saved` is what the edits began on, not what is saved now: another tab's change is no edit of this one (#3285). */
 export function changesOf(draft: Draft, saved: Saved) {
   const edited = (section: "engine" | "scoring") => {
     const [now, was] = [draft[section] as Record<string, unknown>, saved.draft[section] as Record<string, unknown>];
@@ -81,17 +101,19 @@ export function changesOf(draft: Draft, saved: Saved) {
   const config: Change[] = [];
   for (const [id, numbers] of Object.entries(draft.trackers)) {
     if (same(numbers, saved.draft.trackers[id])) continue;
-    const item = structuredClone(saved.trackerItems[id] ?? {}) as Record<string, unknown>;
+    const was = saved.trackerItems[id];
+    const item = structuredClone(was ?? {}) as Record<string, unknown>;
     for (const key of ["film_points", "show_points"] as const) {
       if (numbers[key] === 0) delete item[key];
       else item[key] = numbers[key];
     }
-    config.push({ kind: "tracker", id, item });
+    config.push({ kind: "tracker", id, item, was });
   }
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];
     if (same(profile, was ?? null)) continue;
-    config.push({ kind: "profile", id, item: profile });
+    const stored = saved.profileItems[id];
+    config.push({ kind: "profile", id, item: profile && profileOnto(stored, profile, was), was: stored });
   }
   return { values, config };
 }

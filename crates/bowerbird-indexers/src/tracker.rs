@@ -164,7 +164,6 @@ impl ConfigKind for Tracker {
     const FOLDER: &'static str = "trackers";
     type Id = IndexerId;
     const SECRETS_FIRST: bool = true;
-    const DELETES_SECRETS: bool = true;
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();

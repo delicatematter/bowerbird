@@ -1,12 +1,12 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, removalOf, renameChanges, renamed, type Draft, type Saved } from "../src/tuner.ts";
+import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, removalOf, renameChanges, renamed, renamedSaved, type Draft, type Saved } from "../src/tuner.ts";
 import type { Profile } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
 const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
-const saved: Saved = { draft, trackerItems: {}, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
+const saved: Saved = { draft, trackerItems: {}, profileItems: {}, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
 
 test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {
   const levels = draft.profiles.mine?.levels ?? [];
@@ -29,6 +29,22 @@ test("a rename sends the Profile as it is saved, the Library follows it, and uns
   const edited = renamed({ ...draft, profiles: { ...draft.profiles, mine: profile("sd") } }, "mine", "ours");
   assert.deepEqual(edited.profiles, { other: draft.profiles.other, ours: profile("sd") });
   assert.equal(edited.default, "ours");
+});
+
+test("an edit is sent on the item it began on, as its file holds it, and still after a rename", () => {
+  const file = { levels: [{ resolution: "1080p" }], description: "mine" };
+  const filled: Profile = { ...profile("1080p"), description: "mine", tolerance: "10%" };
+  const one = { adapter: "one", film_points: 5 };
+  const from: Saved = { ...saved, draft: { ...draft, profiles: { mine: filled }, trackers: { one: { film_points: 5, show_points: 0 } } }, profileItems: { mine: file }, trackerItems: { one } };
+  const levels = profile("sd").levels;
+  const edited: Draft = { ...from.draft, profiles: { mine: { ...filled, levels } }, trackers: { one: { film_points: 0, show_points: 7 } } };
+  assert.deepEqual(changesOf(edited, from).config, [
+    { kind: "tracker", id: "one", item: { adapter: "one", show_points: 7 }, was: one },
+    { kind: "profile", id: "mine", item: { levels, description: "mine" }, was: file },
+  ]);
+  const moved = changesOf(renamed(edited, "mine", "ours"), renamedSaved(from, "mine", "ours")).config;
+  assert.deepEqual(moved[1], { kind: "profile", id: "ours", item: { levels, description: "mine" }, was: file });
+  assert.deepEqual(changesOf({ ...edited, profiles: { mine: null } }, from).config[1], { kind: "profile", id: "mine", item: null, was: file });
 });
 
 test("the default is a change of its own", () => {

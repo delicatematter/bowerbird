@@ -162,7 +162,7 @@ pub struct Saved {
     pub settings: Vec<String>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
-    /// The Secrets deleted with the items that named them.
+    /// The Secrets deleted: the save left them unnamed.
     pub secrets_removed: Vec<SecretName>,
 }
 
@@ -892,19 +892,21 @@ impl Config {
     /// Sets `secrets`, then writes `changes`, then the settings `prepared` checked, inside
     /// the store's call so saves run one at a time. Refuses the whole save, writing nothing,
     /// if any change has an error. Changes are checked, answered and logged in claim order,
-    /// not the order given.
+    /// not the order given. Then deletes the Secrets nothing names any more: of `unnamed`, which
+    /// `prepared` stops naming, and of those the changed items named.
     pub async fn save(
         &self,
         changes: Vec<Change>,
         settings: Option<(Arc<SavedSettings>, Prepared)>,
         secrets: BTreeMap<SecretName, Plaintext>,
+        unnamed: BTreeSet<SecretName>,
         by: &Caller,
     ) -> Result<Saved, ConfigError> {
         let config = self.clone();
         let by = by.to_string();
         self.store
             .call(move |connection| {
-                Ok(config.save_blocking(connection, changes, settings, secrets, by))
+                Ok(config.save_blocking(connection, changes, settings, secrets, unnamed, by))
             })
             .await?
     }
@@ -915,6 +917,7 @@ impl Config {
         changes: Vec<Change>,
         settings: Option<(Arc<SavedSettings>, Prepared)>,
         secrets: BTreeMap<SecretName, Plaintext>,
+        mut unnamed: BTreeSet<SecretName>,
         by: String,
     ) -> Result<Saved, ConfigError> {
         // Everything checked before anything is written (#817).
@@ -943,15 +946,33 @@ impl Config {
             self.bus.publish(logged);
             saved_secrets.push(name);
         }
-        let mut orphaned = self.secrets_of_deleted(&writes)?;
+        unnamed.extend(self.own_secrets(&writes)?);
         self.write(connection, &writes, by.clone())?;
-        if !orphaned.is_empty() {
+        if refresh {
+            self.refresh()?;
+        }
+        let mut keys = Vec::new();
+        if let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) {
+            let (changed, values) = settings.commit(prepared)?;
+            keys = changed;
+            let transaction = connection.transaction().map_err(StoreError::from)?;
+            let event = Event::SettingsSaved {
+                by: by.clone(),
+                keys: keys.clone(),
+                values,
+            };
+            let logged = event_log::append(&transaction, &event)?;
+            transaction.commit().map_err(StoreError::from)?;
+            self.bus.publish(logged);
+        }
+        // Last, so a failed write above leaves every Secret.
+        unnamed.retain(|name| self.secrets.is_set(name) && !setting.contains(name));
+        if !unnamed.is_empty() {
             for used in self.item_secrets()? {
-                orphaned.remove(&used.name);
+                unnamed.remove(&used.name);
             }
         }
-        orphaned.retain(|name| !setting.contains(name));
-        for name in &orphaned {
+        for name in &unnamed {
             self.secrets.delete_blocking(name)?;
             let event = Event::SecretRemoved {
                 by: by.clone(),
@@ -960,51 +981,22 @@ impl Config {
             let logged = event_log::append(connection, &event)?;
             self.bus.publish(logged);
         }
-        let secrets_removed: Vec<SecretName> = orphaned.into_iter().collect();
-        if refresh {
-            self.refresh()?;
-        }
-        let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) else {
-            return Ok(Saved {
-                config: writes,
-                settings: Vec::new(),
-                secrets: saved_secrets,
-                secrets_removed,
-            });
-        };
-        let (keys, values) = settings.commit(prepared)?;
-        let transaction = connection.transaction().map_err(StoreError::from)?;
-        let event = Event::SettingsSaved {
-            by,
-            keys: keys.clone(),
-            values,
-        };
-        let logged = event_log::append(&transaction, &event)?;
-        transaction.commit().map_err(StoreError::from)?;
-        self.bus.publish(logged);
         Ok(Saved {
             config: writes,
             settings: keys,
             secrets: saved_secrets,
-            secrets_removed,
+            secrets_removed: unnamed.into_iter().collect(),
         })
     }
 
-    /// The Secrets named by the items `writes` deletes, of the kinds that delete theirs. One
-    /// outside `<kind>.<id>.` is another's, named by a hand edit, and is left out. Blocks on
-    /// file I/O.
-    fn secrets_of_deleted(&self, writes: &[Written]) -> Result<BTreeSet<SecretName>, ConfigError> {
-        let mut deleted = BTreeSet::new();
-        for write in writes.iter().filter(|write| write.item.is_none()) {
-            if self.lookup(&write.kind)?.deletes_secrets() {
-                deleted.insert((write.kind.as_str(), &write.id));
-            }
-        }
-        if deleted.is_empty() {
+    /// The Secrets the stored items of `writes` name. One outside `<kind>.<id>.` is another's,
+    /// named by a hand edit, and is left out. Blocks on file I/O.
+    fn own_secrets(&self, writes: &[Written]) -> Result<BTreeSet<SecretName>, ConfigError> {
+        if writes.is_empty() {
             return Ok(BTreeSet::new());
         }
         let own = (self.item_secrets()?.into_iter()).filter(|used| {
-            deleted.contains(&(used.kind, &used.id))
+            (writes.iter()).any(|write| write.kind == used.kind && write.id == used.id)
                 && (used.name.as_str()).starts_with(&format!("{}.{}.", used.kind, used.id))
         });
         Ok(own.map(|used| used.name).collect())
@@ -1135,7 +1127,6 @@ trait AnyKind: Send + Sync {
     fn has_secrets(&self) -> bool;
     /// [`ConfigKind::SECRETS_FIRST`].
     fn secrets_first(&self) -> bool;
-    fn deletes_secrets(&self) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
@@ -1247,10 +1238,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secrets_first(&self) -> bool {
         K::SECRETS_FIRST
-    }
-
-    fn deletes_secrets(&self) -> bool {
-        K::DELETES_SECRETS
     }
 
     fn settle(&self, item: &mut Value) {
@@ -1794,7 +1781,7 @@ mod tests {
     async fn save(config: &Config, changes: Vec<Change>) -> Result<Vec<Written>, ConfigError> {
         let user = Caller::User(bowerbird_core::id::UserId::generate());
         Ok(config
-            .save(changes, None, BTreeMap::new(), &user)
+            .save(changes, None, BTreeMap::new(), BTreeSet::new(), &user)
             .await?
             .config)
     }
@@ -1936,7 +1923,13 @@ mod tests {
         let changes = vec![change("films", Some(json!({"path": "/media/films"})))];
         let user = bowerbird_core::id::UserId::generate();
         config
-            .save(changes, None, BTreeMap::new(), &Caller::User(user.clone()))
+            .save(
+                changes,
+                None,
+                BTreeMap::new(),
+                BTreeSet::new(),
+                &Caller::User(user.clone()),
+            )
             .await
             .unwrap();
         let events = config
@@ -1988,7 +1981,7 @@ mod tests {
 
     /// #2196.
     #[tokio::test]
-    async fn an_update_tells_each_value_but_a_secrets() {
+    async fn an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames() {
         let dir = TempDir::new().unwrap();
         let (config, _) = config(&dir);
         let user = Caller::User(bowerbird_core::id::UserId::generate());
@@ -1997,19 +1990,22 @@ mod tests {
             BTreeMap::from([(name, Plaintext::new("hunter2".to_owned()))])
         };
         let item = |path: &str, key: &str| Some(json!({"path": path, "key": key}));
-        for (path, key) in [
-            ("/media/films", "library.films.a"),
-            ("/media/movies", "library.films.b"),
+        for (path, key, removed) in [
+            ("/media/films", "library.films.a", None),
+            ("/media/movies", "library.films.b", Some("library.films.a")),
         ] {
-            config
+            let saved = config
                 .save(
                     vec![change("films", item(path, key))],
                     None,
                     secret(key),
+                    BTreeSet::new(),
                     &user,
                 )
                 .await
                 .unwrap();
+            let gone = saved.secrets_removed.first().map(SecretName::as_str);
+            assert_eq!(gone, removed);
         }
         let events = config
             .store
@@ -2055,6 +2051,7 @@ mod tests {
                 )],
                 None,
                 secrets.clone(),
+                BTreeSet::new(),
                 &user,
             )
             .await;
@@ -2069,7 +2066,13 @@ mod tests {
 
         let item = json!({"path": "/f", "key": name});
         config
-            .save(vec![change("films", Some(item))], None, secrets, &user)
+            .save(
+                vec![change("films", Some(item))],
+                None,
+                secrets,
+                BTreeSet::new(),
+                &user,
+            )
             .await
             .unwrap();
         assert!(config.secrets().is_set(&name));

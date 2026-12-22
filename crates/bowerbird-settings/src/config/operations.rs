@@ -325,7 +325,7 @@ pub struct SettingsSaveOutput {
     pub config: Vec<Written>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
-    /// The Secrets deleted with a Tracker: those only it used.
+    /// The Secrets deleted: the save left nothing naming them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub secrets_removed: Vec<SecretName>,
     /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
@@ -408,8 +408,8 @@ impl Operation for SettingsSave {
         readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
         Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
         under its section (`qbittorrent.`). An address that moves to another scheme, host or \
-        port needs its Secrets given again in `secrets`. Deleting a Tracker deletes the Secrets \
-        only it used. Only a person's Session changes who signs in \
+        port needs its Secrets given again in `secrets`. A Secret the save leaves unnamed is \
+        deleted. Only a person's Session changes who signs in \
         or where: a Token is refused the keys and Secrets of `auth`, `server.public_url` and \
         `server.lets_encrypt_email`. A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
@@ -447,6 +447,7 @@ impl Operation for SettingsSave {
                 secret_fields(&nested, &schema)
             })
             .collect();
+        let mut unnamed = BTreeSet::new();
         let prepared = if input.values.is_empty() && input.reset.is_empty() {
             None
         } else {
@@ -485,6 +486,11 @@ impl Operation for SettingsSave {
                             .map(|field| SaveFieldError::new(None, None, field, MOVED)),
                     );
                     errors.extend(foreign);
+                    unnamed = (named.iter())
+                        .filter(|named| foreign_setting_secret(named, own).is_none())
+                        .map(|(_, name)| name.clone())
+                        .filter(|name| !next.iter().any(|(_, named)| named == name))
+                        .collect();
                     Some(prepared)
                 }
                 Err(refused) => {
@@ -594,6 +600,7 @@ impl Operation for SettingsSave {
                 input.config,
                 prepared.map(|prepared| (Arc::clone(settings), prepared)),
                 input.secrets,
+                unnamed,
                 &context.caller,
             )
             .await?;
@@ -907,7 +914,7 @@ mod tests {
         // One that comes between the check and the write is refused by the write itself.
         let change = json!({"kind": "note", "id": "one", "item": {"text": "c"}, "was": read});
         let changes = vec![serde_json::from_value(change).unwrap()];
-        let late = (fixture.config).save(changes, None, BTreeMap::new(), &caller);
+        let late = (fixture.config).save(changes, None, BTreeMap::new(), BTreeSet::new(), &caller);
         assert!(matches!(late.await, Err(ConfigError::Invalid(_))));
         assert_eq!(held(), Some(both));
     }

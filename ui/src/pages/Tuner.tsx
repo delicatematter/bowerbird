@@ -2,7 +2,7 @@
 // Settings pages lay out their settings; Fitting below ranks real Titles' Releases under them. Every edit re-ranks
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { call } from "../api";
+import { ApiError, call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
@@ -41,6 +41,7 @@ import {
   removalOf,
   renameChanges,
   renamed,
+  renamedSaved,
   savedOf,
   signed,
   levelRefusals,
@@ -64,7 +65,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
+import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow } from "../table-row";
@@ -81,32 +82,35 @@ export function Tuner() {
   const trackers = useLoad("config_list:tracker", () => call<ConfigListOutput>("config_list", { kind: "tracker" }), configApplied);
   const library = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
   const profiles = useChoices();
+  const profileItems = useLoad("config_list:profile", () => call<ConfigListOutput>("config_list", { kind: "profile" }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const failed = [settings, trackers, library, profiles, schema].find((loaded) => loaded.status === "failed");
+  const failed = [settings, trackers, library, profiles, profileItems, schema].find((loaded) => loaded.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || profileItems.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
     { languages: engine.languages },
     settings.value.values.scoring as SavedScoring,
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
+    profileItems.value.kinds[0]?.items ?? [],
     library.value.kinds[0]?.items[0],
   );
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
-  return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
+  return <Board live={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
 }
 
 /** An edit is ranked once typing stops this long. */
 const EDIT_WAIT_MS = 400;
 
-type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
+type BoardProps = { live: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
 
-function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
+function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
   const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
-  const [edited, setEdited] = useState<Draft | null>(null);
-  const draft = edited ?? saved.draft;
+  // The edits, with what was saved when they began: another tab's save is then no edit of this page (#3285).
+  const [edited, setEdited] = useState<{ draft: Draft; saved: Saved } | null>(null);
+  const { draft, saved } = edited ?? { draft: live.draft, saved: live };
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
   // A box may hold what it never drafted, as `-` for a number: put back with the rest.
@@ -126,7 +130,7 @@ function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
     change(next);
-    setEdited(next);
+    setEdited({ draft: next, saved });
     setRefusals((now) => standing(now, refusedValue, draft, next));
   };
 
@@ -143,7 +147,12 @@ function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
       const ruledOut = answer.ruled_out ?? 0;
       setRefusals([]);
       // After the save: it may name a Profile that save made.
-      if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: draft.default });
+      if (draft.default !== saved.draft.default) {
+        await call("new_want_profile_set", { profile_id: draft.default }).catch((error: unknown) => {
+          const failure = toOperationError(error);
+          throw new ApiError({ ...failure, message: `${DEFAULT_NOT_SAVED}: ${failure.message}` });
+        });
+      }
       // The edits stand until the page shows them saved; one made since stays.
       await readBack();
       setEdited((now) => (now === edited ? null : now));
@@ -154,7 +163,6 @@ function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
         setRefusals(errors);
         return refused(withCode(errors.map(refusalLine).join("; ")));
       }
-      // The save may have worked and only its Profile default been refused.
       announceChange();
       const failure = toOperationError(error);
       setFailed(failure);
@@ -172,15 +180,15 @@ function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
   };
   const rename = async (from: string, to: string): Promise<void> => {
     // One never saved is known to this page alone.
-    if (saved.draft.profiles[from] !== undefined) {
-      await saveSettings({ config: renameChanges(from, to, saved) });
+    if (live.draft.profiles[from] !== undefined) {
+      await saveSettings({ config: renameChanges(from, to, live) });
       say({ word: DONE_LABEL.Save });
     }
     const key = panelKey(from);
     delete panelKeys.current[to];
     panelKeys.current[to] = key;
     announceChange();
-    setEdited((now) => now && renamed(now, from, to));
+    setEdited((now) => now && { draft: renamed(now.draft, from, to), saved: renamedSaved(now.saved, from, to) });
     setRefusals((now) => now.filter((refusal) => refusal.kind !== "profile" || refusal.id !== from));
   };
   const reset = () => {

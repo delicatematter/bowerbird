@@ -940,7 +940,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `names_read_the_events_of_each_name_given`
   - Code: `EVENTS` (`ui/src/pages/Activity.tsx`): a new Event fails the typecheck until it has a group
 - **9.23** A change to a library, profile, tracker, sink or the settings names in Activity each key it changed. Each key shows its value before and after, like `get_new_episodes_of_shows_found_on_disk` off → on. A Secret shows only its key, never a value. A group or a list of groups shows only its key. Each save is one line.
-  - Tests: `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`
+  - Tests: `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`
 - **9.24** Adding to a list of choices on the settings pages, such as `engine.languages`, adds nothing until you pick one. The box offers only the choices not in the list. Typing narrows them. Enter takes the one left.
   - Waits on #456: a local run, by hand
   - Code: `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
@@ -1012,8 +1012,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.47** Settings > Advanced lists under Matching the checks that refuse a wrong release or file (#2917). Five are always on. They come first, read Always on and have no switch. Each is named like the settings below it, but it is no setting: a save refuses it. They are `matching.title_match` (primary matching), `matching.reject_extras` (4.53), `matching.wrong_video` for a video named as another episode or show (5.4), `matching.no_audio` (5.43) and `matching.wrong_language` (5.40). Primary matching is the tracker's id, the full name and the year. With `matching.refuse_unrelated_name` off an agreeing id skips the name. Each check after these has a switch, its key and a short explainer with a real example. Each switch is on by default. A save turns its check off at once, with no restart. The keys: `matching.refuse_unrelated_name` and `matching.skip_names_in_other_languages` (4.2), `matching.refuse_film_under_half_length` (5.4), `matching.refuse_one_disc_of_a_set` (5.17) and `matching.refuse_replacement_of_other_length` (5.42). Samples have no switch: they decide which file of a download is the film, not whether it is the right one. A value stored under a name an older build used is not read, and it stops no start or save.
   - Tests: `a_live_key_saved_restarts_nothing`; the engine test of each key, named in its statement
   - Code: `Matching` (`ui/src/pages/SettingsBlocks.tsx`); `MatchingSettings` (`bowerbird-engine/src/matching_settings.rs`)
-- **9.48** Deleting a tracker also deletes the secrets that only it used. A secret that another item still uses stays. The delete dialog says so in one line. An agent gets the names of the deleted secrets in the answer. Activity names each one.
-  - Tests: `a_deleted_tracker_takes_the_secrets_only_it_used`
+- **9.48** A save that leaves a secret unused also deletes it. This happens when you delete a tracker or a connection, or empty the secret's field. A secret that something else still uses stays. A tracker's delete dialog says so in one line. An agent gets the names of the deleted secrets in the answer. Activity names each one.
+  - Tests: `a_deleted_tracker_takes_the_secrets_only_it_used`; `a_removed_connection_takes_its_key_with_it`; `a_setting_takes_the_secret_set_under_its_key_until_removed`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`
 
 ## 10. Not yet
 

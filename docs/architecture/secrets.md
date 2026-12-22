@@ -34,19 +34,19 @@ The deployer's key options:
 **Given up:** Config republishes every kind after a set or remove through the page, so a Tracker waiting on its Secret loads at once. A set on the command line does not: that Tracker stays Off until the next start or Config save.
 
 ### A field holds a name
-**Chose:** settings and Config name a Secret (`qbittorrent.password`); a page sends the value in `settings_save`'s `secrets` and the field's name, defaulting to its place (`tracker.<id>.<field>` in Config). Remove on a field clears the name, and after Save the page calls `secret_remove` for the Secret, which keeps one anything else names (#786). Delete is refused while anything names it.
+**Chose:** settings and Config name a Secret (`qbittorrent.password`); a page sends the value in `settings_save`'s `secrets` and the field's name, defaulting to its place (`tracker.<id>.<field>` in Config). Remove on a field clears the name, and the save [deletes the Secret](#a-save-deletes-the-secrets-it-leaves-unnamed). `secret_remove` is refused while anything names it.
 **Over:** the value in the field.
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 
 ### A Secret field left empty takes its own name while that Secret is set (#1852)
 **Chose:** a Secret field left out, `""`, or null where null is not allowed names its own place (`tmdb.api_key`, `tracker.<id>.username`) when that Secret is set. A required settings one names it even unset, so its group loads and reads Not set up (#2700). Null on a nullable field is a choice of none, which Remove writes.
 **Over:** a name only when the field holds one; the rule only on the page.
-**Because:** `bowerbird secret set` before the first save, as this file describes, left every page reading the Secret as missing and a new Tracker unsaveable. Null stays none so Remove still lets `secret_remove` go through.
+**Because:** `bowerbird secret set` before the first save, as this file describes, left every page reading the Secret as missing and a new Tracker unsaveable. Null stays none so Remove takes the Secret with it.
 **Given up:** a setting picks up a Secret set on the command line only at the next start or settings save.
 
-### A deleted Tracker takes its Secrets
-**Chose:** `ConfigKind::DELETES_SECRETS`, true for Trackers: the save that deletes the item then deletes the Secrets it named under `<kind>.<id>.`, except one another item still names or the same save sets. The answer lists them in `secrets_removed`.
-**Over:** leaving them for `secret_remove`; the page calling it, which an agent's delete would miss.
+### A save deletes the Secrets it leaves unnamed
+**Chose:** the save that deletes a Config item, empties its Secret field or resets a setting then deletes the Secret that was named there, except one something else still names or the same save sets. Only a Secret under `<kind>.<id>.` or the setting's section goes. The answer lists them in `secrets_removed`.
+**Over:** leaving them for `secret_remove`; the page calling it, a second request that could fail alone and that an agent's save would miss (#3284).
 **Because:** a dead key stayed stored with nothing using it. The prefix keeps a hand edit that names another's Secret, such as the Session signing key, from deleting it.
 
 ### A field names only a Secret under `<kind>.<id>.` or its section

@@ -45,9 +45,6 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     /// it do. Of any other kind, a Token's new item gives its Secrets in the same save.
     const SECRETS_FIRST: bool = false;
 
-    /// Deleting an item deletes the Secrets only it names.
-    const DELETES_SECRETS: bool = false;
-
     /// Checks the schema cannot express. `field` is a dotted path inside the item.
     fn validate(&self) -> Vec<ValidationError> {
         Vec::new()

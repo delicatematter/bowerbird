@@ -196,7 +196,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A product decision.
 
 ### A Schedule edits in its row
-**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).
+**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save has `settings_save` check the page's settings, then sends a `schedule_set` per edited row, then saves the settings; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).
 **Over:** an Edit dialog per row; a Save per row; a control of its own for on and off, which is the one `Checkbox` (#959).
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `schedules.search_every`.
 

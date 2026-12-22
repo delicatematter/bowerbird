@@ -3185,8 +3185,8 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
 }
 
 /// #1852: a setting holding no Secret's name takes the one set under its key, so the page,
-/// settings_get and secret_list agree. Remove writes null, which takes none, and the Secret
-/// can then go.
+/// settings_get and secret_list agree. Remove writes null, which takes none, and the same
+/// save deletes the Secret.
 #[tokio::test]
 async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -3207,11 +3207,38 @@ async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     let removed = json!({"tmdb.api_key": null});
     let answer = call(&app, "settings_save", json!({ "values": removed })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["secrets_removed"], json!(["tmdb.api_key"]));
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["values"]["tmdb"]["api_key"], Value::Null, "{view}");
-    call(&app, "secret_remove", json!({"name": "tmdb.api_key"})).await;
     let listed = call(&app, "secret_list", json!({})).await;
     assert!(!listed.to_string().contains("tmdb.api_key"), "{listed}");
+}
+
+/// #3284: a Compare connection's key goes in the save that removes the connection, and a
+/// refused save deletes nothing.
+#[tokio::test]
+async fn a_removed_connection_takes_its_key_with_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let added = json!({
+        "values": {
+            "compare.sonarr.url": "http://127.0.0.1:1",
+            "compare.sonarr.api_key": "compare.sonarr.api_key",
+        },
+        "secrets": {"compare.sonarr.api_key": "k"},
+    });
+    let answer = call(&app, "settings_save", added).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["secrets_removed"], Value::Null, "{answer}");
+
+    let refused = json!({"reset": ["compare.sonarr", "no.such"]});
+    let answer = call(&app, "settings_save", refused).await;
+    assert_ne!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "secret_list", json!({})).await;
+    assert!(listed.to_string().contains("compare.sonarr.api_key"));
+
+    let answer = call(&app, "settings_save", json!({"reset": ["compare.sonarr"]})).await;
+    assert_eq!(answer["secrets_removed"], json!(["compare.sonarr.api_key"]));
 }
 
 /// #2934: a page that never saw a typed value saves the Secret's name with no secrets: the
@@ -3476,10 +3503,13 @@ async fn a_moved_address_needs_its_secret_again() {
     let path = json!({"values": {"qbittorrent.url": "http://127.0.0.1:1/qbt"}});
     assert_eq!(save(&token, path).await, [""; 0]);
 
-    // Not in two steps either; a person's new item takes what is stored.
+    // Not in two steps either: the deleted item's Secret went with it, and one stored ahead of
+    // its item takes an address only from a person.
     let gone = json!({"reset": ["qbittorrent.url"],
         "config": [{"kind": "jellyfin_sink", "id": "j", "item": null}]});
     assert_eq!(save(&token, gone).await, [""; 0]);
+    let ahead = json!({"secrets": {"jellyfin_sink.j.api_key": "x"}});
+    assert_eq!(save(&person, ahead).await, [""; 0]);
     assert_eq!(
         save(&token, elsewhere.clone()).await,
         ["qbittorrent.password"]

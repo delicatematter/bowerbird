@@ -5791,7 +5791,7 @@ export type SettingsSaveOutput = {
   searches?: number;
   /** The Secrets whose value changed. */
   secrets: SecretName[];
-  /** The Secrets deleted with a Tracker: those only it used. */
+  /** The Secrets deleted: the save left nothing naming them. */
   secrets_removed?: SecretName[];
   /**
    * The settings keys whose value in settings.yaml changed: one it already held, or a
