@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  Compression,
   NotSearched,
   TaskChange,
   Finding,
@@ -187,7 +188,7 @@ export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Medi
 export const KEEP_LABEL = "Keep";
 
 /** What a delete's button reads while it runs, by its word at rest. */
-export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…", Reset: "Resetting…" } as const;
+export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…" } as const;
 export type DeleteWord = keyof typeof DELETING_LABEL;
 
 /** In a Tracker's delete dialog. */
@@ -2290,6 +2291,9 @@ const STEP_WORDS: Record<string, string> = {
   "step aside": TAKEN_OVER_LABEL,
   engine: "Stopped",
 };
+
+/** Which Releases of its resolution a Level takes, by what their names say. */
+export const COMPRESSION_WORDS: Record<Compression, string> = { lossless: "Lossless", compressed: "Compressed" };
 
 /** A Level whose `prefer_hdr` is on, where the Level is drawn. */
 export const PREFER_HDR_WORD = "Prefer HDR";

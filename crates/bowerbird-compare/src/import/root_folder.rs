@@ -164,7 +164,7 @@ pub(crate) mod tests {
                 let mut titles = Vec::new();
                 for mut item in items {
                     folders.pick_for(&mut item);
-                    let profile_id = ProfileId::new("1080p");
+                    let profile_id = ProfileId::new("1080p-compressed");
                     import_item(
                         connection,
                         &item,

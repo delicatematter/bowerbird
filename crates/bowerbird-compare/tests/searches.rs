@@ -14,7 +14,7 @@ use common::{StandIn, World};
 use serde_json::{Value, json};
 
 const THEIRS: &str = "Lantern.Bay.2025.2160p.WEB-DL.DDP5.1.H.265-THEM";
-const OURS: &str = "Lantern.Bay.2025.2160p.BluRay.REMUX.HEVC.TrueHD.7.1-OURS";
+const OURS: &str = "Lantern.Bay.2025.2160p.BluRay.DDP5.1.H.265-OURS";
 
 /// A stand-in Radarr and a Library whose one Media path holds the film's file.
 struct Setup {
@@ -108,7 +108,7 @@ fn release(name: &str) -> Release {
         indexer_id: indexer,
         name: name.into(),
         link: DownloadLink::marked("magnet:?xt=urn:btih:made-up", &Default::default()),
-        bytes: Some(60_000_000_000),
+        bytes: Some(30_000_000_000),
         seeders: Some(40),
         peers: None,
         published_at: None,

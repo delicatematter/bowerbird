@@ -71,7 +71,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let store = bowerbird_wants::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let profiles = bowerbird_rules::Profiles::builtin();
+    let profiles = bowerbird_rules::Profiles::shipped();
     bowerbird_wants::register(
         &mut registry,
         &store,
@@ -111,7 +111,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     .unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
-                     "profile_id": "1080p"});
+                     "profile_id": "1080p-compressed"});
     let want = call(&registry, "want_add", add.clone()).await.unwrap();
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]}))
         .await

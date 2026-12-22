@@ -47,7 +47,7 @@ impl Harness {
     fn shadow(profiles: Value) -> Self {
         let world = World::new();
         let (save, read) = watch::channel(parse(profiles));
-        let profiles = Profiles::new(read);
+        let profiles = Profiles::new(read).with_scoring(Arc::new(common::examples_scoring));
         let engine = world.engine(world.settings(), world.plugins());
         let mut h = Self {
             world,

@@ -3,10 +3,8 @@
 import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from "react";
-import { ResetIconButton } from "../icons";
 import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
-import { AskDelete, type Delete } from "../delete";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
@@ -498,11 +496,8 @@ const idOf = (mediaPath: unknown) => {
   return typeof id === "string" ? id : "";
 };
 
-/**
- * A built-in item a Config item of the same id would replace, such as a built-in Profile. `defaults`: what it holds
- * that a save over it leaves out, each read as its Field's default until then.
- */
-export type Seed = { id: string; item: unknown; defaults?: Record<string, unknown> };
+/** A built-in Adapter, read in the form a saved one has. */
+export type Seed = { id: string; item: unknown };
 
 /** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
 function blank(fields: Field[]): Record<string, unknown> {
@@ -736,21 +731,17 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
   );
 }
 
-/**
- * Delete for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
- * `onDone` follows a removal, as leaving the removed item's own page.
- */
-export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean; onDone?: () => void }) {
-  const { kind, id, reset } = props;
-  const asked: Delete = {
-    what: `${configKindOne(kind) ?? kind} ${props.name ?? id}${reset ? " to built-in" : ""}`,
-    word: reset ? "Reset" : "Delete",
-    onDelete: async () => {
-      await saveSettings({ config: [{ kind, id, item: null }] });
-      props.onDone?.();
-    },
-  };
-  return reset ? <AskDelete {...asked} button={(ask) => <ResetIconButton onClick={ask} />} /> : <BinButton {...asked} />;
+/** Delete for a Config item on disk. `onDone` follows a removal, as leaving the removed item's own page. */
+export function RemoveItem({ kind, id, name, onDone }: { kind: string; id: string; name?: string; onDone?: () => void }) {
+  return (
+    <BinButton
+      what={`${configKindOne(kind) ?? kind} ${name ?? id}`}
+      onDelete={async () => {
+        await saveSettings({ config: [{ kind, id, item: null }] });
+        onDone?.();
+      }}
+    />
+  );
 }
 
 /**

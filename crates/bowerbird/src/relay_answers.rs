@@ -169,7 +169,7 @@ async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths
     )
     .await;
     let added = json!({"kind": "show", "name": looked["title"]["name"],
-        "ids": looked["title"]["ids"], "profile_id": "4k"});
+        "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"});
     let added = ok(&app, "want_add", added).await;
     let matched = json!({"want_id": added["id"], "tvdb_id": 900001});
     let matched = ok(&app, "want_match", matched).await;

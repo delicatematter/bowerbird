@@ -91,7 +91,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     );
 
     let input = json!({"kind": "film", "name": "Dune", "year": 2021, "ids": dune["ids"],
-        "profile_id": "1080p", "media_path_id": "more"});
+        "profile_id": "1080p-compressed", "media_path_id": "more"});
     let added = rest(&router, &session, "want_add", input).await;
     let want_id = added["id"].clone();
     let matched = json!({"want_id": want_id, "tmdb_id": dune["ids"]["tmdb_id"]});
@@ -99,7 +99,10 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     assert_eq!(matched["want"]["matched"], true, "{matched}");
 
     let asked = rest(&router, &session, "want_get", json!({"want_id": want_id})).await;
-    assert_eq!(asked["want"]["title"]["profile_id"], "1080p", "{asked}");
+    assert_eq!(
+        asked["want"]["title"]["profile_id"], "1080p-compressed",
+        "{asked}"
+    );
     assert_eq!(
         asked["seasons"][0]["parts"].as_array().map(Vec::len),
         Some(1)
@@ -122,7 +125,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     );
     let listed = rest(&router, &session, "profile_list", json!({})).await;
     assert_eq!(
-        listed["new_want_profile_id"], "4k-web",
+        listed["new_want_profile_id"], "2160p-compressed",
         "#1880: an ask naming a Profile leaves the default"
     );
 }
@@ -150,13 +153,13 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
         .expect("looked up");
     assert_eq!(preview["media_path_choice"]["media_path_id"], "shows");
     let input = json!({"kind": "show", "name": show["name"], "year": show["year"],
-        "ids": show["ids"], "profile_id": "4k",
+        "ids": show["ids"], "profile_id": "2160p-compressed",
         "scope": {"selection": {"seasons": [1]}, "future": false}});
     let added = call("want_add", input).await.expect("added");
     let matched = json!({"want_id": added["id"], "tvdb_id": show["ids"]["tvdb_id"]});
     let matched = call("want_match", matched).await.expect("matched");
     assert_eq!(matched["want"]["matched"], true, "{matched}");
-    assert_eq!(matched["want"]["title"]["profile_id"], "4k");
+    assert_eq!(matched["want"]["title"]["profile_id"], "2160p-compressed");
 
     let added = call("want_add", json!({"kind": "film", "name": "The Lion King"}))
         .await

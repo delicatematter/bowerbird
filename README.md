@@ -100,7 +100,7 @@ If the site speaks Torznab, or runs UNIT3D or NexusPHP, its adapter is already t
 
 Settings > Tuner decides which release Bowerbird takes.
 
-- **Profiles** say what you accept. Each is a list of levels, best first. A level is a resolution and a size range per hour, with a target size if you want one.
+- **Profiles** say what you accept. Each is a list of levels, best first. A level is a resolution and a size range per hour, with a target size if you want one. It can take only lossless releases (remuxes and full discs) or only compressed ones.
 - **Points** pick between the releases a profile accepts. A higher level adds the most. Size near the target, HDR, language and tracker count too. The highest score wins.
 - **Preview** shows about how many files a change would replace, and with what, before you save. Saving alone replaces nothing.
 

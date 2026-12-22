@@ -307,7 +307,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             let lantern =
                 want::find(c, Kind::Film, "Lantern Bay", Some(2025), &ids(910001))?.unwrap();
             let change = want::TitleChange {
-                profile_id: Some(ProfileId::new("1080p")),
+                profile_id: Some(ProfileId::new("1080p-compressed")),
                 ..want::TitleChange::default()
             };
             want::set_title_in(c, &lantern.id, &change)?;
@@ -337,7 +337,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             .await
             .unwrap()
             .1,
-        Some(ProfileId::new("1080p")),
+        Some(ProfileId::new("1080p-compressed")),
         "a person's Profile stands"
     );
     assert_eq!(
@@ -513,7 +513,7 @@ async fn a_first_read_judges_their_grabs_with_no_tracker() {
                     ..ExternalIds::default()
                 },
                 scope: bowerbird_core::Scope::default(),
-                profile_id: ProfileId::new("4k"),
+                profile_id: ProfileId::new("2160p-compressed"),
             };
             let bus = bowerbird_core::EventBus::default();
             let title = want::add(c, &bus, input, "test")?.title;
@@ -536,7 +536,7 @@ async fn a_first_read_judges_their_grabs_with_no_tracker() {
     assert_eq!(row["name"], "Paper Lanterns", "{list}");
     assert_eq!(
         row["bowerbird"]["nothing"],
-        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "Level 1, 2160p"}}),
+        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "Level 1, 2160p compressed"}}),
         "{list}"
     );
 }

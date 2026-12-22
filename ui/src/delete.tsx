@@ -7,7 +7,7 @@ import type { OperationError } from "./types";
 import { DELETING_LABEL, type DeleteWord } from "./words";
 
 export type Delete = {
-  /** The thing, by kind and name: `Profile 4k-web`. */
+  /** The thing, by kind and name: `Profile 2160p-compressed`. */
   what: string;
   /** `Delete` when it is gone, `Remove` when it stays elsewhere. */
   word?: DeleteWord;

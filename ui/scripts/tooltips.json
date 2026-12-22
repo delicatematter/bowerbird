@@ -51,6 +51,7 @@
   "plex_server: url": "Plex's address, like `http://plex:32400`.",
   "profile: description": "A note for people, shown but never acted on.",
   "profile: levels": "The Releases to take, best first.",
+  "profile: levels.compression": "A remux or a full disc, by its name, is lossless.",
   "profile: levels.max": "The largest file, per hour of running time.",
   "profile: levels.min": "The smallest file, per hour of running time.",
   "profile: levels.prefer_hdr": "Take a Release with HDR before one without.",

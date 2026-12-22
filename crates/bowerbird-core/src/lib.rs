@@ -79,7 +79,7 @@ pub use parsed_release::{
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use points::{Point, Score, ScorePart, Scoring};
-pub use profile::{Level, LevelResolution, Profile};
+pub use profile::{Compression, Level, LevelResolution, Profile};
 pub use reached::Reached;
 pub use refusal_cause::RefusalCause;
 pub use release::{DownloadLink, InfoHash, Release};

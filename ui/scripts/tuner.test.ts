@@ -6,7 +6,7 @@ import type { Profile } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
 const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
-const saved: Saved = { draft, trackerItems: {}, origins: { mine: "added", other: "added" }, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
+const saved: Saved = { draft, trackerItems: {}, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
 
 test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {
   const levels = draft.profiles.mine?.levels ?? [];
@@ -48,13 +48,10 @@ test("a Profile with no Level is refused as the engine refuses it; a removed one
   assert.deepEqual(Object.keys(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } })), ["profile/mine/levels"]);
 });
 
-test("a Profile offers Remove only where it works: a built-in has none, and one in use says why", () => {
-  const profiles = { "4k": profile("2160p"), "1080p": profile("1080p"), mine: profile("sd"), other: profile("sd"), gone: null };
+test("a Profile offers Remove only where it works, and one in use says why", () => {
+  const profiles = { mine: profile("sd"), other: profile("sd"), gone: null };
   const now: Draft = { ...draft, profiles, default: "mine" };
-  const origins: Saved["origins"] = { "4k": "builtin", "1080p": "replaces_builtin", mine: "added", other: "added", gone: "added" };
-  const removal = (id: string, refused: string[] = [], tried = now) => removalOf(id, tried, { ...saved, draft: now, origins }, refused);
-  assert.equal(removal("4k"), "nothing");
-  assert.equal(removal("1080p"), "reset");
+  const removal = (id: string, refused: string[] = [], tried = now) => removalOf(id, tried, { ...saved, draft: now }, refused);
   assert.equal(removal("other"), "remove");
   assert.equal(removal("gone"), "nothing", "one already removed");
   assert.equal(removal("new", [], { ...now, profiles: { ...profiles, new: profile("sd") } }), "remove", "one not saved yet");

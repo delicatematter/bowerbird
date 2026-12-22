@@ -359,6 +359,7 @@ fn verdicts(answer: &Value) -> Vec<(String, bool, Value)> {
 #[tokio::test]
 async fn a_tried_upgrade_threshold_decides_which_rows_replace_the_held_file() {
     let h = Harness::new();
+    h.saving.save("scoring.films_upgrade_threshold", json!(100));
     let title_id = h.film().await;
     h.search(&title_id).await;
     let id = title_id.clone();
@@ -660,6 +661,7 @@ const SMALL: &str = "Glass.Orchard.2019.720p.HDTV.x264-C";
 #[tokio::test]
 async fn every_row_is_scored_and_the_held_release_is_marked() {
     let h = Harness::new();
+    h.saving.save("scoring.films_upgrade_threshold", json!(100));
     h.tracker
         .find(vec![offer(SMALL, 4), offer(CAPTURE, 10), offer(WEB, 16)]);
     let title_id = h.film().await;

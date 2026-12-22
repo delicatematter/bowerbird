@@ -344,12 +344,11 @@ async fn a_pick_whose_download_fails_keeps_the_held_file() {
 async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_locked() {
     let lib = lib(false).await;
     let listed = lib.list().await;
-    // Judged under the caller's New Want Profile, whose size ranges rule out both.
     let row = (listed["releases"].as_array().unwrap().iter())
         .find(|row| row["name"] == HELD)
         .unwrap();
     assert_eq!(row["held"], true, "{listed:#}");
-    assert_eq!(row["ruled_out"], "Too small for its Level", "{listed:#}");
+    assert_eq!(row["ruled_out"], "Same file", "{listed:#}");
     lib.pick(LOW).await;
     assert_eq!(
         lib.events("want_fulfilled").await,

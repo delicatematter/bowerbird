@@ -1,5 +1,0 @@
-# Sized in docs/architecture/rules.md, The built-in Levels (#2105).
-description: Takes 1080p of 1 to 10 GB/h near 3 GB/h (a web release), and 720p near 2 GB/h until 1080p is out. A 1080p release replaces a 720p file.
-levels:
-  - {resolution: 1080p, min: 1GB/h, max: 10GB/h, target: 3GB/h}
-  - {resolution: 720p, min: 700MB/h, max: 8GB/h, target: 2GB/h}

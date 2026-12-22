@@ -2,7 +2,7 @@
 import { same } from "./draft.ts";
 import { at } from "./tree.ts";
 import { A_NUMBER, percentValue, rateBytes, REQUIRED } from "./words.ts";
-import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
+import type { Change, Item, Level, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
 
@@ -25,7 +25,7 @@ export type Draft = {
 };
 
 /** What is saved, as a Draft. Apply sends a Tracker's item back whole. */
-export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; origins: Record<string, ItemOrigin>; library: Item | undefined };
+export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; library: Item | undefined };
 
 /** The Library's one key that names a Profile. */
 type NamesAProfile = { profile_for_files_found_on_disk?: string };
@@ -49,7 +49,6 @@ export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: S
   return {
     draft,
     trackerItems: Object.fromEntries(trackers.map(({ id, item }) => [id, item])),
-    origins: Object.fromEntries(profiles.profiles.map((profile) => [profile.id, profile.origin])),
     library,
   };
 }
@@ -92,16 +91,9 @@ export function changesOf(draft: Draft, saved: Saved) {
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];
     if (same(profile, was ?? null)) continue;
-    config.push({ kind: "profile", id, item: profile && withoutBuiltinWords(profile, was, saved.origins[id] === "builtin") });
+    config.push({ kind: "profile", id, item: profile });
   }
   return { values, config };
-}
-
-/** A built-in's description tells of its own Levels, so a save over it starts without one unless it was edited (rules.md). */
-function withoutBuiltinWords(profile: Profile, was: Profile | null | undefined, builtin: boolean): Profile {
-  if (!builtin || profile.description !== was?.description) return profile;
-  const { description: _, ...rest } = profile;
-  return rest;
 }
 
 export const changeCount = (draft: Draft, saved: Saved) => {
@@ -160,11 +152,9 @@ export function refusedValue(draft: Draft, { kind, id, field }: SaveFieldError):
   return kind == null ? at({ scoring: draft.scoring, engine: draft.engine }, field) : undefined;
 }
 
-/** What a Profile's head offers: a built-in has nothing to remove, a saved one over it is reset, and one in use says why it stays. */
-export function removalOf(id: string, draft: Draft, saved: Saved, refused: string[]): "nothing" | "reset" | "remove" | { why: string[] } {
-  const origin = saved.origins[id];
-  if (draft.profiles[id] === null || origin === "builtin") return "nothing";
-  if (origin === "replaces_builtin") return "reset";
+/** What a Profile's head offers: one in use says why it stays. */
+export function removalOf(id: string, draft: Draft, saved: Saved, refused: string[]): "nothing" | "remove" | { why: string[] } {
+  if (draft.profiles[id] === null) return "nothing";
   const isDefault = draft.default === id || saved.draft.default === id;
   const why = [...(isDefault ? ["the default Profile"] : []), ...refused];
   return why.length > 0 ? { why } : "remove";

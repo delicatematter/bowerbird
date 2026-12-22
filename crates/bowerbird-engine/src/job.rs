@@ -1655,8 +1655,8 @@ pub(crate) fn keep_judged_under(
 }
 
 /// A renamed Profile judged what it judged: without this, a restart would judge those Downloads
-/// again, and rule out a pack a pick shrank.
-pub fn rename_judged_under(
+/// again, and rule out a pack a pick shrank. A queued Task that sets it sets the new name.
+pub fn rename_profile(
     connection: &Connection,
     from: &ProfileId,
     to: &ProfileId,
@@ -1664,6 +1664,12 @@ pub fn rename_judged_under(
     connection.execute(
         "UPDATE job SET body = json_set(body, '$.judged_under', ?2)
          WHERE json_extract(body, '$.judged_under') = ?1",
+        [from.as_str(), to.as_str()],
+    )?;
+    connection.execute(
+        "UPDATE task SET body = json_set(body, '$.change.profile_id', ?2)
+         WHERE json_extract(body, '$.state') = 'queued'
+           AND json_extract(body, '$.change.profile_id') = ?1",
         [from.as_str(), to.as_str()],
     )?;
     Ok(())
@@ -3016,7 +3022,7 @@ mod tests {
     }
 
     fn ranking() -> Ranking {
-        let (id, profile) = bowerbird_rules::builtin_profiles()
+        let (id, profile) = bowerbird_rules::shipped_profiles()
             .into_iter()
             .next()
             .unwrap();
@@ -3468,7 +3474,7 @@ mod tests {
                 let job = get(c, &id)?.job;
                 let search =
                     NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "2");
-                let (profile_id, profile) = bowerbird_rules::builtin_profiles()
+                let (profile_id, profile) = bowerbird_rules::shipped_profiles()
                     .into_iter()
                     .next()
                     .unwrap();

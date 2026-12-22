@@ -146,7 +146,7 @@ pub struct ImportInput {
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
     /// The Profile of what they monitor with no quality profile, or one allowing no
-    /// resolution. Default: 4k-web, never the caller's New Want Profile.
+    /// resolution. Default: 2160p-compressed, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -199,7 +199,7 @@ impl Shared {
     ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId), OperationError> {
         let profile_id = input
             .profile_id
-            .unwrap_or_else(bowerbird_rules::default_profile);
+            .unwrap_or_else(|| self.profiles.default_profile());
         self.profiles
             .get(&profile_id)
             .map_err(|error| OperationError {
@@ -409,7 +409,7 @@ impl Shared {
             }
         };
         for (arr, root_folders, listed) in sources {
-            let profiles = listed.profiles();
+            let profiles = listed.profiles(&self.profiles);
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
                 let brought = match item {
@@ -595,7 +595,10 @@ impl Operation for ImportCheck {
         };
         for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
-            let profiles = listed.profiles().into_values().filter(|p| p.titles > 0);
+            let profiles = listed
+                .profiles(&self.0.profiles)
+                .into_values()
+                .filter(|p| p.titles > 0);
             let mut counts = SourceFound {
                 titles: count(listed.len()),
                 profiles: profiles.collect(),

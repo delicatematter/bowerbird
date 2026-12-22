@@ -589,7 +589,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     let mut body: Value =
         serde_json::from_str(&old_title(lantern_row, "show", "Lantern Row", "{}")).unwrap();
     body["follow"] = json!(true);
-    body["profile_id"] = json!("1080p");
+    body["profile_id"] = json!("1080p-web");
     store
         .execute(
             "INSERT INTO title (id, body) VALUES (?1, ?2)",
@@ -995,6 +995,11 @@ async fn a_newer_build_reads_every_kept_row() {
             "adapter/keyed",
             "jellyfin_sink/home",
             "library/library",
+            "profile/1080p-bluray",
+            "profile/1080p-web",
+            "profile/4k-bluray",
+            "profile/4k-web",
+            "profile/any",
             "profile/kept-hd",
             "tracker/one",
             "tracker/example",
@@ -1024,8 +1029,11 @@ async fn a_newer_build_reads_every_kept_row() {
         .iter()
         .find(|kind| kind["kind"] == "profile")
         .unwrap();
+    let kept = (profile["items"].as_array().unwrap().iter())
+        .find(|item| item["id"] == "kept-hd")
+        .unwrap();
     assert_eq!(
-        profile["items"][0]["item"]["levels"],
+        kept["item"]["levels"],
         json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"}]),
         "a Profile written with min_gb_per_hour and the like (#1213)"
     );
@@ -1737,7 +1745,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
 
     let title_id = job["job"]["title_id"].as_str().unwrap();
     let explain = json!({
-        "profile_id": "1080p",
+        "profile_id": "1080p-web",
         "title_id": title_id,
         "releases": [{"name": "Salt.Meridian.2021.1080p.WEB-DL-GRP", "bytes": 8_000_000_000_u64}],
     });

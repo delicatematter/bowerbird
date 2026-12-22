@@ -145,7 +145,7 @@ pub struct WantAddOutput {
     /// The Title had this Want already: the call widened it and changed only what it named
     /// that differed.
     pub existed: bool,
-    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-web
+    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
     /// · searching`; null when nothing did, and then nothing is logged.
     pub change: Option<String>,
     /// Why no Job will search for it, as want_get says.
@@ -492,6 +492,8 @@ pub struct ProfileListOutput {
     pub titles: BTreeMap<ProfileId, u32>,
     /// What settings_save would refuse removing a Config Profile for; one it takes is absent.
     pub remove_refused: BTreeMap<ProfileId, Vec<String>>,
+    /// What a new install starts with, to add a Profile from. Not in use unless in `profiles`.
+    pub shipped: BTreeMap<ProfileId, bowerbird_core::Profile>,
 }
 
 pub struct ProfileList {
@@ -502,11 +504,10 @@ pub struct ProfileList {
 
 impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
-    const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
-        with its Levels (best first), what each comes to for a two-hour film, and its tolerance. \
-        A Config Profile replaces a built-in one of the same id. new_want_profile_id is the \
-        caller's New Want Profile (4k-web until new_want_profile_set names one); titles counts \
-        the Titles that have it.";
+    const DESCRIPTION: &'static str = "Every Profile a Want can use, with its Levels (best \
+        first), what each comes to for a two-hour film, and its tolerance. new_want_profile_id \
+        is the caller's New Want Profile (2160p-compressed until new_want_profile_set names one); titles \
+        counts the Titles that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -527,16 +528,14 @@ impl Operation for ProfileList {
                 ))
             })
             .await?;
-        let files = (summaries.iter())
-            .filter(|profile| profile.origin != bowerbird_core::config::ItemOrigin::Builtin)
-            .map(|profile| profile.id.clone())
-            .collect();
-        let remove_refused = (self.remove_refused_of)(files).await?;
+        let ids = summaries.iter().map(|one| one.id.clone()).collect();
+        let remove_refused = (self.remove_refused_of)(ids).await?;
         Ok(ProfileListOutput {
             profiles: summaries,
             new_want_profile_id,
             titles,
             remove_refused,
+            shipped: bowerbird_rules::shipped_profiles(),
         })
     }
 }
@@ -551,7 +550,7 @@ pub struct NewWantProfileSetInput {
 pub struct NewWantProfileSetOutput {
     /// The caller's New Want Profile now.
     pub new_want_profile_id: ProfileId,
-    /// E.g. `New Want Profile 4k-web → 1080p`; null when it already was.
+    /// E.g. `New Want Profile 2160p-compressed → 1080p-compressed`; null when it already was.
     pub change: Option<String>,
 }
 
@@ -1358,7 +1357,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let kept = ProfileId::new("kept");
-        let profile = bowerbird_rules::builtin_profiles()
+        let profile = bowerbird_rules::shipped_profiles()
             .into_values()
             .next()
             .unwrap();

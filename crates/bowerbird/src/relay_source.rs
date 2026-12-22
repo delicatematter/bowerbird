@@ -577,7 +577,7 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
         &app,
         "want_add",
         json!({"kind": "film", "name": looked["title"]["name"],
-        "ids": looked["title"]["ids"], "profile_id": "4k"}),
+        "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"}),
     )
     .await;
     let matched = json!({"want_id": added["id"], "tmdb_id": 438631});

@@ -302,7 +302,7 @@ A custom property set outside the theme block.
 | `--fold-gap` | From a folded Event's caret to its text |
 | `--explain-step` | One line of the Explain picture |
 | `--number-box` | Narrower in a Tuner Level, whose row holds three (rule 44) |
-| `--cell` `--priority` `--resolution` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
+| `--cell` `--priority` `--resolution` `--compression` `--size` `--hdr` `--short` `--long` `--bin` | A Tuner Level's column widths |
 
 ## Exceptions
 
@@ -330,7 +330,7 @@ What `design-check` lets through, each with its reason.
 | `row` | `.organizer-row[data-remove] (3)` | A mark on the name, dots and tick, over any row style |
 | `table` | `.rows (4)` | A list field's rows of inputs, no table to a reader |
 | `table` | `.stack (2)` | At a phone's width a row is a block of labeled lines |
-| `table` | `.tuner-levels (5)` | Too narrow for ten columns, a Level takes two lines |
+| `table` | `.tuner-levels (5)` | Too narrow for eleven columns, a Level takes two lines |
 | `table` | `.tuner-table (2)` | The Tuner's table keeps its own frame inside its box |
 | `effect` | `.poster` | A card's poster is lit under the pointer; no token can color a picture |
 | `scroll` | `.table-scroll` | A table wider than its box scrolls in the box, never the page |

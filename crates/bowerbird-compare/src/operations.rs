@@ -166,7 +166,7 @@ mod tests {
         let http = HttpClient::new().expect("client");
         let store_dir = tempfile::tempdir().expect("dir");
         let store = bowerbird_wants::testing::store(&store_dir);
-        let profiles = Profiles::builtin();
+        let profiles = Profiles::shipped();
         let engine_settings = Live::fixed(EngineSettings::default());
         let decide_of = bowerbird_engine::decide_of(
             store.clone(),

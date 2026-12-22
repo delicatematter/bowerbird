@@ -1,5 +1,4 @@
 # One Level, so nothing it holds is replaced but a cam. With no target the largest wins, the
 # best on offer (#311), and a held file is not searched for again.
-description: Takes the largest release that is out, of any resolution, but never a cam or the like, and then keeps it.
 levels:
   - {resolution: any, min: 0B/h, max: 200GB/h}

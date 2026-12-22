@@ -1,9 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution, Percent,
-    Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring, Size, Source, Spoken,
-    Target, ValidationError,
+    Comparison, ComparisonReason, Compression, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution,
+    Percent, Point, Profile, Quality, Rate, Resolution, RuledOut, Score, Scoring, Size, Source,
+    Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -38,8 +38,8 @@ pub struct Fit {
 pub enum Unmet {
     /// A cam, telesync, telecine or workprint: always refused.
     PreRelease(Source),
-    /// No Level has its resolution.
-    NoLevel(Option<Resolution>),
+    /// No Level has its resolution, or none of those takes its compression, then given.
+    NoLevel(Option<Resolution>, Option<Compression>),
     /// Over the max of the nearest Level of its resolution, best being 0.
     Over {
         level: usize,
@@ -62,7 +62,7 @@ impl Unmet {
             Self::Over { level, .. } | Self::Under { level, .. } | Self::Unsized { level } => {
                 Some(level)
             }
-            Self::PreRelease(_) | Self::NoLevel(_) => None,
+            Self::PreRelease(_) | Self::NoLevel(..) => None,
         }
     }
 
@@ -70,7 +70,7 @@ impl Unmet {
     pub fn short(self) -> String {
         let words = match self {
             Self::PreRelease(source) => return words::capitalized(source.as_str()),
-            Self::NoLevel(_) => RuledOut::NoLevel.short(None),
+            Self::NoLevel(..) => RuledOut::NoLevel.short(None),
             Self::Over { .. } => "Too big for its Level",
             Self::Under { .. } => "Too small for its Level",
             Self::Unsized { .. } => "Size unknown",
@@ -103,6 +103,9 @@ pub struct LevelCheck {
     /// 1 is best.
     pub level: usize,
     pub resolution: LevelResolution,
+    /// Absent when it takes both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression: Option<Compression>,
     pub met: bool,
     pub on_target: bool,
     /// In words, with the numbers for the running time given.
@@ -263,7 +266,7 @@ impl CompiledProfile {
     /// `Level 1, 2160p`.
     pub fn level_name(&self, index: usize) -> String {
         match self.levels.get(index) {
-            Some(level) => format!("Level {}, {}", index + 1, level.resolution),
+            Some(level) => format!("Level {}, {}", index + 1, level.kind()),
             None => format!("Level {}", index + 1),
         }
     }
@@ -283,7 +286,7 @@ impl CompiledProfile {
         let bytes_per_hour = measured.bytes_per_hour();
         let mut nearest: Option<(f64, Unmet)> = None;
         for (index, level) in self.levels.iter().enumerate() {
-            if !level.resolution.takes(quality.resolution, quality.source) {
+            if !level.takes(quality) {
                 continue;
             }
             let (min, max) = level.ends();
@@ -316,7 +319,17 @@ impl CompiledProfile {
                 }
             }
         }
-        Err(nearest.map_or(Unmet::NoLevel(quality.resolution), |(_, unmet)| unmet))
+        Err(match nearest {
+            Some((_, unmet)) => unmet,
+            None => Unmet::NoLevel(quality.resolution, self.compression_missed(quality)),
+        })
+    }
+
+    /// What kept `quality` from every Level of its resolution, when there is one.
+    fn compression_missed(&self, quality: &Quality) -> Option<Compression> {
+        (self.levels.iter())
+            .any(|level| level.resolution.takes(quality.resolution, quality.source))
+            .then(|| Compression::of(quality))
     }
 
     fn fitted(&self, index: usize, bytes_per_hour: Option<u64>, quality: &Quality) -> Fit {
@@ -482,8 +495,11 @@ impl CompiledProfile {
         };
         match unmet {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
-            Unmet::NoLevel(Some(resolution)) => format!("no Level for {resolution}"),
-            Unmet::NoLevel(None) => "of unknown resolution, which no Level takes".to_owned(),
+            Unmet::NoLevel(Some(resolution), Some(compression)) => {
+                format!("no Level for {resolution} {compression}")
+            }
+            Unmet::NoLevel(Some(resolution), None) => format!("no Level for {resolution}"),
+            Unmet::NoLevel(None, _) => "of unknown resolution, which no Level takes".to_owned(),
             Unmet::Over { max, .. } => format!("{size}max {max}{assumed}"),
             Unmet::Under { min, .. } => format!("{size}min {min}{assumed}"),
             Unmet::Unsized { level } => format!(
@@ -522,8 +538,11 @@ impl CompiledProfile {
                     )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
                     "a better Level is met first".to_owned()
-                } else if !level.resolution.takes(quality.resolution, quality.source) {
+                } else if !level.takes(quality) {
                     match quality.resolution {
+                        _ if level.resolution.takes(quality.resolution, quality.source) => {
+                            format!("{}, not {}", Compression::of(quality), level.kind())
+                        }
                         Some(resolution) => format!("{resolution} is not {}", level.resolution),
                         None => format!("of unknown resolution, not {}", level.resolution),
                     }
@@ -549,6 +568,7 @@ impl CompiledProfile {
                 LevelCheck {
                     level: index + 1,
                     resolution: level.resolution,
+                    compression: level.compression,
                     met,
                     on_target,
                     why,
@@ -572,7 +592,8 @@ impl CompiledProfile {
                 (Some(_), None) => false,
                 (Some(a), Some(b)) => a >= b,
             };
-            resolution && low && high
+            let compression = a.compression.is_none() || a.compression == b.compression;
+            resolution && compression && low && high
         };
         let mut warnings = Vec::new();
         for (later, level) in self.levels.iter().enumerate() {
@@ -617,8 +638,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::builtin_profiles;
     use crate::running::Running;
+    use crate::shipped_profiles;
 
     const GB: u64 = 1_000_000_000;
     /// No Tracker known on either side, neither a whole season.
@@ -646,7 +667,17 @@ mod tests {
 
     fn compiled(profile: serde_json::Value) -> CompiledProfile {
         let profile: Profile = serde_json::from_value(profile).unwrap();
-        CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap()
+        (CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap())
+            .with_scoring(examples_scoring())
+    }
+
+    /// The upgrade threshold of choosing.md's examples.
+    fn examples_scoring() -> Scoring {
+        Scoring {
+            films_upgrade_threshold: 100,
+            shows_upgrade_threshold: 100,
+            ..Scoring::default()
+        }
     }
 
     /// The Profile of choosing.md's examples.
@@ -892,14 +923,10 @@ mod tests {
     }
 
     #[test]
-    fn builtin_profiles_compile() {
-        let profiles = builtin_profiles();
+    fn shipped_profiles_compile() {
+        let profiles = shipped_profiles();
         for (id, profile) in &profiles {
             assert_eq!(profile.validate(), [], "{id}");
-            assert!(
-                profile.description.is_some(),
-                "{id} says in words what it takes"
-            );
             let compiled = CompiledProfile::new(id, profile).unwrap();
             assert_eq!(compiled.unreachable(), Vec::<String>::new(), "{id}");
         }
@@ -932,7 +959,7 @@ mod tests {
             (
                 FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
                 3,
-                Err(Unmet::NoLevel(Some(Resolution::P720))),
+                Err(Unmet::NoLevel(Some(Resolution::P720), None)),
             ),
             (
                 FilmParser.parse("Dune.2021.2160p.HDCAM-A").quality,
@@ -1198,7 +1225,7 @@ mod tests {
     /// for Level 1, open or done.
     #[test]
     fn a_held_4k_bluray_level_2_file_on_target_still_wants_better() {
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-bluray"))
             .unwrap();
         let web = FilmParser
@@ -1262,7 +1289,7 @@ mod tests {
     fn films_and_shows_each_use_their_own_upgrade_threshold() {
         let profile = four_k().with_scoring(Scoring {
             shows_upgrade_threshold: 300,
-            ..Scoring::default()
+            ..examples_scoring()
         });
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         for (kind, expected) in [(Kind::Film, true), (Kind::Show, false)] {
@@ -1353,9 +1380,9 @@ mod tests {
 
     /// It has no target, so a held file is never searched for again but a cam.
     #[test]
-    fn the_builtin_any_stops_wanting_better_once_it_holds_a_file() {
+    fn any_stops_wanting_better_once_it_holds_a_file() {
         let id = ProfileId::new("any");
-        let any = CompiledProfile::new(&id, &builtin_profiles()[&id]).unwrap();
+        let any = CompiledProfile::new(&id, &shipped_profiles()[&id]).unwrap();
         assert!(
             !any.wants_better(&hd(), film(10), ORIGINAL),
             "1080p web at 5 GB/h"
@@ -1452,7 +1479,7 @@ mod tests {
         assert_eq!(judged(0).reason, ComparisonReason::ScoreShort);
         assert_eq!(judged(100).reason, ComparisonReason::ScoreUp);
         // #3080: the table shows the minimum it was judged by.
-        assert_eq!(judged(100).min_increase, Some(Scoring::UPGRADE_THRESHOLD));
+        assert_eq!(judged(100).min_increase, Some(100));
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
@@ -1715,7 +1742,7 @@ mod tests {
     /// 1165 (915 + 200 + 50) and ranks first; plain HDR10 at 9.6 GB/h scores 1133 (933 + 200).
     #[test]
     fn dolby_vision_ranks_over_hdr10_by_its_score() {
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-web"))
             .unwrap();
         let q = |name: &str| FilmParser.parse(name).quality;
@@ -1732,7 +1759,7 @@ mod tests {
     /// #2886: `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
     #[test]
     fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-web"))
             .unwrap();
         let quality = FilmParser
@@ -1848,7 +1875,7 @@ mod tests {
     /// #2889: each side of a comparison reads its own Level's target and band, held and
     /// Release, as the score measured it.
     fn targets(held: (&str, f64), offered: (&str, f64)) -> [Option<(String, String)>; 2] {
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-web"))
             .unwrap();
         let q = |name: &str| ShowParser.parse(name).quality;

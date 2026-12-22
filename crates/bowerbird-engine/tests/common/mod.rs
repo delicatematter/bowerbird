@@ -588,10 +588,19 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }
 
+/// The upgrade threshold of docs/architecture/choosing.md's examples, which these tests are.
+pub fn examples_scoring() -> bowerbird_core::Scoring {
+    bowerbird_core::Scoring {
+        films_upgrade_threshold: 100,
+        shows_upgrade_threshold: 100,
+        ..bowerbird_core::Scoring::default()
+    }
+}
+
 /// Profiles by id, as Config holds them.
 pub fn profiles(by_id: serde_json::Value) -> Profiles {
     let profiles: BTreeMap<ProfileId, Profile> = serde_json::from_value(by_id).unwrap();
-    Profiles::new(watch::channel(Arc::new(profiles)).1)
+    Profiles::new(watch::channel(Arc::new(profiles)).1).with_scoring(Arc::new(examples_scoring))
 }
 
 /// The Indexers, by id.

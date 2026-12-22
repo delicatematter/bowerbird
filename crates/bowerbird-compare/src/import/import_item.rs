@@ -752,7 +752,7 @@ mod tests {
         let mut total = ImportCounts::default();
         for (item, files) in items {
             let transaction = connection.transaction().unwrap();
-            let profile_id = ProfileId::new("1080p");
+            let profile_id = ProfileId::new("1080p-compressed");
             let brought = import_item(
                 &transaction,
                 item,
@@ -851,7 +851,7 @@ mod tests {
             .unwrap();
             assert_eq!(
                 matrix.profile_id,
-                Some(ProfileId::new("1080p")),
+                Some(ProfileId::new("1080p-compressed")),
                 "held and monitored: wanted"
             );
             assert!(matrix.tags.iter().any(|tag| tag.as_str() == "4k-kids"));
@@ -1049,7 +1049,7 @@ mod tests {
                 ("Copper Street", Some(2009))
             );
             assert_eq!(files_of(connection, &title.id), EPISODES);
-            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")));
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p-compressed")));
 
             let again = run(connection, &items);
             let unchanged = ImportCounts {
@@ -1865,7 +1865,7 @@ mod tests {
                     cutoff_met: None,
                 })
                 .collect();
-            let profile_id = ProfileId::new("1080p");
+            let profile_id = ProfileId::new("1080p-compressed");
             let transaction = connection.transaction()?;
             let absent = import_item(
                 &transaction,
@@ -2071,7 +2071,7 @@ mod tests {
             ];
             let mut counts = ImportCounts::default();
             for (item, left_out) in &items {
-                let profile_id = ProfileId::new("1080p");
+                let profile_id = ProfileId::new("1080p-compressed");
                 let brought = import_item(
                     connection,
                     item,
@@ -2106,7 +2106,7 @@ mod tests {
         upgrades: Upgrades,
     ) -> Result<(Title, ImportCounts), StoreError> {
         let transaction = connection.transaction()?;
-        let profile_id = ProfileId::new("1080p");
+        let profile_id = ProfileId::new("1080p-compressed");
         let files = [found(path, &[])];
         let mapped = Mapped {
             profile_id: &profile_id,
@@ -2128,7 +2128,7 @@ mod tests {
             let item = film("Tide Mill", 77, true);
             let (title, first) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
             assert!(title.locked, "{first:?}");
-            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")));
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p-compressed")));
             assert_eq!((first.wants_added, first.locked), (1, 1));
             let set = ["locked on: Radarr does not upgrade it"];
             assert_eq!(changes(connection), set);
@@ -2151,7 +2151,11 @@ mod tests {
             assert!(!title.locked);
             let (title, off) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
             assert!(title.locked, "{off:?}");
-            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
+            assert_eq!(
+                title.profile_id,
+                Some(ProfileId::new("1080p-compressed")),
+                "kept"
+            );
             assert_eq!(off.locked, 1);
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
             assert!(!title.locked);
@@ -2174,13 +2178,13 @@ mod tests {
             let item = film("Tide Mill", 77, true);
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
             let change = want::TitleChange {
-                profile_id: Some(ProfileId::new("4k")),
+                profile_id: Some(ProfileId::new("2160p-compressed")),
                 ..want::TitleChange::default()
             };
             want::set_title_in(connection, &title.id, &change)?;
             let (title, counts) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
             assert!(!title.locked, "{counts:?}");
-            assert_eq!(title.profile_id, Some(ProfileId::new("4k")));
+            assert_eq!(title.profile_id, Some(ProfileId::new("2160p-compressed")));
             Ok(())
         })
         .await;
@@ -2200,7 +2204,11 @@ mod tests {
             want::set_title_in(connection, &title.id, &set(true))?;
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
             assert!(title.locked, "on stands");
-            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
+            assert_eq!(
+                title.profile_id,
+                Some(ProfileId::new("1080p-compressed")),
+                "kept"
+            );
             want::set_title_in(connection, &title.id, &set(false))?;
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
             assert!(!title.locked, "off stands");

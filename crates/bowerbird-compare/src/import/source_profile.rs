@@ -1,9 +1,10 @@
-//! A Radarr or Sonarr quality profile, and the built-in Profile its items take.
+//! A Radarr or Sonarr quality profile, and the Profile its items take.
 
 use std::collections::BTreeSet;
 
-use bowerbird_core::LevelResolution::{self, P720, P1080, P2160, Sd};
+use bowerbird_core::LevelResolution::{self, Any, P720, P1080, P2160, Sd};
 use bowerbird_core::id::ProfileId;
+use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,8 @@ pub(crate) struct ProfileItem {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Quality {
     pub id: u64,
+    #[serde(default)]
+    pub name: String,
     /// 0 for Unknown.
     #[serde(default)]
     pub resolution: u32,
@@ -55,6 +58,14 @@ pub struct ProfileMapped {
     pub upgrades: bool,
 }
 
+impl Quality {
+    /// `Remux-1080p`, `Bluray-1080p Remux` or `BR-DISK`.
+    fn lossless(&self) -> bool {
+        let name = self.name.to_ascii_lowercase();
+        name.contains("remux") || name == "br-disk"
+    }
+}
+
 /// None for Unknown (0).
 fn level(resolution: u32) -> Option<LevelResolution> {
     match resolution {
@@ -70,40 +81,61 @@ fn level(resolution: u32) -> Option<LevelResolution> {
 const LEVELS: [LevelResolution; 4] = [P2160, P1080, P720, Sd];
 
 impl SourceProfile {
-    /// The built-in Profile that fits, or the nearest with how it differs. The cutoff
-    /// counts only when upgrades are on: past it the source stops looking.
-    pub(crate) fn mapped(&self) -> (Option<ProfileId>, Option<String>) {
-        let levels: BTreeSet<LevelResolution> = allowed(&self.items, None)
-            .iter()
-            .filter_map(|q| level(q.resolution))
-            .collect();
+    /// The shipped Profile that fits, or the nearest with how it differs as its Levels are
+    /// now; none when it was renamed or removed. The cutoff counts only when upgrades are on:
+    /// past it the source stops looking.
+    pub(crate) fn mapped(&self, profiles: &Profiles) -> (Option<ProfileId>, Option<String>) {
+        let allowed = allowed(&self.items, None);
+        let levels: BTreeSet<LevelResolution> =
+            allowed.iter().filter_map(|q| level(q.resolution)).collect();
         let Some(&top) = levels.first() else {
             return (None, Some("allows no quality with a resolution".to_owned()));
         };
-        let cutoff = self
-            .cutoff
+        let cutoff = (self.cutoff)
             .filter(|_| self.upgrade_allowed)
-            .and_then(|id| cutoff_level(&self.items, id));
-        let aim = cutoff.map_or(top, |cutoff| cutoff.max(top));
-        let (id, takes): (&str, &[LevelResolution]) = if levels.contains(&Sd) {
-            ("any", &LEVELS)
-        } else if aim == P2160 && levels.contains(&P1080) {
-            ("4k-web", &[P2160, P1080])
-        } else if aim == P2160 {
-            ("4k", &[P2160])
+            .and_then(|id| cutoff(&self.items, id))
+            .unwrap_or_default();
+        let cutoff_level = cutoff.iter().filter_map(|q| level(q.resolution)).min();
+        let aim = cutoff_level.map_or(top, |cutoff| cutoff.max(top));
+        let aimed = if cutoff_level == Some(aim) {
+            &cutoff
         } else {
-            ("1080p", &[P1080, P720])
+            &allowed
+        };
+        let lossless = (aimed.iter())
+            .filter(|q| level(q.resolution) == Some(aim))
+            .all(|q| q.lossless());
+        // The second name is an older install's.
+        let ids: &[&str] = if levels.contains(&Sd) {
+            &["any"]
+        } else {
+            match (aim == P2160, lossless) {
+                (true, true) => &["2160p-lossless", "4k-web"],
+                (true, false) => &["2160p-compressed", "4k-web"],
+                (false, true) => &["1080p-lossless", "1080p-web"],
+                (false, false) => &["1080p-compressed", "1080p-web"],
+            }
+        };
+        let found = ids.iter().find_map(|id| {
+            let id = ProfileId::new(*id);
+            profiles.get(&id).ok().map(|profile| (id, profile))
+        });
+        let Some((id, profile)) = found else {
+            return (None, Some(format!("no Profile named {}", ids[0])));
+        };
+        let takes = |one: &LevelResolution| {
+            (profile.levels.iter()).any(|l| l.resolution == *one || l.resolution == Any)
         };
         let unlike: Vec<String> = LEVELS
             .iter()
-            .filter_map(|l| match (levels.contains(l), takes.contains(l)) {
+            .filter_map(|l| match (levels.contains(l), takes(l)) {
                 (true, false) => Some(format!("{id} never takes {l}")),
                 (false, true) => Some(format!("{id} also takes {l}")),
                 _ => None,
             })
             .collect();
         let unlike = (!unlike.is_empty()).then(|| unlike.join("; "));
-        (Some(ProfileId::new(id)), unlike)
+        (Some(id), unlike)
     }
 }
 
@@ -118,20 +150,17 @@ fn allowed(items: &[ProfileItem], group_allowed: Option<bool>) -> Vec<&Quality> 
     found
 }
 
-/// The highest Level resolution in the quality or group the cutoff names.
-fn cutoff_level(items: &[ProfileItem], id: u64) -> Option<LevelResolution> {
+/// The quality the cutoff names, or its group's.
+fn cutoff(items: &[ProfileItem], id: u64) -> Option<Vec<&Quality>> {
     for item in items {
         let is_group = item.quality.is_none() && item.id == Some(id);
         let is_quality = item.quality.as_ref().is_some_and(|q| q.id == id);
         if is_group || is_quality {
-            let qualities = item
-                .quality
-                .iter()
-                .chain(item.items.iter().filter_map(|i| i.quality.as_ref()));
-            return qualities.filter_map(|q| level(q.resolution)).min();
+            let members = item.items.iter().filter_map(|i| i.quality.as_ref());
+            return Some(item.quality.iter().chain(members).collect());
         }
-        if let Some(level) = cutoff_level(&item.items, id) {
-            return Some(level);
+        if let Some(found) = cutoff(&item.items, id) {
+            return Some(found);
         }
     }
     None
@@ -144,7 +173,11 @@ mod tests {
     fn quality(id: u64, resolution: u32, allowed: bool) -> ProfileItem {
         ProfileItem {
             id: None,
-            quality: Some(Quality { id, resolution }),
+            quality: Some(Quality {
+                id,
+                name: if matches!(id, 30 | 31) { "Remux" } else { "" }.to_owned(),
+                resolution,
+            }),
             items: Vec::new(),
             allowed,
         }
@@ -190,7 +223,7 @@ mod tests {
 
     /// `<profile id>`, then `: <unlike>` when it differs.
     fn mapped(profile: &SourceProfile) -> String {
-        let (id, unlike) = profile.mapped();
+        let (id, unlike) = profile.mapped(&Profiles::shipped());
         let id = id.map_or_else(|| "none".to_owned(), |id| id.as_str().to_owned());
         match unlike {
             Some(unlike) => format!("{id}: {unlike}"),
@@ -201,16 +234,24 @@ mod tests {
     #[test]
     fn each_shape_maps_to_its_profile() {
         let four_k_and_hd = profile("Ultra or Full", &[9, 7, 1002, 30, 1001, 19, 31], 19, true);
-        assert_eq!(mapped(&four_k_and_hd), "4k-web");
+        assert_eq!(
+            mapped(&four_k_and_hd),
+            "2160p-compressed: 2160p-compressed never takes 1080p"
+        );
 
         let remux_only = profile("Disc Only", &[19, 31], 31, true);
-        assert_eq!(mapped(&remux_only), "4k");
+        assert_eq!(mapped(&remux_only), "2160p-lossless");
+        let hd_remux = profile("Full Disc", &[7, 30], 30, true);
+        assert_eq!(mapped(&hd_remux), "1080p-lossless");
 
         let four_k = profile("Ultra Only", &[16, 1001, 19, 31], 19, true);
-        assert_eq!(mapped(&four_k), "4k");
+        assert_eq!(mapped(&four_k), "2160p-compressed");
 
         let hd = profile("Plain HD", &[4, 5, 9, 7, 1002, 30], 7, true);
-        assert_eq!(mapped(&hd), "1080p");
+        assert_eq!(
+            mapped(&hd),
+            "1080p-compressed: 1080p-compressed never takes 720p"
+        );
 
         let all = [0, 1, 4, 5, 9, 7, 1002, 30, 16, 1001, 19, 31];
         let any = profile("Whatever", &all, 1, false);
@@ -218,15 +259,15 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_unlike_every_builtin_says_how() {
+    fn a_profile_unlike_every_shipped_one_says_how() {
         let only_1080 = profile("Full Only", &[9, 7, 1002, 30], 7, true);
-        assert_eq!(mapped(&only_1080), "1080p: 1080p also takes 720p");
+        assert_eq!(mapped(&only_1080), "1080p-compressed");
 
         // Takes 4K when found first, but stops looking at 1080p.
         let capped = profile("Full Then Stop", &[9, 7, 1002, 30, 1001, 19], 1002, true);
         assert_eq!(
             mapped(&capped),
-            "1080p: 1080p never takes 2160p; 1080p also takes 720p"
+            "1080p-compressed: 1080p-compressed never takes 2160p"
         );
 
         let nothing = profile("Empty", &[0], 0, true);
@@ -242,22 +283,49 @@ mod tests {
         if let Some(web) = hd.items.iter_mut().find(|i| i.id == Some(1001)) {
             web.items[0].allowed = true;
         }
-        assert_eq!(mapped(&hd), "1080p: 1080p also takes 720p");
+        assert_eq!(mapped(&hd), "1080p-compressed");
     }
 
     #[test]
-    fn every_profile_it_names_is_built_in() {
-        let builtin = bowerbird_rules::builtin_profiles();
+    fn an_older_installs_profiles_are_mapped_to_as_before() {
+        let to = |on: &[u64], cutoff| {
+            profile("Some", on, cutoff, true)
+                .mapped(&Profiles::older())
+                .0
+        };
+        assert_eq!(to(&[19, 31], 31), Some(ProfileId::new("4k-web")));
+        assert_eq!(to(&[7, 30], 7), Some(ProfileId::new("1080p-web")));
+    }
+
+    /// The item then takes the import's own Profile.
+    #[test]
+    fn one_whose_profile_was_renamed_or_removed_maps_to_none() {
+        let mut saved = bowerbird_rules::shipped_profiles();
+        saved.remove(&ProfileId::new("2160p-compressed"));
+        let (_, config) = tokio::sync::watch::channel(std::sync::Arc::new(saved));
+        let mapped = profile("Ultra Only", &[19, 31], 19, true).mapped(&Profiles::new(config));
+        assert_eq!(
+            mapped,
+            (None, Some("no Profile named 2160p-compressed".to_owned()))
+        );
+    }
+
+    #[test]
+    fn every_profile_it_names_is_shipped() {
+        let shipped = bowerbird_rules::shipped_profiles();
         for on in [&[1][..], &[7, 19], &[19], &[7]] {
-            let (id, _) = profile("Some", on, 7, false).mapped();
+            let (id, _) = profile("Some", on, 7, false).mapped(&Profiles::shipped());
             let id = id.unwrap();
-            assert!(builtin.contains_key(&id), "{id:?}");
+            assert!(shipped.contains_key(&id), "{id:?}");
         }
     }
 
     #[test]
     fn a_cutoff_without_upgrades_is_ignored() {
         let kept = profile("First Found", &[9, 7, 1002, 30, 1001, 19], 7, false);
-        assert_eq!(mapped(&kept), "4k-web");
+        assert_eq!(
+            mapped(&kept),
+            "2160p-compressed: 2160p-compressed never takes 1080p"
+        );
     }
 }

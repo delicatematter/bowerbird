@@ -334,6 +334,9 @@ mod tests {
     /// WEB-DL from Tracker `ok`, both under `mine`.
     async fn held_films(dir: &std::path::Path) -> crate::App {
         let app = films(dir).await;
+        let thresholds = json!({"values": {"scoring.films_upgrade_threshold": 100,
+            "scoring.shows_upgrade_threshold": 100}});
+        call(&app, "settings_save", thresholds).await;
         let dun = film(&app, "Dun Hill", "mine").await;
         hold(&app, &dun, Source::Tv, None).await;
         let elm = film(&app, "Elm Road", "mine").await;

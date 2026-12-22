@@ -1,21 +1,18 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
     ErrorKind, InSave, KindReceiver, OperationError, Profile, SaveItems, Scoring, ValidationError,
 };
 
-use crate::builtin_profiles::builtin_profiles;
 use crate::compiled_profile::CompiledProfile;
+use crate::shipped_profiles::{DEFAULTS, older_profiles, shipped_profiles};
 
-/// Every Profile by id: Config's, then the built-in ones. Read at every lookup, so an
-/// applied Profile change reaches the next one. Cheap to clone.
+/// Every Profile by id. Read at every lookup, so an applied Profile change reaches the next
+/// one. Cheap to clone.
 #[derive(Clone)]
 pub struct Profiles {
     config: KindReceiver<Profile>,
-    builtin: Arc<BTreeMap<ProfileId, Profile>>,
     scoring: ScoringOf,
 }
 
@@ -26,7 +23,6 @@ impl Profiles {
     pub fn new(config: KindReceiver<Profile>) -> Self {
         Self {
             config,
-            builtin: Arc::new(builtin_profiles()),
             scoring: Arc::new(Scoring::default),
         }
     }
@@ -37,9 +33,15 @@ impl Profiles {
         Self { scoring, ..self }
     }
 
-    /// The built-in Profiles alone, `1080p` among them.
-    pub fn builtin() -> Self {
-        let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
+    /// The Profiles setup saves, as a new install has them.
+    pub fn shipped() -> Self {
+        let (_, config) = tokio::sync::watch::channel(Arc::new(shipped_profiles()));
+        Self::new(config)
+    }
+
+    /// Those of an install set up by an older build.
+    pub fn older() -> Self {
+        let (_, config) = tokio::sync::watch::channel(Arc::new(older_profiles()));
         Self::new(config)
     }
 
@@ -48,29 +50,28 @@ impl Profiles {
         if let Some(profile) = self.config.borrow().get(id) {
             return Ok(profile.clone());
         }
-        if let Some(profile) = self.builtin.get(id) {
-            return Ok(profile.clone());
-        }
-        let mut known: Vec<String> = self
-            .config
-            .borrow()
-            .keys()
+        let known: Vec<String> = (self.config.borrow().keys())
             .map(|id| id.to_string())
             .collect();
-        known.extend(self.builtin.keys().map(|id| id.to_string()));
-        known.sort();
-        known.dedup();
         Err(
             OperationError::new(ErrorKind::NotFound, format!("no Profile named {id}"))
                 .with_hint(format!("known: {}", known.join(", "))),
         )
     }
 
-    /// Every Profile by id; a Config one replaces the built-in one of the same id.
-    pub fn list(&self) -> Vec<(ProfileId, Profile, ItemOrigin)> {
-        with_origins(&self.builtin, &self.config.borrow())
-            .into_iter()
-            .map(|(id, (profile, origin))| (id, profile, origin))
+    /// The first of [`DEFAULTS`] that exists, else the first by name.
+    pub fn default_profile(&self) -> ProfileId {
+        let config = self.config.borrow();
+        let mut defaults = DEFAULTS.into_iter().map(ProfileId::new);
+        (defaults.find(|id| config.contains_key(id)))
+            .or_else(|| config.keys().next().cloned())
+            .unwrap_or_else(|| ProfileId::new(DEFAULTS[0]))
+    }
+
+    /// Every Profile by id.
+    pub fn list(&self) -> Vec<(ProfileId, Profile)> {
+        (self.config.borrow().iter())
+            .map(|(id, profile)| (id.clone(), profile.clone()))
             .collect()
     }
 
@@ -110,13 +111,12 @@ impl Profiles {
         let exists = match save.get::<Profile>(id) {
             Some(InSave::Saved(_)) => true,
             // The Profiles page shows this message beside the Profile being removed.
-            Some(InSave::Deleted) if !self.builtin.contains_key(id) => {
+            Some(InSave::Deleted) => {
                 return Some(ValidationError::new(
                     field,
                     "the Library's profile_for_files_found_on_disk names it",
                 ));
             }
-            Some(InSave::Deleted) => true,
             Some(InSave::Refused) => return None,
             None => self.get(id).is_ok(),
         };
@@ -126,31 +126,19 @@ impl Profiles {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Percent;
-
     use super::*;
 
     #[test]
-    fn a_config_profile_replaces_the_builtin_one_of_its_id() {
-        let id = ProfileId::new("1080p");
-        let mut profile = builtin_profiles()[&id].clone();
-        profile.tolerance = Some(Percent::whole(35));
-        let added = ProfileId::new("made-up");
-        let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::from([
-            (id.clone(), profile.clone()),
-            (added.clone(), profile),
-        ])));
-        let profiles = Profiles::new(config);
-
-        let listed = profiles.list();
-        let matching: Vec<_> = listed.iter().filter(|(each, ..)| *each == id).collect();
-        assert_eq!(matching.len(), 1);
-        let (_, profile, origin) = matching[0];
-        assert_eq!(*origin, ItemOrigin::ReplacesBuiltin);
-        assert_eq!(profile.tolerance, Some(Percent::whole(35)));
-        assert!(listed.len() > 2, "the other built-in Profiles stay");
-        let origin_of = |id: &ProfileId| listed.iter().find(|(each, ..)| each == id).map(|e| e.2);
-        assert_eq!(origin_of(&added), Some(ItemOrigin::Added));
-        assert_eq!(origin_of(&ProfileId::new("4k")), Some(ItemOrigin::Builtin));
+    fn the_default_is_2160p_compressed_else_an_older_installs_4k_web_else_the_first_by_name() {
+        let default = |ids: &[&str]| {
+            let any = shipped_profiles()[&ProfileId::new("any")].clone();
+            let saved = (ids.iter()).map(|id| (ProfileId::new(*id), any.clone()));
+            let (_, config) = tokio::sync::watch::channel(Arc::new(saved.collect()));
+            let default = Profiles::new(config).default_profile();
+            default.as_str().to_owned()
+        };
+        assert_eq!(default(&["4k-web", "2160p-compressed"]), "2160p-compressed");
+        assert_eq!(default(&["1080p-web", "4k-web", "any"]), "4k-web");
+        assert_eq!(default(&["any", "big"]), "any");
     }
 }

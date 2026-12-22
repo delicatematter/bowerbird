@@ -802,15 +802,20 @@ export type Comparison = {
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
 export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "same_file" | "maybe_same_file" | "file_shared" | "picked" | "locked";
 
-export type ConfigAction = "create" | "delete" | "update" | "reset";
+/**
+ * Read from the name alone: some 1080p remuxes are as small as an encode, so a size
+ * cannot tell. A name that says neither is `compressed`.
+ */
+export type Compression = "lossless" | "compressed";
+
+export type ConfigAction = "create" | "update" | "delete" | "reset";
 
 /** One item changed by a save, with its new content (`None` once deleted). */
 export type ConfigChange = {
   action: ConfigAction;
   /**
    * `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-   * delete or reset. `None` on a first save over a built-in item, whose old content is not
-   * at hand. Kept beside `values` so Events logged before #2196 still read.
+   * delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged before #2196 still read.
    */
   changed: string[] | null;
   id: ConfigItemId;
@@ -1451,9 +1456,6 @@ export type Item = {
   item: unknown;
 };
 
-/** Where a Profile comes from. */
-export type ItemOrigin = "builtin" | "added" | "replaces_builtin";
-
 export type Job = {
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
@@ -1685,6 +1687,12 @@ export type LastUse = {
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
   /**
+   * A remux or a full disc, by its name, is lossless.
+   * 
+   * If empty, both.
+   */
+  compression?: Compression | null;
+  /**
    * The largest file, per hour of running time.
    * 
    * If empty, double `target`, or no upper limit if that is empty too.
@@ -1716,6 +1724,8 @@ export type Level = {
 
 /** One Level's answer for one release, for `profile_check`. */
 export type LevelCheck = {
+  /** Absent when it takes both. */
+  compression?: Compression | null;
   /** 1 is best. */
   level: number;
   met: boolean;
@@ -1733,6 +1743,12 @@ export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type LevelSummary = {
+  /**
+   * A remux or a full disc, by its name, is lossless.
+   * 
+   * If empty, both.
+   */
+  compression?: Compression | null;
   /**
    * The largest file, per hour of running time.
    * 
@@ -3024,7 +3040,7 @@ export type Profile = {
   tolerance?: Percent | null;
 };
 
-/** Its Config item's name, or a built-in Profile's. */
+/** Its Config item's name. */
 export type ProfileId = string;
 
 /**
@@ -3076,7 +3092,6 @@ export type ProfileSummary = {
   item: Profile;
   /** Best first, as written, each with what it comes to for a two-hour film. */
   levels: LevelSummary[];
-  origin: ItemOrigin;
   /** With the default filled in. */
   tolerance: Percent;
 };
@@ -5443,7 +5458,7 @@ export type MediaPathListOutput = {
 };
 
 export type NewWantProfileSetOutput = {
-  /** E.g. `New Want Profile 4k-web → 1080p`; null when it already was. */
+  /** E.g. `New Want Profile 2160p-compressed → 1080p-compressed`; null when it already was. */
   change: string | null;
   /** The caller's New Want Profile now. */
   new_want_profile_id: ProfileId;
@@ -5529,6 +5544,8 @@ export type ProfileListOutput = {
   profiles: ProfileSummary[];
   /** What settings_save would refuse removing a Config Profile for; one it takes is absent. */
   remove_refused: Record<string, string[]>;
+  /** What a new install starts with, to add a Profile from. Not in use unless in `profiles`. */
+  shipped: Record<string, Profile>;
   /** Titles (not removed) per Profile; a Profile no Title has is absent. */
   titles: Record<string, number>;
 };
@@ -6295,7 +6312,7 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-web
+   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 2160p-compressed
    * · searching`; null when nothing did, and then nothing is logged.
    */
   change: string | null;
@@ -6619,7 +6636,7 @@ export type FeedListInput = Record<string, never>;
 export type ImportCheckInput = {
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 4k-web, never the caller's New Want Profile.
+   * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
@@ -6644,7 +6661,7 @@ export type ImportGetInput = Record<string, never>;
 export type ImportRunInput = {
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 4k-web, never the caller's New Want Profile.
+   * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
@@ -6824,7 +6841,7 @@ export type ProfileCheckInput = {
   own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */
   part_count?: number | null;
-  /** A Profile in Config or a built-in one. Give this or `draft`. */
+  /** One `profile_list` lists. Give this or `draft`. */
   profile_id?: ProfileId | null;
   /**
    * Shaped as the answer's `quality`; `release_name` is then ignored. Its `size` is
@@ -6876,10 +6893,7 @@ export type ReleaseExplainInput = {
    * `profile_check` reads absent as not judged.
    */
   own_languages?: Language[];
-  /**
-   * In Config, or built in: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`,
-   * `any`.
-   */
+  /** One `profile_list` lists, such as `2160p-compressed`. */
   profile_id: ProfileId;
   /** Size and seeders are optional. */
   releases: ReleaseInput[];

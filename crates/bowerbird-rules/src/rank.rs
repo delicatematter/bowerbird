@@ -329,7 +329,7 @@ mod tests {
     fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
         use crate::running::{Measured, Running};
         use bowerbird_core::id::ProfileId;
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-web"))
             .unwrap();
         let languages = Languages::default();
@@ -386,7 +386,7 @@ mod tests {
         use crate::running::{Measured, Running};
         use bowerbird_core::Title;
         use bowerbird_core::id::ProfileId;
-        let profile = (crate::Profiles::builtin())
+        let profile = (crate::Profiles::older())
             .compiled(&ProfileId::new("4k-web"))
             .unwrap()
             .with_scoring(scoring);

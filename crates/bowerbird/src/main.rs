@@ -56,6 +56,7 @@ mod serve;
 mod settings_homes;
 #[cfg(test)]
 mod settings_save;
+mod setup_profiles;
 mod state_lock;
 mod system;
 #[cfg(test)]
@@ -219,6 +220,7 @@ fn app(
     if !profiles.is_empty() {
         tracing::info!(?profiles, "Profiles rewritten: their keys name no unit");
     }
+    setup_profiles::run(&config_dir, &store)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_settings::config::Config::new(
         config_dir,
@@ -229,7 +231,6 @@ fn app(
     // Before the Library, whose `profile_for_files_found_on_disk` names one.
     let profiles = Profiles::new(config.kind()?)
         .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
-    config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),
         bowerbird_library::library_on_save,
@@ -247,12 +248,12 @@ fn app(
             &bowerbird_core::id::ProfileId::new(id.as_str()),
         )
     });
-    config.rename_with::<bowerbird_core::Profile>(|connection, from, to| {
+    let listed = profiles.clone();
+    config.rename_with::<bowerbird_core::Profile>(move |connection, from, to| {
         let from = bowerbird_core::id::ProfileId::new(from.as_str());
         let to = bowerbird_core::id::ProfileId::new(to.as_str());
-        bowerbird_wants::want::rename_profile(connection, &from, &to)?;
-        bowerbird_engine::rename_judged_under(connection, &from, &to)?;
-        bowerbird_auth::new_want_profile::rename(connection, &from, &to)
+        // Still the Profiles from before the save.
+        setup_profiles::rename(connection, &from, &to, listed.default_profile() == from)
     });
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;

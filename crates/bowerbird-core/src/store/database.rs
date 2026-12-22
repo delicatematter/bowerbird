@@ -164,6 +164,18 @@ impl Store {
         }
     }
 
+    /// [`Store::call`] on this thread, for a rewrite at start: nothing is served yet.
+    pub fn call_at_start<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        f(&mut *self
+            .inner
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Poisoned)?)
+    }
+
     /// [`Store::call`] for a long read, on a reader connection: neither a write nor a short
     /// read waits for it, and two long reads run side by side; a third waits. `f` sees one
     /// snapshot of the store and cannot write (`query_only`).

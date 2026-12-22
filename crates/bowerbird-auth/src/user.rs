@@ -325,6 +325,29 @@ pub fn set_new_want_profile(
     })
 }
 
+/// Whether any user's New Want Profile is `id`.
+pub fn is_a_new_want_profile(connection: &Connection, id: &ProfileId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM user
+                        WHERE json_extract(body, '$.new_want_profile_id') = ?1)",
+        [id.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
+/// Gives `id` to every user who never chose a New Want Profile.
+pub fn set_new_want_profile_where_none(
+    connection: &Connection,
+    id: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE user SET body = json_set(body, '$.new_want_profile_id', ?1)
+         WHERE json_extract(body, '$.new_want_profile_id') IS NULL",
+        [id.as_str()],
+    )?;
+    Ok(())
+}
+
 /// Every user whose New Want Profile is `from` has `to`.
 pub fn rename_new_want_profile(
     connection: &Connection,

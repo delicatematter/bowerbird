@@ -96,7 +96,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let registry = registry(&store, settings, &url, &caches, secrets);
 
     let add = json!({"kind": "show", "name": "severance",
-                     "profile_id": "1080p"});
+                     "profile_id": "1080p-compressed"});
     let want = call(&registry, "want_add", add).await;
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     let title = &matched["want"]["title"];
@@ -113,7 +113,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
 
     // The same show again: one Want per Title, so it changes.
     let again = json!({"kind": "show", "name": "severance",
-                       "profile_id": "1080p"});
+                       "profile_id": "1080p-compressed"});
     let changed = call(&registry, "want_add", again).await;
     assert_eq!(changed["id"], want["id"]);
 
@@ -159,7 +159,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     // Wanted again after a cancel: the same Want, matched, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
     let again = json!({"kind": "show", "name": "severance", "scope": {"future": false},
-                       "profile_id": "1080p"});
+                       "profile_id": "1080p-compressed"});
     let readded = call(&registry, "want_add", again).await;
     assert_eq!(readded["id"], want["id"]);
     assert_eq!(readded["matched"], true);
@@ -188,7 +188,7 @@ async fn want_get_serves_the_parts_in_its_scope() {
     let url = fake_tmdb(Arc::new(AtomicBool::new(false))).await;
     let registry = registry(&store, settings, &url, &caches, secrets);
 
-    let add = json!({"kind": "show", "name": "severance", "profile_id": "1080p",
+    let add = json!({"kind": "show", "name": "severance", "profile_id": "1080p-compressed",
                      "scope": {"selection": {"seasons": [2]}, "future": false}});
     let want = call(&registry, "want_add", add).await;
     call(&registry, "want_match", json!({"want_id": want["id"]})).await;
@@ -223,7 +223,7 @@ fn registry(
         &mut registry,
         store,
         &bus,
-        &bowerbird_rules::Profiles::builtin(),
+        &bowerbird_rules::Profiles::shipped(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_wants::want::Served {
             // These tests place nothing, and want_add needs a Media path (#2496).

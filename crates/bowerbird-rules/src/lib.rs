@@ -1,8 +1,7 @@
 //! What judges a Release: the Rules every Release passes, a Profile's Levels compiled, and
-//! the built-in Profiles.
+//! the shipped Profiles.
 
 mod builtin;
-mod builtin_profiles;
 mod compiled_profile;
 mod operations;
 pub mod parser;
@@ -13,9 +12,9 @@ mod rank;
 mod release_explain;
 mod rule_chain;
 mod running;
+mod shipped_profiles;
 
 pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES};
-pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
     CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet, pre_release,
 };
@@ -34,3 +33,4 @@ pub use rule_chain::{
     REJECT_HARDCODED_SUBS, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};
+pub use shipped_profiles::{DEFAULTS, RETIRED, Retired, older_profiles, shipped_profiles};

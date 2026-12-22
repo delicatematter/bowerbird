@@ -113,17 +113,17 @@
 **Because:** `S08.EXTRAS` read as all of season 8, and a Profile with no floor took it (#2358). `S01-S05 + Extras` and `S01 incl Extras` hold the episodes too, a show's own name may hold the word, and an episode may be named `Bonus`.
 **Revisit if:** recorded names show another extras word after a season.
 
-### Built-in Profiles are embedded; Config wins
-**Chose:** `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
-**Over:** writing them into `config/profiles/` on first start.
-**Because:** nothing on disk to migrate when they improve, and an operator's file of the same id replaces one without a merge.
-**Revisit if:** agents need to list built-in Profiles through `config_list`.
+### Setup saves the shipped Profiles once; then each is a Profile like any other
+**Chose:** `2160p-lossless`, `2160p-compressed`, `1080p-lossless`, `1080p-compressed` and `any` are YAML in the binary. The first start writes them into `config/profiles/`, then a `.set-up` mark there. No later start reads them; `profile_list` serves them as `shipped`, for Add Profile to start from.
+**Over:** Profiles that live in the binary, with a Config item over one of the same id (what ran before); writing any that is missing at each start; a Reset to the shipped numbers.
+**Because:** a product decision. One that lived in the binary could be neither renamed nor removed. Without the mark a removed one would come back. A Reset needs the shipped numbers served again, for some Profiles and not others.
+**Revisit if:** people ask for the shipped numbers back, or an improved one should reach installs already set up.
 
-### A save over a built-in Profile starts without its description
-**Chose:** the Profile page's form starts a built-in without its `description`, so a first save over it writes none. Until then the field shows the built-in's description, marked default (#2442).
-**Over:** clearing it only when the Levels change; showing a summary built from the Levels in its place.
-**Because:** the description tells of the built-in's Levels, and an edit that drops one left text naming it (#2018). Once saved, the page no longer has the built-in's Levels to compare with, so a later edit could not tell. A summary is a second rule to keep in step with the Levels.
-**Revisit if:** people miss the built-in's note on a Profile they saved, or are surprised that a description marked default is gone after a save.
+### An older install is set up at its first start
+**Chose:** an install with a user, a Title or a saved Profile is older. What is saved stays as written, and `4k-web`, `4k-bluray`, `1080p-web`, `1080p-bluray` and `any`, which older builds held, are added when not saved yet. The new names are not: Add Profile offers them, and Organize moves Titles. `1080p` becomes `1080p-web`: its file, every Title, user and queued Task on it, and the Library. When a `1080p-web` is saved already, nothing moves. `1080p` in that case, and `4k` always, is written as it was if a Title, a user's default or the Library names it. The mark is written last and every step can run twice, so the next start finishes one that crashed.
+**Over:** moving Titles on `4k` to the nearest Profile; dropping `4k` where it is used; saving the new names beside the old, or moving `4k-web` to `2160p-compressed`.
+**Because:** a product decision. Another Profile would change what a Title downloads, and a Title on a missing one fails at Decide.
+**Revisit if:** no install of an older build is left.
 
 ### `any` takes the largest and keeps it
 **Chose:** `any` is one Level of any resolution, 0 to 200 GB/h, with no target: the largest on offer wins (#1005). A Level that can hold nothing on target wants nothing better, so a held file is neither replaced nor searched for again, unless it is a cam.
@@ -131,11 +131,27 @@
 **Because:** a film added by name alone should get the best on offer (#311), and a person who asked for "any" did not ask for upgrades. A Release of unknown size is refused under it, as under any Level with a range.
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.
 
-### The built-in Levels
-**Chose:** `4k-web`: 2160p 4 to 45 GB/h aimed at 10, then 1080p 1 to 10 aimed at 3. `4k`: its 2160p Level alone, so nothing below 4K is taken. `4k-bluray`: 2160p 18 to 45 aimed at 30, then 2160p 4 to 18 aimed at 10, then 1080p 1 to 11 aimed at 8. `1080p`: 1080p 1 to 10 aimed at 3, then 720p 0.7 to 8 aimed at 2. `1080p-bluray`: 1080p 4 to 11 aimed at 8.
-**Over:** a Level scoped by source (WEB, Blu-ray), a new setting; a 720p-bluray Profile; an alias or a start rewrite for `4k-preferred`, `4k-web`'s old id.
-**Because:** 1080p web episodes run 1.8 to 6 GB/h, median 2.85 (5th to 95th percentile), the smallest near 1.3, so the old floor of 1.8 refused a 22-minute episode of 600 MB. A floor of 1 takes every web release measured and refuses 13 of 19 listed x265 re-encodes (0.6 to 1.5 GB/h, #2105); a target of 3, web's median, ranks web over the re-encodes it lets in. 4K web runs about 9 GB/h and a remux about 32 (#329), and the 4K web target is 10 (#2642); the lowest of 24 listed 4K web releases is 5.3 (#2105), so the 4K floor of 4 stays. A Level reads only resolution and size, so web and Blu-ray split by size: 15 of 29 listed 1080p Blu-ray encodes run 4 to 11 GB/h, median 8, and all 9 listed 1080p remuxes 15.5 or more (#2105). `4k-bluray` aims at a disc near 30 and falls back to web, then to 1080p, so a film with only a web 4K or no 4K still gets a file (#2642); 18 meets its Level 1, the first whose range holds it. A Title still on `4k-preferred` reads as on any missing Profile: its searches fail at Decide until it is moved, and the Library's `profile_for_files_found_on_disk` naming it is refused at load.
+### The shipped Levels
+**Chose:** in GB/h, min, target and max:
+
+| Level | min | target | max | in |
+|---|---|---|---|---|
+| 2160p lossless | 20 | 40 | 70 | `2160p-lossless` |
+| 2160p compressed | 3 | 9 | 23 | `2160p-compressed` |
+| 1080p lossless | 7 | 20 | 30 | `1080p-lossless` |
+| 1080p compressed | 0.8 | 3.3 | 12 | `1080p-compressed` |
+
+`any` takes 0 to 200 with no target. The 2160p Levels prefer HDR.
+Each Profile has that one Level.
+**Over:** lower Levels under it, so a Title has a file until the first is out. That is a person's choice, not a default.
+**Because:** the ranges come from 27,497 real releases and published disc bitrates. A product decision.
 **Revisit if:** the sizes of releases taken drift from these.
+
+### Lossless is read from the name
+**Chose:** `Level.compression`: `lossless` takes the parser's `remux` and `disc`, `compressed` all else, and a Level without it both. A name that states no source is compressed. A held file goes by the name it is recognized by.
+**Over:** size alone; every `UHD BluRay` as lossless.
+**Because:** a product decision. 18% of 1080p remuxes are under 10 GB/h, the size of an encode. Most names with `UHD BluRay` and no more are encodes.
+**Revisit if:** remuxes are often listed without saying so.
 
 ### A Level an earlier one covers is warned of
 **Chose:** `profile_check` warns of a Level that an earlier one takes everything from: the same resolution, or `any`, and a range around it.

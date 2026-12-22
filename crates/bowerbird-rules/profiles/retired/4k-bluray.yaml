@@ -1,6 +1,5 @@
 # A 4K disc near a remux (about 32 GB/h), else 4K web (about 9), else 1080p for a film with
 # no 4K at all (#2642). Exactly 18 GB/h meets Level 1, the first whose range holds it.
-description: Takes a 4K disc release, HDR first, of 18 to 45 GB/h near 30 GB/h, about 36 to 90 GB for a two-hour film. Until one is out, a 4K web release of 4 to 18 GB/h near 10 GB/h, and for a film with no 4K at all, 1080p of 1 to 11 GB/h near 8 GB/h. A higher Level replaces a lower one.
 levels:
   - {resolution: 2160p, min: 18GB/h, max: 45GB/h, target: 30GB/h, prefer_hdr: true}
   - {resolution: 2160p, min: 4GB/h, max: 18GB/h, target: 10GB/h, prefer_hdr: true}

@@ -37,11 +37,11 @@
 **Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is; a file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
-### Each quality profile maps to the nearest built-in Profile
-**Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p with 1080p allowed is `4k-web`, 2160p alone `4k`, 1080p or lower `1080p`. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, or an item with none, takes `profile_id`.
+### Each quality profile maps to the nearest shipped Profile
+**Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p is `2160p-compressed`, 1080p or lower `1080p-compressed`. When what it aims at is only remuxes or full discs, `2160p-lossless` or `1080p-lossless`. An install without those maps to `4k-web` and `1080p-web`, as before. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, an item with none, or one whose shipped Profile was renamed or removed here, takes `profile_id`.
 **Over:** one Profile for every item (what ran before); an input naming a Profile per source profile.
-**Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The built-ins cover those shapes, and a person changes a Title's Profile afterwards.
-**Revisit if:** sources use profiles none of the built-ins is near, and people want a Config Profile picked at import.
+**Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The shipped ones cover those shapes, and a person changes a Title's Profile afterwards.
+**Revisit if:** sources use profiles none of the shipped ones is near, or people rename those, and want a Profile picked at import.
 
 ### Upgrades off at the source is Locked beside the mapped Profile
 **Chose:** a monitored item whose quality profile has upgrades off gets its Want under the mapped Profile, set Locked: held files stay, missing Parts are fetched under the Profile. Each run follows the switch. A source profile that maps to no Profile keeps its switch under `profile_id`. `import_check` gives `upgrades` per source profile.

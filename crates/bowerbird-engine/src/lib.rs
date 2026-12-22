@@ -47,7 +47,7 @@ pub use feed::Feed;
 pub use follow::{Polls, StoredFeedPaces};
 pub use job::{
     JUDGED_NOT_TAKEN, Job, JobState, Stage, StepOutcome, StepResult, TABLES,
-    history as job_history, rename_judged_under,
+    history as job_history, rename_profile,
 };
 pub use match_attempt::MatchAttempt;
 pub use matching_settings::MatchingSettings;

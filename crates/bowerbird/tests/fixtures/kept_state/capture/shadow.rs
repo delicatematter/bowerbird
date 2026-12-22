@@ -55,7 +55,7 @@ async fn capture() {
     let tracker = FakeFeed::new(true);
     let plugins = Plugins {
         indexers: common::indexers(vec![("example", tracker.clone())]),
-        profiles: Profiles::new(watch::channel(Arc::new(bowerbird_rules::builtin_profiles())).1),
+        profiles: Profiles::new(watch::channel(Arc::new(bowerbird_rules::shipped_profiles())).1),
         download_client: None,
         ..world.plugins()
     };

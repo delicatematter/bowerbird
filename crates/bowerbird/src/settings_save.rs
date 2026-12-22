@@ -1171,7 +1171,8 @@ async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
     let answer = call(&app, "settings_save", profile(levels)).await;
     assert_eq!(answer["config"][0]["action"], "create", "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
-    assert_eq!(listed["kinds"][0]["items"][0]["id"], "mine", "{listed}");
+    let items = listed["kinds"][0]["items"].as_array().expect("items");
+    assert!(items.iter().any(|item| item["id"] == "mine"), "{listed}");
     let answer = call(&app, "settings_save", profile(Value::Null)).await;
     assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
 
@@ -1952,47 +1953,6 @@ async fn adapter_list_names_the_trackers_that_use_each() {
     }
 }
 
-/// #2018: a built-in Profile never stops existing, so a first save over it is a change and
-/// deleting that save is a reset; an item of a new id is added and removed.
-#[tokio::test]
-async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
-    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
-    let logged = async |config: Value| {
-        let answer = call(&app, "settings_save", json!({ "config": config })).await;
-        assert_eq!(answer["errors"], json!([]), "{answer}");
-        let events = call(&app, "event_list", json!({"names": ["config_applied"]})).await;
-        let applied = events["items"][0].clone();
-        let actions = |changes: &Value| -> Vec<String> {
-            (changes.as_array().expect("changes").iter())
-                .map(|change| {
-                    format!(
-                        "{} {}",
-                        change["action"].as_str().unwrap_or("?"),
-                        change["id"]
-                    )
-                })
-                .collect()
-        };
-        assert_eq!(actions(&answer["config"]), actions(&applied["changes"]));
-        actions(&answer["config"])
-    };
-
-    let saved = logged(json!([
-        {"kind": "profile", "id": "1080p", "item": profile},
-        {"kind": "profile", "id": "made-up", "item": profile},
-    ]))
-    .await;
-    assert_eq!(saved, [r#"update "1080p""#, r#"create "made-up""#]);
-    let removed = logged(json!([
-        {"kind": "profile", "id": "1080p", "item": null},
-        {"kind": "profile", "id": "made-up", "item": null},
-    ]))
-    .await;
-    assert_eq!(removed, [r#"reset "1080p""#, r#"delete "made-up""#]);
-}
-
 /// #1815: a built-in Adapter is never replaced in place; the edit is saved as a copy.
 #[tokio::test]
 async fn saving_an_adapter_under_a_built_in_id_is_refused() {
@@ -2041,7 +2001,8 @@ async fn saving_under_new_is_refused(kind: &str, item: Value, secrets: Value) {
         "{answer}"
     );
     let listed = call(&app, "config_list", json!({"kind": kind})).await;
-    assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
+    let items = listed["kinds"][0]["items"].as_array().expect("items");
+    assert!(items.iter().all(|item| item["id"] != "new"), "{listed}");
 }
 
 #[tokio::test]
@@ -2135,22 +2096,14 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     let title = call(&app, "title_get", json!({"title_id": id})).await;
     assert_eq!(title["title"]["profile_id"], "kept", "{title}");
 
-    ask("A Film", "1080p").await;
-    ask("Another Film", "1080p").await;
+    ask("A Film", "1080p-compressed").await;
+    ask("Another Film", "1080p-compressed").await;
     let answer = save(Value::Null).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
-
-    // A reset leaves the built-in in force, so its Titles keep a Profile.
-    let edit = |item: Value| json!({"config": [{"kind": "profile", "id": "1080p", "item": item}]});
-    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
-    call(&app, "settings_save", edit(profile)).await;
-    let answer = call(&app, "settings_save", edit(Value::Null)).await;
-    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 }
 
-/// A renamed Profile keeps its Titles and stays the caller's default, through a restart. A
-/// built-in stays under its own id beside the new one.
+/// A renamed Profile keeps its Titles and stays the caller's default, through a restart.
 #[tokio::test]
 async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -2177,7 +2130,7 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     call(&app, "new_want_profile_set", json!({"profile_id": "kept"})).await;
 
     for (from, to, field, message) in [
-        ("kept", "1080p", "", "taken"),
+        ("kept", "1080p-compressed", "", "taken"),
         ("kept", "kept", "", "taken"),
         ("gone", "mine", "renamed_from", "no such item"),
     ] {
@@ -2203,15 +2156,6 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     };
     assert_eq!(found("kept"), None, "{listed}");
     assert_eq!(found("mine").expect("renamed")["item"]["levels"], levels);
-
-    let film = json!({"kind": "film", "name": "B Film", "year": 2002, "profile_id": "1080p"});
-    call(&app, "want_add", film).await;
-    let answer = call(&app, "settings_save", rename("1080p", "small")).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let listed = call(&app, "profile_list", json!({})).await;
-    assert_eq!(listed["titles"], json!({"mine": 1, "small": 1}), "{listed}");
-    let ids = listed["profiles"].as_array().expect("profiles").iter();
-    assert!(ids.into_iter().any(|p| p["id"] == "1080p"), "{listed}");
     let title = call(&app, "title_get", json!({"title_id": title_id})).await;
     assert_eq!(title["title"]["profile_id"], "mine", "{title}");
 }
@@ -2260,15 +2204,10 @@ async fn profile_for_files_found_on_disk_never_names_a_removed_profile() {
     // Removed with the Library moved off it in the same save.
     let both = json!({"config": [
         {"kind": "profile", "id": "kept", "item": null},
-        {"kind": "library", "id": "library", "item": library("1080p")},
+        {"kind": "library", "id": "library", "item": library("1080p-compressed")},
     ]});
     let answer = call(&app, "settings_save", both).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-
-    // A reset leaves the built-in, so the Library keeps a Profile.
-    assert_eq!(save("profile", "1080p", profile).await["errors"], json!([]));
-    let answer = save("profile", "1080p", Value::Null).await;
-    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 
     let restarted = tempfile::tempdir().expect("temp dir");
     let yaml = format!(
@@ -2288,7 +2227,7 @@ async fn profile_for_files_found_on_disk_never_names_a_removed_profile() {
 }
 
 /// #2310: profile_list says why removing a Profile is refused in the save's own words, and
-/// nothing for one a save removes or resets.
+/// nothing for one a save removes.
 #[tokio::test]
 async fn profile_list_serves_the_refusal_the_save_gives() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -2297,65 +2236,23 @@ async fn profile_list_serves_the_refusal_the_save_gives() {
     let change = |id: &str, item: &Value| json!({"kind": "profile", "id": id, "item": item});
     let save =
         async |changes: Vec<Value>| call(&app, "settings_save", json!({"config": changes})).await;
-    let saved = save(vec![change("kept", &profile), change("1080p", &profile)]).await;
+    let saved = save(vec![change("kept", &profile)]).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let ask = async |name: &str, profile: &str| {
-        let input = json!({"kind": "film", "name": name, "year": 2001, "profile_id": profile});
+    let ask = async |profile: &str| {
+        let input = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": profile});
         call(&app, "want_add", input).await
     };
-    ask("A Film", "kept").await;
-    ask("Another Film", "1080p").await;
     let refused = async || call(&app, "profile_list", json!({})).await["remove_refused"].clone();
-
+    // A shipped one is refused as any other.
+    for used in ["kept", "1080p-compressed"] {
+        ask(used).await;
+        let said = save(vec![change(used, &Value::Null)]).await;
+        let message = &said["errors"][0]["message"];
+        assert_eq!(message, "used by 1 Title: A Film (2001)", "{said}");
+        assert_eq!(refused().await, json!({used: [message]}));
+    }
     let said = save(vec![change("kept", &Value::Null)]).await;
-    let message = &said["errors"][0]["message"];
-    assert_eq!(message, "used by 1 Title: A Film (2001)", "{said}");
-    assert_eq!(refused().await, json!({"kept": [message]}));
-
-    ask("A Film", "1080p").await;
-    assert_eq!(refused().await, json!({}));
-    let said = save(vec![
-        change("kept", &Value::Null),
-        change("1080p", &Value::Null),
-    ])
-    .await;
     assert_eq!(said["errors"], json!([]), "{said}");
-}
-
-/// #2092: a file at a built-in Profile's id that is refused at load leaves the built-in in
-/// force as the binary holds it; deleting the file is a reset.
-#[tokio::test]
-async fn a_refused_file_over_a_built_in_leaves_it_in_force_and_its_delete_is_a_reset() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    hand_written(
-        dir.path(),
-        "profiles",
-        "1080p",
-        "levels: [{resolution: 1080p, min: lots}]\n",
-    );
-    let app = start(dir.path());
-    let files = call(&app, "config_list", json!({"kind": "profile"})).await;
-    let file = &files["kinds"][0]["items"][0];
-    assert_eq!(file["id"], "1080p", "{files}");
-    assert_ne!(file["errors"], json!([]), "{file}");
-
-    let listed = call(&app, "profile_list", json!({})).await;
-    let profile = (listed["profiles"].as_array().expect("profiles").iter())
-        .find(|profile| profile["id"] == "1080p")
-        .expect("1080p listed");
-    assert_eq!(profile["origin"], "builtin", "{profile}");
-    let id = bowerbird_core::id::ProfileId::new("1080p");
-    let binary = json!(bowerbird_rules::builtin_profiles()[&id]);
-    assert_eq!(profile["item"], binary);
-
-    let answer = call(
-        &app,
-        "settings_save",
-        json!({"config": [{"kind": "profile", "id": "1080p", "item": null}]}),
-    )
-    .await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 }
 
 /// Invariant 6, #933: no URL field, of a Config kind or of settings, keeps a credential in
@@ -2569,7 +2466,8 @@ async fn an_old_profile_loads_meaning_the_same() {
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
-    let item = &listed["kinds"][0]["items"][0];
+    let items = listed["kinds"][0]["items"].as_array().expect("items");
+    let item = (items.iter().find(|item| item["id"] == "old")).expect("old listed");
     assert_eq!(item["errors"], json!([]), "{listed}");
     assert_eq!(item["item"]["tolerance"], "15%", "{listed}");
     assert_eq!(

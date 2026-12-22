@@ -102,7 +102,7 @@ async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
         .expect("an IMDb id")
         .to_owned();
     let added = json!({"kind": "film", "name": looked["title"]["name"],
-        "ids": looked["title"]["ids"], "profile_id": "4k"});
+        "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"});
     let added = ok(&app, "want_add", added).await;
     // A lookup would fail now, even one the File cache could answer.
     save(&app, json!({"values": {"metadata.films": "relay"}})).await;
@@ -221,7 +221,7 @@ async fn a_held_show_is_found_by_its_slug_with_one_call() {
     )
     .await;
     let added = json!({"kind": "show", "name": looked["title"]["name"],
-        "ids": looked["title"]["ids"], "profile_id": "4k"});
+        "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"});
     let added = ok(&app, "want_add", added).await;
     // The relay's File cache is empty: a lookup would show in what it was asked.
     save(&app, through(&relay)).await;

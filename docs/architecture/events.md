@@ -64,11 +64,6 @@
 **Over:** naming the Caller only on the first Event of a call, or giving a refresh's rename the name of whoever last ran `title_refresh`.
 **Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone.
 
-### A save over a built-in item is a change, its delete a reset
-**Chose:** `config_applied` logs a first save over a built-in Profile as `update`, and the delete of that item as `reset`; `Config::builtins` names those ids.
-**Over:** `create` and `delete`, as the file alone says.
-**Because:** the item existed before and exists after, so Activity read "added Profile 1080p" for an edit and "removed" for a Profile still there (#2018).
-
 ### The Add dialog's match folds into the add
 **Chose:** `want_matched` keeps the Caller of `want_match`, also when the Add dialog calls it right after `want_add`; Activity drops that match only when the Want's next older Event in the list is the same Caller's `want_added`; a later match, as from the Want page, keeps its line.
 **Over:** logging that match with no `by`; matching inside `want_add`.
@@ -80,7 +75,7 @@
 **Because:** a Job's steps are not in the Event, so Activity would need a read per line.
 
 ### A Config change names fields, never values
-**Chose:** `ConfigChange.changed` lists the dotted fields an update changed (`access.api_key`), worked out at save, as `settings_saved` lists `keys`; a create, delete or reset lists none. It is `None` on a first save over a built-in, whose old content is not at hand.
+**Chose:** `ConfigChange.changed` lists the dotted fields an update changed (`access.api_key`), worked out at save, as `settings_saved` lists `keys`; a create or delete lists none.
 **Over:** showing old and new values on the line.
 **Because:** names fit one line, and the new item is in the Event for whoever needs values. A Secret is stored apart and an item holds only its name, so no field shows a Secret's value.
 

@@ -370,7 +370,7 @@ pub fn new_want_profile(
 fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
     stored
         .filter(|id| profiles.get(id).is_ok())
-        .unwrap_or_else(bowerbird_rules::default_profile)
+        .unwrap_or_else(|| profiles.default_profile())
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
@@ -8524,13 +8524,16 @@ mod tests {
                 connection,
                 &bus,
                 NewWant {
-                    profile_id: ProfileId::new("4k"),
+                    profile_id: ProfileId::new("2160p-compressed"),
                     ..show(chosen(&[1, 2], false))
                 },
                 "local",
             )?;
             assert_eq!(again.id, first.id, "one Want per Title");
-            assert_eq!(again.title.profile_id, Some(ProfileId::new("4k")));
+            assert_eq!(
+                again.title.profile_id,
+                Some(ProfileId::new("2160p-compressed"))
+            );
             assert_eq!(again.progress.missing, 3);
             assert_eq!(listed(connection, WantSort::State, 0)?.len(), 1);
             assert!(event_names(connection).contains(&"want_changed".to_owned()));
@@ -8777,7 +8780,7 @@ mod tests {
                 &removed,
                 WarningAnswer::Remove,
                 None,
-                bowerbird_rules::default_profile(),
+                bowerbird_rules::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
@@ -8856,7 +8859,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
-                bowerbird_rules::default_profile(),
+                bowerbird_rules::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
@@ -8885,7 +8888,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
-                bowerbird_rules::default_profile(),
+                bowerbird_rules::Profiles::shipped().default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",

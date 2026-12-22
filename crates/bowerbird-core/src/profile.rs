@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::ProfileId;
-use crate::parsed_release::{Resolution, Source};
+use crate::parsed_release::{Modifier, Quality, Resolution, Source};
 use crate::size::{Percent, Rate, Size};
 use crate::text_enum;
 
@@ -41,13 +41,18 @@ pub struct Profile {
 #[serde(deny_unknown_fields)]
 // The editor's columns in the order a Level is read out
 // ("1080p 2.5GB/h to 10GB/h, target 5GB/h"), not the schema's alphabetical one.
-#[schemars(extend("x-order" = ["resolution", "min", "max", "target", "prefer_hdr"]))]
+#[schemars(extend("x-order" = ["resolution", "compression", "min", "max", "target", "prefer_hdr"]))]
 pub struct Level {
     /// The resolution this Level takes.
     ///
     /// SD covers 480p, 576p and DVDs of unknown resolution. Any takes every resolution, unknown
     /// included.
     pub resolution: LevelResolution,
+    /// A remux or a full disc, by its name, is lossless.
+    ///
+    /// If empty, both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<Compression>,
     /// The smallest file, per hour of running time.
     ///
     /// If empty, half of `target`, or no lower limit if that is empty too.
@@ -82,6 +87,25 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// Read from the name alone: some 1080p remuxes are as small as an encode, so a size
+    /// cannot tell. A name that says neither is `compressed`.
+    #[derive(PartialOrd, Ord)]
+    pub enum Compression ("compression") {
+        Lossless = "lossless",
+        Compressed = "compressed",
+    }
+}
+
+impl Compression {
+    pub fn of(quality: &Quality) -> Self {
+        match quality.modifier {
+            Some(Modifier::Remux | Modifier::Disc) => Self::Lossless,
+            _ => Self::Compressed,
+        }
+    }
+}
+
 impl LevelResolution {
     pub fn takes(self, resolution: Option<Resolution>, source: Option<Source>) -> bool {
         match self {
@@ -98,6 +122,20 @@ impl LevelResolution {
 }
 
 impl Level {
+    /// Whether it takes `quality`, its size aside.
+    pub fn takes(&self, quality: &Quality) -> bool {
+        self.resolution.takes(quality.resolution, quality.source)
+            && (self.compression).is_none_or(|one| one == Compression::of(quality))
+    }
+
+    /// `2160p lossless`, or `2160p` when it takes both.
+    pub fn kind(&self) -> String {
+        match self.compression {
+            Some(compression) => format!("{} {compression}", self.resolution),
+            None => self.resolution.to_string(),
+        }
+    }
+
     /// The target in GB per hour.
     pub fn target_gb(&self) -> Option<f64> {
         self.target.map(Rate::gb_per_hour)

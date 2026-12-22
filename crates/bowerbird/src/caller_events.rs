@@ -46,7 +46,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
         app,
         caller,
         "want_add",
-        json!({"kind": "show", "name": show, "profile_id": "1080p"}),
+        json!({"kind": "show", "name": show, "profile_id": "1080p-compressed"}),
     )
     .await;
     let (want_id, title_id) = (want["id"].clone(), want["title"]["id"].clone());
@@ -70,7 +70,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
         app,
         caller,
         "title_set",
-        json!({"title_id": title_id, "profile_id": "1080p"}),
+        json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
     )
     .await;
     call(app, caller, "title_remove", json!({"title_id": title_id})).await;

@@ -204,8 +204,6 @@ pub struct Config {
     secrets: Secrets,
     /// In the order claimed: a kind's check may look up kinds claimed before it.
     kinds: Vec<(&'static str, Arc<dyn AnyKind>)>,
-    /// (kind, id) of each item Bowerbird ships, which a Config item of that id replaces.
-    builtins: BTreeSet<(&'static str, ConfigItemId)>,
     /// By kind: why the store keeps an item from being deleted, if it does.
     in_use: BTreeMap<&'static str, InUse>,
     /// By kind: the store rows an item owns, deleted with it.
@@ -242,7 +240,6 @@ impl Config {
             bus,
             secrets,
             kinds: Vec::new(),
-            builtins: BTreeSet::new(),
             in_use: BTreeMap::new(),
             delete_owned: BTreeMap::new(),
             rename: BTreeMap::new(),
@@ -285,12 +282,6 @@ impl Config {
         + 'static,
     ) {
         self.rename.insert(K::KEY, Arc::new(rename));
-    }
-
-    /// Names the `K` items Bowerbird ships, so a save over one logs `update` and its delete
-    /// `reset`, as the item never stops existing.
-    pub fn builtins<K: ConfigKind>(&mut self, ids: impl IntoIterator<Item = K::Id>) {
-        (self.builtins).extend(ids.into_iter().map(|id| (K::KEY, id.into())));
     }
 
     pub fn secrets(&self) -> &Secrets {
@@ -518,11 +509,7 @@ impl Config {
             let Some(was) = change.was.take() else {
                 continue;
             };
-            let builtin =
-                (self.builtins.iter()).any(|(kind, id)| *kind == change.kind && *id == change.id);
             let clashes = match (self.current(any.as_ref(), &change.id)?, &change.item) {
-                // Over a built-in, which has no file to have changed.
-                (None, _) if builtin => continue,
                 (None, _) => vec![String::new()],
                 (Some(now), None) if now == was => Vec::new(),
                 (Some(_), None) => vec![String::new()],
@@ -554,7 +541,7 @@ impl Config {
         mut changes: Vec<Change>,
         setting: &BTreeSet<SecretName>,
     ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
-        // A renamed item's old file goes with the same save. A built-in has none and stays.
+        // A renamed item's old file goes with the same save.
         for at in 0..changes.len() {
             let change = &changes[at];
             let (Some(from), Ok(any)) = (&change.renamed_from, self.lookup(&change.kind)) else {
@@ -629,13 +616,11 @@ impl Config {
                 file.content.unwrap_or(Value::Null)
             });
             if let Some(from) = &change.renamed_from {
-                let is_builtin = |id: &ConfigItemId| self.builtins.contains(&(*key, id.clone()));
                 let refused = if !self.rename.contains_key(key) || change.item.is_none() {
                     Some(("renamed_from", "only a saved Profile is renamed"))
-                } else if before.is_some() || is_builtin(&change.id) {
+                } else if before.is_some() {
                     Some(("", "taken"))
-                } else if !is_builtin(from) && read_file(&self.path(any.as_ref(), from))?.is_none()
-                {
+                } else if read_file(&self.path(any.as_ref(), from))?.is_none() {
                     Some(("renamed_from", "no such item"))
                 } else {
                     None
@@ -708,15 +693,12 @@ impl Config {
                 None => InSave::Deleted,
             };
             save_items.insert(key, &change.id, in_save);
-            let builtin = (self.builtins).contains(&(*key, change.id.clone()));
             let (action, changed) = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
                     continue;
                 }
                 (Some(before), Some(item)) if before == item => continue,
-                // #2018: the built-in's content is not at hand, so its fields are unknown.
-                (None, Some(_)) if builtin => (ConfigAction::Update, None),
                 (None, Some(_)) => (ConfigAction::Create, Some(Vec::new())),
                 (Some(before), Some(item)) => {
                     let secrets: Vec<String> = (any.secret_fields(before).into_iter())
@@ -726,7 +708,6 @@ impl Config {
                     let changed = changed_values("", before, item, &secrets);
                     (ConfigAction::Update, Some(changed))
                 }
-                (Some(_), None) if builtin => (ConfigAction::Reset, Some(Vec::new())),
                 (Some(_), None) => (ConfigAction::Delete, Some(Vec::new())),
             };
             let text = change.item.as_ref().map(render).transpose()?;
@@ -774,11 +755,11 @@ impl Config {
             .collect();
         let (writes, mut errors) = self.check(changes, setting)?;
         for (kind, id) in deletes {
-            let Some((key, in_use)) = self.in_use.get_key_value(kind.as_str()) else {
+            let Some(in_use) = self.in_use.get(kind.as_str()) else {
                 continue;
             };
             let refused = |error: &ItemError| error.kind == kind && error.id == id;
-            if self.builtins.contains(&(*key, id.clone())) || errors.iter().any(refused) {
+            if errors.iter().any(refused) {
                 continue;
             }
             if let Some(message) = in_use(connection, &id)? {
@@ -1596,6 +1577,52 @@ pub fn rewrite_each_before_load<K: ConfigKind>(
         }
     }
     Ok(rewritten)
+}
+
+/// The ids of the `K` items in `config_dir`, before Config loads them. Blocks on file I/O.
+pub fn ids_before_load<K: ConfigKind>(config_dir: &Path) -> Result<Vec<String>, ConfigError> {
+    let files = item_files(&config_dir.join(K::FOLDER))?;
+    Ok(files.into_iter().map(|(id, _)| id).collect())
+}
+
+/// Writes a `K` item before Config loads it, over any of its id. Blocks on file I/O.
+pub fn write_before_load<K: ConfigKind>(
+    config_dir: &Path,
+    id: &str,
+    item: &Value,
+) -> Result<(), ConfigError> {
+    let path = config_dir.join(K::FOLDER).join(format!("{id}.{EXTENSION}"));
+    write_atomically(&path, &render(item)?)
+}
+
+/// Gives the `K` item `from` the id `to`, which none has, before Config loads it; its file is
+/// kept as written. Blocks on file I/O.
+pub fn rename_before_load<K: ConfigKind>(
+    config_dir: &Path,
+    from: &str,
+    to: &str,
+) -> Result<(), ConfigError> {
+    let folder = config_dir.join(K::FOLDER);
+    let path = |id: &str| folder.join(format!("{id}.{EXTENSION}"));
+    confined::rename(&folder, &path(from), &path(to)).map_err(|source| ConfigError::Io {
+        path: path(from),
+        source,
+    })
+}
+
+/// Marks a kind whose first items setup saved, so one deleted since is not saved again.
+const SET_UP: &str = ".set-up";
+
+/// Whether [`mark_set_up`] ran for `K`. Blocks on file I/O.
+pub fn is_set_up<K: ConfigKind>(config_dir: &Path) -> Result<bool, ConfigError> {
+    let path = config_dir.join(K::FOLDER).join(SET_UP);
+    path.try_exists()
+        .map_err(|source| ConfigError::Io { path, source })
+}
+
+/// Blocks on file I/O.
+pub fn mark_set_up<K: ConfigKind>(config_dir: &Path) -> Result<(), ConfigError> {
+    write_atomically(&config_dir.join(K::FOLDER).join(SET_UP), "")
 }
 
 /// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config

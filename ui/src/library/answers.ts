@@ -72,19 +72,19 @@ export const USER: User = { id: "user_1", email: "keeper@example.com", display_n
 const LEVEL = { resolution: "1080p", min: "1GB/h", target: "3GB/h", max: "10GB/h" } as const;
 const PROFILE: Profile = { levels: [LEVEL] };
 export const PROFILES: ProfileListOutput = {
-  new_want_profile_id: "1080p",
+  new_want_profile_id: "1080p-compressed",
   profiles: [
     {
-      id: "1080p",
+      id: "1080p-compressed",
       item: PROFILE,
       description: null,
-      origin: "builtin",
       tolerance: "20%",
       levels: [{ ...LEVEL, two_hours: { min: "2GB", target: "6GB", max: "20GB", on_target_min: "4.8GB", on_target_max: "7.2GB" } }],
     } as ProfileSummary,
   ],
   remove_refused: {},
-  titles: { "1080p": 6 },
+  shipped: {},
+  titles: { "1080p-compressed": 6 },
 };
 
 const PATHS: [id: string, placement: PlacementRule[]][] = [

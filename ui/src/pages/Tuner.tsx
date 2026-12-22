@@ -5,7 +5,6 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
-import { AskDelete } from "../delete";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { refusalsIn, standing } from "../refusals";
 import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
@@ -51,10 +50,10 @@ import {
   type SavedScoring,
 } from "../tuner";
 import type {
+  Compression,
   ConfigListOutput,
   ConfigSchemaOutput,
   Field,
-  ItemOrigin,
   Level,
   LevelResolution,
   OperationError,
@@ -65,11 +64,12 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
+import { COMPRESSION_WORDS, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow } from "../table-row";
 
+const COMPRESSIONS: Compression[] = ["lossless", "compressed"];
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 /** How many Titles whose files arrived last Fitting offers. */
 const OFFERED = 10;
@@ -94,15 +94,15 @@ export function Tuner() {
     library.value.kinds[0]?.items[0],
   );
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
-  return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} />;
+  return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;
 }
 
 /** An edit is ranked once typing stops this long. */
 const EDIT_WAIT_MS = 400;
 
-type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> };
+type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
 
-function Board({ saved, fields, band, removeRefused }: BoardProps) {
+function Board({ saved, fields, band, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
   const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
   const [edited, setEdited] = useState<Draft | null>(null);
@@ -222,7 +222,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
+      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
     </fieldset>
   );
   // #2952: known before the sections render, so the top box holds only what no field shows.
@@ -460,11 +460,12 @@ function Profiles({
   saved,
   band,
   removeRefused,
+  shipped,
   edit,
   refusalAt,
   onRename,
   panelKey,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile>; onRename: (from: string, to: string) => Promise<void>; panelKey: (id: string) => string }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
   const builtinBand = typeof band?.default === "string" ? band.default : undefined;
@@ -494,7 +495,6 @@ function Profiles({
             onRename={(name) => onRename(id, name)}
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
-            origin={saved.origins[id]}
             removal={removalOf(id, draft, saved, removeRefused[id] ?? [])}
             builtinBand={builtinBand}
             ranges={profile ? rangesOf(profile) : []}
@@ -511,7 +511,7 @@ function Profiles({
         );
       })}
       </div>
-      {adding && <AddProfile draft={draft} from={saved.draft.default} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
+      {adding && <AddProfile draft={draft} shipped={shipped} from={saved.draft.default} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
     </>
   );
 }
@@ -524,8 +524,6 @@ function ProfilePanel(props: {
   onRename: (name: string) => Promise<void>;
   profile: Profile | null;
   was: Profile | null;
-  /** Undefined for one not saved yet. */
-  origin: ItemOrigin | undefined;
   removal: ReturnType<typeof removalOf>;
   builtinBand: string | undefined;
   ranges: LevelRange[];
@@ -533,7 +531,7 @@ function ProfilePanel(props: {
   onRemove: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, profile, was, origin, removal, refusalAt, edit } = props;
+  const { id, profile, was, removal, refusalAt, edit } = props;
   const key = (field: string) => `profile/${id}/${field}`;
   const whole = refusalAt(key(""));
   const levelsRefused = refusalAt(key("levels"));
@@ -549,8 +547,7 @@ function ProfilePanel(props: {
   return (
     <section className={`tuner-profile${profile ? "" : " tuner-removed"}`} aria-label={id} data-profile={id}>
       <div className={`tuner-profile-head${headChanged ? " changed" : ""}`}>
-        {/* A built-in's name is Bowerbird's. */}
-        <EditableTitle title={id} label="Profile name" clean={typedName} refusal={props.nameRefusal} onSave={profile && origin !== "builtin" && origin !== "replaces_builtin" ? props.onRename : undefined} />
+        <EditableTitle title={id} label="Profile name" clean={typedName} refusal={props.nameRefusal} onSave={profile ? props.onRename : undefined} />
         {headChanged && <span className="visually-hidden"> changed</span>}
         {profile && (
           <span className="tuner-band">
@@ -570,7 +567,6 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {removal === "reset" && <AskDelete word="Reset" what={`Profile ${id} to built-in`} onDelete={props.onRemove} button={(ask) => <ResetIconButton onClick={ask} />} />}
           {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${id}`} />}
           {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${id}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
         </span>
@@ -584,6 +580,7 @@ function ProfilePanel(props: {
             <TableRow rowStyle="head">
               <th>Priority</th>
               <th>Resolution</th>
+              <th>Compression</th>
               <th>Smallest</th>
               <th>Target</th>
               <th>Largest</th>
@@ -673,6 +670,20 @@ function LevelRow(props: {
           ))}
         </select>
       </td>
+      <td data-label="Compression">
+        <select
+          aria-label={`${name} compression`}
+          value={level.compression ?? ""}
+          onChange={(event) => set((l) => void (l.compression = (event.target.value as Compression) || undefined))}
+        >
+          <option value="">Any</option>
+          {COMPRESSIONS.map((compression) => (
+            <option key={compression} value={compression}>
+              {COMPRESSION_WORDS[compression]}
+            </option>
+          ))}
+        </select>
+      </td>
       {rate("min", "Smallest")}
       {rate("target", "Target")}
       {rate("max", "Largest")}
@@ -694,16 +705,22 @@ function LevelRow(props: {
   );
 }
 
-/** A new Profile under a new id, starting from the Levels of one already here. */
-function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from: string; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
+/** A new Profile under a new id, starting from the Levels of one already here, or of one a new install has. */
+function AddProfile({ draft, shipped, from: start, onClose, onAdd }: { draft: Draft; shipped: Record<string, Profile>; from: string; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
   const [id, setId] = useState("");
   const hold = useFormHold();
   const from = Object.keys(draft.profiles).filter((other) => draft.profiles[other]);
   const [copy, setCopy] = useState(draft.profiles[start] ? start : (from[0] ?? ""));
+  const others = Object.keys(shipped).filter((id) => !draft.profiles[id]);
+  // One not here yet names the new Profile, until a name is typed.
+  const startFrom = (next: string) => {
+    setCopy(next);
+    if (!id || others.includes(id)) setId(others.includes(next) ? next : "");
+  };
   const add = () => {
     hold.attempt(true);
     if (nameRefusal(id, draft)) return;
-    const { description: _, ...levels } = structuredClone(draft.profiles[copy] ?? { levels: [] });
+    const { description: _, ...levels } = structuredClone(draft.profiles[copy] ?? shipped[copy] ?? { levels: [] });
     onAdd(id, levels);
     onClose();
   };
@@ -724,12 +741,21 @@ function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from
             Levels from
           </label>
           <div className="field-value">
-            <select id="tuner-new-from" value={copy} onChange={(event) => setCopy(event.target.value)}>
+            <select id="tuner-new-from" value={copy} onChange={(event) => startFrom(event.target.value)}>
               {from.map((other) => (
                 <option key={other} value={other}>
                   {other}
                 </option>
               ))}
+              {others.length > 0 && (
+                <optgroup label="Not here">
+                  {others.map((other) => (
+                    <option key={other} value={other}>
+                      {other}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         </div>

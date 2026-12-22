@@ -1,4 +1,3 @@
-use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{Level, Percent, Profile, Rate, Size};
 use schemars::JsonSchema;
@@ -9,7 +8,6 @@ use crate::profiles::Profiles;
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProfileSummary {
     pub id: ProfileId,
-    pub origin: ItemOrigin,
     /// In words: what it takes first and when it stops replacing.
     pub description: Option<String>,
     /// Best first, as written, each with what it comes to for a two-hour film.
@@ -71,11 +69,10 @@ impl ProfileSummary {
         profiles
             .list()
             .into_iter()
-            .map(|(id, profile, origin)| {
+            .map(|(id, profile)| {
                 let tolerance = profile.tolerance();
                 Self {
                     id,
-                    origin,
                     tolerance,
                     levels: (profile.levels.iter())
                         .map(|level| LevelSummary {

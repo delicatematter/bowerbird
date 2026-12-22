@@ -170,43 +170,11 @@ pub fn entry_field(list: &str, index: usize, id: Option<&str>) -> String {
 text_enum! {
     pub enum ConfigAction ("config action") {
         Create = "create",
-        /// Also a first save over a built-in item of the same id.
         Update = "update",
         Delete = "delete",
-        /// A delete of a Profile that replaced a built-in one: the built-in is back.
+        /// Stored by older builds: a delete of a Profile saved over a built-in one.
         Reset = "reset",
     }
-}
-
-text_enum! {
-    /// Where a Profile comes from.
-    pub enum ItemOrigin ("item origin") {
-        /// Shipped in the binary.
-        Builtin = "builtin",
-        /// A Config item with an id no built-in has.
-        Added = "added",
-        /// A Config item with a built-in's id, in its place; deleting it brings that one back.
-        ReplacesBuiltin = "replaces_builtin",
-    }
-}
-
-/// Every Profile by id with its origin: a Config item replaces the built-in of its id.
-pub fn with_origins<Id: Ord + Clone, T: Clone>(
-    builtin: &BTreeMap<Id, T>,
-    config: &BTreeMap<Id, T>,
-) -> BTreeMap<Id, (T, ItemOrigin)> {
-    let mut all: BTreeMap<_, _> = (builtin.iter())
-        .map(|(id, item)| (id.clone(), (item.clone(), ItemOrigin::Builtin)))
-        .collect();
-    for (id, item) in config {
-        let origin = if builtin.contains_key(id) {
-            ItemOrigin::ReplacesBuiltin
-        } else {
-            ItemOrigin::Added
-        };
-        all.insert(id.clone(), (item.clone(), origin));
-    }
-    all
 }
 
 /// One item changed by a save, with its new content (`None` once deleted).
@@ -217,8 +185,7 @@ pub struct ConfigChange {
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
     /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-    /// delete or reset. `None` on a first save over a built-in item, whose old content is not
-    /// at hand. Kept beside `values` so Events logged before #2196 still read.
+    /// delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged before #2196 still read.
     pub changed: Option<Vec<String>>,
     /// `changed` with each field's value before and after. Empty in Events logged before #2196.
     #[serde(default)]

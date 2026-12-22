@@ -5,11 +5,10 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::id::{ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Profile, Registry};
+use bowerbird_core::id::UserId;
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
 use bowerbird_rules::{ChainSettings, Profiles};
 use serde_json::{Value, json};
 
@@ -17,8 +16,7 @@ const GB: u64 = 1_000_000_000;
 
 /// The `engine.languages` setting is `[original]`, the default.
 fn registry() -> Registry {
-    let stored: BTreeMap<ProfileId, Profile> = BTreeMap::new();
-    let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(stored)).1);
+    let profiles = Profiles::shipped();
     let mut registry = Registry::default();
     bowerbird_rules::register(
         &mut registry,

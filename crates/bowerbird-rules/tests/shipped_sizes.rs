@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 2.7 (#2105): the built-in Profiles' size ranges, judged through `profile_check`
+//! BEHAVIORS.md 2.7 (#2105): the shipped Profiles' size ranges, judged through `profile_check`
 //! and `release_explain` as a person or an agent asks them.
 #![allow(
     clippy::unwrap_used,
@@ -16,9 +16,13 @@ use serde_json::{Value, json};
 const MB: u64 = 1_000_000;
 const GB: u64 = 1_000_000_000;
 
+/// The shipped and the older Profiles, with `stored` in place of those of the same id.
 fn registry(stored: Value) -> Registry {
     let stored: BTreeMap<ProfileId, Profile> = serde_json::from_value(stored).unwrap();
-    let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(stored)).1);
+    let mut saved = bowerbird_rules::older_profiles();
+    saved.extend(bowerbird_rules::shipped_profiles());
+    saved.extend(stored);
+    let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(saved)).1);
     let mut registry = Registry::default();
     bowerbird_rules::register(
         &mut registry,
@@ -61,7 +65,7 @@ async fn under_the_default_a_half_hour_web_episode_of_600_mb_is_taken() {
     let registry = registry(json!({}));
     let at = |profile| level(&registry, profile, WEB_EPISODE, 600 * MB, "22m");
     assert_eq!(at("4k-web").await, json!(2));
-    assert_eq!(at("1080p").await, json!(1));
+    assert_eq!(at("1080p-web").await, json!(1));
     let explained = call(
         &registry,
         "release_explain",
@@ -84,7 +88,7 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     let registry = registry(json!({}));
     let re_encode = "Paper.Lanterns.S01E03.1080p.WEB.x265-GRP";
     let remux = "Glass.Orchard.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP";
-    for profile in ["4k-web", "1080p", "1080p-bluray"] {
+    for profile in ["4k-web", "1080p-web", "1080p-bluray"] {
         for (name, bytes, running) in [(re_encode, 250 * MB, "22m"), (remux, 30 * GB, "2h")] {
             let level = level(&registry, profile, name, bytes, running).await;
             assert_eq!(level, Value::Null, "{profile} {name}");
@@ -92,7 +96,7 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     }
 }
 
-/// `1080p` aims at web and `1080p-bluray` at an encode: each ranks its own first.
+/// `1080p-web` aims at web and `1080p-bluray` at an encode: each ranks its own first.
 #[tokio::test]
 async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
     let registry = registry(json!({}));
@@ -122,7 +126,7 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
                 .to_owned()
         }
     };
-    assert_eq!(first("1080p").await, web);
+    assert_eq!(first("1080p-web").await, web);
     assert_eq!(first("1080p-bluray").await, encode);
     assert_eq!(
         level(&registry, "1080p-bluray", web, 600 * MB, "22m").await,
@@ -130,10 +134,10 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
     );
 }
 
-/// A Profile a person stored under the built-in's id keeps its own numbers.
+/// A Profile a person stored under a shipped one's id keeps its own numbers.
 #[tokio::test]
 async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
-    let registry = registry(json!({ "1080p": { "levels": [
+    let registry = registry(json!({ "1080p-web": { "levels": [
         { "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h", "target": "5GB/h" },
         { "resolution": "720p", "min": "700MB/h", "max": "8GB/h", "target": "2GB/h" },
     ]}}));
@@ -141,7 +145,7 @@ async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
         &registry,
         "profile_check",
         json!({
-            "profile_id": "1080p",
+            "profile_id": "1080p-web",
             "release_name": WEB_EPISODE,
             "bytes": 600 * MB,
             "running": "22m",
@@ -248,4 +252,60 @@ async fn under_4k_bluray_a_film_with_only_1080p_out_takes_it() {
     let both = bluray_explain(both, None).await;
     assert_eq!(both["releases"][0]["name"], UHD_WEB, "{both:#}");
     assert_eq!(both["releases"][0]["level"], json!(2));
+}
+
+const REMUX: &str = "Oppenheimer.2023.2160p.UHD.Blu-ray.REMUX.HEVC.DV.HDR10.DTS-HD.MA.5.1-GRP";
+const FULL_DISC: &str = "Oppenheimer.2023.COMPLETE.UHD.BLURAY-GRP";
+const UHD_ENCODE: &str = "Oppenheimer.2023.2160p.UHD.BluRay.x265.10bit.HDR.DTS-HD.MA.5.1-GRP";
+const HD_REMUX: &str = "Oppenheimer.2023.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP";
+const HD_DISC_AVC: &str = "Oppenheimer.2023.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-GRP";
+const HD_ENCODE: &str = "Oppenheimer.2023.1080p.BluRay.x264.DTS-GRP";
+const HD_WEB: &str = "Oppenheimer.2023.1080p.WEB-DL.DDP5.1.H.264-GRP";
+const HD_BARE: &str = "Oppenheimer.2023.1080p.x264-GRP";
+
+/// The Level each shipped Profile puts a two-hour film of `gb` an hour in, best Profile first.
+async fn levels_of(name: &str, gb: u64) -> [Value; 4] {
+    let registry = registry(json!({}));
+    let mut levels = Vec::new();
+    for id in [
+        "2160p-lossless",
+        "2160p-compressed",
+        "1080p-lossless",
+        "1080p-compressed",
+    ] {
+        let input = json!({"profile_id": id, "release_name": name, "bytes": 2 * gb * GB});
+        levels.push(call(&registry, "profile_check", input).await["level"].clone());
+    }
+    levels.try_into().unwrap()
+}
+
+/// A product decision. `UHD.BluRay` with an encoder's
+/// codec is an encode, and a name with no source counts as compressed.
+#[tokio::test]
+async fn a_release_is_lossless_or_compressed_by_its_name_whatever_its_size() {
+    for (name, gb, expected) in [
+        (REMUX, 40, json!([1, null, null, null])),
+        (FULL_DISC, 40, json!([1, null, null, null])),
+        // The size of an encode, and still a remux.
+        (REMUX, 20, json!([1, null, null, null])),
+        (UHD_ENCODE, 20, json!([null, 1, null, null])),
+        (HD_REMUX, 8, json!([null, null, 1, null])),
+        (HD_DISC_AVC, 20, json!([null, null, 1, null])),
+        (HD_ENCODE, 8, json!([null, null, null, 1])),
+        (HD_WEB, 3, json!([null, null, null, 1])),
+        (HD_BARE, 8, json!([null, null, null, 1])),
+    ] {
+        assert_eq!(json!(levels_of(name, gb).await), expected, "{name} at {gb}");
+    }
+}
+
+#[tokio::test]
+async fn a_release_of_the_other_compression_says_so() {
+    let input =
+        json!({"profile_id": "1080p-compressed", "release_name": HD_REMUX, "bytes": 16 * GB});
+    let checked = call(&registry(json!({})), "profile_check", input).await;
+    assert_eq!(
+        checked["levels"][0]["why"], "lossless, not 1080p compressed",
+        "{checked:#}"
+    );
 }

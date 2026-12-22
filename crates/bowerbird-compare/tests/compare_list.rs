@@ -53,7 +53,7 @@ impl World {
         let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
-        let profiles = bowerbird_rules::Profiles::builtin();
+        let profiles = bowerbird_rules::Profiles::shipped();
         let engine_settings =
             bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(
@@ -533,7 +533,7 @@ fn add(c: &mut rusqlite::Connection, kind: Kind, name: &str, ids: ExternalIds) -
         year: Some(2024),
         ids,
         scope: Scope::default(),
-        profile_id: ProfileId::new("1080p"),
+        profile_id: ProfileId::new("1080p-compressed"),
     };
     want::add(c, &EventBus::default(), input, "test")
         .unwrap()
@@ -2152,7 +2152,7 @@ fn verdicts(list: &Value) -> Vec<(String, Value)> {
 #[tokio::test]
 async fn a_not_seen_grab_carries_bowerbirds_verdict() {
     let mut world = World::new(true);
-    // The 1080p Profile; a two-hour film; 10 GB is 5 GB/h, its target.
+    // A two-hour film: 10 GB is 5 GB/h.
     world.bytes = Some(10 * GB);
     world.film("Kite Field", 31).await;
     world
@@ -2205,7 +2205,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
         .await;
     // Taken over a held 1080p file too large for any Level.
     let (_, part) = world.film("Wide Shore", 37).await;
-    world.file(&part, Resolution::P1080, 22, 10.0).await;
+    world.file(&part, Resolution::P1080, 26, 10.0).await;
     world.bytes = Some(10 * GB);
     world
         .grab(3.0, film(37), "Wide.Shore.2024.1080p.WEB-DL.x264-GRP")
@@ -2227,9 +2227,9 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
 
     let list = world.list(json!({"outcome": "differed"})).await;
 
-    let takes = json!({"verdict": "takes", "level": "Level 1, 1080p"});
+    let takes = json!({"verdict": "takes", "level": "Level 1, 1080p compressed"});
     let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
-    let level_1 = json!("Level 1, 1080p");
+    let level_1 = json!("Level 1, 1080p compressed");
     assert_eq!(
         verdicts(&list),
         [
@@ -2248,7 +2248,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
             ("Wide Shore".to_owned(), takes.clone()),
             (
                 "Long Shore".to_owned(),
-                turned_down("upgrade", level_1.clone(), "score_short · 5529 → 5386")
+                turned_down("upgrade", level_1.clone(), "score_short · 675 → 560")
             ),
             (
                 "Iron Bridge".to_owned(),
@@ -2281,10 +2281,10 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
             &compared["held"]["score"]["total"],
             &compared["release"]["score"]["total"]
         ),
-        (&json!(5529), &json!(5386)),
+        (&json!(675), &json!(560)),
         "{compared}"
     );
-    assert_eq!(compared["held"]["target"]["rate"], "3GB/h", "{compared}");
+    assert_eq!(compared["held"]["target"]["rate"], "3.3GB/h", "{compared}");
     assert_eq!(long_shore["bowerbird"]["held"]["level"], 1, "{long_shore}");
 }
 
@@ -2427,7 +2427,7 @@ impl World {
 
 /// #1771: a held two-episode file is measured as Decide measures it: its bytes split across
 /// its episodes, over its container's running time. 4 GB over two hours is 2 GB/h held, off
-/// the 3 GB/h target; their 1.5 GB episode is 2 GB/h too, no nearer, so not better. Measured
+/// the 3.3 GB/h target; their 1.5 GB episode is 2 GB/h too, no nearer, so not better. Measured
 /// whole over one listed episode, the file would read 5.4 GB/h and theirs Takes.
 #[tokio::test]
 async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
@@ -2461,7 +2461,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
 async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
     let mut world = World::new(true);
     let (_, parts) = world.show("Grey Harbour", 62, 2).await;
-    // 1 and 2 GB over two hours each: far under the 3 GB/h target, so each is wanted better.
+    // 1 and 2 GB over two hours each: far under the 3.3 GB/h target, so each is wanted better.
     world.file(&parts[0], Resolution::P1080, 1, 10.0).await;
     world.file(&parts[1], Resolution::P1080, 2, 10.0).await;
     world.bytes = Some(4 * GB);
@@ -2550,7 +2550,7 @@ async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
     assert_eq!(items.len(), 1, "{list}");
     assert_eq!(
         items[0]["bowerbird"]["nothing"]["verdict"],
-        json!({"verdict": "takes", "level": "Level 1, 1080p, on target"}),
+        json!({"verdict": "takes", "level": "Level 1, 1080p compressed, on target"}),
         "{list}"
     );
 }
@@ -2613,12 +2613,12 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
         [
             (
                 json!(2024),
-                json!({"verdict": "turned_down", "by": "same_named", "level": "Level 1, 1080p",
+                json!({"verdict": "turned_down", "by": "same_named", "level": "Level 1, 1080p compressed",
                     "reason": "turned down: fits 2 films of this name"})
             ),
             (
                 json!(1998),
-                json!({"verdict": "takes", "level": "Level 1, 1080p"})
+                json!({"verdict": "takes", "level": "Level 1, 1080p compressed"})
             ),
         ],
         "{list}"

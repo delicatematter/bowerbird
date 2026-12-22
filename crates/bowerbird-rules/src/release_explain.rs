@@ -22,8 +22,7 @@ use bowerbird_core::{ComparisonReason, DecidedBy};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
-    /// In Config, or built in: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`,
-    /// `any`.
+    /// One `profile_list` lists, such as `2160p-compressed`.
     pub profile_id: ProfileId,
     /// Instead of `name`, `year`, `kind` and `own_languages`.
     #[serde(default)]
@@ -622,15 +621,20 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builtin_profiles::builtin_profiles;
+    use crate::shipped_profiles::older_profiles;
 
     const GB: u64 = 1_000_000_000;
 
     fn compiled(profile: &str) -> (ProfileId, CompiledProfile) {
         let id = ProfileId::new(profile);
-        let profile = builtin_profiles().remove(&id).unwrap();
+        let profile = older_profiles().remove(&id).unwrap();
         let compiled = CompiledProfile::new(&id, &profile).unwrap();
-        (id, compiled)
+        // choosing.md's examples.
+        let scoring = bowerbird_core::Scoring {
+            films_upgrade_threshold: 100,
+            ..bowerbird_core::Scoring::default()
+        };
+        (id, compiled.with_scoring(scoring))
     }
 
     fn explained(
@@ -813,7 +817,7 @@ mod tests {
     #[test]
     fn says_whether_each_release_is_better_than_the_file_on_disk() {
         let ranked = run_over(
-            "1080p",
+            "1080p-web",
             &[
                 ("Alien.1979.1080p.BluRay.x264-GRP", 6 * GB, 50),
                 ("Alien.1979.1080p.WEBRip.x264-GRP", 13_600_000_000, 50),
@@ -839,7 +843,7 @@ mod tests {
 
     #[test]
     fn an_upgrade_reads_the_files_language_and_the_titles_own() {
-        let (id, compiled) = compiled("1080p");
+        let (id, compiled) = compiled("1080p-web");
         let explained = |on_disk: &str, release: &str| {
             let input = ReleaseExplainInput {
                 profile_id: id.clone(),
@@ -943,9 +947,9 @@ mod tests {
             ("Alien.1979.1080p.BluRay.x264-AAA", 8 * GB, 50),
             ("Alien.1979.1080p.BluRay.x264-BBB", 8 * GB, 50),
         ];
-        let first = run_over("1080p", &names_given, None);
+        let first = run_over("1080p-web", &names_given, None);
         assert!(first[0].why.ends_with("the lower Release id"), "{first:#?}");
-        let mut reversed = run_over("1080p", &names_given, None);
+        let mut reversed = run_over("1080p-web", &names_given, None);
         reversed.reverse();
         rank(&mut reversed, &|_| false);
         assert_eq!(first[0].name, reversed[0].name);

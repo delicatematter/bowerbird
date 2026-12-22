@@ -12,8 +12,8 @@ const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
   return minutes ? sizeLabel((bytesPerHour * minutes) / 60) : rateLabel(bytesPerHour);
 };
 
-/** A Level's name: its resolution, and "prefer HDR" after it. */
-export const levelLabel = (level: LevelSummary) => `${choiceWords(level.resolution)}${level.prefer_hdr ? `, ${PREFER_HDR}` : ""}`;
+/** A Level's name: its resolution and compression, and "prefer HDR" after them. */
+export const levelLabel = (level: LevelSummary) => `${choiceWords(level.resolution)}${level.compression ? ` ${level.compression}` : ""}${level.prefer_hdr ? `, ${PREFER_HDR}` : ""}`;
 
 /** A Profile's Levels, best first, in force: `two_hours` has the defaults filled in. */
 export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {

@@ -54,7 +54,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         "{show}"
     );
     let input = json!({"kind": "show", "name": show["name"], "year": show["year"],
-        "ids": show["ids"], "profile_id": "4k"});
+        "ids": show["ids"], "profile_id": "2160p-compressed"});
     let added = ok(&app, "want_add", input).await;
     let matched = json!({"want_id": added["id"], "tvdb_id": 900001});
     let matched = ok(&app, "want_match", matched).await;

@@ -564,6 +564,7 @@ async fn replace(
     let inner = &engine.inner;
     let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
     let by = by.to_owned();
+    let profiles = inner.plugins.profiles.clone();
     let (title_id, logged) = (inner.store)
         .call(move |c| {
             let transaction = c.transaction()?;
@@ -575,7 +576,7 @@ async fn replace(
                 .collect::<Result<Vec<_>, _>>()?;
             let asked = warning::Asked {
                 profile_id: None,
-                fallback: bowerbird_rules::default_profile(),
+                fallback: profiles.default_profile(),
                 by: &by,
             };
             let (_, logged) =

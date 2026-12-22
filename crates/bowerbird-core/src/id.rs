@@ -393,7 +393,7 @@ config_id! {
     IndexerId,
     /// Its Config item's name, or a built-in Adapter's.
     AdapterId,
-    /// Its Config item's name, or a built-in Profile's.
+    /// Its Config item's name.
     ProfileId,
     /// The Library's id: its Config item's name.
     LibraryId,

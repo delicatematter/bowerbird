@@ -18,7 +18,7 @@ async fn an_import_is_refused_while_no_media_path_exists() {
         &HttpClient::new().unwrap(),
         &store,
         &EventBus::default(),
-        &bowerbird_rules::Profiles::builtin(),
+        &bowerbird_rules::Profiles::shipped(),
         &LibraryConfig::new(libraries),
     );
     // Never dialed: the refusal comes first.

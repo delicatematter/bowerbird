@@ -12,6 +12,7 @@ use bowerbird_core::{
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
 };
+use bowerbird_rules::Profiles;
 use futures::{Stream, StreamExt};
 use reqwest::{Method, Url};
 use schemars::JsonSchema;
@@ -91,7 +92,7 @@ impl Listed {
     }
 
     /// Each source profile by id with the Profile its items take; `titles` counts them.
-    pub fn profiles(&self) -> BTreeMap<u64, ProfileMapped> {
+    pub fn profiles(&self, profiles: &Profiles) -> BTreeMap<u64, ProfileMapped> {
         let ids = (self.films.iter().map(|f| f.quality_profile_id))
             .chain(self.series.iter().map(|s| s.quality_profile_id));
         let mut titles: HashMap<u64, u32> = HashMap::new();
@@ -101,7 +102,7 @@ impl Listed {
         self.profiles
             .iter()
             .map(|profile| {
-                let (profile_id, unlike) = profile.mapped();
+                let (profile_id, unlike) = profile.mapped(profiles);
                 let mapped = ProfileMapped {
                     name: profile.name.clone(),
                     titles: titles.get(&profile.id).copied().unwrap_or_default(),
@@ -834,7 +835,10 @@ mod tests {
 
     /// `name titles profile[: unlike][, upgrades off]` per source profile in use.
     fn profiles_in_use(listed: &Listed) -> Vec<String> {
-        let profiles = listed.profiles().into_values().filter(|p| p.titles > 0);
+        let profiles = listed
+            .profiles(&Profiles::shipped())
+            .into_values()
+            .filter(|p| p.titles > 0);
         profiles
             .map(|p| {
                 let id = p.profile_id.as_ref().map_or("none", ProfileId::as_str);
@@ -853,9 +857,9 @@ mod tests {
             profiles_in_use(&listed),
             [
                 "Example Anything 3 any, upgrades off",
-                "Example Full HD 4 1080p: 1080p also takes 720p",
-                "Example Ultra Discs 2 4k",
-                "Example Ultra or Full 6 4k-web",
+                "Example Full HD 4 1080p-compressed",
+                "Example Ultra Discs 2 2160p-lossless",
+                "Example Ultra or Full 6 2160p-compressed: 2160p-compressed never takes 1080p",
             ]
         );
         let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
@@ -867,8 +871,8 @@ mod tests {
             profiles_in_use(&listed),
             [
                 "Example Anything 1 any, upgrades off",
-                "Example HD 5 1080p",
-                "Example Ultra 2 4k",
+                "Example HD 5 1080p-compressed: 1080p-compressed never takes 720p",
+                "Example Ultra 2 2160p-compressed",
             ]
         );
     }

@@ -1603,13 +1603,19 @@ mod tests {
 
     fn profile(levels: Value) -> CompiledProfile {
         let profile: Profile = serde_json::from_value(json!({ "levels": levels })).unwrap();
-        CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap()
+        let compiled = CompiledProfile::new(&ProfileId::new("test"), &profile).unwrap();
+        // choosing.md's examples.
+        compiled.with_scoring(bowerbird_core::Scoring {
+            films_upgrade_threshold: 100,
+            shows_upgrade_threshold: 100,
+            ..bowerbird_core::Scoring::default()
+        })
     }
 
-    fn builtin(id: &str) -> CompiledProfile {
+    fn older(id: &str) -> CompiledProfile {
         let id = ProfileId::new(id);
-        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
-        CompiledProfile::new(&id, &builtin).unwrap()
+        let older = bowerbird_rules::older_profiles().remove(&id).unwrap();
+        CompiledProfile::new(&id, &older).unwrap()
     }
 
     /// 1080p then 720p, any size.
@@ -2826,7 +2832,7 @@ mod tests {
     /// #323: the best near miss says what it lacked, with the numbers for the film.
     #[test]
     fn a_miss_says_what_the_best_release_lacked() {
-        let profile = builtin("4k-bluray");
+        let profile = older("4k-bluray");
         let releases = vec![
             sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 100),
             sized("Dune.2021.1080p.WEB-DL-B", 30),
@@ -2869,7 +2875,7 @@ mod tests {
     /// name the Import stored, whatever the file is called now.
     #[test]
     fn the_closest_release_says_a_held_file_came_from_it() {
-        let profile = builtin("4k-bluray");
+        let profile = older("4k-bluray");
         let name = "Dune.2021.1080p.WEB-DL-B";
         let (judged, _) = run_film(
             &profile,
@@ -2899,7 +2905,7 @@ mod tests {
     /// as in what it lacked.
     #[test]
     fn a_judged_step_over_a_level_reads_its_per_hour_as_lacked_does() {
-        let profile = builtin("4k-bluray");
+        let profile = older("4k-bluray");
         let over = Release {
             bytes: Some(90_080_000_000),
             ..release("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A")
@@ -2917,7 +2923,7 @@ mod tests {
     /// #476: when every Indexer asked failed, the miss names them, not "Nothing found".
     #[test]
     fn a_miss_with_no_indexer_answering_names_them() {
-        let profile = builtin("4k-bluray");
+        let profile = older("4k-bluray");
         let unsearched = vec![IndexerId::new("x")];
         let miss = missed(
             &[],
@@ -2934,7 +2940,7 @@ mod tests {
     /// #1856: a search that found nothing says what each Tracker was asked.
     #[test]
     fn nothing_on_offer_says_what_each_tracker_was_asked() {
-        let profile = builtin("4k-bluray");
+        let profile = older("4k-bluray");
         let terms = |indexer: &str| SearchTerms {
             indexer_id: IndexerId::new(indexer),
             terms: "Made Up Show S01E07".to_owned(),

@@ -922,7 +922,7 @@ pub(crate) mod tests {
                 bowerbird_http::rest::OPERATIONS_PATH
             ),
             &session,
-            json!({"profile_id": "1080p"}),
+            json!({"profile_id": "1080p-compressed"}),
         );
         let (status, body) = send(&router, set).await;
         assert_eq!(status, StatusCode::OK, "{body}");

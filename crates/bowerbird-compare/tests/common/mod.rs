@@ -165,7 +165,7 @@ impl World {
         let bus = EventBus::default();
         let libraries = tokio::sync::watch::channel(library(media_path)).1;
         let library_config = LibraryConfig::new(libraries);
-        let profiles = Profiles::builtin();
+        let profiles = Profiles::shipped();
         let importer = bowerbird_compare::import::Importer::new(
             &http,
             &store,
@@ -235,7 +235,7 @@ impl World {
             &self.bus,
             self.importer.clone(),
             &self.engine,
-            &Profiles::builtin(),
+            &Profiles::shipped(),
             languages,
         );
         (dir, saved, poller)
@@ -266,14 +266,14 @@ impl World {
             &self.secrets,
             &self.store,
             (
-                &bowerbird_rules::Profiles::builtin(),
+                &bowerbird_rules::Profiles::shipped(),
                 bowerbird_engine::decide_of(
                     self.store.clone(),
                     engine_settings.clone(),
                     bowerbird_settings::Live::fixed(Default::default()),
                     bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
-                    bowerbird_rules::Profiles::builtin().clone(),
+                    bowerbird_rules::Profiles::shipped().clone(),
                 ),
                 bowerbird_engine::tracker_order_of(std::sync::Arc::new(
                     std::collections::BTreeMap::new,
@@ -333,7 +333,7 @@ impl World {
                     ..ExternalIds::default()
                 },
                 scope: Scope::default(),
-                profile_id: ProfileId::new("1080p"),
+                profile_id: ProfileId::new("1080p-compressed"),
             };
             let title = bowerbird_wants::want::add(c, &EventBus::default(), input, "test")
                 .unwrap()

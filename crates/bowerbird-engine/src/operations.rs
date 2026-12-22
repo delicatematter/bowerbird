@@ -2225,7 +2225,7 @@ mod tests {
             let operation = TitleGet {
                 store: store.clone(),
                 served: bowerbird_wants::testing::served(),
-                profiles: Profiles::builtin(),
+                profiles: Profiles::shipped(),
                 settings: Live::fixed(crate::EngineSettings::default()),
                 library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
             };
@@ -2394,7 +2394,7 @@ mod tests {
         let got = TitleGet {
             store,
             served: bowerbird_wants::testing::served(),
-            profiles: Profiles::builtin(),
+            profiles: Profiles::shipped(),
             settings: Live::fixed(crate::EngineSettings::default()),
             library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
         }

@@ -95,7 +95,7 @@ impl Default for Scoring {
 
 impl Scoring {
     /// The default of both upgrade thresholds.
-    pub const UPGRADE_THRESHOLD: i64 = 100;
+    pub const UPGRADE_THRESHOLD: i64 = 500;
 
     pub fn upgrade_threshold(&self, kind: Kind) -> i64 {
         match kind {

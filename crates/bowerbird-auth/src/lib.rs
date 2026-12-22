@@ -36,6 +36,8 @@ pub use value::TokenValue;
 /// Each user's New Want Profile, which the wants crate's operations read and write.
 pub mod new_want_profile {
     pub use crate::user::{
-        new_want_profile as of, rename_new_want_profile as rename, set_new_want_profile as set,
+        is_a_new_want_profile as is_anyones, new_want_profile as of,
+        rename_new_want_profile as rename, set_new_want_profile as set,
+        set_new_want_profile_where_none as set_where_none,
     };
 }

@@ -41,7 +41,7 @@ async fn surface() -> Surface {
         &mut registry,
         &store,
         &bus,
-        &bowerbird_rules::Profiles::builtin(),
+        &bowerbird_rules::Profiles::shipped(),
         &libraries,
         &bowerbird_wants::want::Served {
             // These tests place nothing, and want_add needs a Media path (#2496).
@@ -101,7 +101,7 @@ impl Surface {
     /// Added with its TMDB id and Kind `show`, then matched.
     async fn matched(&self, name: &str, tmdb_id: u64) -> Value {
         let add = json!({"kind": "show", "name": name, "ids": {"tmdb_id": tmdb_id},
-                         "profile_id": "1080p"});
+                         "profile_id": "1080p-compressed"});
         let want = self.call("want_add", add).await;
         self.call("want_match", json!({"want_id": want["id"]}))
             .await
@@ -215,7 +215,7 @@ async fn title_lookup_takes_ids_as_want_add_does() {
 async fn title_lookup_shows_a_known_titles_stored_tags() {
     let bowerbird = surface().await;
     let add = json!({"kind": "show", "name": "The Opposition with Jordan Klepper",
-                     "ids": {"tmdb_id": 973606}, "profile_id": "1080p", "tags": ["daily"]});
+                     "ids": {"tmdb_id": 973606}, "profile_id": "1080p-compressed", "tags": ["daily"]});
     let want = bowerbird.call("want_add", add).await;
     bowerbird
         .call("want_match", json!({"want_id": want["id"]}))

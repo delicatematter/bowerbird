@@ -18,7 +18,7 @@ use crate::running::{Measured, Running};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileCheckInput {
-    /// A Profile in Config or a built-in one. Give this or `draft`.
+    /// One `profile_list` lists. Give this or `draft`.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// An unsaved Profile.
@@ -282,7 +282,7 @@ mod tests {
             category_language: None,
             added_dub: None,
         };
-        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
+        let check = ProfileCheck::new(Profiles::shipped(), defaults(), no_title());
         check.call(context, input).await.unwrap().level
     }
 
@@ -293,13 +293,13 @@ mod tests {
             caller: Caller::User(UserId::generate()),
         };
         let input: ProfileCheckInput = serde_json::from_value(serde_json::json!({
-            "profile_id": "1080p",
+            "profile_id": "1080p-compressed",
             "release_name": "Film.2020.1080p.WEB-DL-A",
             "bytes": 3_000_000_000_u64,
             "running": "1h29m31s",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
+        let check = ProfileCheck::new(Profiles::shipped(), defaults(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.running, Running::known(90));
         assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
@@ -313,12 +313,12 @@ mod tests {
                 caller: Caller::User(UserId::generate()),
             };
             let input: ProfileCheckInput = serde_json::from_value(input).unwrap();
-            let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
+            let check = ProfileCheck::new(Profiles::shipped(), defaults(), no_title());
             let out = check.call(context, input).await.unwrap();
             serde_json::to_value(out).unwrap()["running"].clone()
         };
         let given = served(serde_json::json!({
-            "profile_id": "1080p",
+            "profile_id": "1080p-compressed",
             "release_name": "Film.2020.1080p.WEB-DL-A",
             "running": "130m",
         }))
@@ -328,7 +328,7 @@ mod tests {
             serde_json::json!({ "length": "2h10m", "assumed": false })
         );
         let pack = served(serde_json::json!({
-            "profile_id": "1080p",
+            "profile_id": "1080p-compressed",
             "release_name": "Show.S01.1080p.WEB-DL-A",
             "kind": "show",
             "part_count": 3,
@@ -347,32 +347,20 @@ mod tests {
             caller: Caller::User(UserId::generate()),
         };
         let input: ProfileCheckInput = serde_json::from_value(serde_json::json!({
-            "profile_id": "1080p",
+            "profile_id": "1080p-compressed",
             "release_name": "Paper.Lanterns.2021.3D.1080p.BluRay.x264-GRP",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
+        let check = ProfileCheck::new(Profiles::shipped(), defaults(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
     }
 
-    /// 1080p web episodes run 1.8 to 6 GB/h (#951), the smallest near 1.3; a re-encode under 1
-    /// (#2105).
+    /// 1080p web episodes run 1.8 to 6 GB/h (#951), the smallest near 1.3; a re-encode under
+    /// 0.8 (#2105).
     #[tokio::test]
-    async fn the_builtin_1080p_level_takes_a_small_web_episode() {
-        assert_eq!(level_of("1080p", 1_500_000_000).await, Some(1));
-        assert_eq!(level_of("4k-web", 1_500_000_000).await, Some(2));
-        assert_eq!(level_of("1080p", 900_000_000).await, None);
-        assert_eq!(level_of("4k-web", 900_000_000).await, None);
-    }
-
-    #[tokio::test]
-    async fn the_builtin_4k_takes_only_4k() {
-        assert_eq!(level_at("4k", "2160p", 9_000_000_000).await, Some(1));
-        assert_eq!(level_at("4k", "1080p", 5_000_000_000).await, None);
-        assert_eq!(level_at("4k-web", "1080p", 5_000_000_000).await, Some(2));
-        let builtin = crate::builtin_profiles::builtin_profiles();
-        let level = |id: &str| builtin[&ProfileId::new(id)].levels[0].clone();
-        assert_eq!(level("4k"), level("4k-web"));
+    async fn the_1080p_level_takes_a_small_web_episode() {
+        assert_eq!(level_of("1080p-compressed", 1_500_000_000).await, Some(1));
+        assert_eq!(level_of("1080p-compressed", 700_000_000).await, None);
     }
 }
