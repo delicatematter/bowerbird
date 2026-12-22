@@ -48,6 +48,8 @@ packages=(gcc libc6-dev musl-tools binutils file jq xz-utils uidmap)
 [ "$arch" = x86_64 ] || packages+=(clang lld qemu-user-static)
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "${packages[@]}"
+# Every job pulls this image: keep the one emulator image.yml runs.
+find /usr/bin -name 'qemu-*-static' ! -name qemu-x86_64-static -delete
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 # A setuid newuidmap fails in a container without CAP_SYS_ADMIN; a file capability keeps the
@@ -95,6 +97,8 @@ if [ "$arch" != x86_64 ]; then
   mkdir -p /usr/local/zig
   fetch "https://ziglang.org/download/$ZIG_VERSION/zig-$arch-linux-$ZIG_VERSION.tar.xz" "$ZIG_SHA256" "$tmp/zig.txz"
   tar -xJf "$tmp/zig.txz" -C /usr/local/zig --strip-components=1 --no-same-owner
+  # Other systems' C headers, a third of it.
+  rm -r /usr/local/zig/lib/libc/mingw /usr/local/zig/lib/libc/include/{any-windows-any,any-darwin-any,*bsd*}
   ln -s /usr/local/zig/zig /usr/local/bin/zig
   # cc-rs passes clang's --target=, which zig cc does not parse. zig cc turns on UBSan, whose
   # runtime Rust's musl link lacks.

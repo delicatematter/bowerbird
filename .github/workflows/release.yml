@@ -26,7 +26,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:d15884b94f415e2b@sha256:b69f8e9ef117ef35f303ef2193ea68fc42871a7a750ecfaeefaf71f5f7268d93
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

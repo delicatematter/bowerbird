@@ -77,6 +77,7 @@ jobs:
             -f .github/ci-image/Dockerfile --build-arg CI_IMAGE_TAG="$tag" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
-            --metadata-file "$RUNNER_TEMP/built.json" --push -t "$IMAGE:$tag" .
+            --metadata-file "$RUNNER_TEMP/built.json" -t "$IMAGE:$tag" \
+            --output type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=12,force-compression=true .
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/built.json")
           echo "Image: $IMAGE:$tag@$digest" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -40,11 +40,17 @@
 **Because:** a rebuild holds a runner for minutes and moves the tag off the digest the PR already pinned. The runner has no crane, so the check is curl against the registry's token endpoint.
 **Revisit if:** the build becomes reproducible, so a rebuild yields the same digest.
 
-### GitHub's cache for Rust builds, one entry per job
-**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job and architecture, in ci.yml's hourly `prune` job. image.yml adds the root `Cargo.toml`'s hash to its key's prefix: rust-cache's own key leaves it out, so a `[profile.release]` change would restore a stale exact hit and never save.
-**Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
-**Because:** measured on the self-hosted runner: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
+### GitHub's cache for Rust dependencies, one per runner architecture
+**Chose:** Swatinem/rust-cache. `rust-cache.yml` builds the dependencies of ci.yml's clippy, tests and static link and saves them on main, when they change; ci.yml only reads. No label asks for x86_64, so that job starts eight copies; those on arm64 end at once, and the hourly run tries again if none landed. image.yml saves its own release caches on main. A branch reads main's caches and saves none. ci.yml's `prune` job deletes every cache but main's newest of each kind. `profile-hash.sh` puts the build profiles in each key: rust-cache leaves them out, so a changed profile would restore a stale exact hit and never save. The whole root `Cargo.toml` changes 22 times a week, its profiles 3.
+**Over:** saving from ci.yml's own run on main, which left whichever architecture it did not land on cold; one cache per job, more to fill for the same dependencies; caching our own crates, which most changes rebuild anyway.
+**Because:** cold on arm64, 22 Dec, clippy took 32 s, the static link 115 s and the tests' build 463 s of a 17-minute run; on x86_64 clippy took 148 s and the tests' build 867 s. Warm on arm64, clippy and the static link compile no dependency; the static link takes 60 s. One entry is 0.56 GB of GitHub's 10 GB.
 **Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
+
+### A branch's run checks what its change can break
+**Chose:** `.github/scope.sh` compares a dispatched branch with main. A change to only `ui/`, `docs/`, `site/` or a root page skips clippy and runs the tests of the two crates that read those files. The static link runs only when dependencies, a build script or CI changed. Main and Renovate's branches run everything.
+**Over:** an input the caller sets, which can be wrong; a job of its own that decides, which adds a minute to every run.
+**Because:** every agent's pull request waits for this run. A product decision.
+**Revisit if:** a skipped check fails on main.
 
 ### A token only where it is used
 **Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches, and in image.yml only the job that pushes can write packages. `prune` is its own job for that reason. Every checkout sets `persist-credentials: false`; `check-runs-on.sh` fails one that does not.
@@ -91,19 +97,19 @@
 **Given up:** closing a PR no longer cancels its branch's run.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
 
-### Only Renovate's branches run ci.yml; ours merge on the local gate
-**Chose:** ci.yml's jobs run on a push to `renovate/**`, on main once an hour (`schedule`, minute 17) and on `workflow_dispatch`. No check is required: the local gate is the gate for dev work, and landers merge on it.
-**Over:** a run for every PR, as before 20 Dec.
-**Because:** every PR was tested twice, by the local gate and by CI. A product decision.
-**Revisit if:** a break reaches main that the local gate missed.
+### ci.yml runs on Renovate's pushes, hourly on main, and when an agent dispatches it
+**Chose:** a push to `renovate/**`, `schedule` on main (minute 17) and `workflow_dispatch`. An agent dispatches it on its branch and merges once it is green.
+**Over:** a run on every push to every branch, which also tests work nobody means to merge yet.
+**Because:** a product decision.
+**Revisit if:** the repository is public: branch protection can then require the `checks` and `test` jobs.
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
-| Push to a `renovate/**` branch | checks, test, static link; retry if one failed | job runs if the inputs changed |
+| Push to a `renovate/**` branch | checks, test; retry if one failed | job runs if the inputs changed |
 | Push to another branch | — | job runs if the inputs changed |
 | A PR opened, pushed or closed, a fork's too | — | — |
 | Push to main | — (hourly: checks, test) | — |
-| `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
+| `gh workflow run ci.yml --ref <branch>` | checks, test, cut to what the branch changed | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
 
 ci-image.yml runs on branches because the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it also forces a repin.
 

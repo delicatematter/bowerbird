@@ -1,0 +1,77 @@
+name: rust-cache
+
+# Builds the dependencies ci.yml's jobs need and saves them, one cache per runner architecture
+# (docs/architecture/ci.md). A branch reads main's caches, so its first run starts warm.
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.lock, "**/Cargo.toml", rust-toolchain.toml, .github/workflows/rust-cache.yml]
+  # Tries again for an architecture no job landed on, and brings back an evicted cache.
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read # the CI image
+
+concurrency:
+  group: rust-cache-${{ github.ref }}
+  cancel-in-progress: false # a job that did land on x86_64 finishes
+
+# rust-cache's key covers CARGO_* variables: these must be ci.yml's.
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  arm64:
+    runs-on: catflap
+    timeout-minutes: 28
+    container: &ci
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      WANT: ARM64
+    steps: &save
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: the build profiles, for the cache key
+        id: profile
+        run: .github/profile-hash.sh | tee -a "$GITHUB_OUTPUT"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: cache
+        if: ${{ runner.arch == env.WANT }}
+        with:
+          prefix-key: v0-rust-ci-${{ runner.arch }}-${{ steps.profile.outputs.hash }}
+          shared-key: ci
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The builds ci.yml runs; check builds what clippy needs. The cache keeps only dependencies.
+      - name: build
+        if: ${{ runner.arch == env.WANT && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          cargo check --locked --all-targets --all-features
+          cargo test --locked --all-features --workspace --no-run
+          cargo build --locked --all-features -p bowerbird -p bowerbird-relay --bins --target x86_64-unknown-linux-musl
+
+  # No label asks for x86_64, and about one job in ten lands there. The others end at once.
+  x86_64:
+    runs-on: catflap-linux
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+    container: *ci
+    env:
+      WANT: X64
+    steps: *save

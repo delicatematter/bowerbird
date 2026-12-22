@@ -27,7 +27,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:d15884b94f415e2b@sha256:b69f8e9ef117ef35f303ef2193ea68fc42871a7a750ecfaeefaf71f5f7268d93
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -56,14 +56,16 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
+      - name: the build profiles, for the cache key
+        id: profile
+        run: .github/profile-hash.sh | tee -a "$GITHUB_OUTPUT"
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
-          # rust-cache's key skips the root Cargo.toml, so a [profile.release] change would
-          # restore an exact hit, never save, and rebuild every dependency on every run.
           # In the prefix, not `key:`, which rust-cache puts after `v0-rust-`: prune-caches.sh matches the part before the hash.
-          prefix-key: v0-rust-image-${{ env.ARCH }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml') }}
+          prefix-key: v0-rust-image-${{ env.ARCH }}-${{ runner.arch }}-${{ steps.profile.outputs.hash }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo build --release
         env:
@@ -228,7 +230,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:d15884b94f415e2b@sha256:b69f8e9ef117ef35f303ef2193ea68fc42871a7a750ecfaeefaf71f5f7268d93
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -1,7 +1,7 @@
 name: ci
 
 on:
-  # Renovate's branches; ours merge on the local gate. Never on pull_request: a fork's PR could
+  # Renovate's branches; an agent dispatches its own. Never on pull_request: a fork's PR could
   # then run on our machines (docs/architecture/ci.md).
   push:
     branches: [renovate/**]
@@ -37,7 +37,7 @@ jobs:
     runs-on: catflap-linux
     timeout-minutes: 28
     container: &ci
-      image: ghcr.io/delicatematter/bowerbird-ci:d15884b94f415e2b@sha256:b69f8e9ef117ef35f303ef2193ea68fc42871a7a750ecfaeefaf71f5f7268d93
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -45,6 +45,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # scope.sh compares with main
+
+      - name: what this run must check
+        id: scope
+        run: .github/scope.sh | tee -a "$GITHUB_OUTPUT"
 
       - name: every job runs on the self-hosted runners
         run: .github/check-runs-on.sh
@@ -55,6 +60,9 @@ jobs:
 
       - name: version.sh counts merges since the version last changed
         run: .github/version-test.sh
+
+      - name: scope.sh skips only what the change cannot break
+        run: .github/scope-test.sh
 
       - name: relay.yml builds the relay only when what it is made of changed
         run: deploy/relay/release-test.sh
@@ -76,12 +84,18 @@ jobs:
         working-directory: deploy/relay
         run: pnpm test
 
-      # Saving costs minutes, so only main saves (docs/architecture/ci.md).
+      - name: the build profiles, for the cache key
+        id: profile
+        run: .github/profile-hash.sh | tee -a "$GITHUB_OUTPUT"
+
+      # rust-cache.yml saves it, for both runner architectures.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: v0-rust-clippy-${{ runner.arch }}-
+        if: ${{ steps.scope.outputs.tests == 'all' }}
+        with: &cache
+          prefix-key: v0-rust-ci-${{ runner.arch }}-${{ steps.profile.outputs.hash }}
+          shared-key: ci
           cache-bin: false
-          save-if: ${{ github.event_name == 'schedule' }}
+          save-if: false
 
       - name: cargo fmt
         run: cargo fmt --all --check
@@ -91,8 +105,27 @@ jobs:
         run: cargo deny --locked check
 
       - name: cargo clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.tests == 'all' }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      # On main, image.yml checks the release binary and relay.yml the relay.
+      - name: the shipped binaries are x86_64 and statically linked
+        if: ${{ !cancelled() && steps.scope.outputs.link == 'true' && github.event_name != 'schedule' }}
+        env:
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+        run: |
+          cargo build --locked --all-features -p bowerbird -p bowerbird-relay --bins
+          for name in bowerbird bowerbird-relay; do
+            bin=target/$CARGO_BUILD_TARGET/debug/$name
+            file -b "$bin"
+            # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
+            # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
+            file -b "$bin" | grep -q 'x86-64'
+            file -b "$bin" | grep -Eq 'static(-pie)? linked'
+            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+              echo "::error::$bin links a shared library"; exit 1
+            fi
+          done
 
       - name: the CI image pin matches its inputs
         if: ${{ !cancelled() }}
@@ -123,6 +156,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # scope.sh compares with main
+
+      - name: what this run must check
+        id: scope
+        run: .github/scope.sh | tee -a "$GITHUB_OUTPUT"
 
       - name: UI build
         working-directory: ui
@@ -130,19 +168,27 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
+      - name: the build profiles, for the cache key
+        id: profile
+        run: .github/profile-hash.sh | tee -a "$GITHUB_OUTPUT"
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: v0-rust-test-${{ runner.arch }}-
-          cache-bin: false
-          save-if: ${{ github.event_name == 'schedule' }}
+        with: *cache
 
       # Logs memory and disk every 30 s: a full disk drops the runner and loses the job's log.
       # The logger must die with the step: in a Kubernetes pod a step ends only once its output closes.
+      # pages: only these two crates' tests read ui/, docs/ or a page at the root.
       - name: cargo test
+        env:
+          TESTS: ${{ steps.scope.outputs.tests }}
         run: |
           (while sleep 30; do echo "host: $(free -m | awk '/Mem:/ {print $3 " of " $2 " MB"}'), disk $(df -h --output=used,size / | tail -1)"; done) &
           trap 'kill $!' EXIT
-          .github/test.sh
+          if [ "$TESTS" = pages ]; then
+            cargo test --locked --all-features -p bowerbird -p bowerbird-library
+          else
+            .github/test.sh
+          fi
 
   # Apart from the jobs that run dependencies' code: only this token may delete caches.
   prune:
@@ -160,53 +206,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Every prefix-key here and in image.yml, for both runner architectures.
+      # Every prefix-key in rust-cache.yml and image.yml.
       - name: prune
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for arch in ARM64 X64; do
-            for job in clippy test image-amd64 image-arm64; do
-              .github/prune-caches.sh "v0-rust-$job-$arch-"
-            done
-          done
-
-  # The shipped architecture. On main, image.yml checks the release binary and relay.yml the
-  # relay, so this runs for Renovate's branches and on dispatch only: image.yml's is the one deploys
-  # wait for.
-  static-link:
-    name: static link (x86_64)
-    if: ${{ github.event_name != 'schedule' }}
-    runs-on: catflap-linux
-    timeout-minutes: 28
-    container: *ci
-    env:
-      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: UI build
-        working-directory: ui
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      - name: the binaries are x86_64 and statically linked
-        run: |
-          cargo build --locked --all-features -p bowerbird -p bowerbird-relay --bins
-          for name in bowerbird bowerbird-relay; do
-            bin=target/$CARGO_BUILD_TARGET/debug/$name
-            file -b "$bin"
-            # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
-            # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
-            file -b "$bin" | grep -q 'x86-64'
-            file -b "$bin" | grep -Eq 'static(-pie)? linked'
-            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
-              echo "::error::$bin links a shared library"; exit 1
-            fi
-          done
+          .github/prune-caches.sh v0-rust-ci-{ARM64,X64}- v0-rust-image-{amd64-ARM64,amd64-X64,arm64-ARM64}-
 
   # Renovate counts every check run on the head commit, so a failure outlives a later green run
   # there. The `rebase` label asks its next run for a new commit on current main, which gets a
@@ -214,7 +219,7 @@ jobs:
   # branch whose head is not Renovate's loses the label. The CI image PR is finished by hand.
   retry:
     name: Renovate retries a red PR
-    needs: [checks, test, static-link]
+    needs: [checks, test]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && !contains(github.ref_name, 'ci-image')
       && (github.event.sender.login != 'renovate' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
