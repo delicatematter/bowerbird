@@ -38,6 +38,12 @@ impl Placer for FilePlacer {
         crate::placer::filesystem::filesystem(dir)
     }
 
+    fn shares_room(&self, a: &Path, b: &Path) -> bool {
+        use crate::placer::filesystem::zfs_pool_of;
+        self.same_filesystem(a, b).unwrap_or(false)
+            || zfs_pool_of(a).is_some_and(|pool| zfs_pool_of(b) == Some(pool))
+    }
+
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
         let stat = rustix::fs::statvfs(dir).ok()?;
         Some(stat.f_bavail.saturating_mul(stat.f_frsize))

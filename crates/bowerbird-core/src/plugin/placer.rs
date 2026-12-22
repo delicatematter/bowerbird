@@ -44,6 +44,12 @@ pub trait Placer: Send + Sync {
         Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
     }
 
+    /// Whether `a` and `b` draw on the same free space: one filesystem, or two datasets of one
+    /// ZFS pool. Blocks: call it off the runtime.
+    fn shares_room(&self, a: &Path, b: &Path) -> bool {
+        self.same_filesystem(a, b).unwrap_or(false)
+    }
+
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
     /// where it cannot tell. Blocks: call it off the runtime.
     fn free_bytes(&self, _dir: &Path) -> Option<u64> {

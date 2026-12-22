@@ -229,6 +229,66 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     assert!(lib.in_place("films", &d) && !lib.in_place("archive", &d));
 }
 
+/// Three copies that each fit, of 10, 10 and 5 bytes with 16 free: the second does not fit
+/// beside the first, the smaller third does. The plan and the apply answer alike.
+#[tokio::test]
+async fn copies_that_do_not_fit_together_are_refused_from_the_first_past_the_room() {
+    let lib = lib(Arc::new(Across {
+        free: Some(16),
+        ..Across::default()
+    }))
+    .await;
+    let (a, b, c) = (
+        lib.film("Birch Lane").await,
+        lib.film("Cedar Glen").await,
+        lib.film("Dunes").await,
+    );
+    let changes = moves_to_archive(&[&a, &b, &c]);
+    let planned = lib
+        .call("task_add", json!({"changes": changes, "plan": true}))
+        .await
+        .unwrap();
+    for added in [
+        planned["items"].as_array().unwrap().clone(),
+        lib.add(changes).await,
+    ] {
+        assert!(added[0]["refused"].is_null(), "{added:?}");
+        let refused = added[1]["refused"].as_str().unwrap();
+        assert!(
+            refused.starts_with("no_room") && refused.contains("20B") && refused.contains("16B"),
+            "{refused}"
+        );
+        assert!(added[2]["refused"].is_null(), "{added:?}");
+    }
+    lib.engine.run_tasks().await;
+    assert!(lib.in_place("archive", &a) && lib.in_place("archive", &c));
+    assert!(lib.in_place("films", &b) && !lib.in_place("archive", &b));
+}
+
+/// Within one ZFS pool each old file is deleted before the next copy starts, so each must fit
+/// only alone.
+#[tokio::test]
+async fn copies_within_one_pool_are_not_summed() {
+    let lib = lib(Arc::new(Across {
+        free: Some(16),
+        one_pool: true,
+        ..Across::default()
+    }))
+    .await;
+    let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
+    let added = lib.add(moves_to_archive(&[&a, &b])).await;
+    assert!(
+        added.iter().all(|item| item["refused"].is_null()),
+        "{added:?}"
+    );
+}
+
+fn moves_to_archive(films: &[&Film]) -> Value {
+    (films.iter())
+        .map(|film| json!({"kind": "file.move", "title_id": film.id, "media_path_id": "archive"}))
+        .collect()
+}
+
 /// A restart while the second of three Tasks runs: the first stays done and is not run again,
 /// the cut-short move runs again and the third runs after it. Each change is logged once.
 #[tokio::test]

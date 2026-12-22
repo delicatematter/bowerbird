@@ -408,6 +408,12 @@
 **Because:** a restart mid-move leaves one file in question, and each Task says which files moved and which are left. A whole-folder rename cannot be split by file without the same per-file record. A run of 20,000 Tasks read whole for each next Task is quadratic.
 **Revisit if:** a Title with tens of thousands of files makes per-file Tasks slower than a copy of the folder.
 
+### A list of moves is checked for room together
+**Chose:** `add_tasks` adds up the copies of its list per destination filesystem or ZFS pool, in order, and refuses with `no_room` each move that does not fit beside those before it. A copy within one pool is left out.
+**Over:** refusing the whole list; counting the room the list's own moves and removals free.
+**Because:** each plan reads the free space alone, so copies that fit only one by one all passed and the later ones failed while running. Within one pool each old file is deleted before the next copy starts, so a sum would refuse moves that work. Freed room is not sure: a Download or a snapshot may hold it.
+**Revisit if:** btrfs subvolumes hold Media paths: they read as separate filesystems, so copies between them are added up.
+
 ### A Task's handler decides when it ends; the queue only marks it alive (#2697)
 **Chose:** each kind, `entity.action`, has one `TaskHandler` in `HANDLERS`; the queue looks it up and names no kind. Every read of `task` rows takes only handled kinds, and a run counts as the kind of its first Task, so old kind words and another build's kinds are never read, counted or changed. While a handler runs, the worker stores `last_alive_at` once a minute and waits however long the handler takes. A running Task whose stored mark is 30 minutes old fails as `SILENT` at the next take and frees its place (#2933). `file.move` quits by its own rule: a copy whose placing file grows by no byte for 10 minutes. A restart queues every running Task again. Task times come from `TaskClock`: the wall clock at start, moved on by the runtime's clock.
 **Over:** the queue giving up on a Task after a time limit; a typed enum of kinds the queue matches on; recounting old runs at start.

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
-use bowerbird_core::plugin::{DestinationPath, PlacementMethod, SourcePath};
+use bowerbird_core::plugin::{DestinationPath, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     ErrorKind, Event, LibraryPath, LoggedEvent, OperationError, Size, Title, confined, date,
@@ -258,6 +258,48 @@ impl Engine {
             })
             .collect();
         Ok((output, tasks))
+    }
+
+    /// Refuses each move of `planned` whose copies do not fit beside those of the moves before
+    /// it: each plan read the room as if it were alone.
+    pub(crate) async fn refuse_moves_without_room(
+        &self,
+        planned: &mut [Result<Vec<TaskRecord>, OperationError>],
+    ) -> Result<(), OperationError> {
+        let copies: Vec<Copies> = (planned.iter().enumerate())
+            .filter_map(|(at, tasks)| self.copies_of(at, tasks.as_ref().ok()?))
+            .collect();
+        if copies.len() < 2 {
+            return Ok(());
+        }
+        let placer = self.inner.plugins.placer.clone();
+        let refused = tokio::task::spawn_blocking(move || without_room(&*placer, copies))
+            .await
+            .map_err(|_| OperationError::new(ErrorKind::Internal, "reading free space panicked"))?;
+        for (at, refusal) in refused {
+            if let (Some(plan), Some(words)) = (planned.get_mut(at), refusal_words(&[refusal])) {
+                *plan = Err(OperationError::new(ErrorKind::Conflict, words));
+            }
+        }
+        Ok(())
+    }
+
+    /// What the move that planned `tasks` copies; none for a rename or another kind.
+    fn copies_of(&self, at: usize, tasks: &[TaskRecord]) -> Option<Copies> {
+        let first = tasks.first().filter(|task| task.change.kind == FILE_MOVE)?;
+        let library = self.inner.library_config.library()?;
+        let to = (library.media_paths.iter())
+            .find(|media_path| Some(media_path.id.as_str()) == first.change.media_path_id())?;
+        let bytes = (tasks.iter().filter_map(|task| task.file.as_ref()))
+            .filter(|file| file.method == MoveMethod::Copy)
+            .fold(0u64, |sum, file| sum.saturating_add(file.bytes));
+        (bytes > 0).then_some(Copies {
+            at,
+            from_dir: self.media_path_dir(&first.file.as_ref()?.media_path_id)?,
+            to: to.id.clone(),
+            to_dir: to.path.clone(),
+            bytes,
+        })
     }
 
     /// A move's file Task: that one file to `to`. Safe to run again after a restart: what is
@@ -716,6 +758,61 @@ impl Engine {
             recorded,
         })
     }
+}
+
+/// What one move of a list copies.
+struct Copies {
+    /// Its place in the list.
+    at: usize,
+    from_dir: PathBuf,
+    to: MediaPathId,
+    to_dir: PathBuf,
+    bytes: u64,
+}
+
+/// The moves that do not fit beside those before them, by their place in the list. A refused
+/// one takes no room, so a smaller one after it may still fit. A copy within one pool is not
+/// counted: its old file is deleted before the next starts, which gives the room back unless
+/// a Download or a snapshot holds it.
+fn without_room(placer: &dyn Placer, copies: Vec<Copies>) -> Vec<(usize, MoveRefusal)> {
+    // Each destination's folder, its free bytes and those the moves so far take.
+    let mut rooms: Vec<(PathBuf, u64, u64)> = Vec::new();
+    let mut refused = Vec::new();
+    for copy in copies {
+        if placer.shares_room(&copy.from_dir, &copy.to_dir) {
+            continue;
+        }
+        let shared = |(dir, ..): &(PathBuf, u64, u64)| {
+            *dir == copy.to_dir || placer.shares_room(dir, &copy.to_dir)
+        };
+        if !rooms.iter().any(shared) {
+            let Some(free) = placer.free_bytes(&copy.to_dir) else {
+                continue;
+            };
+            rooms.push((copy.to_dir.clone(), free, 0));
+        }
+        let Some((_, free, taken)) = rooms.iter_mut().find(|room| shared(room)) else {
+            continue;
+        };
+        let needs = taken.saturating_add(copy.bytes);
+        if needs <= *free {
+            *taken = needs;
+            continue;
+        }
+        refused.push((
+            copy.at,
+            MoveRefusal {
+                cause: MoveRefused::NoRoom,
+                reason: format!(
+                    "with the moves before it the copies need {}, Media path {} has {} free",
+                    Size::from_bytes(needs),
+                    copy.to,
+                    Size::from_bytes(*free)
+                ),
+            },
+        ));
+    }
+    refused
 }
 
 /// One file's move, as its Task's steps need it.

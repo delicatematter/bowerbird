@@ -1102,6 +1102,7 @@ impl Engine {
         for (change, handler) in changes.iter().zip(handlers) {
             planned.push(handler.plan(self, change, &by).await);
         }
+        self.refuse_moves_without_room(&mut planned).await?;
         let tasks: Vec<TaskRecord> = (planned.iter().flatten().flatten().cloned()).collect();
         let queued = if plan {
             Vec::new()
