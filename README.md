@@ -4,12 +4,52 @@
 
 # Bowerbird
 
-<img src="assets/brand/mascot.svg" alt="Bowerbird mascot, an origami bird" width="96" align="right" />
+Bowerbird manages your film and show library. It is for people who run their own media server.
 
-One static Rust binary that finds, fetches and files media.
+It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
-Start with [AGENTS.md](AGENTS.md). The design is in [issue #1](https://github.com/delicatematter/bowerbird/issues/1).
+```mermaid
+flowchart LR
+  you([You]) -- web UI --> B[Bowerbird]
+  agent([Your agent]) -- MCP --> B
+  B -- search --> trackers[Trackers]
+  B -- download --> qb[qBittorrent]
+  B -- file --> lib[(Library)]
+  lib --> players[Jellyfin or Plex]
+```
 
-How Bowerbird keeps a wrong file from replacing a right one: [docs/wrong-file.md](docs/wrong-file.md).
+<!-- Library screenshot goes here. Save it as docs/library.png, then replace this comment with:
+![The Library page](docs/library.png)
+-->
 
-To release, edit `version` in `Cargo.toml` and commit the `Cargo.lock` lines cargo rewrites: [docs/release.md](docs/release.md).
+## Try it
+
+You need Docker with Compose, and an account on a site Bowerbird has an Adapter for. For any other site, your agent can [write an adapter](docs/adapters.md).
+
+This builds Bowerbird and starts it beside its own qBittorrent. The first build takes about 10 minutes. Run it from a clone of this repo:
+
+```sh
+mkdir -p ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent} ~/Downloads/library/{downloads,movies,series}
+chmod 700 ~/.config/bowerbird-local/{secrets,key}
+cp local/settings.example.yaml ~/.config/bowerbird-local/state/settings.yaml
+docker compose -f local/compose.yaml up -d --build
+```
+
+1. Open <http://127.0.0.1:7979> and create your account.
+2. Add `/library/movies` for films and `/library/series` for shows.
+3. Add your tracker in Settings > Trackers.
+4. Connect your agent to `http://127.0.0.1:7979/mcp`. In Claude Code:
+
+```sh
+claude mcp add --transport http bowerbird http://127.0.0.1:7979/mcp
+```
+
+To use other folders or ports, stop it or wipe it, see [local/README.md](local/README.md).
+
+## Docs
+
+- [How it behaves](BEHAVIORS.md)
+- [Add a tracker](docs/adapters.md)
+- [Metrics and alerts](docs/metrics.md)
+- [Architecture notes](docs/architecture/README.md)
+- [Working on Bowerbird](AGENTS.md)
