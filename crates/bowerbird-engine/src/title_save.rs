@@ -27,7 +27,7 @@ use crate::engine::{
     search_asked_now, search_now, stops_now,
 };
 use crate::job::{self, Job};
-use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
+use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput, move_tasks};
 use crate::operations::given;
 use crate::pick::ChosenPick;
 
@@ -337,7 +337,8 @@ impl Engine {
         {
             // Queued before anything is fetched, so no placement stands in its way.
             let _queuing = self.queuing([title_id.clone()]).await;
-            let (output, tasks) = self.move_tasks(&title_id, to, None, &writing.by).await?;
+            let plan = self.plan_move(&title_id, Some(to.clone())).await?;
+            let (output, tasks) = move_tasks(plan, None, &writing.by)?;
             self.queue_tasks(tasks).await?;
             said.push(format!("moving to {to}"));
             planned.moves = self.save_move(&output, &BTreeSet::new());

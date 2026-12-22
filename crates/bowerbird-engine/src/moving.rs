@@ -12,7 +12,8 @@ use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::{DestinationPath, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, Event, LibraryPath, LoggedEvent, OperationError, Size, Title, confined, date,
+    ErrorKind, Event, Library, LibraryPath, LoggedEvent, OperationError, Size, Title, confined,
+    date,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, Identity};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
@@ -24,7 +25,7 @@ use tokio::time::Instant;
 
 use crate::engine::Engine;
 use crate::job::{self, Stage};
-use crate::task::{self, TaskChange, TaskFile, TaskRecord, handled};
+use crate::task::{self, TaskChange, TaskFile, TaskRecord, TaskState, handled};
 use crate::task_handlers::FILE_MOVE;
 
 bowerbird_core::text_enum! {
@@ -203,85 +204,51 @@ impl Engine {
             ));
         };
         let _queuing = self.queuing([title_id.clone()]).await;
-        let (mut output, tasks) = self.move_tasks(&title_id, &to, Some(shown), &by).await?;
+        let planned = self.plan_move(&title_id, Some(to)).await?;
+        let (mut output, tasks) = move_tasks(planned, Some(shown), &by)?;
         output.task_ids = self.queue_tasks(tasks).await?;
         output.applied = true;
         Ok(output)
     }
 
-    /// The move's Tasks, one per file of its plan, unless the plan refuses; with `shown`,
-    /// also when the files differ from it now.
-    pub(crate) async fn move_tasks(
-        &self,
-        title_id: &TitleId,
-        to: &MediaPathId,
-        shown: Option<Vec<MoveFile>>,
-        by: &str,
-    ) -> Result<(TitleMoveOutput, Vec<TaskRecord>), OperationError> {
-        let Planned {
-            mut output,
-            identities,
-            recorded,
-        } = self.plan_move(title_id, Some(to.clone())).await?;
-        if shown.is_some_and(|shown| shown != output.files) {
-            output.refused.push(MoveRefusal {
-                cause: MoveRefused::Changed,
-                reason: "changed since the plan".into(),
-            });
-        }
-        if let Some(reasons) = refusal_words(&output.refused) {
-            return Err(OperationError::new(ErrorKind::Conflict, reasons)
-                .with_hint("plan again for the move as it stands"));
-        }
-        let change = TaskChange {
-            kind: FILE_MOVE.into(),
-            title_id: Some(title_id.clone()),
-            fields: serde_json::Map::from_iter([("media_path_id".into(), to.as_str().into())]),
-        };
-        let mut order: Vec<(&MoveFile, Identity)> = output.files.iter().zip(identities).collect();
-        // The Title is listed where its recorded files are: those go last, so it is listed
-        // under `to` once the rest have moved. A stable sort keeps path order within each.
-        order.sort_by_key(|(file, _)| recorded.contains(&file.path));
-        let tasks = order
-            .into_iter()
-            .map(|(file, identity)| {
-                let mut task = TaskRecord::new(change.clone(), by);
-                task.file = Some(TaskFile {
-                    path: file.path.clone(),
-                    media_path_id: output.from.clone(),
-                    bytes: file.bytes,
-                    identity,
-                    method: file.method,
-                    placed: None,
-                });
-                task
-            })
-            .collect();
-        Ok((output, tasks))
-    }
-
-    /// Refuses each move of `planned` whose copies do not fit beside those of the moves before
-    /// it: each plan read the room as if it were alone.
+    /// Refuses each move of `planned` whose copies do not fit beside those waiting and those
+    /// of the moves before it: each plan read the room as if it were alone.
     pub(crate) async fn refuse_moves_without_room(
         &self,
         planned: &mut [Result<Vec<TaskRecord>, OperationError>],
     ) -> Result<(), OperationError> {
-        let copies: Vec<Copies> = (planned.iter().enumerate())
+        let copies = (planned.iter().enumerate())
             .filter_map(|(at, tasks)| self.copies_of(at, tasks.as_ref().ok()?))
             .collect();
-        if copies.len() < 2 {
-            return Ok(());
-        }
-        let placer = self.inner.plugins.placer.clone();
-        let refused = tokio::task::spawn_blocking(move || without_room(&*placer, copies))
-            .await
-            .map_err(|_| OperationError::new(ErrorKind::Internal, "reading free space panicked"))?;
-        for (at, refusal) in refused {
+        for (at, refusal) in self.moves_without_room(copies).await? {
             if let (Some(plan), Some(words)) = (planned.get_mut(at), refusal_words(&[refusal])) {
                 *plan = Err(OperationError::new(ErrorKind::Conflict, words));
             }
         }
         Ok(())
+    }
+
+    /// [`without_room`] of `copies`, after the copies the queued and running Tasks have left.
+    async fn moves_without_room(
+        &self,
+        copies: Vec<Copies>,
+    ) -> Result<Vec<(usize, MoveRefusal)>, OperationError> {
+        let Some(library) = (self.inner.library_config.library()).filter(|_| !copies.is_empty())
+        else {
+            return Ok(Vec::new());
+        };
+        let kinds = self.kinds();
+        let waiting = (self.inner.store)
+            .call(move |c| task::waiting_tasks(c, &kinds, FILE_MOVE))
+            .await?;
+        let placer = self.inner.plugins.placer.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut all = waiting_copies(&library, &waiting);
+            all.extend(copies);
+            without_room(&*placer, all)
+        })
+        .await
+        .map_err(|_| OperationError::new(ErrorKind::Internal, "reading free space panicked"))
     }
 
     /// What the move that planned `tasks` copies; none for a rename or another kind.
@@ -294,7 +261,7 @@ impl Engine {
             .filter(|file| file.method == MoveMethod::Copy)
             .fold(0u64, |sum, file| sum.saturating_add(file.bytes));
         (bytes > 0).then_some(Copies {
-            at,
+            at: Some(at),
             from_dir: self.media_path_dir(&first.file.as_ref()?.media_path_id)?,
             to: to.id.clone(),
             to_dir: to.path.clone(),
@@ -581,8 +548,39 @@ impl Engine {
             .map(|media_path| media_path.path.clone())
     }
 
-    /// To `to`, or by default the Media path the rules pick, else the first offered.
+    /// [`Engine::plan_move_alone`], refused too when its copies do not fit beside those waiting.
     pub(crate) async fn plan_move(
+        &self,
+        title_id: &TitleId,
+        to: Option<MediaPathId>,
+    ) -> Result<Planned, OperationError> {
+        let mut planned = self.plan_move_alone(title_id, to).await?;
+        let output = &mut planned.output;
+        if output.needs_bytes == 0
+            || (output.refused.iter()).any(|refusal| refusal.cause == MoveRefused::NoRoom)
+        {
+            return Ok(planned);
+        }
+        if let (Some(from_dir), Some(to_dir)) = (
+            self.media_path_dir(&output.from),
+            self.media_path_dir(&output.to),
+        ) {
+            let copies = Copies {
+                at: Some(0),
+                from_dir,
+                to: output.to.clone(),
+                to_dir,
+                bytes: output.needs_bytes,
+            };
+            let refused = self.moves_without_room(vec![copies]).await?;
+            (output.refused).extend(refused.into_iter().map(|(_, refusal)| refusal));
+        }
+        Ok(planned)
+    }
+
+    /// To `to`, or by default the Media path the rules pick, else the first offered. Its room
+    /// is read as if nothing else were to be copied.
+    pub(crate) async fn plan_move_alone(
         &self,
         title_id: &TitleId,
         to: Option<MediaPathId>,
@@ -760,14 +758,117 @@ impl Engine {
     }
 }
 
-/// What one move of a list copies.
+/// The move's Tasks, one per file of its plan, unless the plan refuses; with `shown`,
+/// also when the files differ from it now.
+pub(crate) fn move_tasks(
+    planned: Planned,
+    shown: Option<Vec<MoveFile>>,
+    by: &str,
+) -> Result<(TitleMoveOutput, Vec<TaskRecord>), OperationError> {
+    let Planned {
+        mut output,
+        identities,
+        recorded,
+    } = planned;
+    if shown.is_some_and(|shown| shown != output.files) {
+        output.refused.push(MoveRefusal {
+            cause: MoveRefused::Changed,
+            reason: "changed since the plan".into(),
+        });
+    }
+    if let Some(reasons) = refusal_words(&output.refused) {
+        return Err(OperationError::new(ErrorKind::Conflict, reasons)
+            .with_hint("plan again for the move as it stands"));
+    }
+    let change = TaskChange {
+        kind: FILE_MOVE.into(),
+        title_id: Some(output.title.id.clone()),
+        fields: serde_json::Map::from_iter([("media_path_id".into(), output.to.as_str().into())]),
+    };
+    let mut order: Vec<(&MoveFile, Identity)> = output.files.iter().zip(identities).collect();
+    // The Title is listed where its recorded files are: those go last, so it is listed
+    // under `to` once the rest have moved. A stable sort keeps path order within each.
+    order.sort_by_key(|(file, _)| recorded.contains(&file.path));
+    let tasks = order
+        .into_iter()
+        .map(|(file, identity)| {
+            let mut task = TaskRecord::new(change.clone(), by);
+            task.file = Some(TaskFile {
+                path: file.path.clone(),
+                media_path_id: output.from.clone(),
+                bytes: file.bytes,
+                identity,
+                method: file.method,
+                placed: None,
+            });
+            task
+        })
+        .collect();
+    Ok((output, tasks))
+}
+
+/// What a move, or the waiting Tasks between two Media paths, copies.
 struct Copies {
-    /// Its place in the list.
-    at: usize,
+    /// Its place in the list; none for waiting Tasks.
+    at: Option<usize>,
     from_dir: PathBuf,
     to: MediaPathId,
     to_dir: PathBuf,
     bytes: u64,
+}
+
+/// What the waiting move Tasks have left to copy, added up per pair of Media paths.
+fn waiting_copies(library: &Library, waiting: &[TaskRecord]) -> Vec<Copies> {
+    let mut left: HashMap<(&MediaPathId, &str), u64> = HashMap::new();
+    for task in waiting {
+        let Some(file) = (task.file.as_ref()).filter(|file| file.method == MoveMethod::Copy) else {
+            continue;
+        };
+        let Some(to) = task.change.media_path_id() else {
+            continue;
+        };
+        let bytes = left.entry((&file.media_path_id, to)).or_default();
+        *bytes = bytes.saturating_add(file.bytes.saturating_sub(written(library, to, task, file)));
+    }
+    let named = |id: &str| (library.media_paths.iter()).find(|path| path.id.as_str() == id);
+    (left.into_iter())
+        .filter_map(|((from, to), bytes)| {
+            let to = named(to)?;
+            Some(Copies {
+                at: None,
+                from_dir: named(from.as_str())?.path.clone(),
+                to: to.id.clone(),
+                to_dir: to.path.clone(),
+                bytes,
+            })
+        })
+        .collect()
+}
+
+/// The bytes of the Task's copy already at the destination: the free space there is without
+/// them.
+fn written(library: &Library, to: &str, task: &TaskRecord, file: &TaskFile) -> u64 {
+    if task.state != TaskState::Running && file.placed.is_none() {
+        return 0;
+    }
+    let Some(to) = (library.media_paths.iter()).find(|path| path.id.as_str() == to) else {
+        return 0;
+    };
+    let path = file.path.as_str();
+    if (file.placed).is_some_and(|placed| {
+        Identity::of(&to.path.join(path)).is_ok_and(|identity| identity == placed)
+    }) {
+        return file.bytes;
+    }
+    // The copy, under its placing name or its own.
+    let staged = to.path.join(move_folder_name(&task.id)).join(path);
+    (staged.parent().and_then(|dir| std::fs::read_dir(dir).ok()))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.metadata().ok())
+        .filter(std::fs::Metadata::is_file)
+        .map(|metadata| metadata.len())
+        .sum()
 }
 
 /// The moves that do not fit beside those before them, by their place in the list. A refused
@@ -795,12 +896,12 @@ fn without_room(placer: &dyn Placer, copies: Vec<Copies>) -> Vec<(usize, MoveRef
             continue;
         };
         let needs = taken.saturating_add(copy.bytes);
-        if needs <= *free {
+        let Some(at) = copy.at.filter(|_| needs > *free) else {
             *taken = needs;
             continue;
-        }
+        };
         refused.push((
-            copy.at,
+            at,
             MoveRefusal {
                 cause: MoveRefused::NoRoom,
                 reason: format!(
@@ -1450,10 +1551,10 @@ mod tests {
             engine,
             title_id,
         } = held().await;
-        let (_, mut tasks) = engine
-            .move_tasks(&title_id, &MediaPathId::new("archive"), None, "ada")
+        let planned = (engine.plan_move(&title_id, Some(MediaPathId::new("archive"))))
             .await
             .unwrap();
+        let (_, mut tasks) = move_tasks(planned, None, "ada").unwrap();
         let mut task = tasks.remove(0);
         task.file.as_mut().unwrap().method = method;
         let (queued, kinds) = (task.clone(), engine.kinds());

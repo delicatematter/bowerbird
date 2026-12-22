@@ -941,19 +941,27 @@ pub(crate) fn waiting_of_kind(
     kinds: &Kinds,
     kind: &str,
 ) -> Result<HashMap<TitleId, TaskRecord>, StoreError> {
+    Ok(waiting_tasks(connection, kinds, kind)?
+        .into_iter()
+        .filter_map(|task| Some((task.change.title_id.clone()?, task)))
+        .collect())
+}
+
+/// The queued and running Tasks of `kind` in the waiting run.
+pub(crate) fn waiting_tasks(
+    connection: &Connection,
+    kinds: &Kinds,
+    kind: &str,
+) -> Result<Vec<TaskRecord>, StoreError> {
     let Some(run) = waiting_run(connection, kinds)? else {
-        return Ok(HashMap::new());
+        return Ok(Vec::new());
     };
     let mut statement = connection.prepare(
         "SELECT id, body FROM task WHERE run = ?1
              AND json_extract(body, '$.state') IN ('queued', 'running')
              AND json_extract(body, '$.change.kind') = ?2",
     )?;
-    let tasks = decoded(statement.query_map(params![run.as_str(), kind], pair)?)?;
-    Ok(tasks
-        .into_iter()
-        .filter_map(|task| Some((task.change.title_id.clone()?, task)))
-        .collect())
+    decoded(statement.query_map(params![run.as_str(), kind], pair)?)
 }
 
 /// Cancels every queued Task of `kind`; a running one is not queued again.

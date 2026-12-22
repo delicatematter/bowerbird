@@ -24,6 +24,7 @@ use tokio::time::Instant;
 use crate::engine::Engine;
 use crate::job;
 use crate::library_search::TitlePreviewTask;
+use crate::moving::move_tasks;
 use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
@@ -191,8 +192,10 @@ impl TaskHandler for FileMove {
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
         Box::pin(async move {
             let moving: FileMoveChange = read(change).map_err(invalid)?;
-            let (_, tasks) =
-                (engine.move_tasks(&moving.title_id, &moving.media_path_id, None, by)).await?;
+            // `add_tasks` reads the room for its whole list at once.
+            let planned =
+                (engine.plan_move_alone(&moving.title_id, Some(moving.media_path_id))).await?;
+            let (_, tasks) = move_tasks(planned, None, by)?;
             Ok(tasks)
         })
     }

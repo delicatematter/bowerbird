@@ -283,6 +283,71 @@ async fn copies_within_one_pool_are_not_summed() {
     );
 }
 
+/// #3269: a copy still queued takes its room from every later move, however it is asked. Once
+/// it has ended, only the free space counts.
+#[tokio::test]
+async fn a_move_that_does_not_fit_beside_the_queued_copies_is_refused() {
+    let lib = lib(Arc::new(Across {
+        free: Some(16),
+        ..Across::default()
+    }))
+    .await;
+    let (a, b, c) = (
+        lib.film("Birch Lane").await,
+        lib.film("Cedar Glen").await,
+        lib.film("Dunes").await,
+    );
+    lib.add(moves_to_archive(&[&a])).await;
+    let no_room = |reason: &Value| {
+        let reason = reason.as_str().unwrap();
+        assert!(reason.contains("20B") && reason.contains("16B"), "{reason}");
+    };
+
+    no_room(&lib.add(moves_to_archive(&[&b])).await[0]["refused"]);
+    for name in ["title_move", "title_save"] {
+        let mut input = json!({"title_id": b.id, "media_path_id": "archive", "plan": true});
+        let planned = lib.call(name, input.clone()).await.unwrap();
+        assert_eq!(planned["refused"][0]["cause"], "no_room", "{name}");
+        no_room(&planned["refused"][0]["reason"]);
+        input["plan"] = json!(false);
+        if name == "title_move" {
+            input["files"] = planned["files"].clone();
+        }
+        assert!(lib.call(name, input).await.is_err(), "{name}");
+    }
+    assert_eq!(lib.tasks().await.len(), 1);
+    assert!(lib.add(moves_to_archive(&[&c])).await[0]["refused"].is_null());
+
+    lib.engine.run_tasks().await;
+    assert!(lib.add(moves_to_archive(&[&b])).await[0]["refused"].is_null());
+}
+
+/// The free space is already without what a running copy wrote: 6 of its 10 bytes are there,
+/// so 14 free hold its last 4 and another 10.
+#[tokio::test]
+async fn a_running_copy_takes_only_the_room_it_has_left() {
+    let across = Arc::new(Across {
+        free: Some(14),
+        stall: Some(1),
+        ..Across::default()
+    });
+    let lib = lib(across.clone()).await;
+    let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
+    let added = lib.add(moves_to_archive(&[&a])).await;
+    let task = added[0]["task_ids"][0].as_str().unwrap();
+    let engine = lib.engine.clone();
+    let running = tokio::spawn(async move { engine.run_tasks().await });
+    across.stalled.notified().await;
+    assert!(!lib.add(moves_to_archive(&[&b])).await[0]["refused"].is_null());
+    let staged = format!("archive/.bowerbird-move-{task}/{}", a.folder);
+    let staged = lib.world.path(staged);
+    std::fs::create_dir_all(&staged).unwrap();
+    std::fs::write(staged.join(".half"), b"Birch ").unwrap();
+    let added = lib.add(moves_to_archive(&[&b])).await;
+    assert!(added[0]["refused"].is_null(), "{added:?}");
+    running.abort();
+}
+
 fn moves_to_archive(films: &[&Film]) -> Value {
     (films.iter())
         .map(|film| json!({"kind": "file.move", "title_id": film.id, "media_path_id": "archive"}))
