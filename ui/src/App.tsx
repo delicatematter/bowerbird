@@ -22,7 +22,7 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { Mode, AppearanceSettings, SessionState, SystemInfoOutput, User } from "./types";
+import type { Mode, AppearanceSettings, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
 import { LIBRARY_SEARCH_PATH } from "./library-search";
@@ -67,7 +67,7 @@ export function App() {
   }, [setupNeeded, path]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const state: SessionState = loaded.value;
+  const state = loaded.value;
   if (state.setup) return <Setup state={state} onDone={recheck} />;
   if (!state.user) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;

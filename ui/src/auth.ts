@@ -1,5 +1,6 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
 import { ApiError, authorization, forgetSession, keepSession, refused, sessionValue } from "./api";
+import { oidcReturn } from "./oidc-return";
 import { redirect } from "./router";
 import type { Agent, Consented, OidcStarted, SessionState, SignedIn } from "./types";
 
@@ -7,13 +8,18 @@ const OIDC = "/auth/oidc";
 const OIDC_CALLBACK = "/auth/oidc/callback";
 /** The OIDC sign-in under way; session storage, so only this tab can finish it. */
 const OIDC_PENDING = "bowerbird.oidc";
+/** That sign-in's `state`, which the provider sends back with a refusal too. */
+const OIDC_STATE = "bowerbird.oidc.state";
 /** Where a sign-in started, when it was not the home page. */
 const OIDC_RETURN = "bowerbird.oidc.return";
 
-export async function session(): Promise<SessionState> {
+/** `oidcFailed`: why the OIDC sign-in this tab just came back from failed. The next check no longer has it. */
+export type Checked = SessionState & { oidcFailed?: string };
+
+export async function session(): Promise<Checked> {
+  let oidcFailed: string | undefined;
   await finishOidc().catch((e: unknown) => {
-    const message = e instanceof ApiError ? e.error.message : String(e);
-    redirect(`/sign-in?${new URLSearchParams({ error: message })}`);
+    oidcFailed = e instanceof ApiError ? e.error.message : String(e);
   });
   const sent = sessionValue();
   const response = await fetch("/auth/session", { headers: authorization() });
@@ -21,7 +27,7 @@ export async function session(): Promise<SessionState> {
   const state = (await response.json()) as SessionState;
   // Another tab may have signed in while this was in flight.
   if (!state.user && sessionValue() === sent) forgetSession();
-  return state;
+  return { ...state, oidcFailed };
 }
 
 async function post<T>(path: string, body?: object): Promise<T | undefined> {
@@ -57,24 +63,25 @@ export async function startOidc(): Promise<void> {
   if (!started.ok) throw new ApiError({ kind: "unavailable", message: started.statusText });
   const { url, pending } = (await started.json()) as OidcStarted;
   sessionStorage.setItem(OIDC_PENDING, pending);
+  sessionStorage.setItem(OIDC_STATE, new URL(url).searchParams.get("state") ?? "");
   sessionStorage.setItem(OIDC_RETURN, location.pathname + location.search);
   location.assign(url);
 }
 
 /** Finishes the sign-in this tab started, when the provider has just sent it back. */
 async function finishOidc(): Promise<void> {
-  const query = new URLSearchParams(location.search);
-  const code = query.get("code");
-  const state = query.get("state");
-  if (location.pathname !== "/sign-in" || !code || !state) return;
+  const sentBack = oidcReturn(new URLSearchParams(location.search), sessionStorage.getItem(OIDC_STATE));
+  if (location.pathname !== "/sign-in" || !sentBack) return;
   const pending = sessionStorage.getItem(OIDC_PENDING) ?? "";
   const back = sessionStorage.getItem(OIDC_RETURN) ?? "/";
   sessionStorage.removeItem(OIDC_PENDING);
+  sessionStorage.removeItem(OIDC_STATE);
   sessionStorage.removeItem(OIDC_RETURN);
   // The code is single use: a reload must not send it again.
   const local = back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/sign-in");
   redirect(local ? back : "/");
-  await signedIn(OIDC_CALLBACK, { code, state, pending });
+  if ("refused" in sentBack) throw new ApiError({ kind: "unauthenticated", message: sentBack.refused });
+  await signedIn(OIDC_CALLBACK, { ...sentBack, pending });
 }
 
 /** The agent an MCP login request (`/authorize`'s query string) is for. */

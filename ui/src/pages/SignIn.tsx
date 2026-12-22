@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { agent, consent, setup, signIn, startOidc } from "../auth";
+import { agent, consent, setup, signIn, startOidc, type Checked } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
@@ -88,12 +88,10 @@ function SetupForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function SignIn({ state, onDone }: { state: SessionState; onDone: () => void }) {
-  // A failed OIDC sign-in comes back with ?error=.
-  const oidcError = new URLSearchParams(location.search).get("error");
+export function SignIn({ state, onDone }: { state: Checked; onDone: () => void }) {
   return (
     <Card title="Sign in">
-      {oidcError && <ErrorBox error={{ kind: "unauthenticated", message: oidcError }} />}
+      {state.oidcFailed && <ErrorBox error={{ kind: "unauthenticated", message: state.oidcFailed }} />}
       {state.password_sign_in && <SignInForm onDone={onDone} />}
       {state.oidc && <OidcButton provider={state.oidc} />}
     </Card>
