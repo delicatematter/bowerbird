@@ -124,7 +124,7 @@ A parse error gives the line number and the key, never the line's text: that lin
 | `listen` | Public address: the upstreams, `/about`, `/health`. |
 | `metrics_listen` | Private address: `/metrics`. |
 | `cache_dir` | Cache entries and the traffic count. |
-| `cache_max_bytes` | Cache size on disk. The least recently used entries go first. |
+| `cache_max_bytes` | Cache size on disk. The least recently used entries go first, also past 100,000 entries. |
 | `max_body_bytes` | Largest upstream answer, compressed or not. A larger one is refused with 502. |
 | `request_timeout_secs` | Longest a client waits for an answer, and the longest it may take to read one. A connection that has not read its answer by then is closed. |
 | `failure_memory_secs` | How long a too-large answer, an upstream timeout or an unreachable upstream is answered from memory. Default 60; 0 remembers nothing. |
@@ -208,7 +208,7 @@ What the relay still bounds, for everyone alike:
 - **Upstream budgets:** never more calls than `calls_per_second` and `burst`. Searches use at most a quarter of each, long builds half.
 - **Traffic caps:** cache only past the daily or monthly soft cap, 503 past the monthly hard cap.
 - **Deadlines:** 10 s for a TLS handshake and for a request head, `request_timeout_secs` for an answer and for reading it.
-- **Totals:** 61,440 open connections; 64 × `max_body_bytes` unread.
+- **Totals:** 100,000 cached answers, whose keys sit in memory; 61,440 open connections; 64 × `max_body_bytes` unread.
 - **Sizes and paths:** `max_body_bytes` per upstream answer, and only allowlisted paths and query names.
 
 What a flood can still do, until the service in front stops it:

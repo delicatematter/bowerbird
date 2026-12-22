@@ -51,6 +51,16 @@ struct Indexed {
     bytes: u64,
 }
 
+/// The index holds each entry's key in memory, so small answers need a bound of their own.
+/// 1 GiB of average answers is about 90,000.
+const MAX_ENTRIES: usize = 100_000;
+
+#[derive(Clone, Copy)]
+struct Limits {
+    bytes: u64,
+    entries: usize,
+}
+
 #[derive(Default)]
 struct Index {
     by_file: HashMap<String, Indexed>,
@@ -63,23 +73,55 @@ impl Index {
             self.total = self.total.saturating_sub(gone.bytes);
         }
     }
+
+    /// Past either limit, least recently used first, down to nine tenths so each put does
+    /// not evict. The files to delete.
+    fn evict(&mut self, limits: Limits) -> Vec<String> {
+        if self.total <= limits.bytes && self.by_file.len() <= limits.entries {
+            return Vec::new();
+        }
+        let mut by_use: Vec<(u64, String)> = self
+            .by_file
+            .iter()
+            .map(|(file, i)| (i.used_at, file.clone()))
+            .collect();
+        by_use.sort();
+        let (bytes, entries) = (limits.bytes / 10 * 9, limits.entries / 10 * 9);
+        let mut victims = Vec::new();
+        for (_, file) in by_use {
+            if self.total <= bytes && self.by_file.len() <= entries {
+                break;
+            }
+            self.remove(&file);
+            victims.push(file);
+        }
+        victims
+    }
 }
 
 pub struct FileCache {
     dir: PathBuf,
-    max_bytes: u64,
+    limits: Limits,
     index: Mutex<Index>,
 }
 
 impl FileCache {
     pub async fn open(dir: PathBuf, max_bytes: u64) -> io::Result<Self> {
+        let limits = Limits {
+            bytes: max_bytes,
+            entries: MAX_ENTRIES,
+        };
+        Self::open_within(dir, limits).await
+    }
+
+    async fn open_within(dir: PathBuf, limits: Limits) -> io::Result<Self> {
         let scan_dir = dir.clone();
-        let index = tokio::task::spawn_blocking(move || scan(&scan_dir))
+        let index = tokio::task::spawn_blocking(move || scan(&scan_dir, limits))
             .await
             .map_err(io::Error::other)??;
         Ok(Self {
             dir,
-            max_bytes,
+            limits,
             index: Mutex::new(index),
         })
     }
@@ -130,35 +172,12 @@ impl FileCache {
                     bytes: length,
                 },
             );
-            self.evict(&mut index)
+            index.evict(self.limits)
         };
         for victim in victims {
             let _ = tokio::fs::remove_file(self.dir.join(victim)).await;
         }
         Ok(())
-    }
-
-    /// Least recently used first, down to nine tenths of the limit so each put does not evict.
-    fn evict(&self, index: &mut Index) -> Vec<String> {
-        if index.total <= self.max_bytes {
-            return Vec::new();
-        }
-        let mut by_use: Vec<(u64, String)> = index
-            .by_file
-            .iter()
-            .map(|(file, i)| (i.used_at, file.clone()))
-            .collect();
-        by_use.sort();
-        let target = self.max_bytes / 10 * 9;
-        let mut victims = Vec::new();
-        for (_, file) in by_use {
-            if index.total <= target {
-                break;
-            }
-            index.remove(&file);
-            victims.push(file);
-        }
-        victims
     }
 
     pub async fn sweep(&self, keep: impl Fn(&Meta) -> bool) -> usize {
@@ -206,8 +225,9 @@ fn parse(bytes: &[u8]) -> Option<Entry> {
     })
 }
 
-/// Reads only each file's header line. Leftover temp files and unreadable entries are deleted.
-fn scan(dir: &Path) -> io::Result<Index> {
+/// Reads only each file's header line. Leftover temp files and unreadable entries are deleted,
+/// and entries past `limits` as they are found.
+fn scan(dir: &Path, limits: Limits) -> io::Result<Index> {
     std::fs::create_dir_all(dir)?;
     let mut index = Index::default();
     for item in std::fs::read_dir(dir)? {
@@ -227,6 +247,9 @@ fn scan(dir: &Path) -> io::Result<Index> {
                         bytes,
                     },
                 );
+                for victim in index.evict(limits) {
+                    let _ = std::fs::remove_file(dir.join(victim));
+                }
             }
             _ => {
                 let _ = std::fs::remove_file(&path);
@@ -245,4 +268,73 @@ fn read_header(path: &Path) -> Option<(Meta, u64)> {
     let meta: Meta = serde_json::from_slice(line.strip_suffix(b"\n")?).ok()?;
     let expected = u64::try_from(line.len()).ok()?.checked_add(meta.size)?;
     (length == expected).then_some((meta, length))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failure should be loud")]
+mod tests {
+    use super::*;
+
+    fn entry(n: u64) -> Entry {
+        let body = Bytes::from_static(b"{}");
+        Entry {
+            meta: Meta {
+                key: format!("tmdb /movie/{n} "),
+                status: 404,
+                content_type: None,
+                content_encoding: None,
+                etag: None,
+                last_modified: None,
+                stored_at: n,
+                fresh_until: n,
+                size: 2,
+            },
+            body,
+        }
+    }
+
+    /// Removed on a failed test too.
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn held(cache: &FileCache) -> (usize, usize) {
+        let files = std::fs::read_dir(&cache.dir).unwrap().count();
+        (cache.lock().by_file.len(), files)
+    }
+
+    #[tokio::test]
+    async fn many_distinct_requests_hold_no_more_than_the_entry_limit() {
+        let folder =
+            Folder(std::env::temp_dir().join(format!("relay-entries-{}", std::process::id())));
+        let dir = &folder.0;
+        let limits = |entries| Limits {
+            bytes: u64::MAX,
+            entries,
+        };
+        let cache = FileCache::open_within(dir.clone(), limits(20))
+            .await
+            .unwrap();
+        for n in 0..200 {
+            cache.put(&entry(n)).await.unwrap();
+            // Asked for all along, so never the least recently used.
+            assert!(cache.meta(&entry(0).meta.cache_key(), n).is_some(), "{n}");
+            let (indexed, files) = held(&cache);
+            assert!(indexed <= 20, "{indexed} after {n}");
+            assert_eq!(files, indexed, "a dropped entry leaves the disk too");
+        }
+        assert!(cache.read(&entry(199).meta.cache_key()).await.is_some());
+        assert!(cache.read(&entry(1).meta.cache_key()).await.is_none());
+
+        let restarted = FileCache::open_within(dir.clone(), limits(10))
+            .await
+            .unwrap();
+        let (indexed, files) = held(&restarted);
+        assert!((1..=10).contains(&indexed), "{indexed} after a restart");
+        assert_eq!(files, indexed);
+    }
 }
