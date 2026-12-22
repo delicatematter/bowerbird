@@ -83,9 +83,11 @@ To compare before you switch, turn on Start in Shadow in the Import step. Bowerb
 
 ## Adding a tracker
 
-Open Settings > Trackers and press Add. Pick the site, fill in its key or sign-in, and save. The page lists the sites that are built in.
+Let your agent add it. A tracker needs an adapter, a small script in the Rhai language that tells Bowerbird how to read the site.
 
-For any other site, ask your agent to write an adapter. It can do this over MCP, with no new build: [docs/adapters.md](docs/adapters.md).
+Give your agent the site's address and ask it to add the tracker. Over MCP, it writes the adapter, checks it, tests it against the site and saves it. The steps it follows are in [docs/adapters.md](docs/adapters.md).
+
+If Settings > Trackers already lists the site, its adapter is there. Press Add, pick the site, fill in its key or sign-in, and save.
 
 ## Tuning
 
