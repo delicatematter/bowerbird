@@ -2,7 +2,7 @@
 
 These rules always hold for Bowerbird and are not expected to change. Each is short, has no setting, and can be checked. Behavior, defaults and preferences are not invariants: they live in [`BEHAVIORS.md`](BEHAVIORS.md) and can change.
 
-Only the operator changes this file. A change that breaks one of these is wrong, whatever else it does.
+Only the owner changes this file. A change that breaks one of these is wrong, whatever else it does.
 
 1. **One Library.** Everything Bowerbird holds is one catalog. Slicing it into collections is left to Jellyfin or Plex.
 2. **Everything has an id.** Every entity has an id of the form `entity_<alnum>`, such as `want_h9F30sfGp2yTnMpq0`, and a release has the same id every time it is seen.

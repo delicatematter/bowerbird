@@ -1,6 +1,6 @@
 # Behaviors
 
-How Bowerbird behaves today, in plain words. Behavior can change. What never changes is in [`INVARIANTS.md`](INVARIANTS.md).
+How Bowerbird behaves today, in plain words. To disagree, give the statement's number, like "3.2", and what you want instead. Behavior can change. What never changes is in [`INVARIANTS.md`](INVARIANTS.md).
 
 A pull request that changes a behavior edits its statement here. Under each statement, **Tests** names the tests that fail when it breaks. **Waits on** names the open issue for what no test holds yet. `every_behavior_names_tests_that_exist` checks both. A Tests line never wraps, because the check reads only its first line. A statement that goes is struck through and keeps its number, with a `Struck (#<issue>):` line that says why.
 
