@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.30.1",
   "scripts": {
-    "test": "node ../../ui/scripts/run.ts worker/forward.test.ts worker/installs.test.ts worker/container.test.ts"
+    "test": "node ../../ui/scripts/run.ts worker/forward.test.ts worker/installs.test.ts worker/sketch.test.ts worker/container.test.ts"
   },
   "devDependencies": {
     "wrangler": "^4.176.0"

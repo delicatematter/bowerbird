@@ -14,7 +14,7 @@ Brought over from the relay repository's `AGENTS.md`; Bowerbird's hard rules cov
 - No test calls a real upstream. Tests run against stand-in upstreams that serve `tests/fixtures`, and time comes from an injected clock.
 - Never log a key or a token, and never put one in an answer, a file name or argv.
 - Pass-through answers go through byte for byte.
-- Nothing is collected about clients: counters only, no request log. The hosted relay also counts the installs that used it, by id (`/stats`).
+- Nothing is collected about clients: counters only, no request log. The hosted relay also counts active installs per version, without storing ids.
 - Each source's terms decide what is cached and for how long. A rule from the terms is a constant with the rule cited beside it.
 
 ## Run it with your own keys
@@ -72,6 +72,7 @@ flowchart LR
 - **Keys:** two Worker secrets, passed to the container as environment variables at start. `start.sh` writes them to the key files and starts the relay without them in its environment. A changed secret takes effect at the next request: the Durable Object keeps a hash of the keys the container started with and replaces the container when they differ.
 - **First deploy:** `./release.sh laptop --secrets-file <file>` with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose required secrets are unset, and `wrangler secret put` needs the Worker to exist. Keep the file at mode 0600 and delete it after. Later deploys need no file.
 - **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's own output is in the Cloudflare dashboard, under the container's logs.
+- **Installs:** the counts are not served. In the Cloudflare dashboard open Durable Objects, the `Relay` namespace, Data Studio, the object named `relay`, and run `SELECT day, total, versions FROM installs ORDER BY day DESC`. It needs Editor access to the Worker. Today's row is up to an hour behind.
 - **Config:** `deploy/relay/cloudflare.toml`, built into the image. Its upstreams are the example's, without TheTVDB's pin.
 
 The Worker expects these bindings:
@@ -182,7 +183,6 @@ Each `[[upstream]]`:
 ## How it answers
 
 - **`/about`:** each upstream's attribution, terms, link, path rules and sign-in path. An upstream's rules list its pass-through paths, under `/{name}`, then the own-format paths it serves, at the root, each with `"root": true`. `serves` names the upstream for films and the one for shows, so a client shows the right credit. Then `pace`, `min_version`, `keep_secs`, and `version`, the relay's own ([release.md](../../docs/release.md)). The path rules are the ones the router matches, so a client cannot ask for what it would refuse. `Cache-Control: no-store`, so each fetch reaches the hosted relay's Worker, which counts the calling install by it, and a change reaches every client within `keep_secs`.
-- **`/stats`:** on the hosted relay only, answered by the Worker: installs that used the relay, per UTC day and per version. An install whose sources do not use the relay, or that is idle, is not counted. Bowerbird sends `bowerbird-version` and `bowerbird-install`, a random id, on every call. Only the current day's ids are kept, to count them once each; a past day keeps its counts alone. The answer holds no id, and the container never gets one.
 - **Client version:** read from `User-Agent: bowerbird/MAJOR.MINOR.PATCH (...)`. A pre-release or build suffix (`-rc`, `+unstamped`) orders with its release. A version below `min_version`, or a request that names none, gets 426 `client_too_old` with `Cache-Control: no-store`, before any upstream call. `/about` and `/health` need no version. `/metrics` counts requests per served version, `/health` aside: a version below `min_version` or none takes no slot, and past 64 distinct versions the rest count as `other`.
 - **Fresh in the cache:** from disk, no upstream call. `Cache-Control: public, max-age` tells the client and an edge how long they may keep it.
 - **Headers:** `Content-Type`, `Content-Encoding`, `ETag` and `Last-Modified` as the upstream sent them, the relay's own `Cache-Control`, and `Vary: Accept-Encoding, User-Agent` (an edge keeps one copy per Bowerbird version).
@@ -224,7 +224,7 @@ What a flood can still do, until the service in front stops it:
 - In memory only: each upstream's budget and the TheTVDB token.
 - No network address, anywhere: not on disk, not in memory past the connection, not in a log or a metric. No limit is keyed by one.
 - No request log. Log lines name an upstream and an error, never an address, path, query or key.
-- On the hosted relay, the Worker's Durable Object keeps the current day's install ids with their versions, and each past day's counts. Never a path or a network address beside an id.
+- On the hosted relay, the Worker's Durable Object keeps one row per UTC day: about how many installs used the relay, in total and per version. Today's row also holds the sketches it counts with, from which no id can be read. No id, path or network address.
 - `/metrics`: counters only. Requests, hits, misses, stale answers, revalidations, upstream calls, refusals by reason, bytes sent, the bytes counted this month and today, and which cap is in force.
 
 ## Soak test
