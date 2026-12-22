@@ -136,6 +136,17 @@ pub enum Event {
         /// They were deleted from disk; otherwise they stay and are ignored.
         files_deleted: bool,
     },
+    /// Seasons no longer wanted, their files deleted from disk by a person.
+    SeasonsDeleted {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        seasons: Vec<u32>,
+        /// The files deleted, absolute.
+        files: Vec<PathBuf>,
+        /// Files the Guard refused to delete, each with why; they stay on disk.
+        kept: Vec<String>,
+    },
     /// Moved to another Media path by Move to (#2128).
     TitleMoved {
         /// The Caller, as `Caller` displays.
@@ -547,6 +558,7 @@ impl Event {
             Self::TagRemoved { .. } => "tag_removed",
             Self::TitleRemoved { .. } => "title_removed",
             Self::FileKept { .. } => "file_kept",
+            Self::SeasonsDeleted { .. } => "seasons_deleted",
             Self::TitleMoved { .. } => "title_moved",
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
@@ -615,6 +627,7 @@ impl Event {
             | Self::WantCanceled { by, .. }
             | Self::TitleRemoved { by, .. }
             | Self::FileKept { by, .. }
+            | Self::SeasonsDeleted { by, .. }
             | Self::TitleMoved { by, .. }
             | Self::ShowsRefreshed { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),

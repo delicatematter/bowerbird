@@ -3025,7 +3025,7 @@ impl Engine {
 
     /// Hands the backlog search each season search an ask started, so the backlog search then
     /// searches alone what it left wanting, as after its own (BEHAVIORS.md 3.4).
-    async fn searched_seasons(&self, started: &[Job]) {
+    pub(crate) async fn searched_seasons(&self, started: &[Job]) {
         let now = date::now_seconds();
         let kept = self.with_backlog(|backlog| {
             for job in started {
@@ -8151,49 +8151,20 @@ impl Engine {
                         files.push(file.clone());
                     }
                 }
-                let mut cleared = Vec::new();
-                // Under the Media path as configured, not resolved as `cleared` is: a Sink's
-                // path mappings name the configured path.
-                let mut deleted: Vec<PathBuf> = Vec::new();
-                let mut kept = Vec::new();
-                if delete {
-                    let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
-                    let library = library_config.library();
-                    let guard = (library.clone())
-                        .map(|library| {
-                            Guard::new(&transaction, library, library_config.own_folders())
-                        })
-                        .transpose()?;
-                    if let Some(refused) = guard
-                        .as_ref()
-                        .and_then(|guard| refuse_absent(guard, &files))
-                    {
-                        return Ok(Err(refused));
+                let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
+                let ClearedFiles {
+                    cleared,
+                    deleted,
+                    kept,
+                    ..
+                } = if delete {
+                    match clear_files(&transaction, &library_config, &files, &going)? {
+                        Ok(cleared) => cleared,
+                        Err(refused) => return Ok(Err(refused)),
                     }
-                    for file in &files {
-                        let clearance = match &guard {
-                            Some(guard) => {
-                                guard::clear(&transaction, guard, &file.id, &file.part_id, &going)?
-                            }
-                            None => {
-                                Clearance::Refused(format!("{}: no Library in config", file.path))
-                            }
-                        };
-                        match clearance {
-                            Clearance::Delete(going) => {
-                                let media_path = (library.as_ref())
-                                    .and_then(|library| library.media_path(&file.media_path_id));
-                                deleted
-                                    .extend(media_path.map(|media_path| {
-                                        media_path.path.join(file.path.as_str())
-                                    }));
-                                cleared.push(going);
-                            }
-                            Clearance::Keep => {}
-                            Clearance::Refused(reason) => kept.push(reason),
-                        }
-                    }
-                }
+                } else {
+                    ClearedFiles::default()
+                };
                 let title = want::title(&transaction, &title_id)?;
                 // Removed already: a repeat changes nothing and logs nothing.
                 if plan || title.removed {
@@ -8348,7 +8319,7 @@ impl Engine {
     /// files span several) moves its record to where it is, so what follows acts on the file
     /// there. Without `scan`, only says which are not found. Returns, as recorded, the files
     /// still not found: gone, or the scan refused.
-    async fn find_moved(
+    pub(crate) async fn find_moved(
         &self,
         title_id: &TitleId,
         scan: bool,
@@ -8792,6 +8763,59 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
         }
     }
     seen.into_iter().map(|(_, path)| path.clone()).collect()
+}
+
+/// What [`clear_files`] lets go.
+#[derive(Default)]
+pub(crate) struct ClearedFiles {
+    pub(crate) cleared: Vec<Cleared>,
+    /// Those of `cleared`, under the Media path as configured, not resolved: a Sink's path
+    /// mappings name the configured path.
+    pub(crate) deleted: Vec<PathBuf>,
+    /// Those the Guard refused, each with why.
+    pub(crate) kept: Vec<String>,
+    /// The files whose rows go: all but `kept`, so also those not on disk.
+    pub(crate) gone: Vec<MediaFile>,
+}
+
+/// Asks the Guard for each of `files`, one row per file; `going` are all the rows that go. The
+/// caller marks the rows gone, commits, then calls [`delete_cleared`]. Refused whole while a
+/// Media path of them may not be mounted.
+pub(crate) fn clear_files(
+    transaction: &rusqlite::Connection,
+    library_config: &LibraryConfig,
+    files: &[MediaFile],
+    going: &[MediaFileId],
+) -> Result<Result<ClearedFiles, OperationError>, StoreError> {
+    let mut all = ClearedFiles::default();
+    let Some(library) = library_config.library() else {
+        let refused = |file: &MediaFile| format!("{}: no Library in config", file.path);
+        all.kept = files.iter().map(refused).collect();
+        return Ok(Ok(all));
+    };
+    let guard = Guard::new(transaction, library.clone(), library_config.own_folders())?;
+    if let Some(refused) = refuse_absent(&guard, files) {
+        return Ok(Err(refused));
+    }
+    for file in files {
+        match guard::clear(transaction, &guard, &file.id, &file.part_id, going)? {
+            Clearance::Delete(cleared) => {
+                all.deleted.extend(
+                    library
+                        .media_path(&file.media_path_id)
+                        .map(|m| m.path.join(file.path.as_str())),
+                );
+                all.cleared.push(cleared);
+            }
+            Clearance::Keep => {}
+            Clearance::Refused(reason) => {
+                all.kept.push(reason);
+                continue;
+            }
+        }
+        all.gone.push(file.clone());
+    }
+    Ok(Ok(all))
 }
 
 /// BEHAVIORS.md 8.4: removing with deleting stops whole at an absent Media path of `files`. Going
@@ -10198,14 +10222,17 @@ pub(crate) struct PageFiles(Arc<std::sync::Mutex<HashMap<TitleId, Arc<TitleFiles
 /// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
 /// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a
 /// Profile asks again on it. Otherwise the Profile goes through `try_set_title`.
-fn asks_held(connection: &rusqlite::Connection, title: &Title) -> Result<bool, StoreError> {
+pub(crate) fn asks_held(
+    connection: &rusqlite::Connection,
+    title: &Title,
+) -> Result<bool, StoreError> {
     Ok(!want::of_title(connection, &title.id)?
         .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some()))
 }
 
 /// [`Engine::set_title`]'s refusal of a Title [`asks_held`] finds nothing to ask for in, which
 /// a Profile change's plan answers too (BEHAVIORS 8.39).
-fn holds_nothing_asked(title: &Title) -> StoreError {
+pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     StoreError::Conflict(format!(
         "{} holds no file a Want could cover: ask for it with want_add",
         title.name
@@ -10228,7 +10255,7 @@ fn start_search_now(
 /// takes better than its file, grouped as the backlog search groups them (#1645). While the Want is
 /// open, it takes what its Profile wants better; once done, what `when_done` takes (#1365).
 /// Parts a running Job holds are left out. The store's thread only.
-fn search_now(
+pub(crate) fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     at: (&[LanguagePoints], WhenDone),
@@ -10237,6 +10264,26 @@ fn search_now(
     searched_with(connection, title, |part_id, file| {
         looks_for_better(connection, profiles, at, part_id, file)
     })
+}
+
+/// What a save asks for: the missing Parts still [`want::asked`], or `all` of them, grouped as [`search_now`]
+/// groups them; no held file is looked at.
+pub(crate) fn search_asked_now(
+    connection: &rusqlite::Connection,
+    title: &Title,
+    all: bool,
+) -> Result<Vec<Vec<PartId>>, StoreError> {
+    let mut groups = searched_with(connection, title, |_, _| Ok(false))?;
+    if all {
+        return Ok(groups);
+    }
+    let missing: Vec<PartId> = groups.iter().flatten().cloned().collect();
+    let asked = want::asked(connection, &missing)?;
+    for group in &mut groups {
+        group.retain(|part| asked.contains(part));
+    }
+    groups.retain(|group| !group.is_empty());
+    Ok(groups)
 }
 
 /// #2792: what the one search after an adoption or a tuning save starts: [`search_now`]'s
@@ -10492,7 +10539,7 @@ fn stop_reason(
 
 /// [`stop_reason`] read again in the writing transaction: an Import may set Locked
 /// while the Job searches.
-fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
+pub(crate) fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
     let title = want::title(connection, &job.title_id)?;
     let mut held = want::parts(connection, &job.title_id)?;
     held.retain(|part| job.part_ids.contains(&part.id));
@@ -10887,7 +10934,7 @@ fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.
-fn delete_cleared(cleared: &Cleared) {
+pub(crate) fn delete_cleared(cleared: &Cleared) {
     match guard::delete(cleared) {
         Ok(true) => tracing::info!(path = %cleared.path().display(), "removed a media file"),
         Ok(false) => {}

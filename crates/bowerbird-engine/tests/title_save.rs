@@ -1,0 +1,486 @@
+//! `title_save`: everything changed on a Title's page goes through one call that searches once,
+//! and its plan changes nothing (BEHAVIORS.md 1.40, 1.41).
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+#![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::id::{MediaPathId, TitleId, UserId};
+use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Mode, OperationError, PartState, Registry, WarningKind,
+};
+use bowerbird_core::{Kind, PlacementRule, Tag};
+use bowerbird_engine::Plugins;
+use bowerbird_library::LibraryConfig;
+use bowerbird_wants::want;
+use common::World;
+use serde_json::{Value, json};
+use tokio::sync::watch;
+
+const SHOW: u64 = 870_001;
+const OTHER: u64 = 870_002;
+const ONE: &str = "shows/Marrow (2024)/Season 01/Marrow S01E01.mkv";
+const TWO: &str = "shows/Marrow (2024)/Season 01/Marrow S01E02.mkv";
+const BOTH: &str = "shows/Marrow (2024)/Season 01/Marrow S01E02-S02E01.mkv";
+
+/// Seasons 1 and 2 are out; season 3 lists one episode out and one not out yet.
+fn marrow() -> TitleMetadata {
+    common::show(
+        "Marrow",
+        SHOW,
+        ShowStatus::Continuing,
+        &[
+            (1, 1, "2020-01-01"),
+            (1, 2, "2020-01-08"),
+            (2, 1, "2021-01-01"),
+            (3, 1, "2022-01-01"),
+            (3, 2, "2999-01-01"),
+        ],
+    )
+}
+
+struct Page {
+    world: World,
+    tracker: Arc<FakeFeed>,
+    registry: Registry,
+    title: TitleId,
+}
+
+impl Page {
+    async fn new() -> Self {
+        Self::in_mode(Mode::Active).await
+    }
+
+    /// The whole show wanted, and its seasons 1 and 2 held.
+    async fn in_mode(mode: Mode) -> Self {
+        let mut world = World::with_media_paths(|dir| {
+            vec![
+                ("shows", dir.join("shows")),
+                ("archive", dir.join("archive")),
+            ]
+        });
+        world.mode = mode;
+        // `shows` is the default, and `archive` takes a show tagged keepsakes.
+        let paths = ["shows", "archive"].map(|id| (id, world.path(id)));
+        let mut items = (*common::library(&paths)).clone();
+        for library in items.values_mut() {
+            library.media_paths[0].placement = Vec::new();
+            library.media_paths[1].placement = vec![PlacementRule {
+                kind: Kind::Show,
+                tags: Tag::new("keepsakes").into_iter().collect(),
+            }];
+            let shows = Some(MediaPathId::new("shows"));
+            library.default_for_films.clone_from(&shows);
+            library.default_for_shows = shows;
+        }
+        world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
+        let tracker = FakeFeed::new(false);
+        let source = Arc::new(FakeMetadataSource {
+            titles: vec![
+                marrow(),
+                common::show(
+                    "Marrow",
+                    OTHER,
+                    ShowStatus::Ended,
+                    &[
+                        (1, 1, "1998-01-01"),
+                        (2, 1, "1999-01-01"),
+                        (4, 1, "2001-01-01"),
+                    ],
+                ),
+            ],
+        });
+        let profiles = common::profiles(json!({
+            "hd": {"levels": [{"resolution": "1080p"}]},
+            "any": {"levels": [{"resolution": "1080p"}, {"resolution": "720p"}]},
+        }));
+        let plugins = Plugins {
+            metadata_source: source,
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: profiles.clone(),
+            placer: Arc::new(bowerbird_files::placer::FilePlacer),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let registry = world.registry_with(&profiles, &engine);
+        let title = world.wanted_show(&marrow(), "hd").await;
+        let page = Self {
+            world,
+            tracker,
+            registry,
+            title,
+        };
+        page.hold(1, 1, ONE).await;
+        page.hold(1, 2, TWO).await;
+        page.hold(2, 1, "shows/Marrow (2024)/Season 02/Marrow S02E01.mkv")
+            .await;
+        page
+    }
+
+    async fn hold(&self, season: u32, number: u32, path: &'static str) {
+        let file = self.world.path(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, [7; 40]).unwrap();
+        let title = self.title.clone();
+        (self.world.store)
+            .call(move |c| {
+                let part = (want::parts(c, &title)?.into_iter())
+                    .find(|part| part.season == Some(season) && part.number == Some(number))
+                    .unwrap();
+                want::set_part_state(c, &part.id, PartState::Available)?;
+                let path = path.strip_prefix("shows/").unwrap();
+                common::hold(c, &part.id, "shows", path, 40, r#"{"resolution":"1080p"}"#)
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        self.registry.call(context, name, input).await
+    }
+
+    async fn save(&self, mut input: Value) -> Result<Value, OperationError> {
+        input["title_id"] = json!(self.title);
+        self.call("title_save", input).await
+    }
+
+    async fn plan(&self, mut input: Value) -> Value {
+        input["plan"] = json!(true);
+        self.save(input).await.unwrap()
+    }
+
+    /// Everything a save may write, but for the Task clock.
+    async fn stored(&self) -> Vec<String> {
+        (self.world.store)
+            .call(|c| {
+                let mut all = Vec::new();
+                for table in [
+                    "title",
+                    "part",
+                    "want",
+                    "media_file",
+                    "job",
+                    "event",
+                    "task",
+                ] {
+                    let mut rows = c.prepare(&format!("SELECT * FROM {table}"))?;
+                    let columns = rows.column_count();
+                    let read = rows.query_map([], |row| {
+                        let values: Result<Vec<_>, _> = (0..columns)
+                            .map(|n| row.get::<_, rusqlite::types::Value>(n))
+                            .collect();
+                        Ok(format!("{table} {values:?}", values = values?))
+                    })?;
+                    for row in read {
+                        all.push(row?);
+                    }
+                }
+                Ok(all)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn scope(&self) -> bowerbird_core::Scope {
+        let title = self.title.clone();
+        (self.world.store)
+            .call(move |c| Ok(want::of_title(c, &title)?.unwrap().scope))
+            .await
+            .unwrap()
+    }
+
+    /// `(season, wanted, airing)`, by season.
+    async fn seasons(&self) -> Vec<(u64, bool, bool)> {
+        let got = self
+            .call("title_get", json!({"title_id": self.title}))
+            .await
+            .unwrap();
+        let mut seasons: Vec<_> = (got["seasons"].as_array().unwrap().iter())
+            .map(|season| {
+                (
+                    season["season"].as_u64().unwrap(),
+                    season["wanted"].as_bool().unwrap(),
+                    season["airing"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        seasons.sort_unstable();
+        seasons
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plan_says_what_a_save_does_and_changes_nothing() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [1, 3]}))
+        .await
+        .unwrap();
+    let before = page.stored().await;
+    let searched = page.tracker.searches();
+    let plan = page
+        .plan(json!({
+            "seasons_wanted": [3], "seasons_unwanted": [2], "seasons_deleted": [1],
+            "tags_added": ["favorites"], "media_path_id": "archive",
+        }))
+        .await;
+    assert_eq!(plan["refused"], json!([]), "{plan}");
+    assert_eq!(plan["search"], json!({"seasons": [3], "waits": null}));
+    assert_eq!(plan["deleted"][0]["season"], 1);
+    assert_eq!(plan["deleted"][0]["files"], 2);
+    assert_eq!(plan["deleted"][0]["bytes"], 80);
+    // Only the file left is moved.
+    assert_eq!(plan["move"]["files"], 1);
+    assert_eq!(plan["move"]["bytes"], 40);
+    assert_eq!(plan["move"]["method"], "rename");
+    assert_eq!(plan["applied"], false);
+    assert_eq!(page.stored().await, before);
+    assert_eq!(page.tracker.searches(), searched, "a plan asks no Tracker");
+    assert!(page.world.path(ONE).exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_save_makes_every_change_and_searches_once() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    let saved = page
+        .save(json!({
+            "seasons_wanted": [3], "tags_added": ["favorites"], "profile_id": "any",
+            "locked": true,
+        }))
+        .await
+        .unwrap();
+    assert_eq!(saved["applied"], true, "{saved}");
+    assert_eq!(saved["jobs"].as_array().unwrap().len(), 1, "{saved}");
+    assert_eq!(saved["title"]["profile_id"], "any");
+    assert_eq!(saved["title"]["locked"], true);
+    assert!(
+        saved["change"]
+            .as_str()
+            .unwrap()
+            .contains("tag favorites added")
+    );
+    let running = (page.world.store)
+        .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |row| row.get::<_, u32>(0))?))
+        .await
+        .unwrap();
+    assert_eq!(running, 1);
+    let again = page
+        .save(json!({"seasons_wanted": [3], "tags_added": ["favorites"], "profile_id": "any"}))
+        .await
+        .unwrap();
+    assert_eq!(again["change"], Value::Null, "{again}");
+    assert_eq!(again["jobs"], json!([]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_refused_part_refuses_the_whole_save() {
+    let page = Page::new().await;
+    let before = page.stored().await;
+    // Season 1 stays wanted, there is no season 9, and no Media path `attic`.
+    let input = json!({
+        "tags_added": ["favorites"], "seasons_wanted": [9], "seasons_deleted": [1],
+        "media_path_id": "attic",
+    });
+    let plan = page.plan(input.clone()).await;
+    let refused: Vec<&str> = (plan["refused"].as_array().unwrap().iter())
+        .map(|refusal| refusal["part"].as_str().unwrap())
+        .collect();
+    assert_eq!(refused, ["move", "wanted", "delete"], "{plan}");
+    assert_eq!(plan["deleted"], json!([]));
+    let error = page.save(input).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Conflict);
+    assert_eq!(page.stored().await, before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not() {
+    let page = Page::new().await;
+    assert_eq!(
+        page.seasons().await,
+        [(1, true, false), (2, true, false), (3, true, true)]
+    );
+    let plan = page.plan(json!({"seasons_unwanted": [1]})).await;
+    assert_eq!(plan["new_episodes"], Value::Null);
+    page.save(json!({"seasons_unwanted": [1]})).await.unwrap();
+    assert!(page.scope().await.future);
+    assert!(page.world.path(ONE).exists(), "its files stay");
+    let plan = page.plan(json!({"seasons_unwanted": [3]})).await;
+    assert_eq!(plan["new_episodes"], false);
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    assert!(!page.scope().await.future);
+    assert_eq!(
+        page.seasons().await,
+        [(1, false, false), (2, true, false), (3, false, true)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares() {
+    let page = Page::new().await;
+    // One more file holds an episode of each season: it stays.
+    page.hold(1, 2, BOTH).await;
+    page.hold(2, 1, BOTH).await;
+    let saved = page
+        .save(json!({"seasons_unwanted": [1], "seasons_deleted": [1]}))
+        .await
+        .unwrap();
+    assert_eq!(saved["deleted"][0]["files"], 2, "{saved}");
+    assert_eq!(saved["kept"].as_array().unwrap().len(), 1);
+    assert!(!page.world.path(ONE).exists());
+    assert!(page.world.path(BOTH).exists());
+    let title = page.title.clone();
+    let states: Vec<_> = (page.world.store)
+        .call(move |c| want::parts(c, &title))
+        .await
+        .unwrap()
+        .iter()
+        .filter(|part| part.season == Some(1))
+        .map(|part| part.state)
+        .collect();
+    // Asked for by nothing: not missing, so nothing fetches it again.
+    assert_eq!(states, [PartState::Skipped, PartState::Skipped]);
+    let gone = page.world.open_warnings(WarningKind::FileGone).await;
+    assert!(gone.is_empty(), "{gone:?}");
+    let stored = page.stored().await.join("\n");
+    assert!(stored.contains("seasons_deleted"));
+}
+
+/// A canceled Want leaves its held Parts `available`; their season's files can be deleted too.
+#[tokio::test(start_paused = true)]
+async fn a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing() {
+    let page = Page::new().await;
+    let got = page
+        .call("title_get", json!({"title_id": page.title}))
+        .await
+        .unwrap();
+    page.call("want_cancel", json!({"want_id": got["want"]["id"]}))
+        .await
+        .unwrap();
+    page.save(json!({"seasons_deleted": [1, 2]})).await.unwrap();
+    let title = page.title.clone();
+    let parts = (page.world.store)
+        .call(move |c| want::parts(c, &title))
+        .await
+        .unwrap();
+    let held = [PartState::Available, PartState::Missing];
+    assert!(
+        parts.iter().all(|part| !held.contains(&part.state)),
+        "{parts:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tag_whose_rule_matches_another_media_path_suggests_a_move_and_moves_nothing() {
+    let page = Page::new().await;
+    let suggested = "suggested_media_path_id";
+    let other = page.plan(json!({"tags_added": ["favorites"]})).await;
+    assert_eq!(other[suggested], Value::Null, "{other}");
+    let input = json!({"tags_added": ["keepsakes"]});
+    assert_eq!(page.plan(input.clone()).await[suggested], "archive");
+    let saved = page.save(input).await.unwrap();
+    assert_eq!(saved[suggested], "archive");
+    assert_eq!(saved["move"], Value::Null);
+    assert!(page.world.path(ONE).exists());
+    let got = page
+        .call("title_get", json!({"title_id": page.title}))
+        .await
+        .unwrap();
+    assert_eq!(got[suggested], "archive");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_save_takes_a_release_for_each_of_two_seasons() {
+    let page = Page::new().await;
+    let names = [
+        "Marrow.S02E01.1080p.WEB-DL-GRP",
+        "Marrow.S03E01.1080p.WEB-DL-GRP",
+    ];
+    page.tracker.find(
+        names
+            .map(|name| common::release_from("tracker", name))
+            .to_vec(),
+    );
+    let saved = page.save(json!({"release_names": names})).await.unwrap();
+    assert_eq!(saved["jobs"].as_array().unwrap().len(), 2, "{saved}");
+    let twice = json!({"release_names": [names[1], "Marrow.S03E01.720p.WEB-DL-GRP"]});
+    page.save(twice).await.unwrap_err();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_season_still_wanted_is_not_deleted() {
+    let page = Page::new().await;
+    let error = page
+        .save(json!({"seasons_deleted": [1]}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Conflict);
+    assert!(page.world.path(ONE).exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_shadow_a_save_refuses_a_move_and_a_deletion() {
+    let page = Page::in_mode(Mode::Shadow).await;
+    let plan = page
+        .plan(json!({
+            "seasons_unwanted": [1], "seasons_deleted": [1], "media_path_id": "archive",
+        }))
+        .await;
+    for part in ["move", "delete"] {
+        let refused = json!({"part": part, "cause": "shadow", "reason": ""});
+        let all = plan["refused"].as_array().unwrap();
+        assert!(all.contains(&refused), "{part}: {plan}");
+    }
+    assert!(page.world.path(ONE).exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_match_goes_first_so_the_seasons_are_the_new_entrys() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [1, 2, 3]}))
+        .await
+        .unwrap();
+    let input = json!({"match_ids": {"tmdb_id": OTHER}, "seasons_wanted": [4]});
+    let plan = page.plan(input.clone()).await;
+    assert_eq!(plan["refused"], json!([]), "{plan}");
+    assert_eq!(plan["search"]["seasons"], json!([4]));
+    let saved = page.save(input).await.unwrap();
+    assert_eq!(saved["title"]["ids"]["tmdb_id"], OTHER);
+    assert_eq!(saved["jobs"].as_array().unwrap().len(), 1, "{saved}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_nothing_wants_any_more_is_named_as_canceled() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    (page.world.store)
+        .call(|c| {
+            let release = common::release_from("tracker", "Marrow.S03E01.1080p.WEB-DL-GRP");
+            let downloading = json!({
+                "stage": "fetch", "client_download_id": "hash", "release": release,
+            });
+            let sql = "UPDATE job SET body = json_patch(body, ?1)";
+            assert_eq!(c.execute(sql, [downloading.to_string()])?, 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let plan = page.plan(json!({"seasons_unwanted": [3]})).await;
+    assert_eq!(
+        plan["canceled"][0]["release_name"], "Marrow.S03E01.1080p.WEB-DL-GRP",
+        "{plan}"
+    );
+    assert_eq!(plan["canceled"][0]["seasons"], json!([3]));
+    let other = page.plan(json!({"seasons_unwanted": [1]})).await;
+    assert_eq!(other["canceled"], json!([]));
+}

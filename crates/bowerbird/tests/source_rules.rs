@@ -366,6 +366,11 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "Move to is refused in Shadow, at the plan and at each file's Task queued before a restart",
     ),
     (
+        "crates/bowerbird-engine/src/title_save.rs",
+        1,
+        "deleting a season's files is refused, plan too",
+    ),
+    (
         "crates/bowerbird-library/src/media_path_storage.rs",
         1,
         "read_only_media_paths answers none",

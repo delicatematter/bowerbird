@@ -33,6 +33,7 @@ mod stall;
 mod storage_settings;
 mod task;
 mod task_handlers;
+mod title_save;
 mod tracker_line;
 mod transfer;
 mod tuning;

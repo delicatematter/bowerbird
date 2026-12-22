@@ -22,8 +22,8 @@ use bowerbird_core::{
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
     Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part,
     PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
-    Selection, Size, Tag, TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState,
-    Warning, WarningKind, counts_toward_done, date,
+    SeasonChange, Selection, Size, Tag, TagOrigin, Title, Want, WantDetail, WantFacts,
+    WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
@@ -763,7 +763,37 @@ pub fn match_title(
     by: Option<&str>,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let mut want = get(&transaction, id)?;
+    let (want, logged) = match_title_in(
+        &transaction,
+        id,
+        metadata,
+        namesakes,
+        today,
+        now,
+        adopt_kept_of,
+        by,
+    )?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(want)
+}
+
+/// [`match_title`] in the caller's transaction, with the Events to publish after commit.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "adoption is the library area's, passed in as a handle"
+)]
+pub fn match_title_in(
+    transaction: &Connection,
+    id: &WantId,
+    metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
+    today: &str,
+    now: i64,
+    adopt_kept_of: &AdoptKeptOf,
+    by: Option<&str>,
+) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
+    let mut want = get(transaction, id)?;
     if want.matched {
         return Err(StoreError::Conflict(format!(
             "want {id} is already matched"
@@ -782,33 +812,33 @@ pub fn match_title(
         ids: &metadata.ids,
     };
     if let Some(same) = find_title(
-        &transaction,
+        transaction,
         &named,
         Some(&want.title.id),
         SameBy::placed(namesakes),
     )? {
-        refuse_held(&transaction, &same, Some(id))?;
-        let own = read_title(&transaction, &want.title.id)?;
-        let mut taken = read_title(&transaction, &same)?;
+        refuse_held(transaction, &same, Some(id))?;
+        let own = read_title(transaction, &want.title.id)?;
+        let mut taken = read_title(transaction, &same)?;
         taken.profile_id = own.profile_id.clone();
-        bring_back(&transaction, adopt_kept_of, &mut taken)?;
+        bring_back(transaction, adopt_kept_of, &mut taken)?;
         taken.picked_media_path_id = own
             .picked_media_path_id
             .clone()
             .or(taken.picked_media_path_id);
         taken.kind = metadata.kind;
-        write_title(&transaction, &taken)?;
-        let mut record = read_want(&transaction, id)?;
+        write_title(transaction, &taken)?;
+        let mut record = read_want(transaction, id)?;
         record.title_id = same;
-        write_want(&transaction, &record)?;
+        write_want(transaction, &record)?;
         transaction.execute(
             "DELETE FROM title WHERE id = ?1
              AND NOT EXISTS (SELECT 1 FROM part WHERE title_id = ?1)",
             [&own.id],
         )?;
-        want = get(&transaction, id)?;
+        want = get(transaction, id)?;
     }
-    let mut title = read_title(&transaction, &want.title.id)?;
+    let mut title = read_title(transaction, &want.title.id)?;
     title.name.clone_from(&metadata.name);
     title.year = metadata.year.or(title.year);
     title.needs_pick = false;
@@ -818,22 +848,22 @@ pub fn match_title(
     title.namesakes = namesakes;
     let before = title.ids.clone();
     fill_in(&mut title, metadata);
-    let (merged_titles, moved) = merge_holders(&transaction, &mut title, &before)?;
+    let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
     let merged = merge_parts(
-        &transaction,
+        transaction,
         &want.title.id,
         &want.scope,
         metadata,
         Announced::Before,
         today,
     )?;
-    let unlisted = warn_unlisted(&transaction, &want.title.id, Some(id), &merged.unlisted)?;
+    let unlisted = warn_unlisted(transaction, &want.title.id, Some(id), &merged.unlisted)?;
     // Moved Parts may have a person's `file_gone` answer to keep, and joined ones a file;
     // settle_moved decides both.
     apply_scope(
-        &transaction,
+        transaction,
         &want.title.id,
         &want.scope,
         today,
@@ -841,27 +871,25 @@ pub fn match_title(
         &moved,
     )?;
     if !want.scope.is_empty() {
-        settle_moved(&transaction, &moved, &want.scope, metadata, today)?;
+        settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
-    let mut record = read_want(&transaction, id)?;
+    let mut record = read_want(transaction, id)?;
     record.matched_at = Some(date::timestamp(now));
-    write_want(&transaction, &record)?;
-    let matched = get(&transaction, id)?;
+    write_want(transaction, &record)?;
+    let matched = get(transaction, id)?;
     let mut logged = merged_titles;
     logged.push(event_log::append(
-        &transaction,
+        transaction,
         &Event::WantMatched {
             by: by.map(str::to_owned),
             want: matched,
         },
     )?);
     logged.extend(unlisted);
-    logged.extend(warning::close_no_match(&transaction, id)?);
-    logged.extend(fulfill(&transaction, &want.title.id)?);
-    let want = snapshot(&transaction, id, &logged)?;
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(want)
+    logged.extend(warning::close_no_match(transaction, id)?);
+    logged.extend(fulfill(transaction, &want.title.id)?);
+    let want = snapshot(transaction, id, &logged)?;
+    Ok((want, logged))
 }
 
 /// Marks an unmatched Want as needing a match and publishes `want_changed`, unless it
@@ -1987,39 +2015,53 @@ pub fn match_adopted(
     namesakes: Option<Namesakes>,
     today: &str,
     by: Option<&str>,
-) -> Result<(Title, Option<Vec<PartId>>), StoreError> {
+) -> Result<MatchedAdopted, StoreError> {
     let transaction = connection.transaction()?;
-    if held_by(&transaction, title_id, None)?.is_some() {
+    let (matched, logged) =
+        match_adopted_in(&transaction, title_id, metadata, namesakes, today, by)?;
+    transaction.commit()?;
+    publish(bus, logged);
+    matched
+}
+
+/// The Title an adopted one is now, and what the refresh of one it joined added.
+pub type MatchedAdopted = (Title, Option<Vec<PartId>>);
+
+/// [`match_adopted`] in the caller's transaction, with the Events to publish after commit. The
+/// inner refusal leaves a `not_merged` Warning to commit.
+pub fn match_adopted_in(
+    transaction: &Connection,
+    title_id: &TitleId,
+    metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
+    today: &str,
+    by: Option<&str>,
+) -> Result<(Result<MatchedAdopted, StoreError>, Vec<LoggedEvent>), StoreError> {
+    if held_by(transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
             "title {title_id} has a Want; want_match matches it"
         )));
     }
-    let mut record = read_title(&transaction, title_id)?;
-    if let Some((held, matched)) = joins(&transaction, &record, metadata, namesakes)? {
+    let mut record = read_title(transaction, title_id)?;
+    if let Some((held, matched)) = joins(transaction, &record, metadata, namesakes)? {
         let reason = match matched {
             Ok(adopted) => {
                 let (title, added, logged) =
-                    join(&transaction, held, &adopted, metadata, today, by)?;
-                transaction.commit()?;
-                publish(bus, logged);
-                return Ok((title, Some(added)));
+                    join(transaction, held, &adopted, metadata, today, by)?;
+                return Ok((Ok((title, Some(added))), logged));
             }
             Err(reason) => reason,
         };
-        // The refusal rolls back, so the Warning commits first.
-        let logged = raise_not_merged(&transaction, &record, &held, &reason)?;
-        transaction.commit()?;
-        publish(bus, logged.into_iter().collect());
-        return Err(already_this(&held, metadata, Some(&reason.1)));
+        let logged = raise_not_merged(transaction, &record, &held, &reason)?;
+        let refusal = already_this(&held, metadata, Some(&reason.1));
+        return Ok((Err(refusal), logged.into_iter().collect()));
     }
-    refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
+    refuse_match(transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
-    let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
-    let (title, changed) = log_matched(&transaction, title_id, by, matched_change(namesakes))?;
+    let (_, mut logged) = take_match(transaction, record, metadata, namesakes, today)?;
+    let (title, changed) = log_matched(transaction, title_id, by, matched_change(namesakes))?;
     logged.push(changed);
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok((title, None))
+    Ok((Ok((title, None)), logged))
 }
 
 /// Why two Titles stay two: its constant and its words.
@@ -2115,7 +2157,21 @@ pub fn rematch(
     by: Option<&str>,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
-    let mut record = read_title(&transaction, title_id)?;
+    let (refreshed, logged) = rematch_in(&transaction, title_id, metadata, today, by)?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(refreshed)
+}
+
+/// [`rematch`] in the caller's transaction, with the Events to publish after commit.
+pub fn rematch_in(
+    transaction: &Connection,
+    title_id: &TitleId,
+    metadata: &TitleMetadata,
+    today: &str,
+    by: Option<&str>,
+) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+    let mut record = read_title(transaction, title_id)?;
     // An unmatched Want is refused by `refresh_in`, rolling this back.
     if record.ids.is_empty() {
         return Err(StoreError::Conflict(format!(
@@ -2134,14 +2190,14 @@ pub fn rematch(
         PartState::Downloading,
         PartState::Processing,
     ];
-    let before = parts(&transaction, title_id)?;
+    let before = parts(transaction, title_id)?;
     if before.iter().any(|part| fetching.contains(&part.state)) {
         return Err(StoreError::Conflict(format!(
             "{} has a download under way; cancel it or wait",
             record.name
         )));
     }
-    refuse_match(&transaction, &record, metadata, SameBy::IdOrName)?;
+    refuse_match(transaction, &record, metadata, SameBy::IdOrName)?;
     let was = name_and_year(&record.name, record.year);
     record.year = metadata.year;
     record.ids = metadata.ids.clone();
@@ -2149,56 +2205,54 @@ pub fn rematch(
     record.orders.clear();
     // What the old entry listed, or a person kept, says nothing of the new one.
     for part in &before {
-        let mut part = read_part(&transaction, &part.id)?;
+        let mut part = read_part(transaction, &part.id)?;
         if part.listed || part.unlisted_kept {
             part.listed = false;
             part.unlisted_kept = false;
-            write_part(&transaction, &part)?;
+            write_part(transaction, &part)?;
         }
     }
     let subject = warning::Subject::Title(title_id.clone());
-    let mut logged = warning::open_about(&transaction, &subject, WarningKind::PartsUnlisted)?
+    let mut logged = warning::open_about(transaction, &subject, WarningKind::PartsUnlisted)?
         .iter()
-        .map(|open| warning::close(&transaction, &open.id))
+        .map(|open| warning::close(transaction, &open.id))
         .collect::<Result<Vec<_>, _>>()?;
     // No namesakes: those placed the old entry; the folder keeps its name either way.
-    let (refreshed, refresh_logged) = take_match(&transaction, record, metadata, None, today)?;
+    let (refreshed, refresh_logged) = take_match(transaction, record, metadata, None, today)?;
     logged.extend(refresh_logged);
-    for part in parts(&transaction, title_id)? {
+    for part in parts(transaction, title_id)? {
         let stale = part.season.is_some()
             && part.number.is_some()
             && part.state != PartState::Skipped
-            && !read_part(&transaction, &part.id)?.listed
-            && !has_file(&transaction, &part.id)?;
+            && !read_part(transaction, &part.id)?.listed
+            && !has_file(transaction, &part.id)?;
         if stale {
-            set_part_state(&transaction, &part.id, PartState::Skipped)?;
+            set_part_state(transaction, &part.id, PartState::Skipped)?;
         }
     }
     // The old entry's searches found the old entry's Releases: the new one is searched
     // at once, as a new Want is (#1901).
-    for part in parts(&transaction, title_id)? {
-        let mut record = read_part(&transaction, &part.id)?;
+    for part in parts(transaction, title_id)? {
+        let mut record = read_part(transaction, &part.id)?;
         record.searched_at = None;
         record.asked |= part.state == PartState::Missing;
-        write_part(&transaction, &record)?;
+        write_part(transaction, &record)?;
     }
     // So the old entry's last Job keeps its place in History: no later one folds into it.
-    if let Some(want) = of_title(&transaction, title_id)? {
-        let mut want = read_want(&transaction, &want.id)?;
+    if let Some(want) = of_title(transaction, title_id)? {
+        let mut want = read_want(transaction, &want.id)?;
         want.matched_at = Some(date::timestamp(date::now_seconds()));
-        write_want(&transaction, &want)?;
+        write_want(transaction, &want)?;
     }
-    logged.extend(fulfill(&transaction, title_id)?);
+    logged.extend(fulfill(transaction, title_id)?);
     let (_, changed) = log_matched(
-        &transaction,
+        transaction,
         title_id,
         by,
         format!("matched again, was {was}"),
     )?;
     logged.push(changed);
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(refreshed)
+    Ok((refreshed, logged))
 }
 
 /// What refuses a match in [`match_adopted`] and [`rematch`]: the other Kind, or an entry
@@ -3139,8 +3193,7 @@ pub fn widen_in(
 
 /// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
 /// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
-/// Profile, or its Locked, stays. A new Want of held Parts is done at once, without
-/// `want_fulfilled`: nothing is fetched yet, as in [`give_profile_for_files_found_on_disk`]. Answers the
+/// Profile, or its Locked, stays. Answers the
 /// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
     transaction: &Connection,
@@ -3158,11 +3211,88 @@ pub fn ask_pick(
         numbers.sort();
         return Ok((numbers, logged));
     }
+    let logged = new_want_of(transaction, title_id, &scope, &today, by)?;
+    Ok((Vec::new(), vec![logged]))
+}
+
+/// [`Scope::with_seasons`] for a show's Want, or a new one of those seasons. Refused for a
+/// season it does not list, or one not matched, which lists none.
+pub fn change_seasons(
+    transaction: &Connection,
+    title_id: &TitleId,
+    change: &SeasonChange,
+    today: &str,
+    by: &str,
+) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+    let title = title(transaction, title_id)?;
+    if !title.kind.is_show() {
+        return Err(StoreError::Conflict(format!("{} is a film", title.name)));
+    }
+    let listed = parts(transaction, title_id)?;
+    if let Some(season) = (change.wanted.iter().chain(&change.unwanted))
+        .find(|season| !listed.iter().any(|part| part.season == Some(**season)))
+    {
+        return Err(StoreError::NotFound(format!(
+            "{} has no season {season}",
+            title.name
+        )));
+    }
+    let before = of_title(transaction, title_id)?.map_or_else(Scope::nothing, |want| want.scope);
+    let scope = before.with_seasons(change, &listed, title.status, today);
+    ask_scope(transaction, title_id, &scope, today, by)
+}
+
+/// Sets the Scope of the Title's Want whole: an empty one cancels it, any other reopens it, or
+/// makes the Title one. Answers what changed in words, and the Events to publish after commit.
+pub fn ask_scope(
+    transaction: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+    let scope = &fitted(title(transaction, title_id)?.kind, scope)?;
+    let id = held_by(transaction, title_id, None)?;
+    if scope.is_empty() {
+        let Some(id) = id else {
+            return Ok((None, Vec::new()));
+        };
+        let (_, logged) = cancel_in(transaction, &id, by)?;
+        return Ok(((!logged.is_empty()).then(|| "canceled".into()), logged));
+    }
+    if let Some(id) = id {
+        let (rescoped, logged) = change_scope_in(
+            transaction,
+            &id,
+            |_| scope.clone(),
+            today,
+            Moves::Both,
+            Some(by),
+        )?;
+        return Ok((rescoped.change(), logged));
+    }
+    if unmatched(transaction, title_id)? {
+        return Err(StoreError::Conflict(
+            "not matched yet: change its match first".into(),
+        ));
+    }
+    let logged = new_want_of(transaction, title_id, scope, today, by)?;
+    Ok((Some("wanted".into()), vec![logged]))
+}
+
+/// The first Want of a matched Title, over `scope` and no other held Part (#1921). Done at once
+/// when it holds them all, without `want_fulfilled`: nothing was fetched.
+fn new_want_of(
+    transaction: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<LoggedEvent, StoreError> {
     let now = date::timestamp(date::now_seconds());
-    let mut record = WantRecord::new(title_id.clone(), &scope, Some(now.clone()));
+    let mut record = WantRecord::new(title_id.clone(), scope, Some(now.clone()));
     write_want(transaction, &record)?;
-    // The other held Parts stay out (#1921).
-    set_scope(transaction, &record.id, &scope, &today, Moves::Both)?;
+    set_scope(transaction, &record.id, scope, today, Moves::Both)?;
     let mut want = get(transaction, &record.id)?;
     if reads_done(transaction, &want)? {
         record.done_at = Some(now);
@@ -3173,7 +3303,7 @@ pub fn ask_pick(
         by: Some(by.to_owned()),
         want,
     };
-    Ok((Vec::new(), vec![event_log::append(transaction, &event)?]))
+    event_log::append(transaction, &event)
 }
 
 fn change_scope_in(

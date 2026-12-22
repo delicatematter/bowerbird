@@ -268,6 +268,15 @@ impl Replaced {
     }
 }
 
+/// A pick [`Engine::choose_pick`] lets through.
+pub(crate) struct ChosenPick {
+    pub(crate) release: Release,
+    /// The Parts it is taken for.
+    pub(crate) picked: Vec<Part>,
+    replacing: Option<Replaced>,
+    steps: Vec<NewStepResult>,
+}
+
 const RUNNING: &str = "Running";
 /// Marks a Shadow choice's row, which a page shows as the recommended one, never by this
 /// word: Shadow shows only on Compare (#3079).
@@ -1158,7 +1167,18 @@ impl Engine {
         name: String,
         caller: &Caller,
     ) -> Result<(Job, Vec<PartNumber>), OperationError> {
-        self.check_placeable(&title_id).await?;
+        let chosen = self.choose_pick(&title_id, name, caller).await?;
+        self.take_pick(title_id, chosen, caller).await
+    }
+
+    /// What [`Engine::pick`] checks before it writes: the Release, and why it may be taken.
+    pub(crate) async fn choose_pick(
+        &self,
+        title_id: &TitleId,
+        name: String,
+        caller: &Caller,
+    ) -> Result<ChosenPick, OperationError> {
+        self.check_placeable(title_id).await?;
         let mut subject = self.stored(title_id.clone()).await?;
         if subject.title.removed {
             return Err(OperationError::new(
@@ -1209,8 +1229,27 @@ impl Engine {
         let mut step = NewStepResult::new(Stage::Decide, "pick", StepOutcome::Ok, reason);
         step.release_name = Some(chosen.release.name.clone());
         steps.push(step);
-        let release = chosen.release;
-        let picked = subject.of(&parts);
+        Ok(ChosenPick {
+            release: chosen.release,
+            picked: subject.of(&parts),
+            replacing,
+            steps,
+        })
+    }
+
+    pub(crate) async fn take_pick(
+        &self,
+        title_id: TitleId,
+        chosen: ChosenPick,
+        caller: &Caller,
+    ) -> Result<(Job, Vec<PartNumber>), OperationError> {
+        let ChosenPick {
+            release,
+            picked,
+            replacing,
+            steps,
+        } = chosen;
+        let parts: Vec<PartId> = picked.iter().map(|part| part.id.clone()).collect();
         let by = caller.to_string();
         let (job, widened, logged) = self
             .inner

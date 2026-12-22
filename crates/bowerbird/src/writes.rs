@@ -10,6 +10,7 @@ const WRITES: &[&str] = &[
     "want_match",
     "want_search",
     "title_set",
+    "title_save",
     "title_remove",
     "title_move",
     "task_add",

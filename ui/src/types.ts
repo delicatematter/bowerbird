@@ -566,6 +566,13 @@ export type CallerName = {
   removed: boolean;
 };
 
+/** A Download that stops and leaves the client with its data. */
+export type CanceledDownload = {
+  job_id: JobId;
+  release_name: string | null;
+  seasons: number[];
+};
+
 /** The state Settings > Advanced shows beside the switch. */
 export type CertificateState = {
   /** RFC 3339, UTC: when the certificate served now expires. */
@@ -2199,6 +2206,16 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
+  /** The files deleted, absolute. */
+  files: string[];
+  /** Files the Guard refused to delete, each with why; they stay on disk. */
+  kept: string[];
+  name: "seasons_deleted";
+  seasons: number[];
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
   copied: boolean;
   files: number;
@@ -3466,6 +3483,38 @@ export type SaveFieldError = {
   problems?: unknown[];
 };
 
+export type SaveMove = {
+  bytes: number;
+  files: number;
+  from: MediaPathId;
+  /** The Title's folder before and after, absolute. */
+  from_folder: string;
+  method: MoveMethod;
+  to: MediaPathId;
+  to_folder: string;
+};
+
+/** Which change of a save a refusal is about. */
+export type SavePart = "match" | "tags" | "wanted" | "delete" | "profile" | "locked" | "move" | "release";
+
+export type SaveRefusal = {
+  cause: SaveRefused;
+  part: SavePart;
+  /** The values behind it; empty when the cause says all. */
+  reason: string;
+};
+
+/** Move to's constants where one fits, else the error's kind. */
+export type SaveRefused = MoveRefused | ErrorKind;
+
+/** What is searched for: the seasons, or a film. */
+export type SaveSearch = {
+  /** Empty for a film. */
+  seasons: number[];
+  /** The Trackers it waits for first; null when it starts at once. */
+  waits: NotSearched | null;
+};
+
 /** Why a scan refused a Media path, changing nothing in it. */
 export type ScanRefusal = {
   /** RFC 3339, UTC. */
@@ -3650,6 +3699,14 @@ export type SearchTerms = {
   releases: number;
   /** The words or filter the search sent: `Made Up Show S01E07`. */
   terms: string;
+};
+
+export type SeasonDeletion = {
+  bytes: number;
+  files: number;
+  /** The folder that holds its files, absolute. */
+  folder: string;
+  season: number;
 };
 
 export type SecretEntry = {
@@ -4381,6 +4438,8 @@ export type TitleNotSearched = {
 
 /** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
 export type TitleSeason = {
+  /** Still airing: taking it out of the Want also stops new episodes. */
+  airing: boolean;
   /** Bytes of its live files, a multi-episode file once. */
   bytes: number;
   /** The earliest `out_date` of its Parts; null with none known. */
@@ -4413,6 +4472,11 @@ export type TitleSeason = {
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   season: number | null;
+  /**
+   * Its Want covers it: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+   * film's one is its Want being on.
+   */
+  wanted: boolean;
 };
 
 /** The order `title_list` gives Titles in. */
@@ -5968,6 +6032,11 @@ export type TitleGetOutput = {
    * and always its Part.
    */
   seasons: TitleSeason[];
+  /**
+   * Another Media path whose placement rule its Tags match: a move to offer. Null when its
+   * files are there, or where a person put them.
+   */
+  suggested_media_path_id: MediaPathId | null;
   title: Title;
   /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
@@ -6098,6 +6167,38 @@ export type TitleRemoveOutput = {
    * symlink, outside its Media path. They stay on disk for a person to clear.
    */
   kept: string[];
+  title: Title;
+};
+
+export type TitleSaveOutput = {
+  /** False for a plan. */
+  applied: boolean;
+  canceled: CanceledDownload[];
+  /** What changed, in words; null for a plan, and when nothing did. */
+  change: string | null;
+  deleted: SeasonDeletion[];
+  /** The Jobs started; empty for a plan. */
+  jobs: Job[];
+  /** Files of `seasons_deleted` that stay, each with why. */
+  kept: string[];
+  move: SaveMove | null;
+  /** Whether new episodes are wanted once saved; null when that stays. */
+  new_episodes: boolean | null;
+  /** A plan's: any one refuses the whole save. */
+  refused: SaveRefusal[];
+  /** The Releases taken. */
+  release_names: string[];
+  /** Null when nothing is searched for. */
+  search: SaveSearch | null;
+  /**
+   * Another Media path whose placement rule its Tags match once saved: a move to offer. Null
+   * when the save changes no Tag or moves it.
+   */
+  suggested_media_path_id: MediaPathId | null;
+  /**
+   * As saved, or for a plan as it would be. A new match can join it into the Title that is
+   * that entry already: `id` is then that one's.
+   */
   title: Title;
 };
 
@@ -7068,6 +7169,36 @@ export type TitleRemoveInput = {
   /** Say what removing would do, change nothing. */
   plan?: boolean;
   title_id: TitleId;
+};
+
+export type TitleSaveInput = {
+  /** As title_set's. */
+  locked?: boolean | null;
+  /** Another entry to match it to, by one id from title_search. */
+  match_ids?: ExternalIdsInput | null;
+  /** Move its files there. */
+  media_path_id?: MediaPathId | null;
+  /** Whether seasons announced later are wanted. */
+  new_episodes?: boolean | null;
+  /** Say what saving would do, change nothing. Asks no Tracker. */
+  plan?: boolean;
+  /** As title_set's: null takes it away and cancels the Want. */
+  profile_id?: ProfileId | null;
+  /** Releases to take, as want_search's `release_name`: one each for different episodes. */
+  release_names?: string[];
+  /** Of the seasons not wanted once saved: delete their files. */
+  seasons_deleted?: number[];
+  /** Seasons to want no more. Their files stay. One still airing stops new episodes too. */
+  seasons_unwanted?: number[];
+  /** Seasons to want whole; those named in no list stay as they are. */
+  seasons_wanted?: number[];
+  /** Tags to add, as tag_add does. */
+  tags_added?: Tag[];
+  /** Tags to take off, as tag_remove does. */
+  tags_removed?: Tag[];
+  title_id: TitleId;
+  /** A film's Want: on or off. */
+  wanted?: boolean | null;
 };
 
 export type TitleSearchInput = {

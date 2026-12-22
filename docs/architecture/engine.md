@@ -478,3 +478,9 @@
 **Over:** `want_search`, the Tuner's add flow, which starts a Job that decides and grabs; or `release_list`'s half-hour Memory cache.
 **Because:** a card is for looking, so its search must change nothing. A Memory cache would search every card again after each restart. A search inside the request died with a closed tab or a client timeout, and a Tracker allowing one call a minute takes minutes for five shows.
 **Revisit if:** a card should search a show season other than its newest out.
+
+### A Title is saved in one call, and its plan is the save rolled back
+**Chose:** `title_save` runs its store writes (match, Tags, Scope, season deletion) in one transaction, each part in its own savepoint, so every refusal is named at once; the plan runs the same writes and drops the transaction. The move's Tasks, a pick and a Profile follow through the operations that own them. A pick goes before the Profile, whose search then leaves the picked Parts alone; the last search takes only Parts the save asked for.
+**Over:** the page calling each operation in turn; a plan worked out apart from the save.
+**Because:** the project wants nothing to happen until Save, and a page's calls would search several times and stop halfway at a refusal. A second copy of the rules would drift from what a save does. The plan searches no Tracker: it says what will be searched for, not what will be found.
+**Revisit if:** a part fails after the transaction often enough to matter: the earlier parts then stay saved.

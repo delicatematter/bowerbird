@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::TitleFacts;
+use bowerbird_core::store::event_log;
 use bowerbird_core::tag::classify;
-use bowerbird_core::{Kind, Tag, TagOrigin};
+use bowerbird_core::{Event, Kind, LoggedEvent, Tag, TagOrigin};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -88,6 +89,36 @@ pub fn set(
     let before = title.tags.insert(tag.clone(), origin);
     want::write_title(connection, &title)?;
     Ok(visible(before) != visible(Some(origin)))
+}
+
+/// [`set`] by a person: what it changed in words, and its `tag_added` or `tag_removed` to publish
+/// after commit; none when the Title's visible Tags stay.
+pub fn change(
+    connection: &Connection,
+    title_id: &TitleId,
+    tag: &Tag,
+    origin: TagOrigin,
+    by: &str,
+) -> Result<Option<(String, LoggedEvent)>, StoreError> {
+    if !set(connection, title_id, tag, origin)? {
+        return Ok(None);
+    }
+    let (by, title, tag) = (
+        by.to_owned(),
+        want::title(connection, title_id)?,
+        tag.clone(),
+    );
+    let (change, event) = match origin {
+        TagOrigin::Removed => (
+            format!("tag {tag} removed"),
+            Event::TagRemoved { by, title, tag },
+        ),
+        TagOrigin::Added | TagOrigin::Classifier => (
+            format!("tag {tag} added"),
+            Event::TagAdded { by, title, tag },
+        ),
+    };
+    Ok(Some((change, event_log::append(connection, &event)?)))
 }
 
 #[cfg(test)]

@@ -13,11 +13,12 @@ use bowerbird_core::plugin::{
     ReleaseDates, Stuck,
 };
 use bowerbird_core::store::{Store, StoreError};
+use bowerbird_core::want::season_airing;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints, LibraryPath,
-    Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber,
-    PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want,
-    Warning, WarningAnswer, WarningKind, date,
+    Announced, CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints,
+    LibraryPath, Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part,
+    PartNumber, PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Scope, Size,
+    Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -63,6 +64,9 @@ pub fn register(
         .register(TitleSet {
             engine: engine.clone(),
         })?
+        .register(crate::title_save::TitleSave {
+            engine: engine.clone(),
+        })?
         .register(WarningAnswerOp {
             engine: engine.clone(),
         })?
@@ -82,6 +86,7 @@ pub fn register(
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
             settings: engine.inner.settings.clone(),
+            library_config: engine.inner.library_config.clone(),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -960,7 +965,7 @@ pub struct TitleSetInput {
 
 /// A field given, null included: `Some(None)` apart from a field left out, which `default`
 /// reads as `None`.
-fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
@@ -1370,6 +1375,9 @@ pub struct TitleGetOutput {
     /// The file lists read of its Releases' torrents, when asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_lists: Vec<ReleaseFiles>,
+    /// Another Media path whose placement rule its Tags match: a move to offer. Null when its
+    /// files are there, or where a person put them.
+    pub suggested_media_path_id: Option<MediaPathId>,
 }
 
 /// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
@@ -1386,6 +1394,11 @@ pub struct TitleSeason {
     pub first_out_date: Option<String>,
     /// The latest `out_date` of its Parts; null with none known.
     pub last_out_date: Option<String>,
+    /// Its Want covers it: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+    /// film's one is its Want being on.
+    pub wanted: bool,
+    /// Still airing: taking it out of the Want also stops new episodes.
+    pub airing: bool,
     /// Every Part, `skipped` ones too; absent unless the season was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<Vec<DatedPart>>,
@@ -1395,7 +1408,13 @@ impl TitleSeason {
     /// `files` are the Title's live files. A multi-episode file counts once in `bytes`, as
     /// in the store's Title total (`DISTINCT media_path_id, path`); one spanning two
     /// seasons counts in each.
-    fn of(group: PartGroup, files: &[MediaFile], served: bool) -> Self {
+    fn of(
+        group: PartGroup,
+        files: &[MediaFile],
+        served: bool,
+        scope: Option<&Scope>,
+        airing: bool,
+    ) -> Self {
         let mut distinct_files = HashSet::new();
         for file in files {
             if group
@@ -1420,6 +1439,13 @@ impl TitleSeason {
             bytes: distinct_files.iter().map(|(_, _, bytes)| bytes).sum(),
             first_out_date: dates().min(),
             last_out_date: dates().max(),
+            wanted: scope.is_some_and(|scope| {
+                group
+                    .parts
+                    .iter()
+                    .any(|dated| scope.includes(&dated.part, Announced::Before))
+            }),
+            airing,
             parts: served.then_some(group.parts),
         }
     }
@@ -1448,6 +1474,7 @@ pub struct TitleGet {
     served: Served,
     profiles: Profiles,
     settings: Live<EngineSettings>,
+    library_config: LibraryConfig,
 }
 
 impl Operation for TitleGet {
@@ -1469,6 +1496,7 @@ impl Operation for TitleGet {
         let id = input.title_id;
         let served = self.served.clone();
         let profiles = self.profiles.clone();
+        let library_config = self.library_config.clone();
         let settings = self.settings.get();
         let (languages, when_done) = (settings.languages.clone(), settings.when_done());
         Ok(self
@@ -1482,6 +1510,12 @@ impl Operation for TitleGet {
                 let want = detail.map(|detail| detail.want);
                 let summary = want::summary(connection, &served, &id)?;
                 let mut parts = want::parts(connection, &id)?;
+                let (status, today) = (summary.title.status, date::today());
+                let airing: HashSet<u32> = (parts.iter().filter_map(|part| part.season))
+                    .collect::<HashSet<u32>>()
+                    .into_iter()
+                    .filter(|season| season_airing(*season, status, &parts, &today))
+                    .collect();
                 let files = media_file::live_of_title(connection, &id)?;
                 let outside: HashSet<PartId> = (parts.iter())
                     .filter(|part| part.state == PartState::Skipped)
@@ -1501,7 +1535,7 @@ impl Operation for TitleGet {
                     &activity,
                     &unsure,
                     ReleaseDates::film_year(summary.title.kind, summary.title.year),
-                    &date::today(),
+                    &today,
                 )
                 .into_iter()
                 .filter(|group| {
@@ -1517,7 +1551,9 @@ impl Operation for TitleGet {
                                     .iter()
                                     .any(|dated| dated.part.state != PartState::Skipped))
                     });
-                    TitleSeason::of(group, &files, served)
+                    let airing = group.season.is_some_and(|season| airing.contains(&season));
+                    let scope = want.as_ref().map(|want| &want.scope);
+                    TitleSeason::of(group, &files, served, scope, airing)
                 })
                 .collect();
                 let served: Vec<&DatedPart> = seasons
@@ -1555,7 +1591,13 @@ impl Operation for TitleGet {
                     );
                     file_lists.sort_by(|a, b| a.release_id.cmp(&b.release_id));
                 }
+                let at = want::media_paths_of_title(connection, &id)?;
+                let current = at.current.as_ref().filter(|_| at.current != at.picked);
+                let suggested_media_path_id = library_config.library().and_then(|library| {
+                    media_path_choice::suggested(&library, &summary.title, current)
+                });
                 Ok(TitleGetOutput {
+                    suggested_media_path_id,
                     seasons,
                     media_files,
                     summary,
@@ -2204,6 +2246,7 @@ mod tests {
                 served: bowerbird_wants::testing::served(),
                 profiles: Profiles::builtin(),
                 settings: Live::fixed(crate::EngineSettings::default()),
+                library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
             };
             let input = TitleGetInput {
                 title_id: title_id.clone(),
@@ -2377,6 +2420,7 @@ mod tests {
             served: bowerbird_wants::testing::served(),
             profiles: Profiles::builtin(),
             settings: Live::fixed(crate::EngineSettings::default()),
+            library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
         }
         .call(
             context,
@@ -2472,7 +2516,7 @@ mod tests {
             &date::today(),
         );
         // Served, so the season carries its Parts to read `out` from.
-        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true);
+        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true, None, false);
         let out: Vec<bool> = season
             .parts
             .iter()

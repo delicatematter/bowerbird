@@ -148,8 +148,8 @@ pub(crate) fn is_move_folder_name(name: &std::ffi::OsStr) -> bool {
         .is_some_and(|task| task.parse::<TaskId>().is_ok())
 }
 
-struct Planned {
-    output: TitleMoveOutput,
+pub(crate) struct Planned {
+    pub(crate) output: TitleMoveOutput,
     /// Each of `output.files`' identity, in its order.
     identities: Vec<Identity>,
     /// The files of `output.files` the store holds a row of.
@@ -574,7 +574,7 @@ impl Engine {
         })
     }
 
-    fn media_path_dir(&self, id: &MediaPathId) -> Option<PathBuf> {
+    pub(crate) fn media_path_dir(&self, id: &MediaPathId) -> Option<PathBuf> {
         let library = self.inner.library_config.library()?;
         library
             .media_path(id)
@@ -582,7 +582,7 @@ impl Engine {
     }
 
     /// To `to`, or by default the Media path the rules pick, else the first offered.
-    async fn plan_move(
+    pub(crate) async fn plan_move(
         &self,
         title_id: &TitleId,
         to: Option<MediaPathId>,

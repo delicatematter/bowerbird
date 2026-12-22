@@ -116,7 +116,9 @@ impl Update {
 pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
     let (files, update) = match event {
         Event::ReleasePlaced { files, .. } => (files, Update::Created),
-        Event::TitleRemoved { files, .. } => (files, Update::Deleted),
+        Event::TitleRemoved { files, .. } | Event::SeasonsDeleted { files, .. } => {
+            (files, Update::Deleted)
+        }
         Event::TitleMoved {
             from_folder,
             to_folder,

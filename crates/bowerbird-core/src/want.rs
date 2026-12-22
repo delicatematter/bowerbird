@@ -526,6 +526,60 @@ impl Scope {
         }
     }
 
+    /// This Scope after `change`, whole seasons only. `listed` are the show's Parts. Taking a
+    /// season out while it airs ([`season_airing`]) also stops new episodes; a finished one
+    /// leaves them as they were.
+    pub fn with_seasons(
+        &self,
+        change: &SeasonChange,
+        listed: &[Part],
+        status: Option<ShowStatus>,
+        today: &str,
+    ) -> Self {
+        let SeasonChange {
+            wanted,
+            unwanted,
+            new_episodes,
+        } = change;
+        let specials = !unwanted.contains(&0)
+            && (self.specials || (self.selection == Selection::All && wanted.contains(&0)));
+        let selection = match &self.selection {
+            Selection::All if unwanted.iter().all(|season| *season == 0) => Selection::All,
+            Selection::All => Selection::Chosen {
+                seasons: (listed.iter().filter_map(|part| part.season))
+                    .filter(|season| *season > 0 || self.specials)
+                    .chain(wanted.iter().copied())
+                    .filter(|season| !unwanted.contains(season))
+                    .collect(),
+                parts: BTreeSet::new(),
+                seasonless: listed.iter().any(|part| part.season.is_none()),
+            },
+            Selection::Chosen {
+                seasons,
+                parts,
+                seasonless,
+            } => Selection::Chosen {
+                seasons: (seasons.union(wanted))
+                    .filter(|season| !unwanted.contains(season))
+                    .copied()
+                    .collect(),
+                parts: (parts.iter())
+                    .filter(|part| {
+                        !wanted.contains(&part.season) && !unwanted.contains(&part.season)
+                    })
+                    .copied()
+                    .collect(),
+                seasonless: *seasonless,
+            },
+        };
+        let stops = (unwanted.iter()).any(|season| season_airing(*season, status, listed, today));
+        Self {
+            selection,
+            future: !stops && new_episodes.unwrap_or(self.future),
+            specials,
+        }
+    }
+
     /// Nothing more can come into it, given the show's `status` (unknown counts as running)
     /// and the Parts the source lists. A chosen season closes once the show has ended or a
     /// later season is listed, dated or not; season 0 and seasonless Parts only when the show
@@ -550,6 +604,24 @@ impl Scope {
             .iter()
             .all(|&season| season_closed(season, status, parts))
     }
+}
+
+/// What a person changes of a show's seasons; the rest stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SeasonChange {
+    pub wanted: BTreeSet<u32>,
+    pub unwanted: BTreeSet<u32>,
+    pub new_episodes: Option<bool>,
+}
+
+/// Whether a season is still airing: it is not Closed and lists an episode not out on `today`.
+/// Never season 0.
+pub fn season_airing(season: u32, status: Option<ShowStatus>, parts: &[Part], today: &str) -> bool {
+    season > 0
+        && !season_closed(season, status, parts)
+        && (parts.iter())
+            .filter(|part| part.season == Some(season))
+            .any(|part| !crate::part::is_out(part, parts, None, None, today))
 }
 
 /// Whether a season is Closed: the show has ended, or the season is not 0 and a later

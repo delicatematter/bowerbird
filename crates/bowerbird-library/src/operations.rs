@@ -1,10 +1,10 @@
 //! Registers the library operations; the Tag operations and `placement_explain` live here.
 
 use bowerbird_core::id::{MediaPathId, TitleId};
-use bowerbird_core::store::{Store, event_log};
+use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
-    TagOrigin, Title,
+    CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Tag, TagOrigin,
+    Title,
 };
 use bowerbird_wants::tag::{self, TitleTag};
 use bowerbird_wants::want;
@@ -130,30 +130,14 @@ impl SetTag {
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let changed = tag::set(&transaction, &input.title_id, &input.tag, origin)?;
+                let by = context.caller.to_string();
+                let logged = tag::change(&transaction, &input.title_id, &input.tag, origin, &by)?;
                 let title = want::title(&transaction, &input.title_id)?;
-                let logged = if changed {
-                    let by = context.caller.to_string();
-                    let (title, tag) = (title.clone(), input.tag);
-                    let (event, change) = match origin {
-                        TagOrigin::Removed => {
-                            let change = format!("tag {tag} removed");
-                            (Event::TagRemoved { by, title, tag }, change)
-                        }
-                        TagOrigin::Added | TagOrigin::Classifier => {
-                            let change = format!("tag {tag} added");
-                            (Event::TagAdded { by, title, tag }, change)
-                        }
-                    };
-                    Some((event_log::append(&transaction, &event)?, change))
-                } else {
-                    None
-                };
                 transaction.commit()?;
                 Ok((title, logged))
             })
             .await?;
-        let change = logged.map(|(logged, change)| {
+        let change = logged.map(|(change, logged)| {
             self.bus.publish(logged);
             change
         });

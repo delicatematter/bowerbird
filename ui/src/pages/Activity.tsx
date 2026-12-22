@@ -337,6 +337,7 @@ const EVENTS: Record<EventName, Described> = {
   library_ignored: { label: "Ignored", group: "library" },
   library_unignored: { label: "Unignored", group: "library" },
   file_kept: { label: "Kept", group: "library" },
+  seasons_deleted: { label: "Season deleted", group: "library" },
   feed_gap: { label: "Feed gap", group: "trackers" },
   indexer_tested: { label: "Tested", group: "trackers" },
   sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
@@ -419,6 +420,7 @@ function foldTitle(event: LoggedEvent): Title | undefined {
     case "title_changed":
     case "title_removed":
     case "file_kept":
+    case "seasons_deleted":
       return event.title;
     case "want_added":
     case "want_matched":
@@ -684,6 +686,13 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} removed <TitleName title={event.title} />
           {event.files_deleted ? ", files deleted" : ""}
+        </>
+      );
+    case "seasons_deleted":
+      return (
+        <>
+          {who(event.by)} deleted {event.seasons.length === 1 ? "season" : "seasons"} {event.seasons.join(", ")} of{" "}
+          <TitleName title={event.title} />
         </>
       );
     case "title_moved":

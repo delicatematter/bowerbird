@@ -283,6 +283,19 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
     }
 }
 
+/// Where to suggest moving a Title whose files are in `current`: the Media path whose rule its
+/// Tags match, when that is another one. Its Kind's default is no suggestion: files a scan found
+/// may be anywhere.
+pub fn suggested(
+    library: &Library,
+    title: &Title,
+    current: Option<&MediaPathId>,
+) -> Option<MediaPathId> {
+    let current = current?;
+    let lands = by_rules(library, title).lands?;
+    (lands.by == LandsBy::Tag && lands.media_path_id != *current).then_some(lands.media_path_id)
+}
+
 /// The Tags of `media_path`'s rules for the Title's Kind that it lacks, each once.
 fn lacking(media_path: &MediaPath, title: &Title) -> Vec<Tag> {
     let mut lacks: Vec<Tag> = Vec::new();

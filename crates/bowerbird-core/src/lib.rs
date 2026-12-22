@@ -91,8 +91,9 @@ pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use torrent_hashes::{TorrentHashes, torrent_files};
 pub use want::{
     Announced, Attempt, AttemptOutcome, BestSeen, Choosing, CollectedRelease, FileNumbering,
-    Judged, NotSearched, PartActivity, PartChange, PartNumber, RunningJob, Scope, Selection, Want,
-    WantDetail, WantFacts, WantProgress, WantState, WantsBetterReason, counts_toward_done,
+    Judged, NotSearched, PartActivity, PartChange, PartNumber, RunningJob, Scope, SeasonChange,
+    Selection, Want, WantDetail, WantFacts, WantProgress, WantState, WantsBetterReason,
+    counts_toward_done,
 };
 pub use warning::{Dismissal, KeptApart, Warning, WarningAnswer, WarningDetail, WarningKind};
 pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};
