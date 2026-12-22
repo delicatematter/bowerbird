@@ -851,6 +851,15 @@ impl AdapterIndexer {
         bowerbird_http::redact_error(error, &self.access_now())
     }
 
+    /// Its requests may carry a secret value.
+    pub(crate) fn has_secrets(&self) -> bool {
+        !self.access_now().is_empty() || !self.adapter.link_access.is_empty()
+    }
+
+    pub(crate) fn hosts(&self) -> &Hosts {
+        &self.hosts
+    }
+
     /// The Config's Access and the Link Access learned so far.
     fn access_now(&self) -> Access {
         (self.sessions.links()).access(&self.indexer_id, &self.indexer.adapter, &self.access)
@@ -936,19 +945,33 @@ impl From<SendFailed> for OperationError {
     }
 }
 
-/// An Adapter's request URL with its markers filled, refused unless it is on the Hosts.
+/// An Adapter's request URL with its markers filled, refused unless it is on the Hosts. A
+/// Secret may not be part of the host: a host is looked up by name, and named in errors.
 pub(crate) fn request_url(
     url: &str,
     access: &Access,
     hosts: &Hosts,
 ) -> Result<Url, OperationError> {
-    let url = Url::parse(&access.fill_text(url)?).map_err(|_| {
+    let marked = url;
+    let url = Url::parse(&access.fill_text(marked)?).map_err(|_| {
         OperationError::new(
             ErrorKind::InvalidInput,
             "the Adapter's request URL is not a URL",
         )
         .with_hint(REPAIR)
     })?;
+    // An unfilled marker is no part of a host or port, so such a URL does not parse.
+    let place = |url: &Url| {
+        let host = url.host_str().map(str::to_owned);
+        (url.scheme().to_owned(), host, url.port())
+    };
+    if !Url::parse(marked).is_ok_and(|marked| place(&marked) == place(&url)) {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "the Adapter put a Secret in its request's host",
+        )
+        .with_hint("send it in the path, the query, a header or the body"));
+    }
     if !hosts.allow(&url) {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
@@ -1216,6 +1239,47 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_request_url_keeps_its_secrets_off_the_host() {
+        let access = Access::default()
+            .with("key", "made-up")
+            .with("at", "x@y.example/");
+        let site = Url::parse("https://tracker.example/").unwrap();
+        let hosts = Hosts::new(["made-up.tracker.example".to_owned()]).with_own(site);
+        let key = SecretMarker::new("key");
+        let at = SecretMarker::new("at");
+        for (url, refused) in [
+            (format!("https://tracker.example/{key}?k={key}"), None),
+            (format!("https://ada:{key}@tracker.example/"), None),
+            (
+                format!("https://{key}.tracker.example/"),
+                Some("a Secret in its request's host"),
+            ),
+            (
+                format!("https://{at}@tracker.example/"),
+                Some("a Secret in its request's host"),
+            ),
+            (
+                "http://tracker.example/".to_owned(),
+                Some("not one of its hosts"),
+            ),
+            (
+                "ftp://tracker.example/".to_owned(),
+                Some("not one of its hosts"),
+            ),
+        ] {
+            let error = request_url(&url, &access, &hosts).err();
+            match (&error, refused) {
+                (None, None) => {}
+                (Some(error), Some(why)) => {
+                    assert!(error.message.contains(why), "{url}: {error:?}");
+                    assert!(!error.message.contains("made-up"), "{url}: {error:?}");
+                }
+                _ => panic!("{url}: {error:?}"),
+            }
+        }
+    }
 
     /// A sign-in that times out or meets nothing listening got no answer, so it holds
     /// nothing.

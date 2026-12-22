@@ -129,6 +129,23 @@ impl Hosts {
                     && (url.scheme() == "https" || own.is_some_and(|own| own.scheme() == "http")))
     }
 
+    /// The addresses these reach and `other` does not.
+    pub fn beyond(&self, other: &Self) -> Vec<String> {
+        let own = (self.own.iter())
+            .filter(|own| !other.allow(own))
+            .map(|own| own.origin().ascii_serialization());
+        let own_host = self.own.as_ref().and_then(Url::host_str);
+        (self.hosts.iter())
+            .filter(|host| own_host != Some(host.as_str()) && !other.hosts.contains(host))
+            .cloned()
+            .chain(own)
+            .collect()
+    }
+
+    pub fn names(&self) -> &[String] {
+        &self.hosts
+    }
+
     /// On one of the hosts, at any port. Enough for a magnet's tracker: announce ports vary,
     /// and the Download client calls it, not Bowerbird.
     fn knows(&self, url: &Url) -> bool {

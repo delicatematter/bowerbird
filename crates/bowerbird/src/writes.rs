@@ -20,6 +20,7 @@ const WRITES: &[&str] = &[
     "refusal_clear",
     "download_cancel",
     "sign_in_hold_clear",
+    "indexer_test",
     "warning_answer",
     "warning_dismiss",
     "library_scan",

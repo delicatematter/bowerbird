@@ -6,5 +6,6 @@ mod host;
 mod script_limits;
 
 pub use error::{ScriptError, ScriptErrorKind};
+pub(crate) use host::check_deadline;
 pub use host::{Script, ScriptFunction, ScriptHost};
 pub use script_limits::ScriptLimits;

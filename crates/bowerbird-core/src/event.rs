@@ -433,6 +433,15 @@ pub enum Event {
         /// Pages read without reaching the Cursor.
         pages: u32,
     },
+    /// A person or agent ran `indexer_test` with secret values, which it may send to `hosts`.
+    IndexerTested {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        indexer_id: IndexerId,
+        hosts: Vec<String>,
+        /// The Tracker or its Adapter as given in the call, not as saved.
+        unsaved: bool,
+    },
     /// A person or agent cleared the Indexer's Sign-in hold: its next Feed poll or search
     /// signs in once.
     SignInHoldCleared {
@@ -559,6 +568,7 @@ impl Event {
             Self::LibraryIgnored { .. } => "library_ignored",
             Self::LibraryUnignored { .. } => "library_unignored",
             Self::FeedGap { .. } => "feed_gap",
+            Self::IndexerTested { .. } => "indexer_tested",
             Self::SignInHoldCleared { .. } => "sign_in_hold_cleared",
             Self::SinkFailing { .. } => "sink_failing",
             Self::HistoryPruned { .. } => "history_pruned",
@@ -595,6 +605,7 @@ impl Event {
             | Self::UserAdded { by, .. }
             | Self::UserChanged { by, .. }
             | Self::RefusalCleared { by, .. }
+            | Self::IndexerTested { by, .. }
             | Self::SignInHoldCleared { by, .. }
             | Self::LibraryAdopted { by, .. }
             | Self::LibraryIgnored { by, .. }

@@ -26,6 +26,10 @@ impl Access {
         self
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
     pub fn gives(&self, name: &str) -> bool {
         self.values.iter().any(|(known, _)| known == name)
     }
@@ -39,18 +43,21 @@ impl Access {
         })
     }
 
-    /// `text` with every value replaced by its Secret marker: plain, or percent-encoded once
-    /// or twice. A marker already in `text` is left alone, so marking twice is marking once.
+    /// `text` with every value replaced by its Secret marker: plain, percent-encoded once or
+    /// twice, or escaped as JSON or HTML does. An escaped one gets the plain marker, as a
+    /// Script unescapes what it reads before using it. A marker already in `text` is left
+    /// alone, so marking twice is marking once.
     pub fn mark(&self, text: &str) -> String {
         let mut forms: Vec<(String, SecretMarker)> = Vec::new();
         for (name, value) in &self.values {
-            let once = percent_encode(value);
-            let twice = percent_encode(&once);
-            for (spelled, encoding) in [
-                (value.clone(), Encoding::Plain),
-                (once, Encoding::Percent),
-                (twice, Encoding::PercentTwice),
-            ] {
+            let mut spellings = vec![(value.clone(), Encoding::Plain)];
+            for encoding in Encoding::PERCENT {
+                spellings.push((encoding.spell(value), encoding));
+            }
+            for escaped in escaped(value) {
+                spellings.push((escaped, Encoding::Plain));
+            }
+            for (spelled, encoding) in spellings {
                 if !forms.iter().any(|(known, _)| *known == spelled) {
                     let marker = SecretMarker {
                         name: name.clone(),
@@ -117,11 +124,7 @@ impl Access {
                 )
                 .with_hint("set it in the Tracker's Config"));
             };
-            match encoding {
-                Encoding::Plain => out.push_str(value),
-                Encoding::Percent => out.push_str(&percent_encode(value)),
-                Encoding::PercentTwice => out.push_str(&percent_encode(&percent_encode(value))),
-            }
+            out.push_str(&encoding.spell(value));
             rest = &rest[marker.len()..];
         }
         Ok(out)
@@ -292,6 +295,39 @@ enum Encoding {
     Plain,
     Percent,
     PercentTwice,
+    /// `%2f` for `%2F`.
+    PercentLower,
+    PercentLowerTwice,
+}
+
+impl Encoding {
+    const PERCENT: [Self; 4] = [
+        Self::Percent,
+        Self::PercentTwice,
+        Self::PercentLower,
+        Self::PercentLowerTwice,
+    ];
+
+    /// What a marker carries after the name.
+    const fn suffix(self) -> &'static str {
+        match self {
+            Self::Plain => "",
+            Self::Percent => ":pct",
+            Self::PercentTwice => ":pct2",
+            Self::PercentLower => ":pctl",
+            Self::PercentLowerTwice => ":pctl2",
+        }
+    }
+
+    fn spell(self, value: &str) -> String {
+        match self {
+            Self::Plain => value.to_owned(),
+            Self::Percent => percent_encode(value),
+            Self::PercentTwice => percent_encode(&percent_encode(value)),
+            Self::PercentLower => percent_encode_lower(value),
+            Self::PercentLowerTwice => percent_encode(&percent_encode_lower(value)),
+        }
+    }
 }
 
 impl SecretMarker {
@@ -313,11 +349,9 @@ impl SecretMarker {
 
     fn parse(marker: &str) -> Option<Self> {
         let inner = marker.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
-        let (name, encoding) = match inner.rsplit_once(':') {
-            Some((name, "pct")) => (name, Encoding::Percent),
-            Some((name, "pct2")) => (name, Encoding::PercentTwice),
-            _ => (inner, Encoding::Plain),
-        };
+        let (name, encoding) = (Encoding::PERCENT.into_iter())
+            .find_map(|encoding| Some((inner.strip_suffix(encoding.suffix())?, encoding)))
+            .unwrap_or((inner, Encoding::Plain));
         Some(Self {
             name: name.to_owned(),
             encoding,
@@ -327,12 +361,7 @@ impl SecretMarker {
 
 impl fmt::Display for SecretMarker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let encoding = match self.encoding {
-            Encoding::Plain => "",
-            Encoding::Percent => ":pct",
-            Encoding::PercentTwice => ":pct2",
-        };
-        write!(f, "{OPEN}{}{encoding}{CLOSE}", self.name)
+        write!(f, "{OPEN}{}{}{CLOSE}", self.name, self.encoding.suffix())
     }
 }
 
@@ -356,6 +385,40 @@ fn percent_encode(text: &str) -> String {
         }
     }
     out
+}
+
+/// [`percent_encode`] with `%2f` for `%2F`.
+fn percent_encode_lower(text: &str) -> String {
+    let encoded = percent_encode(text);
+    let mut hex = 0;
+    (encoded.chars())
+        .map(|c| {
+            if c == '%' {
+                hex = 2;
+            } else if hex > 0 {
+                hex -= 1;
+                return c.to_ascii_lowercase();
+            }
+            c
+        })
+        .collect()
+}
+
+/// `value` as a JSON string and as HTML text spell it, with and without the optional `\/`
+/// and in both ways the apostrophe is written.
+fn escaped(value: &str) -> [String; 5] {
+    let json = value.replace('\\', "\\\\").replace('"', "\\\"");
+    let html = (value.replace('&', "&amp;"))
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let quoted = html.replace('"', "&quot;");
+    [
+        json.replace('/', "\\/"),
+        json,
+        quoted.replace('\'', "&#39;"),
+        quoted.replace('\'', "&#x27;"),
+        html,
+    ]
 }
 
 /// A Download link with its markers filled: what goes on the wire, and nowhere else. No
@@ -451,6 +514,28 @@ mod tests {
             "⟦access:⟦access:passkey⟧⟦access:passkey⟧",
             "the whole one after it still reads"
         );
+    }
+
+    #[test]
+    fn every_spelling_a_site_echoes_is_marked() {
+        let access = Access::default().with("key", r#"a/b&"c'+\d"#);
+        let cases = [
+            (r#"{"k":"a\/b&\"c'+\\d"}"#, r#"{"k":"⟦access:key⟧"}"#),
+            (r#"{"k":"a/b&\"c'+\\d"}"#, r#"{"k":"⟦access:key⟧"}"#),
+            (r#"<b>a/b&amp;"c'+\d</b>"#, "<b>⟦access:key⟧</b>"),
+            (r"<b>a/b&amp;&quot;c&#39;+\d</b>", "<b>⟦access:key⟧</b>"),
+            (r"<b>a/b&amp;&quot;c&#x27;+\d</b>", "<b>⟦access:key⟧</b>"),
+            ("k=a%2fb%26%22c%27%2b%5cd", "k=⟦access:key:pctl⟧"),
+            (
+                "k=a%252fb%2526%2522c%2527%252b%255cd",
+                "k=⟦access:key:pctl2⟧",
+            ),
+        ];
+        for (raw, marked) in cases {
+            assert_eq!(access.mark(raw), marked, "{raw}");
+        }
+        let lower = "k=a%2fb%26%22c%27%2b%5cd";
+        assert_eq!(access.fill_text(&access.mark(lower)).unwrap(), lower);
     }
 
     #[test]

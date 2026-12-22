@@ -2470,6 +2470,14 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
+  hosts: string[];
+  indexer_id: IndexerId;
+  name: "indexer_tested";
+  /** The Tracker or its Adapter as given in the call, not as saved. */
+  unsaved: boolean;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
   indexer_id: IndexerId;
   name: "sign_in_hold_cleared";
 } | {
@@ -5208,7 +5216,10 @@ export type IndexerResponseOutput = {
 export type IndexerTestOutput = {
   /** Listings the pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
-  /** Why `adapter` or `tracker` would not save; when any, nothing ran. */
+  /**
+   * Why `adapter` or `tracker` would not save, or which saved Secret was not sent; when
+   * any, nothing ran.
+   */
   errors?: ValidationError[];
   /**
    * The Listings in site order: the fields each gave, and for a dropped one the reason,
@@ -6564,6 +6575,8 @@ export type IndexerTestInput = {
   indexer_id: IndexerId;
   /** What a live search looks for. */
   query?: SearchQuery | null;
+  /** Values for this call alone, by the Secret's name in `tracker`; never saved. */
+  secrets?: Record<string, string>;
   /** Unsaved, for `indexer_id`. */
   tracker?: Tracker | null;
 };
@@ -7385,7 +7398,6 @@ export const READ_OPERATIONS: readonly string[] = [
   "import_check",
   "import_get",
   "indexer_response",
-  "indexer_test",
   "jellyfin_test",
   "job_get",
   "job_list",

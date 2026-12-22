@@ -43,6 +43,8 @@ pub struct SiteSessions {
     stopping: Arc<AtomicBool>,
     store: Store,
     secrets: Secrets,
+    /// Holds and the day's sign-ins go in the Store.
+    stored: bool,
 }
 
 impl SiteSessions {
@@ -54,6 +56,17 @@ impl SiteSessions {
             stopping: Arc::default(),
             store,
             secrets,
+            stored: true,
+        }
+    }
+
+    /// Sessions kept apart from these, in memory alone: a test with values or hosts of its
+    /// own neither uses nor ends what the saved Tracker has.
+    pub(crate) fn apart(&self) -> Self {
+        Self {
+            stopping: Arc::clone(&self.stopping),
+            stored: false,
+            ..Self::new(self.store.clone(), self.secrets.clone())
         }
     }
 
@@ -132,8 +145,12 @@ impl SiteSessions {
             return Ok(());
         }
         let id = indexer_id.clone();
+        let keeps = self.stored;
         let (stored, days) = (self.store)
             .call(move |c| {
+                if !keeps {
+                    return Ok((None, None));
+                }
                 // One that cannot be read is dropped, not every call failing; its day's count restarts at zero.
                 let days = days_sign_ins::read(c, &id).unwrap_or_else(|error| {
                     tracing::warn!(indexer_id = %id, %error, "the day's sign-ins cannot be read");
@@ -228,7 +245,7 @@ impl SiteSessions {
         indexer_id: &IndexerId,
         session: &SiteSession,
     ) -> Result<(), OperationError> {
-        let Some(access) = &session.access else {
+        let Some(access) = session.access.as_ref().filter(|_| self.stored) else {
             return Ok(());
         };
         let days = DaysSignIns::seal(&self.secrets, indexer_id, access, session.sign_ins)
@@ -245,6 +262,9 @@ impl SiteSessions {
     pub(crate) async fn forget_all_but(&self, ids: BTreeSet<IndexerId>) {
         (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
             .retain(|id, _| ids.contains(id));
+        if !self.stored {
+            return;
+        }
         let deleted = (self.store)
             .call(move |c| days_sign_ins::delete_all_but(c, &ids))
             .await;
@@ -261,6 +281,10 @@ impl SiteSessions {
         hold: Hold,
         access: &Access,
     ) {
+        if !self.stored {
+            session.held = Some(hold);
+            return;
+        }
         let stored = SignInHoldRecord::new(indexer_id, &hold, access).await;
         session.held = Some(hold);
         let written = match stored {

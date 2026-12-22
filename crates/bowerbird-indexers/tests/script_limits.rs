@@ -157,3 +157,54 @@ fn oversized_input_is_refused_before_the_script_runs() {
     let error = run(&host, "fn main(x) { x }", json!([1, 2, 3, 4])).expect_err("must refuse");
     assert_eq!(error.kind, ScriptErrorKind::Input, "{error:?}");
 }
+
+/// Each nests a value once per turn, for as long as its limits let it.
+const NESTS: [&str; 4] = [
+    "loop { let n = #{}; n.a = m; m = n; }",
+    r#"loop { let n = #{}; n["a"] = m; m = n; }"#,
+    "loop { m = [m]; }",
+    "loop { m = held(m); }",
+];
+
+#[test]
+fn a_value_nested_without_end_is_stopped() {
+    for nest in NESTS {
+        limit_error(
+            &host(),
+            &format!("fn held(p) {{ || p }} fn main(x) {{ let m = 0; {nest} }}"),
+        );
+    }
+}
+
+#[test]
+fn a_returned_or_thrown_value_nested_too_deep_is_refused() {
+    let nested = |levels: usize, end: &str| {
+        format!("fn main(x) {{ let m = 0; for i in 0..{levels} {{ m = [m]; }} {end} }}")
+    };
+    let error = limit_error(&host(), &nested(129, "m"));
+    assert_eq!(
+        error.message, "main returned a value nested deeper than 128",
+        "{error:?}"
+    );
+    run(&host(), &nested(128, "m"), json!(null)).expect("128 levels are read");
+    limit_error(&host(), &nested(1_000, "m"));
+
+    let thrown = run(&host(), &nested(1_000, "throw m"), json!(null)).expect_err("it threw");
+    assert_eq!(thrown.kind, ScriptErrorKind::Runtime);
+    assert_eq!(thrown.thrown, None);
+}
+
+#[test]
+fn a_script_neither_sleeps_nor_reads_the_clock() {
+    for (name, given) in [("sleep", "6"), ("sleep", "6.0"), ("timestamp", "")] {
+        let call = format!("{name}({given})");
+        let started = Instant::now();
+        let error =
+            run(&host(), &format!("fn main(x) {{ {call} }}"), json!(null)).expect_err("refused");
+        assert!(
+            error.message.contains("is not available to a Script"),
+            "{error:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "{call}");
+    }
+}

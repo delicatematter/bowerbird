@@ -18,7 +18,8 @@ use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProto
 use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::{
-    Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
+    Access, CallContext, Caller, ErrorKind, Event, EventBus, ExternalIds, Kind, OperationError,
+    Registry,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
@@ -1642,7 +1643,7 @@ async fn a_test_sends_no_stored_secret_to_another_site() {
         "feed": true,
     });
     let answer = run.call("indexer_test", input).await.unwrap();
-    assert_eq!(answer["errors"][0]["field"], "tracker.url", "{answer}");
+    assert_eq!(answer["errors"][0]["field"], "tracker.passkey", "{answer}");
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
 }
 
@@ -1709,35 +1710,53 @@ async fn an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending() {
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
 }
 
-/// `key` is set but another's; `tracker.draft.key` is its own.
+/// `key` is set but another's; `tracker.draft.key` is under its own id and saved, but no
+/// Tracker is.
 #[tokio::test]
-async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
+async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
     let run = Run::new(&[]).await;
-    let keyed = |secret: &str| {
+    let mut events = run.bus.subscribe();
+    let keyed = |secret: &str, secrets: Value| {
         json!({
             "indexer_id": "draft",
             "tracker": unsaved(&run, json!({ "api_key": secret })),
             "adapter": adapter(KEYED),
             "feed": true,
+            "secrets": secrets,
         })
     };
-    let refused = run.call("indexer_test", keyed("key")).await.unwrap();
-    assert_eq!(
-        refused["errors"],
-        json!([{
-            "field": "tracker.api_key",
-            "message": "Secret key is not this item's: name one under tracker.draft.",
-        }])
-    );
-    let unset = run
-        .call("indexer_test", keyed("tracker.draft.unset"))
-        .await
-        .unwrap_err();
-    assert!(unset.message.contains("is not set"), "{unset:?}");
+    let own = "tracker.draft.key";
+    for (input, error) in [
+        (
+            keyed("key", json!({})),
+            json!({
+                "field": "tracker.api_key",
+                "message": "Secret key is not this item's: name one under tracker.draft.",
+            }),
+        ),
+        (
+            keyed(own, json!({})),
+            json!({
+                "field": "tracker.api_key",
+                "message": "saved Secret tracker.draft.key not sent: only a saved Tracker's Secrets are sent. Give its value in `secrets`, or save first",
+            }),
+        ),
+        (
+            keyed(own, json!({ own: KEY, "tracker.draft.other": "x" })),
+            json!({
+                "field": "secrets.tracker.draft.other",
+                "message": "the Tracker names no such Secret",
+            }),
+        ),
+    ] {
+        let refused = run.call("indexer_test", input).await.unwrap();
+        assert_eq!(refused["errors"], json!([error]));
+    }
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
+    assert!(events.try_recv().is_err(), "nothing ran, so no Event");
 
     let page = run
-        .call("indexer_test", keyed("tracker.draft.key"))
+        .call("indexer_test", keyed(own, json!({ own: KEY })))
         .await
         .unwrap();
     assert_eq!(page["releases"].as_array().unwrap().len(), 1, "{page}");
@@ -1750,6 +1769,77 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     let request = kept["responses"][0]["request"].to_string();
     assert!(request.contains("⟦access:api_key⟧"), "{request}");
     assert!(!request.contains(KEY), "{request}");
+    let logged = events.try_recv().unwrap();
+    let Event::IndexerTested { hosts, unsaved, .. } = &logged.event else {
+        panic!("{logged:?}");
+    };
+    assert_eq!(
+        (hosts.as_slice(), *unsaved),
+        (&["127.0.0.1".to_owned()][..], true)
+    );
+}
+
+/// The saved `keyed` names Secret `key` and reaches 127.0.0.1 alone.
+#[tokio::test]
+async fn a_saved_secret_goes_only_where_its_saved_tracker_does() {
+    let run = Run::new(&[("keyed", KEYED)]).await;
+    let mut events = run.bus.subscribe();
+    let saved = json!({ "indexer_id": "keyed", "feed": true });
+    run.call("indexer_test", saved).await.unwrap();
+    assert!(
+        matches!(
+            &events.try_recv().unwrap().event,
+            Event::IndexerTested { unsaved: false, .. }
+        ),
+        "a test that sends a Secret is logged"
+    );
+    let same = json!({ "indexer_id": "keyed", "feed": true, "adapter": adapter(KEYED) });
+    run.call("indexer_test", same).await.unwrap();
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 2);
+
+    let mut wider = adapter(KEYED);
+    wider["hosts"] = json!(["localhost"]);
+    let own = "tracker.keyed.key";
+    let moved = |url: &str, more: Value| {
+        let mut tracker = json!({ "adapter": "keyed", "url": url, "api_key": own });
+        tracker
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        tracker
+    };
+    let elsewhere = run.url.replace("127.0.0.1", "localhost");
+    let proxied = moved(&run.url, json!({ "proxy": "http://127.0.0.1:1" }));
+    for (part, why) in [
+        (json!({ "adapter": wider }), "does not reach localhost"),
+        (
+            json!({ "tracker": moved(&elsewhere, json!({})) }),
+            "does not reach http://localhost:",
+        ),
+        (json!({ "tracker": proxied }), "uses another proxy"),
+    ] {
+        let mut input = json!({ "indexer_id": "keyed", "feed": true });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(part.as_object().unwrap().clone());
+        let refused = run.call("indexer_test", input).await.unwrap();
+        let message = refused["errors"][0]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("not sent") && message.contains(why),
+            "{part}: {refused}"
+        );
+    }
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 2, "nothing left");
+
+    let given = json!({
+        "indexer_id": "keyed", "feed": true,
+        "tracker": moved(&elsewhere, json!({})), "secrets": { own: KEY },
+    });
+    // The page links to 127.0.0.1, which that Tracker does not reach.
+    let error = run.call("indexer_test", given).await.unwrap_err();
+    assert!(error.message.contains("bad_link"), "{error:?}");
+    assert_eq!(run.arrived.load(Ordering::SeqCst), 3, "sent as given");
 }
 
 #[tokio::test]

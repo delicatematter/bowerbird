@@ -10,8 +10,10 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
+use url::Url;
 
 use crate::adapter::{Adapter, Adapters, check_source};
+use crate::listing::Hosts;
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::{AdapterIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, StandingDetail};
@@ -34,6 +36,8 @@ pub struct Indexers {
     built: Mutex<Option<BuiltFrom>>,
     responses: RecentResponses,
     sessions: SiteSessions,
+    /// Of an `indexer_test` with values or hosts its saved Tracker lacks.
+    test_sessions: SiteSessions,
     store: Store,
 }
 
@@ -64,6 +68,7 @@ impl Indexers {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &adapters);
         let sessions = SiteSessions::new(store.clone(), secrets.clone());
+        let test_sessions = sessions.apart();
         // `app` also runs in plain tests, outside any runtime.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(follow_config(
@@ -71,7 +76,7 @@ impl Indexers {
                 adapter_config,
                 adapters.clone(),
                 http.clone(),
-                sessions.clone(),
+                [sessions.clone(), test_sessions.clone()],
                 files,
                 applied,
             ));
@@ -85,6 +90,7 @@ impl Indexers {
             built: Mutex::new(None),
             responses: RecentResponses::default(),
             sessions,
+            test_sessions,
             store,
         }
     }
@@ -219,19 +225,32 @@ impl Indexers {
         let adapter = self.adapters.get(adapter_id).ok_or_else(|| {
             OperationError::new(ErrorKind::NotFound, format!("no Adapter {adapter_id}"))
         })?;
-        self.built_with(id, indexer, adapter)
+        let values = self.saved_values(id, indexer)?;
+        self.built_with(id, indexer, adapter, values, &self.sessions)
+    }
+
+    fn saved_values(
+        &self,
+        id: &IndexerId,
+        indexer: &Tracker,
+    ) -> Result<BTreeMap<String, Plaintext>, OperationError> {
+        (indexer.access.iter())
+            .map(|(access, name)| Ok((access.clone(), self.secret(id, name)?)))
+            .collect()
     }
 
     /// `indexer_test`'s Indexer for one call: the unsaved `item` and `adapter`, each else
     /// the saved one's, under the limits a saved Indexer `id` has. It reads one page, names
     /// only Secrets under `tracker.<id>.`, and keeps the saved Indexer's Rate limit; with
-    /// none saved, the item's, else the Adapter's, applies to `id` from now on. `Ok(Err)`
-    /// holds why the unsaved parts would not save.
+    /// none saved, the item's, else the Adapter's, applies to `id` from now on. Its values
+    /// come from `given`; a saved Secret is used only while the call reaches no host and no
+    /// proxy but the saved Tracker's. `Ok(Err)` holds why nothing may run.
     pub fn unsaved(
         &self,
         id: &IndexerId,
         item: Option<Tracker>,
         adapter: Option<Adapter>,
+        given: BTreeMap<SecretName, Plaintext>,
     ) -> Result<Result<AdapterIndexer, Vec<ValidationError>>, OperationError> {
         let saved = self.get(id);
         let mut errors = Vec::new();
@@ -246,16 +265,6 @@ impl Indexers {
                 (item.access.iter())
                     .map(|(access, name)| (format!("tracker.{access}"), name.as_str())),
             ));
-            // Its Secrets are the saved one's, which a test must not send elsewhere.
-            if !item.access.is_empty()
-                && let Some(saved) = &saved
-                && !same_site(saved, item)
-            {
-                errors.push(ValidationError::new(
-                    "tracker.url",
-                    "another site than the saved Tracker's: save it with its Secrets first",
-                ));
-            }
             if saved.is_none()
                 && let Some(other) = (self.items().keys())
                     .find(|other| nests(&ConfigItemId::from((*other).clone()), &config_id))
@@ -288,16 +297,83 @@ impl Indexers {
                 ValidationError::new(format!("tracker.{}", error.field), error.message)
             }),
         );
+        for name in given.keys() {
+            if !item.access.values().any(|named| named == name) {
+                errors.push(ValidationError::new(
+                    format!("secrets.{name}"),
+                    "the Tracker names no such Secret",
+                ));
+            }
+        }
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
+        let withheld = match &saved {
+            Some(saved) => self.beyond(saved, &item, &adapter)?,
+            None => Some("only a saved Tracker's Secrets are sent".to_owned()),
+        };
+        let mut values = BTreeMap::new();
+        for (access, name) in &item.access {
+            let value = match (given.get(name), &withheld) {
+                (Some(value), _) => value.clone(),
+                (None, None) => self.secret(id, name)?,
+                (None, Some(why)) => {
+                    errors.push(ValidationError::new(
+                        format!("tracker.{access}"),
+                        format!(
+                            "saved Secret {name} not sent: {why}. Give its value in `secrets`, or save first"
+                        ),
+                    ));
+                    continue;
+                }
+            };
+            values.insert(access.clone(), value);
+        }
+        if !errors.is_empty() {
+            return Ok(Err(errors));
+        }
+        let sessions = if saved.is_some() && (withheld.is_some() || !given.is_empty()) {
+            &self.test_sessions
+        } else {
+            &self.sessions
+        };
         item.pages_per_search = 1;
         // Read again: a save since `saved` owns the limit now.
         if self.get(id).is_none() {
             let key = RateLimitKey::Indexer(id.clone());
             (self.http).set_rate_limit(&key, item.rate_limit.or(adapter.rate_limit));
         }
-        self.built_with(id, &item, adapter).map(Ok)
+        (self.built_with(id, &item, adapter, values, sessions)).map(Ok)
+    }
+
+    /// How `item` with `adapter` reaches past what the `saved` Tracker does.
+    fn beyond(
+        &self,
+        saved: &Tracker,
+        item: &Tracker,
+        adapter: &Adapter,
+    ) -> Result<Option<String>, OperationError> {
+        let hosts = |tracker: &Tracker, adapter: Option<&Adapter>| {
+            let site = Url::parse(&tracker.url)
+                .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
+            let more = adapter.map(|adapter| adapter.hosts.clone());
+            Ok::<_, OperationError>(Hosts::new(more.unwrap_or_default()).with_own(site))
+        };
+        let saved_adapter = self.adapters.get(&saved.adapter);
+        let beyond = hosts(item, Some(adapter))?.beyond(&hosts(saved, saved_adapter.as_ref())?);
+        Ok(if !beyond.is_empty() {
+            Some(format!(
+                "the saved Tracker does not reach {}",
+                beyond.join(", ")
+            ))
+        } else if item.proxy != saved.proxy
+            && Url::parse(&item.url).is_ok_and(|url| url.scheme() == "http")
+        {
+            // Over https a proxy reads nothing.
+            Some("the saved Tracker uses another proxy".to_owned())
+        } else {
+            None
+        })
     }
 
     fn built_with(
@@ -305,12 +381,9 @@ impl Indexers {
         id: &IndexerId,
         indexer: &Tracker,
         adapter: Adapter,
+        values: BTreeMap<String, Plaintext>,
+        sessions: &SiteSessions,
     ) -> Result<AdapterIndexer, OperationError> {
-        let values = indexer
-            .access
-            .iter()
-            .map(|(access, name)| Ok((access.clone(), self.secret(id, name)?)))
-            .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
         // Every Site request and link fetch goes out through the AdapterIndexer's client.
         let http = match &indexer.proxy {
             Some(proxy) => self.http.through(proxy)?,
@@ -327,7 +400,7 @@ impl Indexers {
             Arc::clone(&self.host),
             http,
             self.responses.clone(),
-            self.sessions.clone(),
+            sessions.clone(),
         )
     }
 }
@@ -340,7 +413,7 @@ async fn follow_config(
     mut adapter_config: KindReceiver<Adapter>,
     adapters: Adapters,
     http: HttpClient,
-    sessions: SiteSessions,
+    sessions: [SiteSessions; 2],
     files: TrackersOnDisk,
     mut applied: BTreeSet<IndexerId>,
 ) {
@@ -361,10 +434,14 @@ async fn follow_config(
     }
 }
 
-async fn forget_removed(sessions: &SiteSessions, files: &TrackersOnDisk) {
+async fn forget_removed(sessions: &[SiteSessions; 2], files: &TrackersOnDisk) {
     let files = Arc::clone(files);
     match tokio::task::spawn_blocking(move || files()).await {
-        Ok(Some(on_disk)) => sessions.forget_all_but(on_disk).await,
+        Ok(Some(on_disk)) => {
+            for sessions in sessions {
+                sessions.forget_all_but(on_disk.clone()).await;
+            }
+        }
         Ok(None) => {}
         Err(error) => tracing::warn!(%error, "tracker items unreadable"),
     }
@@ -387,17 +464,6 @@ fn apply_rate_limits(
         http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), rate_limit);
     }
     items.keys().cloned().collect()
-}
-
-/// Whether two Trackers send their Secrets to one place: the scheme, host and port, and the
-/// proxy when nothing encrypts what it reads.
-fn same_site(one: &Tracker, other: &Tracker) -> bool {
-    match (url::Url::parse(&one.url), url::Url::parse(&other.url)) {
-        (Ok(to), Ok(and)) => {
-            to.origin() == and.origin() && (to.scheme() != "http" || one.proxy == other.proxy)
-        }
-        _ => one.url == other.url,
-    }
 }
 
 #[cfg(test)]

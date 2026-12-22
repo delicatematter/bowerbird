@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
@@ -5,11 +6,12 @@ use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, NoInput, Operation, OperationError, Registry,
+    CallContext, ErrorKind, Event, EventBus, Kind, NoInput, Operation, OperationError, Registry,
     RegistryError, Release, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
+use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +43,7 @@ pub fn register(
     })?;
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
+        bus: bus.clone(),
     })?;
     registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
@@ -278,6 +281,9 @@ pub struct IndexerTestInput {
     /// Unsaved, for `indexer_id`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
+    /// Values for this call alone, by the Secret's name in `tracker`; never saved.
+    #[serde(default)]
+    pub secrets: BTreeMap<SecretName, Plaintext>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -288,13 +294,15 @@ pub struct IndexerTestOutput {
     /// The Listings in site order: the fields each gave, and for a dropped one the reason,
     /// field and value.
     pub listings: Vec<ListingReport>,
-    /// Why `adapter` or `tracker` would not save; when any, nothing ran.
+    /// Why `adapter` or `tracker` would not save, or which saved Secret was not sent; when
+    /// any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
 }
 
 pub struct IndexerTest {
     indexers: Arc<Indexers>,
+    bus: EventBus,
 }
 
 impl Operation for IndexerTest {
@@ -304,16 +312,17 @@ impl Operation for IndexerTest {
         Listing, with why the contract check dropped any. It counts against the Tracker's Rate \
         limit, quota and sign-ins; indexer_response then shows the request and response. To try \
         one before saving, give `adapter`, `tracker` or both; an unsaved Tracker reads one page, \
-        reaches only its Adapter's `hosts` and its `url`, and names only Secrets already set \
-        under `tracker.<indexer_id>.`. An unsaved one is first checked as settings_save would: \
-        any `errors` come back and nothing runs. adapter_check tries an Adapter with no network.";
-    const READ_ONLY: bool = true;
+        reaches only its Adapter's `hosts` and its `url`, and names only Secrets under \
+        `tracker.<indexer_id>.`. A saved Secret goes only where its saved Tracker does: for a \
+        new Tracker or another host, give the values in `secrets`. An unsaved one is first \
+        checked as settings_save would: any `errors` come back and nothing runs. A call with \
+        Secrets is logged as `indexer_tested`. adapter_check tries an Adapter with no network.";
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: IndexerTestInput,
     ) -> Result<IndexerTestOutput, OperationError> {
         let IndexerTestInput {
@@ -323,6 +332,7 @@ impl Operation for IndexerTest {
             every_category,
             adapter,
             tracker: unsaved,
+            secrets,
         } = input;
         if feed == query.is_some() {
             return Err(OperationError::new(
@@ -330,8 +340,9 @@ impl Operation for IndexerTest {
                 "a live call takes one of query (a search) and feed: true (the first Feed page)",
             ));
         }
-        let built = if unsaved.is_some() || adapter.is_some() {
-            match self.indexers.unsaved(&indexer_id, unsaved, adapter)? {
+        let is_unsaved = unsaved.is_some() || adapter.is_some();
+        let built = if is_unsaved || !secrets.is_empty() {
+            match (self.indexers).unsaved(&indexer_id, unsaved, adapter, secrets)? {
                 Ok(built) => built,
                 Err(errors) => {
                     return Ok(IndexerTestOutput {
@@ -349,6 +360,19 @@ impl Operation for IndexerTest {
             })?;
             self.indexers.adapter_indexer(&indexer_id, &saved)?
         };
+        if built.has_secrets() {
+            // Logged first: a request that then fails may still have carried them.
+            let event = Event::IndexerTested {
+                by: context.caller.to_string(),
+                indexer_id,
+                hosts: built.hosts().names().to_vec(),
+                unsaved: is_unsaved,
+            };
+            let logged = (self.indexers.store())
+                .call(move |c| event_log::append(c, &event))
+                .await?;
+            self.bus.publish(logged);
+        }
         let checked = match query {
             Some(query) => built.search_releases(&query, every_category).await?,
             None => built.feed_checked(None).await?.0,

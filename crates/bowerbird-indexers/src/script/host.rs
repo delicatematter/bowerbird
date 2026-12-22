@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use rhai::module_resolvers::DummyModuleResolver;
-use rhai::{AST, CallFnOptions, Dynamic, Engine, Scope};
+use rhai::{AST, Array, CallFnOptions, Dynamic, Engine, EvalAltResult, Map, Position, Scope};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -30,6 +30,26 @@ impl Drop for DeadlineGuard {
         DEADLINE.set(self.0);
     }
 }
+
+/// Ends the running call once it is past its deadline. For a host function that may work long:
+/// Rhai checks only between operations.
+pub(crate) fn check_deadline() -> Result<(), Box<EvalAltResult>> {
+    match DEADLINE.get() {
+        Some(deadline) if Instant::now() >= deadline => {
+            Err(EvalAltResult::ErrorTerminated(Dynamic::UNIT, Position::NONE).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Rhai walks and drops a value by recursion, and none of its limits bounds how deep a Script
+/// nests one. The deepest tried under the default `max_operations` fit in 32 MiB; the rest is
+/// margin. Memory backs only the pages touched.
+const STACK_BYTES: usize = 256 * 1024 * 1024;
+
+/// Levels of arrays and maps a Script may return or throw: as many as `parse_json` reads.
+/// The host handles the value on an ordinary stack.
+pub(super) const MAX_VALUE_DEPTH: usize = 128;
 
 /// Reading the clock on every operation would cost more than the script itself.
 const CLOCK_EVERY_OPERATIONS: u64 = 1024;
@@ -97,6 +117,12 @@ impl ScriptHost {
                     _ => None,
                 }
             });
+        // Rhai's own, which `disable_symbol` does not reach: a sleep outlasts the wall-time
+        // limit, and no Script reads the clock.
+        engine
+            .register_fn("sleep", |_: rhai::INT| unavailable("sleep"))
+            .register_fn("sleep", |_: rhai::FLOAT| unavailable("sleep"))
+            .register_fn("timestamp", || unavailable("timestamp"));
         Self { engine, limits }
     }
 
@@ -122,7 +148,7 @@ impl ScriptHost {
     pub fn call<I, O>(&self, script: &Script, function: &str, input: &I) -> Result<O, ScriptError>
     where
         I: Serialize + ?Sized,
-        O: DeserializeOwned,
+        O: DeserializeOwned + Send,
     {
         let input = rhai::serde::to_dynamic(input)
             .map_err(|error| ScriptError::new(ScriptErrorKind::Input, error.to_string()))?;
@@ -132,6 +158,26 @@ impl ScriptHost {
                 format!("input: {error}"),
             ));
         }
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("script".to_owned())
+                .stack_size(STACK_BYTES)
+                .spawn_scoped(scope, || self.run(script, function, input))
+                .map_err(|error| {
+                    ScriptError::new(ScriptErrorKind::Input, format!("no thread for it: {error}"))
+                })?
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    }
+
+    /// [`ScriptHost::call`] on its own thread, which every value the Script made dies on.
+    fn run<O: DeserializeOwned>(
+        &self,
+        script: &Script,
+        function: &str,
+        input: Dynamic,
+    ) -> Result<O, ScriptError> {
         let deadline = Instant::now() + self.limits.max_wall_time.to_std();
         let guard = DeadlineGuard::set(deadline);
         // Top-level statements are not re-run per call: the entry function is the contract.
@@ -146,6 +192,12 @@ impl ScriptHost {
         drop(guard);
         let output =
             result.map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time))?;
+        if nests_deeper(&output, MAX_VALUE_DEPTH) {
+            return Err(ScriptError::new(
+                ScriptErrorKind::Limit,
+                format!("{function} returned a value nested deeper than {MAX_VALUE_DEPTH}"),
+            ));
+        }
         // Rhai skips the size check on `map[key] = value` and on return values, so a map can
         // outgrow its limit inside a call; this keeps it from reaching the host.
         self.engine
@@ -157,5 +209,24 @@ impl ScriptHost {
                 format!("{function} returned {}: {error}", output.type_name()),
             )
         })
+    }
+}
+
+fn unavailable(name: &str) -> Result<(), Box<EvalAltResult>> {
+    Err(format!("{name} is not available to a Script").into())
+}
+
+/// Whether arrays and maps nest more than `levels` deep in `value`.
+pub(super) fn nests_deeper(value: &Dynamic, levels: usize) -> bool {
+    let deeper = |inner: &Dynamic| match levels.checked_sub(1) {
+        Some(left) => nests_deeper(inner, left),
+        None => true,
+    };
+    if let Some(array) = value.read_lock::<Array>() {
+        array.iter().any(deeper)
+    } else if let Some(map) = value.read_lock::<Map>() {
+        map.values().any(deeper)
+    } else {
+        false
     }
 }

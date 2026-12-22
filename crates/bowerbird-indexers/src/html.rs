@@ -10,6 +10,8 @@ use html5ever::tendril::TendrilSink as _;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use rhai::{Array, Dynamic, Engine, EvalAltResult};
 
+use crate::script::check_deadline;
+
 /// Elements deeper than this are left out: real pages nest a few dozen deep, and the
 /// limit keeps copying and dropping the tree off the stack's edge.
 pub(crate) const MAX_DEPTH: usize = 256;
@@ -165,7 +167,7 @@ impl HtmlNode {
         })?;
         let mut found = Vec::new();
         for complex in &list {
-            found.extend(complex.select(self));
+            found.extend(complex.select(self)?);
         }
         found.sort_by_key(|node| node.0.order);
         found.dedup_by_key(|node| node.0.order);
@@ -187,6 +189,28 @@ struct Complex {
 enum Combinator {
     Descendant,
     Child,
+}
+
+impl Combinator {
+    /// Every element it reaches from `nodes`, which are in document order, each once.
+    fn reach(self, nodes: &[HtmlNode]) -> Vec<HtmlNode> {
+        let mut reached: Vec<HtmlNode> = Vec::new();
+        for node in nodes {
+            match self {
+                Self::Child => reached.extend(node.elements().cloned()),
+                // One at or before the last taken sits inside what was taken.
+                Self::Descendant => {
+                    if reached
+                        .last()
+                        .is_none_or(|last| last.0.order < node.0.order)
+                    {
+                        node.descendants(&mut reached);
+                    }
+                }
+            }
+        }
+        reached
+    }
 }
 
 #[derive(Default)]
@@ -212,25 +236,21 @@ enum Operator {
 }
 
 impl Complex {
-    fn select(&self, scope: &HtmlNode) -> Vec<HtmlNode> {
+    fn select(&self, scope: &HtmlNode) -> Result<Vec<HtmlNode>, Box<EvalAltResult>> {
+        check_deadline()?;
         let mut all = Vec::new();
         scope.descendants(&mut all);
         let mut selected: Vec<HtmlNode> =
             all.into_iter().filter(|n| self.first.matches(n)).collect();
         for (combinator, compound) in &self.rest {
-            let mut next = Vec::new();
-            for node in &selected {
-                match combinator {
-                    Combinator::Child => next.extend(node.elements().cloned()),
-                    Combinator::Descendant => node.descendants(&mut next),
-                }
-            }
+            check_deadline()?;
+            let mut next = combinator.reach(&selected);
             next.retain(|node| compound.matches(node));
             next.sort_by_key(|node| node.0.order);
             next.dedup_by_key(|node| node.0.order);
             selected = next;
         }
-        selected
+        Ok(selected)
     }
 }
 
@@ -568,6 +588,16 @@ mod tests {
             let document = parse_html(page).unwrap();
             assert_eq!(outline(&document), format!("#document({tree})"), "{page}");
         }
+    }
+
+    #[test]
+    fn an_element_under_many_matches_is_reached_once() {
+        let page = "<div>".repeat(200) + "<i></i>".repeat(1_000).as_str();
+        let doc = parse_html(&page).unwrap();
+        let divs = doc.select("div").unwrap();
+        assert_eq!(divs.len(), 200);
+        assert_eq!(Combinator::Descendant.reach(&divs).len(), 199 + 1_000);
+        assert_eq!(doc.select("div div i").unwrap().len(), 1_000);
     }
 
     #[test]

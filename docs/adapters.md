@@ -171,7 +171,7 @@ Each answer should yield a page with at most half its Listings dropped, or for `
 
 ## 4. Set the Secrets
 
-A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused. Set them first, so the live test in step 5 can use them. A value is never shown again.
+A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused. A value is never shown again.
 
 <!-- example: settings_save secrets -->
 ```json
@@ -181,6 +181,8 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
 ## 5. Test live, one page
 
 `indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. `indexer_id` is the Tracker's id. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Tracker would. Use `feed: true` for the Feed's first page, or `query` for a search.
+
+A saved Secret goes only where its saved Tracker does. For a Tracker not saved yet, or an Adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `indexer_id` alone.
 
 <!-- example: indexer_test live -->
 ```json
@@ -193,6 +195,7 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
     "variables": {"key_header": "x-api-key"},
     "api_key": "tracker.example.api_key"
   },
+  "secrets": {"tracker.example.api_key": "made-up-key"},
   "feed": true
 }
 ```
@@ -280,13 +283,13 @@ The same for a built-in Adapter and an added one. The numbers are in the contrac
 
 | Limit | What happens |
 |---|---|
-| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A request follows no redirect: the 3xx reaches `parse`. |
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A Secret is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The Adapter sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `pages_per_search`. A live `indexer_test` of an unsaved Tracker reads one. |
 | Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day. A refused one is not tried again until a person acts (below). |
-| Each call | Operations, time, string and response sizes are capped. Past one, the call fails. |
+| Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. There is no `sleep` and no clock. |
 | Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. |
 | Errors | The Script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. |
 

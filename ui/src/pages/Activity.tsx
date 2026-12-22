@@ -338,6 +338,7 @@ const EVENTS: Record<EventName, Described> = {
   library_unignored: { label: "Unignored", group: "library" },
   file_kept: { label: "Kept", group: "library" },
   feed_gap: { label: "Feed gap", group: "trackers" },
+  indexer_tested: { label: "Tested", group: "trackers" },
   sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
   sink_failing: { label: "Sink failing", group: "settings" },
   history_pruned: { label: "Pruned history", group: "settings" },
@@ -829,6 +830,16 @@ function describe(event: LoggedEvent, who: Who) {
           Feed gap on <b>
             <TrackerName id={event.indexer_id} />
           </b>: catching up
+        </>
+      );
+    case "indexer_tested":
+      return (
+        <>
+          {who(event.by)} tested {event.unsaved && "an unsaved change to "}
+          <b>
+            <TrackerName id={event.indexer_id} />
+          </b>{" "}
+          with its Secrets, on {event.hosts.join(", ")}
         </>
       );
     case "sign_in_hold_cleared":

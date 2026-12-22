@@ -35,7 +35,6 @@ const UNPAGED: &[(&str, &str)] = &[
         "adapter_contract",
         "fixed tables from the code, three built-in Adapters",
     ),
-    ("indexer_test", "one search's answer"),
     ("jellyfin_test", "Config, written by a person"),
     ("plex_test", "Config, written by a person"),
     ("job_get", "one Job"),

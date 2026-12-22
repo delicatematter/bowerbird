@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::script::host::{MAX_VALUE_DEPTH, nests_deeper};
 use bowerbird_core::{ErrorKind, OperationError, Span};
 use rhai::{EvalAltResult, ParseError, Position};
 use schemars::JsonSchema;
@@ -92,7 +93,9 @@ impl ScriptError {
         let position = inner.take_position();
         let message = inner.to_string();
         let thrown = match &inner {
-            EvalAltResult::ErrorRuntime(value, _) => rhai::serde::from_dynamic(value).ok(),
+            EvalAltResult::ErrorRuntime(value, _) if !nests_deeper(value, MAX_VALUE_DEPTH) => {
+                rhai::serde::from_dynamic(value).ok()
+            }
             _ => None,
         };
         let (kind, hint) = match inner {
