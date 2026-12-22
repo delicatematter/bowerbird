@@ -104,8 +104,6 @@ export const HINTS: Record<string, string> = {
 
   // An Adapter
   "adapter.added_dub": "A dub the site adds beside the original audio.",
-  "adapter.based_on": "The built-in this is a copy of.",
-  "adapter.based_on.hash": "A fingerprint of that built-in, to spot when it changes.",
   "adapter.categories": "The site's own categories, each for films or shows.",
   "adapter.hosts": "The only other hosts the Adapter may reach.",
   "adapter.link_access": "Secrets the site puts in its download links, like a passkey.",
@@ -242,7 +240,6 @@ export const HINTS: Record<string, string> = {
   "column.expects": "What the function must answer for the fixture to pass.",
   "column.feed": "When the Tracker's new Releases were last read.",
   "column.function": "The Script function the answer came from.",
-  "column.origin": "Built in with Bowerbird, or added by you.",
   "column.per_hour": "Its size for each hour of running time.",
   "column.score": "The sum of its points; within a Level the higher wins.",
   "column.seeding": "When its downloads stop seeding.",

@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{Adapter, missing_functions};
-use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures};
+use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures, with_shipped};
 use crate::indexers::Indexers;
 use crate::listing::{ListingDrop, mostly_dropped};
 use crate::recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
@@ -277,7 +277,7 @@ fn listings_words(count: u32) -> String {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterCheckInput {
-    /// A saved Adapter, built in or added.
+    /// A saved Adapter.
     #[serde(default)]
     pub id: Option<AdapterId>,
     /// An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
@@ -494,9 +494,12 @@ impl Indexers {
         Ok(checked)
     }
 
-    /// `adapter` run on the fixtures kept for `id`.
+    /// `adapter` run on the fixtures its save leaves `id` with.
     async fn check_kept(&self, id: &AdapterId, adapter: Adapter) -> Result<Found, OperationError> {
-        let kept = fixtures(self, id).await?.unwrap_or_default();
+        let mut kept = fixtures(self, id).await?.unwrap_or_default();
+        if adapter.is_shipped(id) {
+            kept = with_shipped(id, kept);
+        }
         self.run_check(adapter, kept, Vec::new()).await
     }
 

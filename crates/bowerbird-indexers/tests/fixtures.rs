@@ -1,4 +1,4 @@
-//! The fixture harness: every built-in Adapter against its Site responses, in
+//! The fixture harness: every shipped Adapter against its Site responses, in
 //! `adapters/<id>/fixtures/<case>.json`. A fixture is a Site response as
 //! `indexer_response` returns one (`function`, `response`) and what `parse` must yield:
 //! its Listings, `next` and what the contract check dropped, or a typed failure. A
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::AdapterId;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapter, RecordedResponse, built_in, run_recorded};
+use bowerbird_indexers::{Adapter, RecordedResponse, run_recorded, shipped};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -71,12 +71,12 @@ fn cases(id: &AdapterId) -> Vec<PathBuf> {
 }
 
 #[test]
-fn every_built_in_adapter_yields_its_fixtures_listings() {
+fn every_shipped_adapter_yields_its_fixtures_listings() {
     let host = host();
     let write = std::env::var_os("BOWERBIRD_WRITE_FIXTURES").is_some();
     let mut failures = Vec::new();
-    for (id, adapter) in built_in() {
-        let cases = cases(&id);
+    for (id, adapter) in shipped() {
+        let cases = cases(id);
         if cases.is_empty() {
             failures.push(format!(
                 "{id}: no fixtures in {}",
@@ -87,8 +87,8 @@ fn every_built_in_adapter_yields_its_fixtures_listings() {
             let case = format!("{id}/{}", path.file_name().unwrap().to_string_lossy());
             let text = std::fs::read_to_string(&path).unwrap();
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
-            let got = yields(&host, &adapter, &fixture);
-            for found in foreign_hosts(&adapter, &fixture["response"]["url"], &got) {
+            let got = yields(&host, adapter, &fixture);
+            for found in foreign_hosts(adapter, &fixture["response"]["url"], &got) {
                 failures.push(format!("{case}: names a host not the Adapter's: {found}"));
             }
             if write {
@@ -111,7 +111,7 @@ fn every_built_in_adapter_yields_its_fixtures_listings() {
 #[test]
 fn a_header_named_by_a_variable_carries_the_keys_marker() {
     let host = host();
-    let adapter = &built_in()[&AdapterId::new("example-key")];
+    let adapter = &shipped()[&AdapterId::new("example-key")];
     let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
         "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 }, "season": 1, "number": 1,
@@ -127,7 +127,7 @@ fn a_header_named_by_a_variable_carries_the_keys_marker() {
 #[test]
 fn an_episode_is_asked_by_its_shows_name_and_tag() {
     let host = host();
-    let adapter = &built_in()[&AdapterId::new("example-form")];
+    let adapter = &shipped()[&AdapterId::new("example-form")];
     let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
         "kind": "show", "name": "Junbip", "ids": { "imdb_id": "tt0000003" }, "season": 1,
@@ -139,11 +139,11 @@ fn an_episode_is_asked_by_its_shows_name_and_tag() {
     assert!(url.contains("words=Junbip%20S01E07"), "{url}");
 }
 
-/// What a built-in asks of a site for `query`, the Adapter's defaults filled in: its URL,
+/// What a shipped Adapter asks of a site for `query`, the Adapter's defaults filled in: its URL,
 /// percent-decoded, and the whole request.
 fn asked(id: &str, function: &str, mut input: Value, variables: Value) -> (String, Value) {
     let host = host();
-    let adapter = &built_in()[&AdapterId::new(id)];
+    let adapter = &shipped()[&AdapterId::new(id)];
     let compiled = host.compile(&adapter.source).unwrap();
     input["url"] = json!("https://tracker.example/");
     let mut all = json!({});
@@ -245,10 +245,10 @@ fn nexusphp_asks_by_name_with_the_tag_or_year_first() {
     );
 }
 
-/// A built-in for one site leaves nothing but its Secrets to type.
+/// A shipped Adapter for one site leaves nothing but its Secrets to type.
 #[test]
-fn a_built_in_with_an_address_asks_only_for_secrets() {
-    let single: Vec<_> = (built_in().into_iter())
+fn a_shipped_adapter_with_an_address_asks_only_for_secrets() {
+    let single: Vec<_> = (shipped().iter())
         .filter(|(id, adapter)| !id.as_str().starts_with("example-") && adapter.url.is_some())
         .collect();
     assert_eq!(single.len(), 3);

@@ -19,8 +19,7 @@ CREATE TABLE IF NOT EXISTS indexer_site_session (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Each added Adapter's fixtures (#1816); a built-in's come from the binary. `body` is its
--- `FixtureRecord`.
+-- Each Adapter's fixtures (#1816). `body` is its `FixtureRecord`.
 CREATE TABLE IF NOT EXISTS adapter_fixture (
     adapter_id TEXT NOT NULL,
     name TEXT NOT NULL,

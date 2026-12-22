@@ -1,5 +1,5 @@
-//! Fixtures: Recorded responses kept with an Adapter, each with what it should yield. A
-//! built-in Adapter's come from the binary, read only; an added one's live in the store.
+//! Fixtures: Recorded responses kept with an Adapter, each with what it should yield. They
+//! live in the store; a shipped Adapter's are written there from the binary when it is placed.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -16,14 +16,14 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::AdapterOrigin;
+use crate::adapter::Adapter;
 use crate::host_functions::FAILURES;
 use crate::indexers::Indexers;
 use crate::recent_responses::BLANKED_COOKIE;
 use crate::recorded::{RecordedResponse, RequestFunction};
 use crate::site_request::SiteResponse;
 
-/// A fixture's name: its key under its Adapter, and a built-in one's file stem.
+/// A fixture's name: its key under its Adapter, and a shipped one's file stem.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct FixtureName(String);
@@ -90,15 +90,15 @@ pub struct AdapterFixture {
     pub response: SiteResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expect: Option<FixtureExpect>,
-    /// RFC 3339, UTC. Absent for a built-in Adapter's fixture, which is read only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kept_at: Option<String>,
+    /// RFC 3339, UTC.
+    pub kept_at: String,
+    /// Absent for one that came with the Adapter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
 }
 
 /// An `adapter_fixture` body.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct FixtureRecord {
     adapter_id: AdapterId,
     name: FixtureName,
@@ -107,12 +107,14 @@ struct FixtureRecord {
     expect: Option<FixtureExpect>,
     #[serde(with = "date::stored")]
     kept_at: i64,
-    /// The Caller, as an Event names one.
+    /// The Caller, as an Event names one, or [`SHIPPED_BY`].
     by: String,
 }
 
-/// Each built-in Adapter's fixtures.
-macro_rules! built_in_fixtures {
+/// `by` of a fixture from the binary: no Caller has this id, so none is named.
+const SHIPPED_BY: &str = "bowerbird";
+
+macro_rules! shipped_fixtures {
     ($($(#[$cfg:meta])? $adapter:literal: [$($name:literal),* $(,)?]),* $(,)?) => {
         &[$($(#[$cfg])? (
             $adapter,
@@ -121,10 +123,10 @@ macro_rules! built_in_fixtures {
     };
 }
 
-/// Each built-in Adapter with its fixture files, `adapters/<adapter>/fixtures/<name>.json`.
+/// Each shipped Adapter with its fixture files, `adapters/<adapter>/fixtures/<name>.json`.
 type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
-const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
+const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
     "tracker_one": ["call-limit", "feed", "feed-no-seeders", "reshaped", "wrong-key"],
     #[cfg(any(test, feature = "testing"))]
     "example-form": [
@@ -153,6 +155,19 @@ const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
     "unit3d": ["feed", "search-nothing", "wrong-key"],
 };
 
+impl FixtureRecord {
+    fn served(self, by: Option<CallerName>) -> AdapterFixture {
+        AdapterFixture {
+            name: self.name,
+            function: self.function,
+            response: self.response,
+            expect: self.expect,
+            kept_at: date::timestamp(self.kept_at),
+            by,
+        }
+    }
+}
+
 /// A repo fixture: what the Adapter made of it exactly, which `tests/fixtures.rs` holds it
 /// to.
 #[derive(Deserialize)]
@@ -162,15 +177,10 @@ struct RepoFixture {
     yields: Value,
 }
 
-struct BuiltIn {
-    adapter: AdapterId,
-    fixture: AdapterFixture,
-}
-
-/// Read once: a few hundred KB of JSON.
-static BUILT_IN: LazyLock<Vec<BuiltIn>> = LazyLock::new(|| {
+/// Read once: a few hundred KB of JSON. `kept_at` is set as each is placed.
+static SHIPPED: LazyLock<Vec<FixtureRecord>> = LazyLock::new(|| {
     let mut fixtures = Vec::new();
-    let files = (BUILT_IN_FIXTURES.iter()).flat_map(|(adapter, files)| {
+    let files = (SHIPPED_FIXTURES.iter()).flat_map(|(adapter, files)| {
         files
             .iter()
             .map(move |(name, json)| (*adapter, *name, *json))
@@ -178,18 +188,16 @@ static BUILT_IN: LazyLock<Vec<BuiltIn>> = LazyLock::new(|| {
     for (adapter, name, json) in files {
         let read = serde_json::from_str::<RepoFixture>(json).map_err(|error| error.to_string());
         match FixtureName::try_new(name).and_then(|name| Ok((name, read?))) {
-            Ok((name, fixture)) => fixtures.push(BuiltIn {
-                adapter: AdapterId::new(adapter),
-                fixture: AdapterFixture {
-                    name,
-                    function: fixture.function,
-                    response: fixture.response,
-                    expect: expect_of(&fixture.yields),
-                    kept_at: None,
-                    by: None,
-                },
+            Ok((name, fixture)) => fixtures.push(FixtureRecord {
+                adapter_id: AdapterId::new(adapter),
+                name,
+                function: fixture.function,
+                response: fixture.response,
+                expect: expect_of(&fixture.yields),
+                kept_at: 0,
+                by: SHIPPED_BY.to_owned(),
             }),
-            Err(error) => tracing::error!(adapter, fixture = name, %error, "a built-in fixture"),
+            Err(error) => tracing::error!(adapter, fixture = name, %error, "a shipped fixture"),
         }
     }
     fixtures
@@ -205,11 +213,45 @@ fn expect_of(yields: &Value) -> Option<FixtureExpect> {
     (listings > 0).then(|| FixtureExpect::AtLeast(u32::try_from(listings).unwrap_or(u32::MAX)))
 }
 
-fn built_in(adapter: &AdapterId) -> Vec<AdapterFixture> {
-    (BUILT_IN.iter())
-        .filter(|built_in| &built_in.adapter == adapter)
-        .map(|built_in| built_in.fixture.clone())
-        .collect()
+fn shipped_fixtures(adapter: &AdapterId) -> impl Iterator<Item = &'static FixtureRecord> {
+    let adapter = adapter.clone();
+    (SHIPPED.iter()).filter(move |fixture| fixture.adapter_id == adapter)
+}
+
+/// Writes the fixtures `adapter` ships with, over any of the same name.
+pub fn place_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreError> {
+    for fixture in shipped_fixtures(adapter) {
+        write(
+            c,
+            &FixtureRecord {
+                kept_at: date::now_seconds(),
+                ..fixture.clone()
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// [`place_fixtures`] in the save of `item` when that is the Adapter as shipped: put back or
+/// added again, it brings its fixtures. For `Config::save_with`.
+pub fn place_fixtures_with(c: &Connection, id: &AdapterId, item: &Value) -> Result<(), StoreError> {
+    let shipped = (serde_json::from_value::<Adapter>(item.clone()))
+        .is_ok_and(|adapter| adapter.is_shipped(id));
+    if shipped {
+        place_fixtures(c, id)?;
+    }
+    Ok(())
+}
+
+/// `kept` as [`place_fixtures`] leaves them.
+pub(crate) fn with_shipped(
+    adapter: &AdapterId,
+    mut kept: Vec<AdapterFixture>,
+) -> Vec<AdapterFixture> {
+    kept.retain(|kept| shipped_fixtures(adapter).all(|fixture| fixture.name != kept.name));
+    kept.extend(shipped_fixtures(adapter).map(|fixture| fixture.clone().served(None)));
+    kept.sort_by(|a, b| a.name.cmp(&b.name));
+    kept
 }
 
 fn check_expect(expect: Option<&FixtureExpect>) -> Result<(), OperationError> {
@@ -354,15 +396,7 @@ fn no_adapter(adapter: &AdapterId) -> OperationError {
         .with_hint("adapter_list shows them")
 }
 
-fn read_only(adapter: &AdapterId) -> OperationError {
-    OperationError::new(
-        ErrorKind::InvalidInput,
-        format!("the Adapter {adapter} is built in: its fixtures are read only"),
-    )
-    .with_hint("keep fixtures on a copy of it, which can take these with from.fixture")
-}
-
-/// Every fixture of `adapter`: a built-in's from the binary, else those kept, by name.
+/// Every fixture of `adapter`, by name.
 async fn fixtures_of(
     indexers: &Indexers,
     adapter: &AdapterId,
@@ -377,11 +411,8 @@ pub(crate) async fn fixtures(
     indexers: &Indexers,
     adapter: &AdapterId,
 ) -> Result<Option<Vec<AdapterFixture>>, OperationError> {
-    let Some((_, origin)) = indexers.adapters().all().remove(adapter) else {
+    if indexers.adapters().get(adapter).is_none() {
         return Ok(None);
-    };
-    if origin == AdapterOrigin::Builtin {
-        return Ok(Some(built_in(adapter)));
     }
     let id = adapter.clone();
     let (records, callers) = (indexers.store())
@@ -395,13 +426,9 @@ pub(crate) async fn fixtures(
     Ok(Some(
         records
             .into_iter()
-            .map(|kept| AdapterFixture {
-                by: callers.get(&kept.by).cloned(),
-                name: kept.name,
-                function: kept.function,
-                response: kept.response,
-                expect: kept.expect,
-                kept_at: Some(date::timestamp(kept.kept_at)),
+            .map(|kept| {
+                let by = callers.get(&kept.by).cloned();
+                kept.served(by)
             })
             .collect(),
     ))
@@ -414,8 +441,7 @@ pub enum FixtureSource {
     Recent { indexer_id: IndexerId, index: usize },
     /// A Site response written by hand.
     Response(RecordedResponse),
-    /// Another Adapter's fixture, built in or kept, with its `expect` unless one is
-    /// given.
+    /// Another Adapter's fixture, with its `expect` unless one is given.
     Fixture {
         adapter: AdapterId,
         name: FixtureName,
@@ -425,7 +451,6 @@ pub enum FixtureSource {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterFixtureKeepInput {
-    /// An added Adapter.
     pub adapter: AdapterId,
     /// Keeping a name again replaces that fixture.
     pub name: FixtureName,
@@ -450,7 +475,7 @@ pub struct AdapterFixtureKeep {
 
 impl Operation for AdapterFixtureKeep {
     const NAME: &'static str = "adapter_fixture_keep";
-    const DESCRIPTION: &'static str = "Keep a Site response as a fixture of an added Adapter, \
+    const DESCRIPTION: &'static str = "Keep a Site response as a fixture of an Adapter, \
         with what it should yield. Refused while the response holds a cookie or a run of 16 or \
         more letters and digits that looks like a key, outside a query parameter the Adapter's \
         `plain_params` names; the refusal says where, never the value.";
@@ -468,11 +493,8 @@ impl Operation for AdapterFixtureKeep {
             expect,
             from,
         } = input;
-        let (adapter, origin) = (self.indexers.adapters().all().remove(&adapter_id))
-            .ok_or_else(|| no_adapter(&adapter_id))?;
-        if origin == AdapterOrigin::Builtin {
-            return Err(read_only(&adapter_id));
-        }
+        let adapter =
+            (self.indexers.adapters().get(&adapter_id)).ok_or_else(|| no_adapter(&adapter_id))?;
         let (function, mut response, expect) = match from {
             FixtureSource::Recent { indexer_id, index } => {
                 let recent = self.indexers.responses().of(&indexer_id);
@@ -545,14 +567,7 @@ impl Operation for AdapterFixtureKeep {
             })
             .await?;
         Ok(AdapterFixtureKept {
-            fixture: AdapterFixture {
-                name: kept.name,
-                function: kept.function,
-                response: kept.response,
-                expect: kept.expect,
-                kept_at: Some(date::timestamp(kept.kept_at)),
-                by,
-            },
+            fixture: kept.served(by),
             change,
         })
     }
@@ -577,8 +592,7 @@ pub struct AdapterFixtureRemove {
 
 impl Operation for AdapterFixtureRemove {
     const NAME: &'static str = "adapter_fixture_remove";
-    const DESCRIPTION: &'static str =
-        "Remove a fixture kept with an added Adapter. A built-in Adapter's are read only.";
+    const DESCRIPTION: &'static str = "Remove a fixture of an Adapter.";
     type Input = AdapterFixtureInput;
     type Output = AdapterFixtureRemoved;
 
@@ -588,10 +602,6 @@ impl Operation for AdapterFixtureRemove {
         input: AdapterFixtureInput,
     ) -> Result<AdapterFixtureRemoved, OperationError> {
         let AdapterFixtureInput { adapter, name } = input;
-        let origin = self.indexers.adapters().all().remove(&adapter);
-        if origin.is_some_and(|(_, origin)| origin == AdapterOrigin::Builtin) {
-            return Err(read_only(&adapter));
-        }
         let (id, removed) = (adapter.clone(), name.clone());
         let deleted = (self.indexers.store())
             .call(move |connection| delete(connection, &id, &removed))
@@ -649,7 +659,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_fixture_file_is_built_in() {
+    fn every_fixture_file_is_shipped() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("adapters");
         let mut on_disk = Vec::new();
         for adapter in std::fs::read_dir(&root).unwrap() {
@@ -666,25 +676,23 @@ mod tests {
             }
         }
         on_disk.sort();
-        let mut listed: Vec<(String, String)> = (BUILT_IN_FIXTURES.iter())
+        let mut listed: Vec<(String, String)> = (SHIPPED_FIXTURES.iter())
             .flat_map(|(adapter, files)| {
                 (files.iter()).map(|(name, _)| ((*adapter).to_owned(), (*name).to_owned()))
             })
             .collect();
         listed.sort();
-        assert_eq!(
-            listed, on_disk,
-            "BUILT_IN_FIXTURES lists every fixture file"
-        );
-        assert_eq!(BUILT_IN.len(), listed.len(), "each one reads");
+        assert_eq!(listed, on_disk, "SHIPPED_FIXTURES lists every fixture file");
+        assert_eq!(SHIPPED.len(), listed.len(), "each one reads");
     }
 
-    /// So a copy can take every one of its built-in's fixtures.
+    /// So a person can keep each one again, on this Adapter or another.
     #[test]
-    fn every_built_in_fixture_passes_the_keep_scan_under_its_adapter() {
-        let adapters = crate::adapter::built_in();
+    fn every_shipped_fixture_passes_the_keep_scan_under_its_adapter() {
+        let adapters = crate::adapter::shipped();
         let mut refused = Vec::new();
-        for BuiltIn { adapter, fixture } in BUILT_IN.iter() {
+        for fixture in SHIPPED.iter() {
+            let adapter = &fixture.adapter_id;
             let plain = &adapters[adapter].plain_params;
             if let Err(error) = check_keys(&fixture.response, plain) {
                 refused.push(format!("{adapter}/{}: {}", fixture.name, error.message));
@@ -694,12 +702,13 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_fixture_expects_its_failure_or_at_least_its_listings() {
+    fn a_shipped_fixture_expects_its_failure_or_at_least_its_listings() {
         let expect = |adapter: &str, name: &str| {
-            (built_in(&AdapterId::new(adapter)).into_iter())
+            shipped_fixtures(&AdapterId::new(adapter))
                 .find(|fixture| fixture.name.as_str() == name)
                 .unwrap()
                 .expect
+                .clone()
         };
         assert_eq!(
             expect("example-form", "login-wrong-password"),

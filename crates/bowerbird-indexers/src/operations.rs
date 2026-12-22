@@ -15,9 +15,9 @@ use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, AdapterOrigin, BasedOn, SignIn};
+use crate::adapter::{Adapter, SignIn, shipped};
 use crate::adapter_check::{AdapterCheck, ListedCheck};
-use crate::adapter_contract::AdapterContract;
+use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters};
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
@@ -77,8 +77,11 @@ pub struct TrackerListOutput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterListOutput {
-    /// Built in or from Config, by id.
+    /// By id.
     pub adapters: Vec<ListedAdapter>,
+    /// Those Bowerbird ships that Config has none of, because a person removed them.
+    /// `adapter_contract` with `shipped` gives one to save again.
+    pub not_in_config: Vec<ShippedAdapter>,
 }
 
 /// What a new Tracker using the Adapter starts from.
@@ -95,9 +98,8 @@ pub struct ListedAdapter {
     pub variables: Vec<Variable>,
     /// What a Tracker using it is searched for while its `search_for` is empty.
     pub used_for: Vec<Kind>,
-    pub origin: AdapterOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
-    /// Absent for a built-in Adapter, and once Retention pruned that Event.
+    /// Absent for one placed at setup and not saved since, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
     /// RFC 3339, UTC: when `by` saved it.
@@ -107,11 +109,9 @@ pub struct ListedAdapter {
     pub used_by: Vec<IndexerId>,
     /// `adapter_check` on its fixtures.
     pub check: ListedCheck,
-    /// The built-in it is a copy of.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub based_on: Option<BasedOn>,
-    /// A copy whose built-in now ships other YAML than `based_on.hash`.
-    pub built_in_changed: bool,
+    /// Bowerbird ships an Adapter of this id, and this one is not the same: a person edited
+    /// it, or a later version changed what it ships.
+    pub differs_from_shipped: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -214,8 +214,8 @@ pub struct AdapterList {
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
     const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
-        `variables`, `origin` (built in or added), who saved it, the Trackers using it, its \
-        `adapter_check` result, and for a copy its built-in and whether that changed since.";
+        `variables`, who saved it, the Trackers using it, its `adapter_check` result, and whether \
+        it differs from the one Bowerbird ships. `not_in_config` lists shipped ones removed.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = AdapterListOutput;
@@ -230,10 +230,10 @@ impl Operation for AdapterList {
             })
             .await?;
         let mut adapters = Vec::new();
-        for (id, (adapter, origin)) in self.indexers.adapters().all() {
-            let saved = (origin != AdapterOrigin::Builtin)
-                .then(|| saved.get(id.as_str()))
-                .flatten();
+        let all = self.indexers.adapters().all();
+        for (id, adapter) in all.iter() {
+            let (id, adapter) = (id.clone(), adapter.clone());
+            let saved = saved.get(id.as_str());
             let check = match self.indexers.check_saved(&id).await? {
                 Some((_, checked)) => ListedCheck::from(&checked),
                 // Removed by a save since `all` read it.
@@ -243,20 +243,22 @@ impl Operation for AdapterList {
                 used_for: kinds_used_for(&adapter.search).to_vec(),
                 used_by: self.indexers.used_by(&id),
                 check,
-                built_in_changed: adapter.built_in_changed(),
-                based_on: adapter.based_on,
+                differs_from_shipped: shipped().contains_key(&id) && !adapter.is_shipped(&id),
                 variables: adapter.variables,
                 name: adapter.name,
                 url: adapter.url,
                 rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
                 sign_in: adapter.sign_in,
-                origin,
                 by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
                 saved_at: saved.map(|saved| saved.at.clone()),
                 id,
             });
         }
-        Ok(AdapterListOutput { adapters })
+        let not_in_config = shipped_adapters().filter(|shipped| !all.contains_key(&shipped.id));
+        Ok(AdapterListOutput {
+            adapters,
+            not_in_config: not_in_config.collect(),
+        })
     }
 }
 

@@ -1,8 +1,5 @@
 {
   "adapter: added_dub": "A language the site dubs beside the original audio.",
-  "adapter: based_on": "The built-in this is a copy of.",
-  "adapter: based_on.hash": "The SHA-256 hash of that built-in's YAML, in hex.",
-  "adapter: based_on.id": "The built-in it was copied from.",
   "adapter: categories": "The site's own categories, each for films or shows.",
   "adapter: hosts": "The only other hosts the Adapter may reach.",
   "adapter: link_access": "Secrets the site puts in its download links, like a passkey.",

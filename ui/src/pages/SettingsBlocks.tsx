@@ -496,9 +496,6 @@ const idOf = (mediaPath: unknown) => {
   return typeof id === "string" ? id : "";
 };
 
-/** A built-in Adapter, read in the form a saved one has. */
-export type Seed = { id: string; item: unknown };
-
 /** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
 function blank(fields: Field[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
@@ -526,17 +523,17 @@ function LibraryItem() {
 
 /**
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
- * refused of it. `seed`: a built-in it would replace.
+ * refused of it.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; input?: Access["input"]; base?: string }) {
-  const { kind, id, file, seed, input, base } = props;
+export function useItemAccess(props: { kind: string; id: string; file?: Item; input?: Access["input"]; base?: string }) {
+  const { kind, id, file, input, base } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
-  // As its edits began. Not on disk: a built-in it would replace, or a new one with nothing to go back to.
-  const original = drafted?.original !== undefined ? drafted.original : file ? (file.item ?? null) : seed ? seed.item : undefined;
+  // As its edits began; undefined for a new one, with nothing to go back to.
+  const original = drafted?.original !== undefined ? drafted.original : file ? (file.item ?? null) : undefined;
   const item = drafted ? drafted.item : original;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
-  const replace = (next: unknown) => draft.setItem(kind, id, next, file || seed ? original : undefined);
+  const replace = (next: unknown) => draft.setItem(kind, id, next, file ? original : undefined);
   const access: Access = {
     base: base && `${base}.`,
     // A new item has nothing to differ from: none of its fields reads as changed.

@@ -483,7 +483,7 @@ mod tests {
     }
 
     fn adapters() -> Adapters {
-        Adapters::new(watch::channel(Arc::new(BTreeMap::new())).1)
+        Adapters::new(watch::channel(Arc::new(crate::adapter::shipped().clone())).1)
     }
 
     fn host() -> Arc<ScriptHost> {

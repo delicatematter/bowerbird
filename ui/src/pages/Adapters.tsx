@@ -1,13 +1,18 @@
-// Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
+// Settings > Trackers, under the Adapters headline: every Adapter in the same rows (#1820); a row opens its page (#1821).
 import { ColumnTable, Th } from "../columns";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { call } from "../api";
+import { ButtonPrimary } from "../button";
 import { Help } from "../help";
 import { BinButton } from "../bin";
 import { ListHead } from "../page-head";
-import { ErrorBox, ItemTrouble, Loading } from "../common";
+import { ErrorBox, ItemTrouble, Loading, toOperationError } from "../common";
+import { FieldKey } from "../fields";
+import { Dialog } from "../form";
+import { saveSettings } from "../settings-save";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
-import type { Item, ListedAdapter } from "../types";
-import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSavedWords } from "../words";
+import type { AdapterContractOutput, Item, ListedAdapter, OperationError, ShippedAdapter } from "../types";
+import { adapterCheckWords, adapterSavedWords } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
 import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
 import { AgentInstructions } from "../agent-instructions";
@@ -35,6 +40,8 @@ export function Adapters() {
   const adapterList = useAdapterList();
   const trackerList = useTrackerList();
   const configured = useConfigList("adapter");
+  const [adding, setAdding] = useState(false);
+  const absent = adapterList.status === "ready" ? adapterList.value.not_in_config : [];
   const head = (
     <ListHead
       title={
@@ -42,7 +49,12 @@ export function Adapters() {
           Adapters <Help tip="adapters" about="Adapters" />
         </>
       }
-      add={<AgentInstructions />}
+      add={
+        <span className="actions">
+          <AgentInstructions />
+          {absent.length > 0 && <ButtonPrimary label="Add Adapter" onClick={() => setAdding(true)}>Add</ButtonPrimary>}
+        </span>
+      }
     />
   );
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
@@ -59,9 +71,7 @@ export function Adapters() {
   const { adapters } = adapterList.value;
   const names = namesOf(trackerList.value, adapterList.value);
   // A file Config refused runs as no Adapter, so `adapter_list` lacks it; its row still offers Remove.
-  const refused = (configured.value.kinds[0]?.items ?? []).filter(
-    (file) => !adapters.some((adapter) => adapter.id === file.id && adapter.origin === "added"),
-  );
+  const refused = (configured.value.kinds[0]?.items ?? []).filter((file) => !adapters.some((adapter) => adapter.id === file.id));
   // A column empty for every row is not drawn.
   const columns = { usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
   return (
@@ -71,7 +81,6 @@ export function Adapters() {
         <thead>
           <TableRow rowStyle="head">
             <th>Name</th>
-            <Th tip="column.origin">Origin</Th>
             {columns.usedBy && <Th tip="column.used_by">Used by</Th>}
             <th>Check</th>
             {columns.saved && <th>Saved</th>}
@@ -87,6 +96,7 @@ export function Adapters() {
           ))}
         </tbody>
       </ColumnTable>
+      {adding && absent.length > 0 && <AddAdapter choices={absent} onClose={() => setAdding(false)} />}
     </Anchored>
   );
 }
@@ -104,12 +114,50 @@ function Anchored({ drawn, children }: { drawn: boolean; children: React.ReactNo
   );
 }
 
-const ADAPTER_COLUMNS = { name: "adapters", widths: ["140px", "280px"] };
+/** One Bowerbird ships that is not here, saved as it ships. */
+function AddAdapter({ choices, onClose }: { choices: ShippedAdapter[]; onClose: () => void }) {
+  const [id, setId] = useState(choices[0]!.id);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<OperationError>();
+  const add = async () => {
+    setBusy(true);
+    setFailed(undefined);
+    try {
+      const { shipped_item } = await call<AdapterContractOutput>("adapter_contract", { shipped: id });
+      await saveSettings({ config: [{ kind: "adapter", id, item: shipped_item }] });
+      onClose();
+      return { name: choices.find((choice) => choice.id === id)?.name ?? id };
+    } catch (error) {
+      setFailed(toOperationError(error));
+      return false as const;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog label="Add Adapter" submit="Add" busy={busy} actions={failed && <ErrorBox error={failed} />} onSubmit={add} onClose={onClose}>
+      <div className="field" data-key="adapter">
+        <FieldKey plain name="Adapter" htmlFor="add-adapter" />
+        <div className="field-value">
+          <select id="add-adapter" value={id} onChange={(event) => setId(event.target.value)}>
+            {choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name ?? choice.id}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+const ADAPTER_COLUMNS = { name: "adapters", widths: ["200px"] };
 
 type Columns = { usedBy: boolean; saved: boolean };
 
 function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: string; columns: Columns }) {
-  const removable = adapter.origin === "added" && adapter.used_by.length === 0;
+  const removable = adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
     <TableRow rowStyle="plain" data-item={`adapter/${adapter.id}`}>
@@ -117,10 +165,6 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
         <Link to={to}>
           <Named id={adapter.id} name={name} />
         </Link>
-      </td>
-      <td data-label="Origin">
-        <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
-        {adapter.built_in_changed && <> <span className="pill">{BUILT_IN_CHANGED}</span></>}
       </td>
       {columns.usedBy && (
         <td data-label="Used by">
@@ -151,7 +195,6 @@ function RefusedRow({ file, columns }: { file: Item; columns: Columns }) {
   return (
     <TableRow rowStyle="plain" data-item={`file/${file.id}`}>
       <td className="row-name">{file.id}</td>
-      <td data-label="Origin" />
       {columns.usedBy && <td data-label="Used by" />}
       <td data-label="Check">
         <ItemTrouble file={file} />

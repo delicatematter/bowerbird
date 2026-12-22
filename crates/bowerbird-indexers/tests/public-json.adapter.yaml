@@ -1,5 +1,5 @@
 # A public site: JSON with magnets, no sign-in, paged by number. Its only host is the
-# Indexer's own url. Not built in: script_protocol.rs configures it against its own site.
+# Indexer's own url. Not shipped: script_protocol.rs configures it against its own site.
 #
 #   GET <url>torrents?page=1&limit=50                    the Feed: no query, no id
 #   GET <url>torrents?query=&imdb=&tmdb=&tvdb=&season=&episode=&type=movie|tv&page=

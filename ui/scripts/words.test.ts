@@ -488,7 +488,7 @@ test("a scan's news and its result name only what is not zero", () => {
   assert.deepEqual(numbersIn(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 })), ["46", "1"]);
 });
 
-test("an added Adapter says who saved it and when; a built-in one does not (#923)", () => {
+test("an Adapter says who saved it and when; one placed at setup does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
   assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 mins ago");

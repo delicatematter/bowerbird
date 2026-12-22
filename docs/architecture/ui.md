@@ -207,10 +207,10 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
 
 ### Adapters are one table under the Trackers
-**Chose:** built-in and added Adapters share one table under the Adapters headline of Settings > Trackers, Origin a column (#1820, #2659). The old list address `/settings/adapters` redirects to `/settings/trackers#adapters`; an Adapter's own page stays at `/settings/adapters/<id>`. Remove shows only on an added Adapter no Tracker uses. A Config file the load refused gets a row of its own, so it can still be removed.
-**Over:** a Settings > Adapters page of its own; before that, an Adapters section on Settings > Trackers that held only the added ones.
-**Because:** a Tracker picks from both, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
-**Revisit if:** Adapters gain actions that differ by origin beyond Remove; then the rows split.
+**Chose:** every Adapter has a row in one table under the Adapters headline of Settings > Trackers (#1820, #2659). The old list address `/settings/adapters` redirects to `/settings/trackers#adapters`; an Adapter's own page stays at `/settings/adapters/<id>`. Remove works only on an Adapter no Tracker uses. Add shows while a shipped Adapter is missing, and lists those. A Config file the load refused gets a row of its own, so it can still be removed.
+**Over:** a Settings > Adapters page of its own; before that, an Adapters section on Settings > Trackers that held only those an agent added.
+**Because:** a Tracker picks from them all, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
+**Revisit if:** the list outgrows the page under the Trackers.
 
 ### A Tracker is tested only on a click
 **Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found beside its mark. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in stopped), or with unsaved edits, Test is disabled.

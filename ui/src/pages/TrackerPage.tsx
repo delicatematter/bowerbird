@@ -27,7 +27,6 @@ import { at, withAt } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, SignInHold } from "../types";
 import {
   holdWords,
-  ADAPTER_ORIGIN_WORDS,
   capitalized,
   countOf,
   adapterSavedWords,
@@ -281,7 +280,7 @@ function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange 
         {!picked && <option value={id}>{id}</option>}
         {adapters.map((adapter) => (
           <option key={adapter.id} value={adapter.id}>
-            {adapter.name ?? adapter.id} · {ADAPTER_ORIGIN_WORDS[adapter.origin]}
+            {adapter.name ?? adapter.id}
           </option>
         ))}
       </select>

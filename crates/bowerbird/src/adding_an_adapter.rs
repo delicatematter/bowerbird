@@ -65,17 +65,17 @@ async fn the_page_adds_a_working_tracker() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
 
-    // 1. A built-in Adapter, asked for by id.
-    for built_in in ["example-form", "example-key"] {
-        let contract = call(&app, "adapter_contract", json!({"adapter": built_in})).await;
-        let listed = contract["built_in"].as_array().expect("built_in");
+    // 1. An Adapter placed at setup, asked for by id.
+    for shipped in ["example-form", "example-key"] {
+        let contract = call(&app, "adapter_contract", json!({"adapter": shipped})).await;
+        let listed = contract["shipped"].as_array().expect("shipped");
         assert!(
-            listed.iter().any(|s| s["id"] == built_in),
-            "{built_in} is listed"
+            listed.iter().any(|s| s["id"] == shipped),
+            "{shipped} is listed"
         );
         assert!(
             contract["adapter"]["item"]["source"].is_string(),
-            "{built_in}'s item"
+            "{shipped}'s item"
         );
     }
 
@@ -129,7 +129,7 @@ async fn the_page_adds_a_working_tracker() {
     let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
         .expect("the Adapter is listed");
-    assert_eq!(added["origin"], "added", "{added}");
+    assert_eq!(added["used_by"], json!(["example"]), "{added}");
     let fixture = call(
         &app,
         "adapter_fixture_keep",
@@ -337,8 +337,8 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
 
     // An agent reads any answer in one call. `text` counts the document, not its JSON escaping.
     let listed = call(&app, "adapter_contract", json!({})).await;
-    let built_in = listed["built_in"].as_array().expect("built_in");
-    let ids = (built_in
+    let shipped = listed["shipped"].as_array().expect("shipped");
+    let ids = (shipped
         .iter()
         .map(|adapter| adapter["id"].as_str().expect("an id")))
     .chain(["example"]);
@@ -436,7 +436,6 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
         .expect("the Adapter is listed");
-    assert_eq!(added["origin"], "added", "{added}");
     assert_eq!(added["by"], json!({"name": AGENT, "removed": false}));
     let trackers = mcp("tracker_list", json!({})).await;
     let listed = trackers["trackers"].as_array().expect("trackers");

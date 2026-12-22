@@ -14,8 +14,8 @@ mod secret_operations;
 
 pub use items::{
     Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver, Saved,
-    Written, ids_before_load, is_set_up, mark_set_up, move_before_load, rename_before_load,
-    rewrite_before_load, rewrite_each_before_load, write_before_load,
+    Written, ids_before_load, is_set_up, mark_set_up, move_before_load, place_once,
+    rename_before_load, rewrite_before_load, rewrite_each_before_load, write_before_load,
 };
 pub use operations::{
     ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,

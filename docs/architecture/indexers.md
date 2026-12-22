@@ -3,7 +3,7 @@
 ### A Tracker is read through an Adapter, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
 **Chose:** the `tracker` kind lives in `bowerbird-indexers` and names its `adapter`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
 **Over:** Torznab as a protocol of its own beside Adapters; the kind in core.
-**Because:** Torznab is itself a built-in Adapter, beside UNIT3D and NexusPHP, and an agent adds an Adapter for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
+**Because:** Torznab is itself an Adapter, beside UNIT3D and NexusPHP, and an agent adds an Adapter for any other site (#917). A second protocol costs a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
 **Revisit if:** a site's answers cannot be described by an Adapter.
 
 ### Adapters convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
@@ -14,9 +14,9 @@
 
 ### The Adapter contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
 **Chose:** `adapter_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. An Adapter's YAML comes only by name, so every answer stays under 56 KiB, about 16,000 tokens, which a test holds for each Adapter in both forms. It was 48 KiB until Torznab, whose Script reads XML. Measured: 44.5 KB with none, 51.6 KB at most (`torznab`).
-**Over:** a hand-written contract in docs; every built-in's YAML in each answer.
+**Over:** a hand-written contract in docs; every shipped Adapter's YAML in each answer.
 **Because:** agents add their own Adapters (#917), and a second copy of the contract drifts from what the host does.
-**Revisit if:** the built-in Adapters get small enough to ship whole.
+**Revisit if:** the shipped Adapters get small enough to ship whole.
 
 ### The Adapter contract only grows ([#921](https://github.com/delicatematter/bowerbird/issues/921))
 **Chose:** `crates/bowerbird-indexers/contract.json` holds the functions (when required, input and output schemas), host function and failure signatures, and the header schema. `the_contract_only_grows` fails on anything removed or retyped, and on any addition until the file is rewritten. Doc text, type names and `limits` are left out.
@@ -25,8 +25,8 @@
 **Revisit if:** a contract change must break Adapters. Then Bowerbird has to tell the operator which saved Adapters it breaks.
 
 ### Agents add Adapters ([#917](https://github.com/delicatematter/bowerbird/issues/917))
-**Chose:** an agent adds an Adapter for any site through operations alone: it reads `adapter_contract`, checks with `adapter_check` on recorded answers, tests with `indexer_test` live for one page, and saves an `adapter` Config item. It runs on the same host and under the same limits as a built-in. [`docs/adapters.md`](../adapters.md) walks it with a made-up site, and a test runs every block on that page.
-**Over:** built-in Adapters only, so each new site waits for a new Bowerbird; a store or folder of its own for added Adapters; a version field.
+**Chose:** an agent adds an Adapter for any site through operations alone: it reads `adapter_contract`, checks with `adapter_check` on recorded answers, tests with `indexer_test` live for one page, and saves an `adapter` Config item. It runs on the same host and under the same limits as a shipped one. [`docs/adapters.md`](../adapters.md) walks it with a made-up site, and a test runs every block on that page.
+**Over:** shipped Adapters only, so each new site waits for a new Bowerbird; a store or folder of its own for added Adapters; a version field.
 **Because:** a product decision. Config already has one write path that logs its Caller, and the contract only grows, so there is no version to check. The guide's site is made up, as #434 ruled out for shipped Adapters: it proves nothing about a real site, only that the page matches the operations.
 **Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
 
@@ -108,8 +108,8 @@
 **Because:** every site read so far lists newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
 
-### A built-in Adapter is for software, a protocol or one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
-**Chose:** Bowerbird ships Adapters that many sites share, and three for one site each. A shared one's `variables` names what differs between sites, and each Tracker fills it in, so one Adapter serves any number of Trackers. A single site's header holds its public address, and a Rate limit where one is known. A person types only the key or sign-in. Any other site's Adapter is added as Config. The `example-*` built-ins are made up and in test builds alone (the `testing` feature): they hold what every built-in is held to.
+### A shipped Adapter is for software, a protocol or one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** Bowerbird ships Adapters that many sites share, and three for one site each. A shared one's `variables` names what differs between sites, and each Tracker fills it in, so one Adapter serves any number of Trackers. A single site's header holds its public address, and a Rate limit where one is known. A person types only the key or sign-in. Any other site's Adapter is added as Config. The `example-*` Adapters are made up and in test builds alone (the `testing` feature): they hold what every shipped one is held to.
 **Over:** shared Adapters alone, which left each member of a site with one-off software to add the same file; one Adapter with a template language in the Tracker's settings.
 **Because:** a product decision. A template in settings is a second language beside Rhai, with less to check it.
 **Revisit if:** many people add the same single-site Adapter.
@@ -120,7 +120,7 @@
 **Because:** stored Trackers and Secret names stay as they are. A plain value under `variables` cannot meet a key a later build gives the Tracker, and a Secret typed there is refused unechoed. Each further type is another control and another check, for what one line of Rhai does.
 **Revisit if:** an Adapter needs a value no single line holds.
 
-### A built-in Adapter's category numbers are variables
+### A shipped Adapter's category numbers are variables
 **Chose:** UNIT3D and NexusPHP take each Kind's category numbers as text variables, and their Scripts pick by `query.kind`. Their headers have no `categories`.
 **Over:** the header's `categories`; reading a site's own list of them first.
 **Because:** a header is the same for every Tracker, and each site numbers its categories as it likes. A Script makes one request for a page and keeps nothing between two.
@@ -170,7 +170,7 @@
 ### A save that turns a Tracker on checks the Adapter it ends on ([#2477](https://github.com/delicatematter/bowerbird/issues/2477))
 **Chose:** `check_save` checks a Tracker the save leaves on when it was not on over the same Adapter before. A failing fixture refuses it on the Tracker's `adapter`, with the Adapter's `problems`. An edit to a Tracker already on over a failing Adapter is not checked.
 **Over:** checking every saved Tracker that is on.
-**Because:** a Tracker already on over a failing Adapter got there by no save (a fixture kept, a new built-in). Refusing its other edits would block a fix to its Access while the Adapter's own fix is pending.
+**Because:** a Tracker already on over a failing Adapter got there by no save (a fixture kept). Refusing its other edits would block a fix to its Access while the Adapter's own fix is pending.
 **Revisit if:** a Tracker on over a failing Adapter should refuse every edit until it is off.
 
 ### `adapter_contract` answers its one document in place of the fields ([#1818](https://github.com/delicatematter/bowerbird/issues/1818))
@@ -180,10 +180,10 @@
 **Revisit if:** `adapter_list` grows slow enough for a page to notice; then keep each check with its Adapter and fixtures' hash.
 
 ### `adapter_contract` gives the asked Adapter as an item, and `text` as YAML ([#1821](https://github.com/delicatematter/bowerbird/issues/1821))
-**Chose:** the structured answer's `adapter.item` is the Config item as JSON. `text` keeps the YAML, a built-in's as shipped.
+**Chose:** the structured answer's `adapter.item` is the Config item as JSON. `text` keeps the YAML, as shipped while the two are the same.
 **Over:** `yaml` in both forms; a YAML parser in the page.
-**Because:** the Adapter page shows a built-in from this answer, and the UI has no YAML parser. settings_save takes the item as JSON, so an agent saves what it read. Both forms in one answer would hold the Adapter twice.
-**Revisit if:** an agent needs a built-in's YAML comments outside `text`.
+**Because:** the UI has no YAML parser. settings_save takes the item as JSON, so an agent saves what it read. Both forms in one answer would hold the Adapter twice.
+**Revisit if:** an agent needs a shipped Adapter's YAML comments outside `text`.
 
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. A saved Secret is used only while the call reaches no address, and over http no proxy, its saved Tracker does not. Otherwise the call takes the values in its own `secrets`, or answers `errors` and sends nothing. A call with Secrets is logged as `indexer_tested` with its hosts. With no saved Tracker of that id, its `rate_limit`, else the Adapter's, stays set on the id.
@@ -237,7 +237,7 @@
 ### A 4xx page is an answer ([#1652](https://github.com/delicatematter/bowerbird/issues/1652))
 **Chose:** when `parse` throws nothing typed, or only `site_said`, a page's 4xx decides, per the table above. 401 and 403 read as `signed_out`: a form session signs in again once; a Tracker with no form sign-in reads Refused. The Adapter's `signed_out`, `challenge` and `changed` still win. A sign-in step reads the same when `login` throws on a page that is not 2xx ([#1656](https://github.com/delicatematter/bowerbird/issues/1656)). There a 401 or 403 is a refused sign-in, held as `login`'s `signed_out` is. A challenge page reads as `challenge` before the status rule (#1688).
 **Over:** trusting `site_said` on any status; asking each Adapter to sort 4xx itself.
-**Because:** the built-in Adapters throw `site_said` on any status but 200. A 404 after a site moved then read as Not answering, and after an hour as an outage. Nothing fixes that but a person. 408 and 429 are the site asking for patience.
+**Because:** the shipped Adapters throw `site_said` on any status but 200. A 404 after a site moved then read as Not answering, and after an hour as an outage. Nothing fixes that but a person. 408 and 429 are the site asking for patience.
 **Revisit if:** a site answers a 4xx for an outage, such as 404 during maintenance.
 
 ### A challenge page is no refused key ([#1688](https://github.com/delicatematter/bowerbird/issues/1688))
@@ -324,11 +324,11 @@
 **Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The store is frozen, so an Event keeps the kind its build wrote. The cost: once [Retention](wants.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
 **Revisit if:** the operator needs the saver of Adapters older than the event log.
 
-### A built-in Adapter is never replaced in place ([#1815](https://github.com/delicatematter/bowerbird/issues/1815))
-**Chose:** `Adapter::refuse_id` refuses a built-in's id at save and at load. A file an older build saved under one is refused, and its Trackers run the built-in until the operator renames the file and repoints them by hand.
-**Over:** a first start that moves each such file to `<id>-own` and rewrites its Trackers (the issue's plan).
-**Because:** a start should not rewrite a person's files. One check at both doors keeps a copy and its built-in side by side, with no Reset that brings a shadowed built-in back.
-**Revisit if:** an instance with users holds a file under a built-in's id.
+### A shipped Adapter is placed once, then a person's own
+**Chose:** a start writes each Adapter of `SHIPPED` into Config with its fixtures the first time it meets the id (`place_once`, before Config loads), and notes the id in `config/adapters/.placed`. A file already under that id stays as it is. From then on nothing tells it from one an agent added: it is edited, replaced and removed the same way. A removed one stays removed. A changed one in a later version is not written over what is there: `differs_from_shipped` says they differ, and a person puts the shipped one back with Restore Default, or with Add when it was removed.
+**Over:** definitions the binary keeps beside Config, read only, with an Origin and a refusal of their ids (#1815); a copy that names the one it came from and its hash (#1818); an update on upgrade of each one never edited.
+**Because:** a product decision. An existing install gets the ones it lacks by the same rule, so its Trackers that ran one from the binary keep running. An update by itself would change how a Tracker reads its site with no save to show for it.
+**Revisit if:** sites change so often that people miss a fixed Adapter; then say so on its row.
 
 ### Links at rest hold Secret markers, found by value
 **Chose:** as a Release is parsed, each of the Tracker's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about a Tracker go through `bowerbird_http::redact`: its values first, then parameter names as a second net.
@@ -337,7 +337,7 @@
 **Revisit if:** a site transforms the key before putting it in links in a way the marker transforms do not cover.
 
 ### A link's query value is a key unless the Adapter says it is not ([#936](https://github.com/delicatematter/bowerbird/issues/936))
-**Chose:** a header's `plain_params` names the query parameters a site's links and info URLs carry that are no secret (`id`, `action`). Every other query value, a nameless query part, a userinfo and a magnet's `tr` must be markers, or the Listing is dropped (`bad_link`, `bad_info_url`) with those places shown as markers of their names. An Adapter that declares nothing keeps only links whose query is all markers. Names match exactly as the link spells them. A magnet's `xt`, `dn` and `xl` are always plain; any other magnet parameter (`ws`, `xs`, `tr.1`) must be listed. Stored Releases are not rewritten: the only Adapters that ever stored any are the built-in ones, whose links were already all markers or plain.
+**Chose:** a header's `plain_params` names the query parameters a site's links and info URLs carry that are no secret (`id`, `action`). Every other query value, a nameless query part, a userinfo and a magnet's `tr` must be markers, or the Listing is dropped (`bad_link`, `bad_info_url`) with those places shown as markers of their names. An Adapter that declares nothing keeps only links whose query is all markers. Names match exactly as the link spells them. A magnet's `xt`, `dn` and `xl` are always plain; any other magnet parameter (`ws`, `xs`, `tr.1`) must be listed. Stored Releases are not rewritten: the only Adapters that ever stored any are the shipped ones, whose links were already all markers or plain.
 **Over:** a list of secret names (`passkey`, `torrent_pass`), which misses the one a site invents; storing only the site's id and having the Adapter rebuild the link at fetch, which adds an Adapter function per site; marking the unknown value and learning it in memory, which fills a per-link value such as `id` with another link's after a restart.
 **Because:** invariant 6: the safe default is the one that stores nothing an author forgot. Dropping tells the author at `indexer_test`, and fetching needs no new step. A key in a path segment cannot be told from a torrent's name, so only the Tracker's own values and Link Access are found there.
 **Revisit if:** a site puts a key it never gives Bowerbird in a link's path.

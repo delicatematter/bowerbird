@@ -10,12 +10,9 @@ use serde_json::Value;
 const UNPAGED: &[(&str, &str)] = &[
     (
         "adapter_list",
-        "Config, written by a person, and three built-in Adapters",
+        "Config: placed at setup or written by a person",
     ),
-    (
-        "adapter_fixture_list",
-        "one Adapter's fixtures, kept by a person or built in",
-    ),
+    ("adapter_fixture_list", "one Adapter's fixtures"),
     (
         "adapter_check",
         "at most 20 problems, and one per response given",
@@ -31,10 +28,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("import_get", "the first 20 files outside every Media path"),
     ("tracker_list", "Config, written by a person"),
     ("indexer_response", "the last few, a handful at most"),
-    (
-        "adapter_contract",
-        "fixed tables from the code, three built-in Adapters",
-    ),
+    ("adapter_contract", "fixed tables from the code"),
     ("jellyfin_test", "Config, written by a person"),
     ("plex_test", "Config, written by a person"),
     ("job_get", "one Job"),

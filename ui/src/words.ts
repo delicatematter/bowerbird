@@ -71,7 +71,6 @@ import type {
   Revision,
   RunCause,
   CertificateWord,
-  AdapterOrigin,
   SeedingRule,
   Title,
   TitleFile,
@@ -1802,17 +1801,9 @@ export function trackersOnWords(trackers: { state: TrackerState; on: boolean }[]
   return [count, ...stopped.filter(([, n]) => n > 0).map(([state, n]) => `${n} ${TRACKER_STATE_WORDS[state].toLowerCase()}`)].join(" · ");
 }
 
-export const ADAPTER_ORIGIN_WORDS: Record<AdapterOrigin, string> = {
-  builtin: "Built in",
-  added: "Added",
-};
-
 /** An Adapter's check on its fixtures (vocabulary.md, Adapter check); Fails carries its problem count. */
 export const ADAPTER_CHECK_WORDS = { passes: "Passes", fails: "Fails" } as const;
 export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? ADAPTER_CHECK_WORDS.passes : `${ADAPTER_CHECK_WORDS.fails} ${check.total}`);
-
-/** A copy whose built-in now ships other YAML (vocabulary.md, Adapter copy). */
-export const BUILT_IN_CHANGED = "Built-in changed";
 
 /** What a fixture should yield: a page by default, else a named failure or a least count of Listings. */
 export function fixtureExpectWords(expect: FixtureExpect | null | undefined): string {
@@ -1837,7 +1828,7 @@ export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | n
 
 export const NOT_VALID_YAML = "Not valid YAML";
 
-/** Who saved an Adapter in Config and when; null for a built-in one, or once its Event is pruned. */
+/** Who saved an Adapter in Config and when; null for one placed at setup and not saved since, or once its Event is pruned. */
 export function adapterSavedWords(adapter: Pick<ListedAdapter, "by" | "saved_at">, now: number): string | null {
   if (!adapter.by || !adapter.saved_at) return null;
   return `${adapter.by.name} · ${momentLabel(adapter.saved_at, now)}`;

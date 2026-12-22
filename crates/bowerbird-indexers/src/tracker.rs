@@ -38,7 +38,7 @@ pub struct Tracker {
     pub proxy: Option<String>,
     /// The Adapter that talks to this site.
     ///
-    /// A built-in one or one of your own.
+    /// One of those under Adapters.
     #[schemars(example = "example-tracker".to_owned())]
     pub adapter: AdapterId,
     /// The site's name.

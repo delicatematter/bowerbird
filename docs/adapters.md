@@ -1,6 +1,6 @@
 # Add an Adapter
 
-How an agent adds a site Bowerbird ships no Adapter for. You need a Token and the operations, nothing else: no new build of Bowerbird. The Adapter runs under the same limits as a built-in one.
+How an agent adds a site no Adapter fits. You need a Token and the operations, nothing else: no new build of Bowerbird. The Adapter runs under the same limits as any other.
 
 Every JSON block below is the input of the operation named above it, or its answer. `ADAPTER` stands for the Adapter of step 2, sent as JSON. A test, [`adding_an_adapter.rs`](../crates/bowerbird/src/adding_an_adapter.rs), runs the blocks in order against a site of its own, so this page stays true.
 
@@ -8,9 +8,9 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-Its `built_in` lists the Adapters Bowerbird ships. First look there, and in `adapter_list`, for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
+First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
-These are built in, beside three that are each for one site and ask only for its key or sign-in:
+Setup adds these, beside three that are each for one site and ask only for its key or sign-in:
 
 | Adapter | For | What to know |
 |---|---|---|
@@ -236,7 +236,7 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 ]}
 ```
 
-`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id and point the Tracker's `adapter` at it. Give the copy `based_on`: the built-in's `id` and its `hash` from `adapter_contract`'s `built_in`. `adapter_list` then shows `built_in_changed` once a new Bowerbird ships other YAML for it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter and who saved it. To change an Adapter, one from setup too, send it whole again. To remove it, send `"item": null`. A new version of Bowerbird changes no saved Adapter: `differs_from_shipped` says that one is no longer what Bowerbird ships, and `not_in_config` lists the shipped ones that were removed. `adapter_contract` with `{"shipped": "<id>"}` gives either as `shipped_item`, to save under that id. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
@@ -254,7 +254,7 @@ An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the pa
 }
 ```
 
-A cookie refuses the keep. So does a run of 16 or more letters and digits, unless it is a 40-digit hex info hash or the value of a parameter `plain_params` names. The refusal says where the run is, never what it is: replace it with `SCRUBBED`. `adapter_fixture_list` reads the fixtures back. A built-in Adapter's are read only. A copy takes them with `from.fixture`.
+A cookie refuses the keep. So does a run of 16 or more letters and digits, unless it is a 40-digit hex info hash or the value of a parameter `plain_params` names. The refusal says where the run is, never what it is: replace it with `SCRUBBED`. `adapter_fixture_list` reads the fixtures back. Another Adapter takes one with `from.fixture`.
 
 `adapter_check` with the Adapter's `id` runs every fixture. A problem at `fixture feed` says what it expected and what came back. With `adapter` as well, it checks an edit on the saved Adapter's fixtures.
 
@@ -289,7 +289,7 @@ If `failing` is set, `warning_list` has an `indexer_failing` Warning that says w
 
 ## What Bowerbird holds every Adapter to
 
-The same for a built-in Adapter and an added one. The numbers are in the contract's `limits`.
+The same for every Adapter. The numbers are in the contract's `limits`.
 
 | Limit | What happens |
 |---|---|

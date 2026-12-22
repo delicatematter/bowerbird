@@ -736,33 +736,6 @@
           }
         ]
       },
-      "based_on": {
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "hash": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "hash"
-            ],
-            "type": "object",
-            "x-order": [
-              "id",
-              "hash"
-            ]
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
       "categories": {
         "additionalProperties": {
           "enum": [
@@ -977,7 +950,6 @@
       "session_cookie",
       "categories",
       "added_dub",
-      "based_on",
       "source"
     ]
   },

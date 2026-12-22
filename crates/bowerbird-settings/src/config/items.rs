@@ -208,6 +208,8 @@ pub struct Config {
     in_use: BTreeMap<&'static str, InUse>,
     /// By kind: the store rows an item owns, deleted with it.
     delete_owned: BTreeMap<&'static str, DeleteOwned>,
+    /// By kind: writes the store rows that come with an item.
+    save_owned: BTreeMap<&'static str, SaveOwned>,
     /// By kind: moves the store rows naming an item to its new id. A kind without one is
     /// never renamed.
     rename: BTreeMap<&'static str, Rename>,
@@ -217,6 +219,9 @@ type InUse =
     Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError> + Send + Sync>;
 
 type DeleteOwned = Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<(), StoreError> + Send + Sync>;
+
+type SaveOwned =
+    Arc<dyn Fn(&Connection, &ConfigItemId, &Value) -> Result<(), StoreError> + Send + Sync>;
 
 /// Takes the old id, then the new one.
 type Rename =
@@ -242,12 +247,12 @@ impl Config {
             kinds: Vec::new(),
             in_use: BTreeMap::new(),
             delete_owned: BTreeMap::new(),
+            save_owned: BTreeMap::new(),
             rename: BTreeMap::new(),
         }
     }
 
     /// Refuses deleting a `K` item while `in_use` says why, such as a Profile Titles have.
-    /// A built-in's delete is a reset, which leaves the item, so it is never refused here.
     /// [`ConfigKind::refuse_delete`] refuses every item of a kind; this one asks the store,
     /// whose readers (such as bowerbird-wants) this crate cannot depend on.
     pub fn refuse_delete_in_use<K: ConfigKind>(
@@ -261,7 +266,7 @@ impl Config {
     }
 
     /// Deletes the store rows a `K` item owns, such as an Adapter's fixtures, in the
-    /// transaction of the save that deletes it. A built-in's reset deletes them too.
+    /// transaction of the save that deletes it.
     pub fn delete_with<K: ConfigKind>(
         &mut self,
         delete_owned: impl Fn(&Connection, &ConfigItemId) -> Result<(), StoreError>
@@ -270,6 +275,18 @@ impl Config {
         + 'static,
     ) {
         self.delete_owned.insert(K::KEY, Arc::new(delete_owned));
+    }
+
+    /// Writes the store rows that come with a `K` item, in the transaction of the save that
+    /// writes it.
+    pub fn save_with<K: ConfigKind>(
+        &mut self,
+        save_owned: impl Fn(&Connection, &ConfigItemId, &Value) -> Result<(), StoreError>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.save_owned.insert(K::KEY, Arc::new(save_owned));
     }
 
     /// Lets a save rename a `K` item: `rename` moves the store rows naming the old id to the
@@ -1036,6 +1053,11 @@ impl Config {
             }
         }
         for write in writes {
+            if let (Some(item), Some(save_owned)) =
+                (&write.item, self.save_owned.get(write.kind.as_str()))
+            {
+                save_owned(&transaction, &write.id, item)?;
+            }
             if let (Some(from), Some(rename)) =
                 (&write.renamed_from, self.rename.get(write.kind.as_str()))
             {
@@ -1610,6 +1632,47 @@ pub fn is_set_up<K: ConfigKind>(config_dir: &Path) -> Result<bool, ConfigError> 
 /// Blocks on file I/O.
 pub fn mark_set_up<K: ConfigKind>(config_dir: &Path) -> Result<(), ConfigError> {
     write_atomically(&config_dir.join(K::FOLDER).join(SET_UP), "")
+}
+
+/// In a kind's folder: the ids [`place_once`] is done with, one a line.
+const PLACED: &str = ".placed";
+
+/// Writes each of `items`, an id and its YAML, into the folder of `K` before Config loads it,
+/// the first time a start meets that id. One already there is a person's and stays, and one
+/// removed later does not come back. `first` runs before each write, for the store rows that
+/// come with it. The ids written. Blocks on file I/O.
+pub fn place_once<K: ConfigKind>(
+    config_dir: &Path,
+    items: &[(&str, &str)],
+    first: impl Fn(&str) -> Result<(), StoreError>,
+) -> Result<Vec<String>, ConfigError> {
+    let folder = config_dir.join(K::FOLDER);
+    let list = folder.join(PLACED);
+    let mut done: BTreeSet<String> = match fs::read_to_string(&list) {
+        Ok(text) => text.lines().map(str::to_owned).collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
+        Err(source) => return Err(ConfigError::Io { path: list, source }),
+    };
+    let known = done.len();
+    let there = ids_before_load::<K>(config_dir)?;
+    let mut placed = Vec::new();
+    for &(id, text) in items {
+        if done.insert(id.to_owned()) && !there.iter().any(|there| there == id) {
+            first(id)?;
+            write_atomically(&folder.join(format!("{id}.{EXTENSION}")), text)?;
+            placed.push(id.to_owned());
+        }
+    }
+    // Last: a start that crashes before this finds what it wrote already there.
+    if done.len() > known {
+        let mut text = String::new();
+        for id in &done {
+            text.push_str(id);
+            text.push('\n');
+        }
+        write_atomically(&list, &text)?;
+    }
+    Ok(placed)
 }
 
 /// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config

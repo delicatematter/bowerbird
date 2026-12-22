@@ -54,7 +54,7 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     /// no reader meets another. The file on disk keeps its own until the next save.
     fn settle(_item: &mut serde_json::Value) {}
 
-    /// Why no item of this kind may have this id, such as a second Library or a built-in Adapter's.
+    /// Why no item of this kind may have this id, such as a second Library.
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None
     }

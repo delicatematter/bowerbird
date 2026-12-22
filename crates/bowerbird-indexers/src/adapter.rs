@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::script::{ScriptFunction, ScriptHost};
 use crate::tracker::Tracker;
 use crate::variable::{self, Variable};
-use bowerbird_core::id::{AdapterId, ConfigItemId};
+use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
     ConfigKind, Kind, KindReceiver, Language, SaveItems, ValidationError, url_field,
 };
@@ -18,17 +18,6 @@ use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
 use crate::site_request::SiteRequest;
 
 bowerbird_core::text_enum! {
-    /// Where an Adapter comes from. An added one runs with the operator's tracker
-    /// credentials, so Settings says which ones are not shipped.
-    pub enum AdapterOrigin ("adapter origin") {
-        /// Shipped in the binary.
-        Builtin = "builtin",
-        /// A Config item. Its id is never a built-in's (#1815).
-        Added = "added",
-    }
-}
-
-bowerbird_core::text_enum! {
     /// How an Adapter's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
@@ -39,12 +28,12 @@ bowerbird_core::text_enum! {
 }
 
 /// An Adapter for a site's software or protocol, or for one site: a header of data and the
-/// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
-/// header is data so it can be checked before anything runs.
+/// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
+/// data so it can be checked before anything runs.
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "based_on", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Example Tracker`.
     ///
@@ -102,9 +91,6 @@ pub struct Adapter {
     /// A Release whose name and category state only this language holds the original too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_dub: Option<Language>,
-    /// The built-in this is a copy of.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub based_on: Option<BasedOn>,
     /// The Script itself, in Rhai.
     ///
     /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
@@ -112,23 +98,10 @@ pub struct Adapter {
     pub source: String,
 }
 
-/// A copy's built-in, and the hash of the built-in's YAML when it was copied.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["id", "hash"]))]
-pub struct BasedOn {
-    /// The built-in it was copied from.
-    pub id: AdapterId,
-    /// The SHA-256 hash of that built-in's YAML, in hex.
-    pub hash: String,
-}
-
 impl Adapter {
-    /// A copy whose built-in now ships other YAML than it was copied from, or none.
-    pub fn built_in_changed(&self) -> bool {
-        self.based_on.as_ref().is_some_and(|based_on| {
-            built_in_yaml(&based_on.id).map(yaml_hash) != Some(based_on.hash.clone())
-        })
+    /// Whether it is what Bowerbird ships under `id`.
+    pub(crate) fn is_shipped(&self, id: &AdapterId) -> bool {
+        shipped().get(id) == Some(self)
     }
 
     /// Whether a Tracker using it signs in with the site's form.
@@ -146,13 +119,6 @@ impl ConfigKind for Adapter {
     const KEY: &'static str = "adapter";
     const FOLDER: &'static str = "adapters";
     type Id = AdapterId;
-
-    /// #1815
-    fn refuse_id(id: &ConfigItemId) -> Option<String> {
-        (BUILT_IN.iter())
-            .any(|(built_in, _)| *built_in == id.as_str())
-            .then(|| format!("{id} is built in: save the copy under another id"))
-    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -211,14 +177,6 @@ impl ConfigKind for Adapter {
             errors.push(ValidationError::new(
                 "added_dub",
                 "a dub's language, e.g. hungarian",
-            ));
-        }
-        if let Some(based_on) = &self.based_on
-            && built_in_yaml(&based_on.id).is_none()
-        {
-            errors.push(ValidationError::new(
-                "based_on.id",
-                "no such built-in Adapter",
             ));
         }
         errors
@@ -353,14 +311,15 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`: for software and
-/// protocols many sites run, and for single sites, whose headers fill in all but the sign-in.
-pub(crate) const BUILT_IN: &[(&str, &str)] = &[
+/// Starting content, each `adapters/<id>/adapter.yaml`: for software and protocols many
+/// sites run, and for single sites, whose headers fill in all but the sign-in. A start places
+/// each once as a Config item, and from then on it is one like any other.
+pub const SHIPPED: &[(&str, &str)] = &[
     (
         "tracker_one",
         include_str!("../adapters/tracker_one/adapter.yaml"),
     ),
-    // Made-up sites, in no shipped build: they hold what every built-in is held to.
+    // Made-up sites, in no shipped build: they hold what every shipped one is held to.
     #[cfg(any(test, feature = "testing"))]
     (
         "example-form",
@@ -389,43 +348,45 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
     ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),
 ];
 
-/// A built-in Adapter's YAML as shipped.
-pub(crate) fn built_in_yaml(id: &AdapterId) -> Option<&'static str> {
-    (BUILT_IN.iter())
-        .find(|(built_in, _)| *built_in == id.as_str())
-        .map(|(_, yaml)| *yaml)
+/// An Adapter without `based_on`, which an older build wrote into a copy; `None` when it has
+/// none.
+pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut item = item.clone();
+    item.as_object_mut()?.remove("based_on")?;
+    Some(item)
 }
 
-/// What a copy's `based_on.hash` holds.
-pub(crate) fn yaml_hash(yaml: &str) -> String {
-    use sha2::{Digest, Sha256};
-    (Sha256::digest(yaml.as_bytes()).iter())
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+/// The Adapters shipped in the binary, as they read. One that fails to is left out and
+/// logged; a test holds them all.
+pub fn shipped() -> &'static BTreeMap<AdapterId, Adapter> {
+    static READ: LazyLock<BTreeMap<AdapterId, Adapter>> = LazyLock::new(|| {
+        let mut adapters = BTreeMap::new();
+        for &(id, yaml) in SHIPPED {
+            match serde_saphyr::from_str::<Adapter>(yaml) {
+                Ok(adapter) => {
+                    adapters.insert(AdapterId::new(id), adapter);
+                }
+                Err(error) => tracing::error!(adapter = id, %error, "a shipped Adapter"),
+            }
+        }
+        adapters
+    });
+    &READ
 }
 
-/// The built-in Adapters and those in Config, which never share an id.
+/// The Adapters in Config.
 #[derive(Clone)]
 pub struct Adapters {
     config: KindReceiver<Adapter>,
-    built_in: Arc<BTreeMap<AdapterId, Adapter>>,
 }
 
 impl Adapters {
     pub fn new(config: KindReceiver<Adapter>) -> Self {
-        Self {
-            config,
-            built_in: Arc::new(built_in()),
-        }
+        Self { config }
     }
 
     pub fn get(&self, id: &AdapterId) -> Option<Adapter> {
-        let configured = self.config.borrow().get(id).cloned();
-        configured.or_else(|| self.built_in(id))
-    }
-
-    pub(crate) fn built_in(&self, id: &AdapterId) -> Option<Adapter> {
-        self.built_in.get(id).cloned()
+        self.config.borrow().get(id).cloned()
     }
 
     /// Changes whenever a save replaces the Config items.
@@ -434,28 +395,9 @@ impl Adapters {
     }
 
     /// Every Adapter by id.
-    pub fn all(&self) -> BTreeMap<AdapterId, (Adapter, AdapterOrigin)> {
-        let built_in = (self.built_in.iter())
-            .map(|(id, adapter)| (id.clone(), (adapter.clone(), AdapterOrigin::Builtin)));
-        let config = self.config.borrow();
-        let added = (config.iter())
-            .map(|(id, adapter)| (id.clone(), (adapter.clone(), AdapterOrigin::Added)));
-        built_in.chain(added).collect()
+    pub fn all(&self) -> Arc<BTreeMap<AdapterId, Adapter>> {
+        Arc::clone(&self.config.borrow())
     }
-}
-
-/// A built-in Adapter that fails to read is left out and logged; a test holds them all.
-pub fn built_in() -> BTreeMap<AdapterId, Adapter> {
-    let mut adapters = BTreeMap::new();
-    for &(id, yaml) in BUILT_IN {
-        match serde_saphyr::from_str::<Adapter>(yaml) {
-            Ok(adapter) => {
-                adapters.insert(AdapterId::new(id), adapter);
-            }
-            Err(error) => tracing::error!(adapter = id, %error, "a built-in Adapter"),
-        }
-    }
-    adapters
 }
 
 #[cfg(test)]
@@ -465,14 +407,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_built_in_adapter_reads_and_compiles() {
+    fn every_shipped_adapter_reads_and_compiles() {
         let mut host = ScriptHost::new(ScriptLimits::default());
         crate::register_host_functions(host.engine_mut());
-        let adapters = built_in();
-        assert_eq!(adapters.len(), BUILT_IN.len(), "each one reads");
+        let adapters = shipped();
+        assert_eq!(adapters.len(), SHIPPED.len(), "each one reads");
         for (id, adapter) in adapters {
             let mut errors = adapter.validate();
-            errors.extend(check_source(&host, &adapter));
+            errors.extend(check_source(&host, adapter));
             assert!(errors.is_empty(), "{id}: {errors:?}");
         }
     }
@@ -509,7 +451,6 @@ mod tests {
             session_cookie: Some("a=b".to_owned()),
             categories: BTreeMap::new(),
             added_dub: Some(Language::Original),
-            based_on: None,
             source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
         };

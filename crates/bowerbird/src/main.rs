@@ -221,6 +221,24 @@ fn app(
         tracing::info!(?profiles, "Profiles rewritten: their keys name no unit");
     }
     setup_profiles::run(&config_dir, &store)?;
+    bowerbird_settings::config::rewrite_each_before_load::<bowerbird_indexers::Adapter>(
+        &config_dir,
+        bowerbird_indexers::rewrite_older,
+    )?;
+    let adapters = bowerbird_settings::config::place_once::<bowerbird_indexers::Adapter>(
+        &config_dir,
+        bowerbird_indexers::SHIPPED,
+        |id| {
+            let id = bowerbird_core::id::AdapterId::new(id);
+            store.call_at_start(|connection| bowerbird_indexers::place_fixtures(connection, &id))
+        },
+    )?;
+    if !adapters.is_empty() {
+        tracing::info!(
+            ?adapters,
+            "Adapters placed: each is yours to edit and remove"
+        );
+    }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_settings::config::Config::new(
         config_dir,
@@ -268,6 +286,13 @@ fn app(
         bowerbird_indexers::delete_fixtures(
             connection,
             &bowerbird_core::id::AdapterId::new(id.as_str()),
+        )
+    });
+    config.save_with::<bowerbird_indexers::Adapter>(|connection, id, item| {
+        bowerbird_indexers::place_fixtures_with(
+            connection,
+            &bowerbird_core::id::AdapterId::new(id.as_str()),
+            item,
         )
     });
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(

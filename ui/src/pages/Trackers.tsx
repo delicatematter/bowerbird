@@ -12,9 +12,8 @@ import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { at, withAt } from "../tree";
 import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../tracker-names";
-import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedAdapter, ListedTracker } from "../types";
+import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedTracker } from "../types";
 import {
-  ADAPTER_ORIGIN_WORDS,
   holdWords,
   NOT_READ_LABEL,
   TRACKER_STATE_WORDS,
@@ -77,7 +76,6 @@ export function Trackers() {
     );
   }
   const { trackers } = listed.value;
-  const { adapters } = adapterList.value;
   const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
@@ -107,7 +105,7 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} adapters={adapters} names={names} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} names={names} />
             ))}
           </tbody>
         </table>
@@ -116,11 +114,10 @@ export function Trackers() {
   );
 }
 
-function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; adapters: ListedAdapter[]; names: Names }) {
-  const { file, listed, feed, adapters, names } = props;
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; names: Names }) {
+  const { file, listed, feed, names } = props;
   const to = trackerPage(file.id);
   const adapterId = at(file.item, "adapter");
-  const adapter = adapters.find((a) => a.id === adapterId);
   const feedOn = at(file.item, "check_new_releases") !== false;
   const trouble = itemTroubleWord(file) !== null;
   // Not running, its switch is faded: on in its file, but nothing to call (#2192).
@@ -137,8 +134,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
         {trouble ? <ItemTrouble file={file} /> : <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} held />}
       </td>
       <td data-label="Adapter">
-        {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}{" "}
-        {adapter && adapter.origin !== "builtin" && <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>}
+        {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}
       </td>
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On tick, a plain "on" read as a second one. */}

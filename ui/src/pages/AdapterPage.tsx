@@ -9,11 +9,11 @@ import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
 import { HintScope } from "../help";
-import { ListHead, PageHead, SettingsGroup } from "../page-head";
+import { ListHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
-import { Link, redirect } from "../router";
+import { redirect } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
 import { TableRow } from "../table-row";
 import { TrackerNames, useAdapterList } from "../tracker-names";
@@ -27,7 +27,7 @@ import type {
   Field,
   IndexerResponseOutput,
 } from "../types";
-import { ADAPTER_CHECK_WORDS, ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
+import { ADAPTER_CHECK_WORDS, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemoveItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
@@ -45,13 +45,13 @@ const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
   sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "variables", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories", "added_dub"] },
 };
-/** Not in a panel of fields: the Source panel, and what a copy was made from. */
-const OWN_KEYS = ["source", "based_on"];
+/** The Source panel's, in no panel of fields. */
+const SOURCE = "source";
 
 const sectionFields = (fields: Field[], section: Section) => {
   const named = Object.values(SECTIONS).flatMap((s) => s.keys);
   return fields.filter(
-    (field) => SECTIONS[section].keys.includes(field.key) || (section === "site" && !named.includes(field.key) && !OWN_KEYS.includes(field.key)),
+    (field) => SECTIONS[section].keys.includes(field.key) || (section === "site" && !named.includes(field.key) && field.key !== SOURCE),
   );
 };
 
@@ -74,28 +74,36 @@ function AdapterForm({ id }: { id: string }) {
   const draft = useDraft();
   const [checked, setChecked] = useState<CheckResult & { of: unknown }>();
   const adapter = listed.status === "ready" ? listed.value.adapters.find((a) => a.id === id) : undefined;
-  const builtIn = adapter?.origin === "builtin";
-  const file = builtIn || configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
-  const shipped = contract.status === "ready" ? contract.value.adapter : undefined;
-  const own = useItemAccess({ kind: KIND, id, file, seed: builtIn && shipped ? { id, item: shipped.item } : undefined });
+  const file = configured.status !== "ready" ? undefined : configured.value.kinds[0]?.items.find((item) => item.id === id);
+  const saved = contract.status === "ready" ? contract.value.adapter : undefined;
+  const own = useItemAccess({ kind: KIND, id, file });
   const { item, errors } = own;
 
   const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
   if (failed?.status === "failed") {
     return failed === contract && failed.error.kind === "not_found" ? <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} /> : <ErrorBox error={failed.error} />;
   }
-  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !shipped) return <Loading />;
-  if (!adapter || (!builtIn && !file) || item === undefined) return <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
+  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !saved) return <Loading />;
+  if (!adapter || !file || item === undefined) return <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
 
   const fields = schema.value.fields[KIND] ?? [];
-  const access: Access = { ...own.access, disabled: builtIn };
+  const access: Access = own.access;
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
-  const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: shipped.check.passes, total: shipped.check.total, problems: shipped.problems };
+  const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: saved.check.passes, total: saved.check.total, problems: saved.problems };
   const check = (): Promise<Asked> =>
-    call<AdapterCheckOutput>("adapter_check", builtIn ? { id } : { adapter: item, id }).then(
+    call<AdapterCheckOutput>("adapter_check", { adapter: item, id }).then(
       (answer) => {
         setChecked({ ...answer, of: item });
         return answer.passes ? { ok: true } : { ok: false, reason: adapterCheckWords(answer) };
+      },
+      (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
+    );
+  // Drafted, so Save shows what it changes and Cancel keeps the person's own.
+  const restore = (): Promise<Asked | undefined> =>
+    call<AdapterContractOutput>("adapter_contract", { shipped: id }).then(
+      (answer) => {
+        own.replace(answer.shipped_item);
+        return undefined;
       },
       (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
     );
@@ -105,20 +113,21 @@ function AdapterForm({ id }: { id: string }) {
     title: name,
     summary: (
       <>
-        <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>{" "}
-        {adapter.built_in_changed && <><span className="pill">{BUILT_IN_CHANGED}</span>{" "}</>}
         <span className={pillClass(result.passes ? undefined : "trouble")}>{adapterCheckWords(result)}</span>
       </>
     ),
     side: (
-      <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
+      <>
+        {adapter.differs_from_shipped && <ButtonSecondary label={`Restore Default ${name}`} ask={restore}>Restore Default</ButtonSecondary>}
+        <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
+      </>
     ),
     back: { to: ADAPTERS_LIST, label: "Adapters" },
   };
   const body = (
     <>
       <ItemErrors file={file} errors={errors} fields={fields} />
-      {!builtIn && <Refusals />}
+      <Refusals />
       {written?.hosts_added && written.hosts_added.length > 0 && (
         <p className="adapter-hosts-added" data-key="hosts_added">
           {HOSTS_ADDED}: {written.hosts_added.map((host, index) => (
@@ -151,26 +160,14 @@ function AdapterForm({ id }: { id: string }) {
               text={sourceText}
               refused={access.errorOf("source")}
               problems={result}
-              readOnly={builtIn}
               onChange={(text) => access.write("source", text)}
               changed={!same(sourceText, (own.original as { source?: unknown } | null | undefined)?.source ?? sourceText)}
             />
           </div>
-          <Fixtures adapter={id} editable={!builtIn} fixtures={fixtures} result={result} />
-          <RecentAnswers adapter={id} editable={!builtIn} trackers={recentTrackers(listed.value.adapters, adapter)} fixtures={fixtures} />
+          <Fixtures adapter={id} fixtures={fixtures} result={result} />
+          <RecentAnswers adapter={id} trackers={adapter.used_by} fixtures={fixtures} />
     </>
   );
-  if (builtIn) {
-    return (
-      <section className="form-page">
-        <p className="form-page-back">
-          <Link to={ADAPTERS_LIST}>← Adapters</Link>
-        </p>
-        <PageHead title={head.title} summary={head.summary} actions={head.side} />
-        {body}
-      </section>
-    );
-  }
   const removable = adapter.used_by.length === 0;
   return (
     <FormPage
@@ -196,14 +193,8 @@ function AdapterForm({ id }: { id: string }) {
 
 const configApplied = (change: { kind: string; event?: { name: string } }) => change.kind === "event" && change.event?.name === "config_applied";
 
-/** The Trackers whose answers repair it: those using it, and for a copy those using its built-in. */
-function recentTrackers(adapters: { id: string; used_by: string[] }[], adapter: { used_by: string[]; based_on?: { id: string } | null }): string[] {
-  const built = adapter.based_on ? (adapters.find((a) => a.id === adapter.based_on?.id)?.used_by ?? []) : [];
-  return [...new Set([...adapter.used_by, ...built])];
-}
-
 /** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
-function SourceEditor(props: { text: string; refused?: string; problems: CheckResult; readOnly: boolean; changed: boolean; onChange: (text: string) => void }) {
+function SourceEditor(props: { text: string; refused?: string; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {
   const lines = props.text.split("\n");
   const marks = new Map<number, string[]>();
   for (const problem of props.problems.problems) {
@@ -230,7 +221,6 @@ function SourceEditor(props: { text: string; refused?: string; problems: CheckRe
           wrap="off"
           rows={lines.length}
           value={props.text}
-          readOnly={props.readOnly}
           onChange={(event) => props.onChange(event.target.value)}
         />
       </div>
@@ -250,7 +240,7 @@ function SourceEditor(props: { text: string; refused?: string; problems: CheckRe
   );
 }
 
-function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Loaded<AdapterFixtureListOutput>; result: CheckResult }) {
+function Fixtures(props: { adapter: AdapterId; fixtures: Loaded<AdapterFixtureListOutput>; result: CheckResult }) {
   const { fixtures, result } = props;
   if (fixtures.status === "failed") return <ErrorBox error={fixtures.error} />;
   const rows = fixtures.status === "ready" ? fixtures.value.fixtures : [];
@@ -271,7 +261,7 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
           </thead>
           <tbody>
             {rows.map((fixture) => (
-              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} result={result} editable={props.editable} />
+              <FixtureRow key={fixture.name} adapter={props.adapter} fixture={fixture} result={result} />
             ))}
           </tbody>
         </table>
@@ -280,7 +270,7 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
   );
 }
 
-function FixtureRow({ adapter, fixture, result, editable }: { adapter: AdapterId; fixture: AdapterFixture; result: CheckResult; editable: boolean }) {
+function FixtureRow({ adapter, fixture, result }: { adapter: AdapterId; fixture: AdapterFixture; result: CheckResult }) {
   const passes = fixturePasses(result, fixture.name);
   const problem = result.problems.find((p) => p.fixture === fixture.name);
   return (
@@ -296,13 +286,13 @@ function FixtureRow({ adapter, fixture, result, editable }: { adapter: AdapterId
         {passes !== undefined && <span className={pillClass(passes ? undefined : "trouble")}>{ADAPTER_CHECK_WORDS[passes ? "passes" : "fails"]}</span>}
         {problem?.got && <span className="muted"> {problem.got}</span>}
       </td>
-      <td className="row-actions">{editable && <BinButton what={`fixture ${fixture.name}`} onDelete={() => call("adapter_fixture_remove", { adapter, name: fixture.name })} />}</td>
+      <td className="row-actions"><BinButton what={`fixture ${fixture.name}`} onDelete={() => call("adapter_fixture_remove", { adapter, name: fixture.name })} /></td>
     </TableRow>
   );
 }
 
 /** Each Tracker's last Site answers; Keep makes one a fixture of this Adapter. */
-function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers: string[]; fixtures: Loaded<AdapterFixtureListOutput> }) {
+function RecentAnswers(props: { adapter: AdapterId; trackers: string[]; fixtures: Loaded<AdapterFixtureListOutput> }) {
   // Names a Keep claimed before the fixture list re-reads: a second Keep must not replace the first.
   const [claimed, setClaimed] = useState<string[]>([]);
   const taken = [...(props.fixtures.status === "ready" ? props.fixtures.value.fixtures.map((f) => f.name) : []), ...claimed];
@@ -323,7 +313,7 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
             </TableRow>
           </thead>
           {props.trackers.map((tracker) => (
-            <TrackerAnswers key={tracker} adapter={props.adapter} tracker={tracker} editable={props.editable} taken={taken} claim={claim} />
+            <TrackerAnswers key={tracker} adapter={props.adapter} tracker={tracker} taken={taken} claim={claim} />
           ))}
         </table>
       )}
@@ -331,7 +321,7 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
   );
 }
 
-function TrackerAnswers(props: { adapter: AdapterId; tracker: string; editable: boolean; taken: string[]; claim: (name: string) => void }) {
+function TrackerAnswers(props: { adapter: AdapterId; tracker: string; taken: string[]; claim: (name: string) => void }) {
   const answers = useLoad(`indexer_response:${props.tracker}`, () => call<IndexerResponseOutput>("indexer_response", { indexer_id: props.tracker }));
   if (answers.status !== "ready") return null;
   return (
@@ -349,7 +339,7 @@ function TrackerAnswers(props: { adapter: AdapterId; tracker: string; editable: 
             <When at={answer.at} />
           </td>
           <td className="row-actions">
-            {props.editable && <KeepAnswer adapter={props.adapter} tracker={props.tracker} index={index} name={fixtureName(answer.function, props.taken)} claim={props.claim} />}
+            <KeepAnswer adapter={props.adapter} tracker={props.tracker} index={index} name={fixtureName(answer.function, props.taken)} claim={props.claim} />
           </td>
         </TableRow>
       ))}

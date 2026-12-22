@@ -10,11 +10,10 @@ use axum::Router;
 use axum::extract::Query;
 use axum::routing::get;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
-use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker, built_in};
+use bowerbird_indexers::{Adapter, Adapters, Indexers, Tracker, shipped};
 use bowerbird_secrets::{Plaintext, SecretName};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -56,8 +55,8 @@ async fn keyed(
     )
 }
 
-/// Tracker `keyed` on the added Adapter `keyed`, and the added `my-form`, a copy of
-/// built-in `example-form`.
+/// Tracker `keyed` on the Adapter `keyed`, `example-form` as a start places it, and its
+/// copy `my-form`, which has no fixture.
 struct Run {
     registry: Registry,
     _dir: TempDir,
@@ -72,13 +71,14 @@ impl Run {
             .set(name, Plaintext::new(KEY.to_owned()))
             .await
             .unwrap();
-        let form = built_in()[&AdapterId::new("example-form")].clone();
+        let form = shipped()[&AdapterId::new("example-form")].clone();
         let configured: BTreeMap<AdapterId, Adapter> = BTreeMap::from([
             (
                 AdapterId::new("keyed"),
                 serde_saphyr::from_str(KEYED).unwrap(),
             ),
-            (AdapterId::new("my-form"), form),
+            (AdapterId::new("my-form"), form.clone()),
+            (AdapterId::new("example-form"), form),
         ]);
         let tracker: Tracker = serde_json::from_value(json!({
             "adapter": "keyed",
@@ -95,11 +95,7 @@ impl Run {
             Arc::new(host),
             HttpClient::new().unwrap(),
             secrets,
-            Store::open(
-                dir.path().join("bowerbird.db"),
-                &[TABLES, bowerbird_auth::TABLES],
-            )
-            .unwrap(),
+            common::store_with_fixtures(dir.path()),
             Arc::new(|| None),
         );
         let mut registry = Registry::default();
@@ -267,13 +263,13 @@ async fn a_recent_answer_kept_as_a_fixture_reads_back_with_markers_and_no_cookie
 }
 
 #[tokio::test]
-async fn a_copy_takes_its_fixtures_from_the_built_in() {
+async fn a_copy_takes_fixtures_from_another_adapter() {
     let run = Run::new().await;
-    let built_in = run.fixtures("example-form").await;
-    let wrong = (built_in.iter())
+    let shipped = run.fixtures("example-form").await;
+    let wrong = (shipped.iter())
         .find(|fixture| fixture["name"] == "login-wrong-password")
         .unwrap();
-    assert!(built_in.len() > 5, "its own: {}", built_in.len());
+    assert!(shipped.len() > 5, "its own: {}", shipped.len());
     for name in ["login-wrong-password", "search-show"] {
         run.call(
             "adapter_fixture_keep",
@@ -314,30 +310,26 @@ async fn a_copy_takes_its_fixtures_from_the_built_in() {
 }
 
 #[tokio::test]
-async fn a_built_in_fixture_cannot_be_removed() {
+async fn a_shipped_adapters_fixtures_are_kept_and_removed_like_any_other() {
     let run = Run::new().await;
-    let refused = run
-        .call(
-            "adapter_fixture_remove",
-            json!({ "adapter": "example-form", "name": "feed" }),
-        )
-        .await
-        .unwrap_err();
-    assert!(refused.message.contains("read only"), "{refused:?}");
-    let kept = run
-        .call(
-            "adapter_fixture_keep",
-            json!({ "adapter": "example-form", "name": "mine", "from": by_hand("[]") }),
-        )
-        .await
-        .unwrap_err();
-    assert!(kept.message.contains("read only"), "{kept:?}");
+    run.call(
+        "adapter_fixture_keep",
+        json!({ "adapter": "example-form", "name": "mine", "from": by_hand("[]") }),
+    )
+    .await
+    .unwrap();
+    run.call(
+        "adapter_fixture_remove",
+        json!({ "adapter": "example-form", "name": "feed" }),
+    )
+    .await
+    .unwrap();
     let names: Vec<Value> = (run.fixtures("example-form").await.iter())
         .map(|fixture| fixture["name"].clone())
         .collect();
-    assert!(names.contains(&json!("feed")), "{names:?}");
+    assert!(names.contains(&json!("mine")), "{names:?}");
+    assert!(!names.contains(&json!("feed")), "{names:?}");
 
-    // An added Adapter's fixture goes.
     run.call(
         "adapter_fixture_keep",
         json!({ "adapter": "keyed", "name": "mine", "from": by_hand("[]") }),

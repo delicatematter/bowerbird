@@ -94,6 +94,8 @@ const PATHS: [id: string, placement: PlacementRule[]][] = [
   ["series", []],
 ];
 
+const RATE = { calls: "10/m", at_once: 5 };
+
 const ITEMS: Record<string, Record<string, unknown>> = {
   library: {
     library: { media_paths: PATHS.map(([id, placement]) => ({ id, path: `/media/${id}`, placement })), default_for_films: "movies", default_for_shows: "series" },
@@ -102,6 +104,9 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   jellyfin_sink: {
     den: { url: "http://jellyfin:8096", api_key: "jellyfin_sink.den.api_key" },
     attic: { url: "http://attic:8096", api_key: "jellyfin_sink.attic.api_key" },
+  },
+  adapter: {
+    example: { name: "Example", url: "https://tracker.example.com/", rate_limit: RATE, search: ["film", "show"], sign_in: ["form"], source: "fn search_request(query) {\n    #{ url: query.url }\n}\n" },
   },
 };
 
@@ -170,16 +175,14 @@ export const WARNINGS: WarningDetail[] = [
 ];
 
 const CHECK = { passes: true, total: 4 };
-const RATE = { calls: "10/m", at_once: 5 };
 
 const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
   adapter_contract: (): AdapterContractOutput => ({
     adapter: {
       id: "example",
-      origin: "builtin",
       check: CHECK,
       problems: [],
-      item: { name: "Example", url: "https://tracker.example.com/", rate_limit: RATE, search: ["film", "show"], sign_in: ["form"], source: "fn search_request(query) {\n    #{ url: query.url }\n}\n" },
+      item: ITEMS.adapter?.example,
     } as unknown as AdapterContractAdapter,
   }),
   adapter_fixture_list: (): AdapterFixtureListOutput => ({ fixtures: [] }),
@@ -188,8 +191,7 @@ const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
       {
         id: "example",
         name: "Example",
-        origin: "builtin",
-        built_in_changed: false,
+        differs_from_shipped: false,
         check: CHECK,
         rate_limit: RATE,
         sign_in: ["form"],
@@ -202,6 +204,7 @@ const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
         ],
       },
     ],
+    not_in_config: [],
   }),
   compare_test: (): CompareTestOutput => ({ sonarr: "ready", radarr: null }),
   config_list: ({ kind }): ConfigListOutput => ({

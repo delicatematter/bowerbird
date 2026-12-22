@@ -3,16 +3,17 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the fixtures")]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
-use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker, built_in};
+use bowerbird_indexers::{Adapter, Adapters, Indexers, Tracker, shipped};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -31,7 +32,8 @@ source: |
   }
 "#;
 
-/// The operations over Tracker `alpha` (built-in `example-form`) and the added Adapter `half`.
+/// The operations over Tracker `alpha` (on `example-form`), the shipped Adapters as a start places
+/// them, and `half`.
 fn registry() -> (Registry, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
@@ -40,21 +42,18 @@ fn registry() -> (Registry, TempDir) {
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
-    let added: BTreeMap<AdapterId, Adapter> = BTreeMap::from([(
+    let mut adapters = shipped().clone();
+    adapters.insert(
         AdapterId::new("half"),
         serde_saphyr::from_str(HALF_DROPPED).unwrap(),
-    )]);
+    );
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(IndexerId::new("alpha"), indexer)]))).1,
-        Adapters::new(watch::channel(Arc::new(added)).1),
+        Adapters::new(watch::channel(Arc::new(adapters)).1),
         Arc::new(host),
         HttpClient::new().unwrap(),
         bowerbird_secrets::testing::secrets().1,
-        Store::open(
-            dir.path().join("bowerbird.db"),
-            &[TABLES, bowerbird_auth::TABLES],
-        )
-        .unwrap(),
+        common::store_with_fixtures(dir.path()),
         Arc::new(|| None),
     );
     let mut registry = Registry::default();
@@ -116,9 +115,9 @@ async fn parse_with(registry: &Registry, source: &str) -> Value {
 }
 
 #[tokio::test]
-async fn an_unsaved_adapter_yields_every_built_in_fixture() {
+async fn an_unsaved_adapter_yields_every_shipped_fixture() {
     let (registry, _dir) = registry();
-    for (id, adapter) in built_in() {
+    for (id, adapter) in shipped() {
         let cases = fixtures(id.as_str());
         let responses: Vec<&Value> = cases.iter().map(|(_, fixture)| fixture).collect();
         let answer = call(
@@ -151,9 +150,9 @@ async fn an_unsaved_adapter_yields_every_built_in_fixture() {
 }
 
 #[tokio::test]
-async fn every_built_in_passes_its_own_check() {
+async fn every_shipped_adapter_passes_its_own_check() {
     let (registry, _dir) = registry();
-    for id in built_in().keys() {
+    for id in shipped().keys() {
         let answer = call(&registry, "adapter_check", json!({ "id": id })).await;
         assert_eq!(answer["problems"], json!([]), "{id}: {answer}");
         assert_eq!(answer["passes"], true, "{id}: {answer}");

@@ -713,7 +713,7 @@ async fn tracker_list_says_a_key_works_or_is_refused() {
 }
 
 /// A Feed page with status `code`, read by a `parse` that throws nothing, or that throws
-/// `site_said` on any status but 200 as the built-in Adapters do.
+/// `site_said` on any status but 200 as the shipped Adapters do.
 fn answering(code: u16, site_said: bool) -> String {
     let check = if site_said {
         r#"if response.status != 200 { throw site_said("HTTP " + response.status); }"#
@@ -800,7 +800,7 @@ async fn a_sign_in_steps_4xx_page_is_an_answer() {
         (503, "#{}", Unavailable, None, false),
         (503, password, Unavailable, refused, true),
     ] {
-        // As the built-in Adapters do, and as an Adapter reading JSON off an HTML page does.
+        // As the shipped Adapters do, and as an Adapter reading JSON off an HTML page does.
         for check in [
             r#"if sign_in.response.status != 200 { throw site_said("HTTP " + sign_in.response.status); }"#,
             "sign_in.response.json()",

@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::adapter::{Adapter, AdapterOrigin, BUILT_IN, FUNCTIONS, read_schema, yaml_hash};
+use crate::adapter::{Adapter, FUNCTIONS, SHIPPED, read_schema, shipped};
 use crate::adapter_check::{AdapterProblem, ListedCheck};
 use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
@@ -28,6 +28,9 @@ pub struct AdapterContractInput {
     /// Also answer this Adapter's Config item, fixtures, check and Trackers.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
+    /// Also answer this Adapter as Bowerbird ships it, one of `shipped`.
+    #[serde(default)]
+    pub shipped: Option<AdapterId>,
     /// Answer only `text`: all of it as one Markdown document.
     #[serde(default)]
     pub text: bool,
@@ -51,6 +54,9 @@ pub struct AdapterContractParts {
     pub contract: AdapterContractBody,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter: Option<AdapterContractAdapter>,
+    /// The Adapter `shipped` asked for, as an `adapter` Config item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipped_item: Option<Adapter>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -69,18 +75,18 @@ pub struct AdapterContractBody {
     /// The JSON Schema of an `adapter` Config item: the header, and the Rhai
     /// `source` defining the functions.
     pub header: Value,
-    /// The Adapters Bowerbird ships, as worked examples.
-    pub built_in: Vec<AdapterContractBuiltIn>,
+    /// The Adapters Bowerbird ships. Each was placed in Config once, a person's own to edit and
+    /// remove from then on, so `adapter_list` says which are there.
+    pub shipped: Vec<ShippedAdapter>,
 }
 
 /// The Adapter asked for.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractAdapter {
     pub id: AdapterId,
-    pub origin: AdapterOrigin,
     /// As an `adapter` Config item: what settings_save takes.
     pub item: Adapter,
-    /// `text` shows a built-in's YAML as shipped, comments kept, so it is not built from `item`.
+    /// `text` shows one still as shipped with its comments, so it is not built from `item`.
     #[serde(skip)]
     pub yaml: String,
     pub fixtures: Vec<FixtureName>,
@@ -120,7 +126,7 @@ pub struct AdapterContractFailure {
     pub reads: &'static str,
 }
 
-/// Every Adapter runs under these alike, built in or from Config.
+/// Every Adapter runs under these alike.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractLimits {
     /// Each call of an Adapter function.
@@ -153,13 +159,11 @@ pub struct AdapterContractLimits {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct AdapterContractBuiltIn {
+pub struct ShippedAdapter {
     pub id: AdapterId,
     pub name: Option<String>,
     /// Of its YAML.
     pub size: Size,
-    /// SHA-256 of its YAML, in hex: a copy's `based_on.hash`.
-    pub hash: String,
 }
 
 pub struct AdapterContract {
@@ -169,10 +173,10 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "How to write an Adapter for a site Bowerbird ships none \
-        for: the functions it defines, with the JSON Schema of each input and answer, the host \
+    const DESCRIPTION: &'static str = "How to write an Adapter for a site no \
+        Adapter serves: the functions it defines, with the JSON Schema of each input and answer, the host \
         functions it can call, the failures it throws, its limits, and the JSON Schema of an \
-        `adapter` Config item (`header`). `guide` says how to add one; `built_in` lists the \
+        `adapter` Config item (`header`). `guide` says how to add one; `shipped` lists the \
         Adapters Bowerbird ships. Save one with settings_save as an `adapter` Config item; a \
         Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and link \
         fetches; an Adapter never sees it.";
@@ -190,10 +194,21 @@ impl Operation for AdapterContract {
             Some(id) => Some(self.adapter(id).await?),
             None => None,
         };
+        let shipped_item = match input.shipped {
+            Some(id) => Some(shipped().get(&id).cloned().ok_or_else(|| {
+                OperationError::new(
+                    ErrorKind::NotFound,
+                    format!("Bowerbird ships no Adapter {id}"),
+                )
+                .with_hint("`shipped` lists them")
+            })?),
+            None => None,
+        };
         let parts = AdapterContractParts {
             guide: GUIDE,
             contract,
             adapter,
+            shipped_item,
         };
         if input.text {
             return Ok(AdapterContractOutput {
@@ -214,18 +229,16 @@ impl AdapterContract {
             OperationError::new(ErrorKind::NotFound, format!("no Adapter {id}"))
                 .with_hint("adapter_list shows them")
         };
-        let (adapter, origin) =
-            (self.indexers.adapters().all().remove(&id)).ok_or_else(not_found)?;
+        let adapter = self.indexers.adapters().get(&id).ok_or_else(not_found)?;
         let (fixtures, check) = (self.indexers.check_saved(&id).await?).ok_or_else(not_found)?;
-        let yaml = match crate::adapter::built_in_yaml(&id) {
-            Some(yaml) if origin == AdapterOrigin::Builtin => yaml.to_owned(),
+        let yaml = match SHIPPED.iter().find(|(shipped, _)| *shipped == id.as_str()) {
+            Some((_, yaml)) if adapter.is_shipped(&id) => (*yaml).to_owned(),
             _ => serde_saphyr::to_string(&adapter)
                 .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?,
         };
         let used_by = self.indexers.used_by(&id);
         Ok(AdapterContractAdapter {
             id,
-            origin,
             item: adapter,
             yaml,
             fixtures,
@@ -257,11 +270,11 @@ fn text(parts: &AdapterContractParts) -> Result<String, OperationError> {
         }
         let yaml = adapter.yaml.trim_end();
         text.push_str(&format!(
-            "\n# The Adapter {id}\n\nOrigin: {origin}. Used by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
+            "\n# The Adapter {id}\n\nUsed by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
              ## Fixtures\n\n{fixtures}\n## Problems\n\n```json\n{check}\n```\n",
             id = adapter.id,
-            origin = adapter.origin,
-            check = json(&serde_json::json!({"check": adapter.check, "problems": adapter.problems}))?,
+            check =
+                json(&serde_json::json!({"check": adapter.check, "problems": adapter.problems}))?,
         ));
     }
     Ok(text)
@@ -318,7 +331,7 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             regex: bytes(REGEX_BYTES),
         },
         header: read_schema::<Adapter>(),
-        built_in: built_in_adapters(),
+        shipped: shipped_adapters().collect(),
     }
 }
 
@@ -326,16 +339,16 @@ fn bytes(count: usize) -> Size {
     Size::from_bytes(u64::try_from(count).unwrap_or(u64::MAX))
 }
 
-fn built_in_adapters() -> Vec<AdapterContractBuiltIn> {
-    let built_in = crate::adapter::built_in();
-    (BUILT_IN.iter())
-        .map(|&(id, yaml)| AdapterContractBuiltIn {
-            name: (built_in.get(&AdapterId::new(id))).and_then(|adapter| adapter.name.clone()),
-            id: AdapterId::new(id),
+/// Every Adapter Bowerbird ships, by id.
+pub(crate) fn shipped_adapters() -> impl Iterator<Item = ShippedAdapter> {
+    SHIPPED.iter().map(|&(id, yaml)| {
+        let id = AdapterId::new(id);
+        ShippedAdapter {
+            name: (shipped().get(&id)).and_then(|adapter| adapter.name.clone()),
             size: bytes(yaml.len()),
-            hash: yaml_hash(yaml),
-        })
-        .collect()
+            id,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -442,8 +455,8 @@ mod tests {
     }
 
     #[test]
-    fn built_in_lists_each_adapter_as_shipped() {
-        let listed = contract().built_in;
+    fn shipped_lists_each_adapter() {
+        let listed = contract().shipped;
         let ids: Vec<&str> = listed.iter().map(|adapter| adapter.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -459,10 +472,6 @@ mod tests {
                 "unit3d"
             ]
         );
-        for (adapter, (_, yaml)) in listed.iter().zip(BUILT_IN) {
-            assert_eq!(adapter.size, bytes(yaml.len()), "{}", adapter.id);
-            assert_eq!(adapter.hash, yaml_hash(yaml), "{}", adapter.id);
-        }
     }
 
     /// A time or a size is served in its written form, under a key that names no unit.

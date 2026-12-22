@@ -3,8 +3,8 @@
 
 /**
  * An Adapter for a site's software or protocol, or for one site: a header of data and the
- * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
- * header is data so it can be checked before anything runs.
+ * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
+ * data so it can be checked before anything runs.
  */
 export type Adapter = {
   /**
@@ -13,8 +13,6 @@ export type Adapter = {
    * A Release whose name and category state only this language holds the original too.
    */
   added_dub?: Language | null;
-  /** The built-in this is a copy of. */
-  based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
   categories: Record<string, Kind>;
   /**
@@ -88,20 +86,10 @@ export type AdapterContractAdapter = {
   id: AdapterId;
   /** As an `adapter` Config item: what settings_save takes. */
   item: Adapter;
-  origin: AdapterOrigin;
   /** The first 20 of `check`'s problems. */
   problems: AdapterProblem[];
   /** The Trackers naming it, on or off. */
   used_by: IndexerId[];
-};
-
-export type AdapterContractBuiltIn = {
-  /** SHA-256 of its YAML, in hex: a copy's `based_on.hash`. */
-  hash: string;
-  id: AdapterId;
-  name: string | null;
-  /** Of its YAML. */
-  size: Size;
 };
 
 export type AdapterContractFailure = {
@@ -129,7 +117,7 @@ export type AdapterContractHostFunction = {
   signature: string;
 };
 
-/** Every Adapter runs under these alike, built in or from Config. */
+/** Every Adapter runs under these alike. */
 export type AdapterContractLimits = {
   /**
    * The most Feed pages one poll reads, while paging back to the newest Release the
@@ -168,22 +156,23 @@ export type AdapterContractLimits = {
 
 /** A Recorded response kept with an Adapter, and what it should yield. */
 export type AdapterFixture = {
+  /** Absent for one that came with the Adapter. */
   by?: CallerName | null;
   expect?: FixtureExpect | null;
   function: RequestFunction;
-  /** RFC 3339, UTC. Absent for a built-in Adapter's fixture, which is read only. */
-  kept_at?: string | null;
+  /** RFC 3339, UTC. */
+  kept_at: string;
   name: FixtureName;
   response: SiteResponse;
 };
 
-/** Its Config item's name, or a built-in Adapter's. */
+/** Its Config item's name. */
 export type AdapterId = string;
 
 /**
  * An Adapter for a site's software or protocol, or for one site: a header of data and the
- * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
- * header is data so it can be checked before anything runs.
+ * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
+ * data so it can be checked before anything runs.
  */
 export type AdapterInput = {
   /**
@@ -192,8 +181,6 @@ export type AdapterInput = {
    * A Release whose name and category state only this language holds the original too.
    */
   added_dub?: Language | null;
-  /** The built-in this is a copy of. */
-  based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
   categories?: Record<string, Kind>;
   /**
@@ -258,12 +245,6 @@ export type AdapterInput = {
    */
   variables?: Variable[];
 };
-
-/**
- * Where an Adapter comes from. An added one runs with the operator's tracker
- * credentials, so Settings says which ones are not shipped.
- */
-export type AdapterOrigin = "builtin" | "added";
 
 /** One thing wrong with an Adapter. */
 export type AdapterProblem = {
@@ -377,14 +358,6 @@ export type AudioTrack = {
   /** A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`. */
   language?: string | null;
   name?: string | null;
-};
-
-/** A copy's built-in, and the hash of the built-in's YAML when it was copied. */
-export type BasedOn = {
-  /** The SHA-256 hash of that built-in's YAML, in hex. */
-  hash: string;
-  /** The built-in it was copied from. */
-  id: AdapterId;
 };
 
 /**
@@ -1802,20 +1775,20 @@ export type LikelyReplacement = {
 
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
-  /** The built-in it is a copy of. */
-  based_on?: BasedOn | null;
-  /** A copy whose built-in now ships other YAML than `based_on.hash`. */
-  built_in_changed: boolean;
   /**
    * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
-   * Absent for a built-in Adapter, and once Retention pruned that Event.
+   * Absent for one placed at setup and not saved since, and once Retention pruned that Event.
    */
   by?: CallerName | null;
   /** `adapter_check` on its fixtures. */
   check: ListedCheck;
+  /**
+   * Bowerbird ships an Adapter of this id, and this one is not the same: a person edited
+   * it, or a later version changed what it ships.
+   */
+  differs_from_shipped: boolean;
   id: AdapterId;
   name: string | null;
-  origin: AdapterOrigin;
   /** What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   /** RFC 3339, UTC: when `by` saved it. */
@@ -3775,6 +3748,13 @@ export type SetupProfile = {
 /** What a Field holds, and so which input edits it. */
 export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
+export type ShippedAdapter = {
+  id: AdapterId;
+  name: string | null;
+  /** Of its YAML. */
+  size: Size;
+};
+
 /** Which Metadata source serves shows. */
 export type ShowSource = "tmdb" | "tvdb" | "relay";
 
@@ -4585,7 +4565,7 @@ export type Tracker = {
   /**
    * The Adapter that talks to this site.
    * 
-   * A built-in one or one of your own.
+   * One of those under Adapters.
    */
   adapter: AdapterId;
   /**
@@ -5112,8 +5092,6 @@ export type AdapterCheckOutput = {
 
 export type AdapterContractOutput = {
   adapter?: AdapterContractAdapter | null;
-  /** The Adapters Bowerbird ships, as worked examples. */
-  built_in?: AdapterContractBuiltIn[];
   /**
    * What an Adapter throws to say why a page or sign-in failed, e.g.
    * `throw changed("no torrent table")`.
@@ -5136,11 +5114,19 @@ export type AdapterContractOutput = {
   limits?: AdapterContractLimits;
   /** What any other error makes the Tracker read. */
   other_errors?: string;
+  /**
+   * The Adapters Bowerbird ships. Each was placed in Config once, a person's own to edit and
+   * remove from then on, so `adapter_list` says which are there.
+   */
+  shipped?: ShippedAdapter[];
+  /** The Adapter `shipped` asked for, as an `adapter` Config item. */
+  shipped_item?: Adapter | null;
   /** The guide, the contract as JSON, then `adapter`'s YAML, fixtures and problems. */
   text?: string | null;
 };
 
 export type AdapterFixtureKeepOutput = {
+  /** Absent for one that came with the Adapter. */
   by?: CallerName | null;
   /**
    * `kept` or `replaced`; null when that name already held the same fixture, which then
@@ -5149,8 +5135,8 @@ export type AdapterFixtureKeepOutput = {
   change: string | null;
   expect?: FixtureExpect | null;
   function: RequestFunction;
-  /** RFC 3339, UTC. Absent for a built-in Adapter's fixture, which is read only. */
-  kept_at?: string | null;
+  /** RFC 3339, UTC. */
+  kept_at: string;
   name: FixtureName;
   response: SiteResponse;
 };
@@ -5165,8 +5151,13 @@ export type AdapterFixtureRemoveOutput = {
 };
 
 export type AdapterListOutput = {
-  /** Built in or from Config, by id. */
+  /** By id. */
   adapters: ListedAdapter[];
+  /**
+   * Those Bowerbird ships that Config has none of, because a person removed them.
+   * `adapter_contract` with `shipped` gives one to save again.
+   */
+  not_in_config: ShippedAdapter[];
 };
 
 export type CacheClearOutput = {
@@ -6567,7 +6558,7 @@ export type AdapterCheckInput = {
    * fixtures.
    */
   adapter?: AdapterInput | null;
-  /** A saved Adapter, built in or added. */
+  /** A saved Adapter. */
   id?: AdapterId | null;
   /**
    * More Site responses to run it on: entries of `indexer_response`, or fixtures.
@@ -6579,12 +6570,13 @@ export type AdapterCheckInput = {
 export type AdapterContractInput = {
   /** Also answer this Adapter's Config item, fixtures, check and Trackers. */
   adapter?: AdapterId | null;
+  /** Also answer this Adapter as Bowerbird ships it, one of `shipped`. */
+  shipped?: AdapterId | null;
   /** Answer only `text`: all of it as one Markdown document. */
   text?: boolean;
 };
 
 export type AdapterFixtureKeepInput = {
-  /** An added Adapter. */
   adapter: AdapterId;
   expect?: FixtureExpect | null;
   /** Where the response comes from. */

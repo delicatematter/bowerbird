@@ -17,7 +17,7 @@ fn start(dir: &Path) -> crate::App {
     crate::app_in(dir)
 }
 
-/// An Indexer on the built-in `example-form` Adapter, and the Secrets it names, to save with it.
+/// An Indexer on the shipped `example-form` Adapter, and the Secrets it names, to save with it.
 fn form_tracker() -> (Value, Value) {
     let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
     let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
@@ -1774,10 +1774,10 @@ async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
     );
 }
 
-/// #923, #1815: `adapter_list` says which Adapters a Caller added and who saved them; a copy of
-/// a built-in is listed beside it.
+/// #923: `adapter_list` says who saved an Adapter and when; one placed at setup has no saver
+/// until a person edits it.
 #[tokio::test]
-async fn an_added_adapter_names_its_saver_beside_the_built_in_it_copies() {
+async fn an_adapter_names_its_saver_and_one_placed_at_setup_has_none() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let email = "ada@example.com".parse().expect("email");
@@ -1813,13 +1813,12 @@ async fn an_added_adapter_names_its_saver_beside_the_built_in_it_copies() {
 
     save(json!([
         {"kind": "adapter", "id": "example-tracker", "item": adapter("Example Tracker")},
-        {"kind": "adapter", "id": "form-own", "item": adapter("My Form")},
+        {"kind": "adapter", "id": "example-form", "item": adapter("My Form")},
     ]))
     .await;
     let listed = adapters().await;
-    for id in ["example-tracker", "form-own"] {
+    for id in ["example-tracker", "example-form"] {
         let adapter = &listed[id];
-        assert_eq!(adapter["origin"], "added", "{adapter}");
         assert_eq!(
             adapter["by"],
             json!({"name": "Ada", "removed": false}),
@@ -1827,16 +1826,12 @@ async fn an_added_adapter_names_its_saver_beside_the_built_in_it_copies() {
         );
         assert!(adapter["saved_at"].is_string(), "{adapter}");
     }
-    assert_eq!(listed["form-own"]["name"], "My Form");
-    for id in ["example-form", "example-token"] {
-        let built_in = &listed[id];
-        assert_eq!(built_in["origin"], "builtin", "{built_in}");
-        assert!(
-            built_in.get("by").is_none() && built_in.get("saved_at").is_none(),
-            "{built_in}"
-        );
-    }
-    assert_eq!(listed["example-form"]["name"], "Example Form");
+    assert_eq!(listed["example-form"]["name"], "My Form");
+    let placed = &listed["example-token"];
+    assert!(
+        placed.get("by").is_none() && placed.get("saved_at").is_none(),
+        "{placed}"
+    );
     // #1813: the Adapters moved to `adapter_list`.
     let trackers = call(&app, "tracker_list", json!({})).await;
     assert_eq!(
@@ -1861,62 +1856,92 @@ async fn adapters_by_id(app: &crate::App) -> std::collections::BTreeMap<String, 
         .collect()
 }
 
-/// #1818: a copy names its built-in and the hash of the YAML it copied; once the built-in
-/// ships other YAML, the copy shows it.
+/// The shipped Adapters are placed at setup and a person's own from then on: an edit and a
+/// removal both outlast a restart, and either can be undone from what Bowerbird ships.
 #[tokio::test]
-async fn a_copy_shows_built_in_changed_when_the_built_in_differs() {
+async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let contract = call(&app, "adapter_contract", json!({"adapter": "example-form"})).await;
-    let form = contract["adapter"]["item"].clone();
-    let hash = (contract["built_in"].as_array().expect("built_in").iter())
-        .find(|built_in| built_in["id"] == "example-form")
-        .map(|built_in| built_in["hash"].clone())
-        .expect("example-form is built in");
-    let copy = |hash: &Value| {
-        let mut copy = form.clone();
-        copy["based_on"] = json!({"id": "example-form", "hash": hash});
-        copy
+    let placed = adapters_by_id(&app).await;
+    assert_eq!(placed.len(), bowerbird_indexers::SHIPPED.len());
+    assert_eq!(placed["example-form"]["differs_from_shipped"], false);
+    let fixtures = async |app: &crate::App, id: &str| {
+        let listed = call(app, "adapter_fixture_list", json!({"adapter": id})).await;
+        listed["fixtures"].as_array().expect("fixtures").len()
     };
-    let answer = call(
-        &app,
-        "settings_save",
-        json!({"config": [
-            {"kind": "adapter", "id": "form-same", "item": copy(&hash)},
-            {"kind": "adapter", "id": "form-older", "item": copy(&json!("0123abcd"))},
-        ]}),
-    )
-    .await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let shipped_fixtures = fixtures(&app, "example-token").await;
+    assert!(shipped_fixtures > 5);
 
+    let save = async |app: &crate::App, id: &str, item: Value| {
+        let change = json!({"kind": "adapter", "id": id, "item": item});
+        let answer = call(app, "settings_save", json!({"config": [change]})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    save(&app, "example-form", adapter("My Form")).await;
+    save(&app, "example-token", Value::Null).await;
+    drop(app);
+
+    let app = start(dir.path());
     let listed = adapters_by_id(&app).await;
-    let changed = |id: &str| {
-        (
-            &listed[id]["built_in_changed"],
-            &listed[id]["based_on"]["id"],
-        )
-    };
-    assert_eq!(
-        changed("form-same"),
-        (&json!(false), &json!("example-form"))
+    assert_eq!(listed["example-form"]["name"], "My Form");
+    assert_eq!(listed["example-form"]["differs_from_shipped"], true);
+    assert!(
+        !listed.contains_key("example-token"),
+        "it does not come back"
     );
+    let answer = call(&app, "adapter_list", json!({})).await;
     assert_eq!(
-        changed("form-older"),
-        (&json!(true), &json!("example-form"))
-    );
-    assert_eq!(
-        listed["example-form"]["built_in_changed"], false,
-        "not a copy"
+        answer["not_in_config"][0]["id"], "example-token",
+        "{answer}"
     );
 
-    let mut of_a_copy = copy(&hash);
-    of_a_copy["based_on"]["id"] = json!("form-same");
-    let change = json!({"kind": "adapter", "id": "own", "item": of_a_copy});
-    let answer = call(&app, "settings_save", json!({"config": [change]})).await;
-    assert_eq!(
-        answer["errors"][0]["field"], "based_on.id",
-        "only a built-in: {answer}"
-    );
+    for id in ["example-form", "example-token"] {
+        let contract = call(&app, "adapter_contract", json!({"shipped": id})).await;
+        save(&app, id, contract["shipped_item"].clone()).await;
+    }
+    let listed = adapters_by_id(&app).await;
+    assert_eq!(listed["example-form"]["differs_from_shipped"], false);
+    assert_eq!(listed["example-token"]["differs_from_shipped"], false);
+    assert_eq!(fixtures(&app, "example-token").await, shipped_fixtures);
+}
+
+/// An Adapter a person saved under an id Bowerbird ships, before or after it did, is the one
+/// used, with no Hard error; removed, the shipped one does not take its place.
+#[tokio::test]
+async fn an_adapter_already_under_a_shipped_id_is_left_alone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let text = adapter("My Form").to_string();
+    hand_written(dir.path(), "adapters", "example-form", &text);
+    // An older build wrote this key into a copy.
+    let mut copy = adapter("My Copy");
+    copy["based_on"] = json!({"id": "example-key", "hash": "0123abcd"});
+    hand_written(dir.path(), "adapters", "form-copy", &copy.to_string());
+    let app = start(dir.path());
+    assert_eq!(hard_errors(&app).await, Vec::<String>::new());
+    let listed = adapters_by_id(&app).await;
+    assert_eq!(listed["example-form"]["name"], "My Form");
+    assert_eq!(listed["form-copy"]["name"], "My Copy");
+    assert!(listed.contains_key("example-key"), "the others are placed");
+    let file = dir.path().join("state/config/adapters/example-form.yaml");
+    assert_eq!(std::fs::read_to_string(file).expect("the file"), text);
+
+    let configured = call(&app, "config_list", json!({"kind": "adapter"})).await;
+    let mut item = (configured["kinds"][0]["items"]
+        .as_array()
+        .expect("items")
+        .iter())
+    .find(|item| item["id"] == "example-form")
+    .expect("listed")["item"]
+        .clone();
+    item["name"] = json!("Edited");
+    for item in [item, Value::Null] {
+        let change = json!({"kind": "adapter", "id": "example-form", "item": item});
+        let answer = call(&app, "settings_save", json!({"config": [change]})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    }
+    drop(app);
+    let app = start(dir.path());
+    assert!(!adapters_by_id(&app).await.contains_key("example-form"));
 }
 
 /// #1818: `adapter_list` names every Tracker using an Adapter, on or off, and its check.
@@ -1951,33 +1976,6 @@ async fn adapter_list_names_the_trackers_that_use_each() {
             "{id}"
         );
     }
-}
-
-/// #1815: a built-in Adapter is never replaced in place; the edit is saved as a copy.
-#[tokio::test]
-async fn saving_an_adapter_under_a_built_in_id_is_refused() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
-    let change = json!({"kind": "adapter", "id": "example-form", "item": adapter("My Form")});
-    let answer = call(&app, "settings_save", json!({"config": [change]})).await;
-    assert_eq!(
-        answer["errors"],
-        json!([{
-            "kind": "adapter",
-            "id": "example-form",
-            "field": "",
-            "message": "example-form is built in: save the copy under another id",
-        }]),
-        "{answer}"
-    );
-    let listed = call(&app, "adapter_list", json!({})).await;
-    let form = (listed["adapters"].as_array().expect("adapters").iter())
-        .find(|adapter| adapter["id"] == "example-form");
-    assert_eq!(
-        form.map(|form| (&form["origin"], &form["name"])),
-        Some((&json!("builtin"), &json!("Example Form"))),
-        "{listed}"
-    );
 }
 
 async fn saving_under_new_is_refused(kind: &str, item: Value, secrets: Value) {
@@ -2020,48 +2018,6 @@ async fn a_tracker_saved_under_the_id_new_is_refused() {
 async fn a_profile_saved_under_the_id_new_is_refused() {
     let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
     saving_under_new_is_refused("profile", profile, json!({})).await;
-}
-
-/// #1815: a file an older build saved over a built-in is refused at start, so its Trackers run
-/// the built-in; deleting the file leaves them fitting it.
-#[tokio::test]
-async fn a_stored_adapter_under_a_built_in_id_is_refused_and_its_trackers_run_the_built_in() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    hand_written(
-        dir.path(),
-        "adapters",
-        "example-form",
-        &adapter("My Form").to_string(),
-    );
-    let app = start(dir.path());
-    let listed = call(&app, "config_list", json!({"kind": "adapter"})).await;
-    let item = &listed["kinds"][0]["items"][0];
-    assert_eq!(item["id"], "example-form", "{listed}");
-    assert_eq!(
-        item["errors"][0]["message"], "example-form is built in: save the copy under another id",
-        "{listed}"
-    );
-    let adapters = call(&app, "adapter_list", json!({})).await;
-    let built_in = (adapters["adapters"].as_array().expect("adapters").iter())
-        .find(|adapter| adapter["id"] == "example-form");
-    assert_eq!(
-        built_in.map(|form| (&form["origin"], &form["name"])),
-        Some((&json!("builtin"), &json!("Example Form"))),
-        "{adapters}"
-    );
-
-    let (indexer, secrets) = form_tracker();
-    let answer = call(
-        &app,
-        "settings_save",
-        json!({"config": [indexer], "secrets": secrets}),
-    )
-    .await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let gone = json!({"kind": "adapter", "id": "example-form", "item": null});
-    let answer = call(&app, "settings_save", json!({"config": [gone]})).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
 }
 
 /// #2219: no Title, and so no Want, is left on a Profile that is gone; once none has it, the
@@ -2336,9 +2292,10 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
         let app = start(dir.path());
         for (kind, _, _) in items(url) {
             let listed = call(&app, "config_list", json!({"kind": kind})).await;
-            let errors = &listed["kinds"][0]["items"][0]["errors"];
+            let items = listed["kinds"][0]["items"].as_array().expect("items");
+            let item = items.iter().find(|item| item["id"] == "j").expect("j");
             assert!(
-                fields(errors).iter().any(|f| f == "url"),
+                fields(&item["errors"]).iter().any(|f| f == "url"),
                 "{kind}: {listed}"
             );
             unechoed(&listed);

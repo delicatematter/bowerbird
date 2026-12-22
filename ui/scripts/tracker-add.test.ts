@@ -7,7 +7,7 @@ import type { Field, ListedAdapter, Variable } from "../src/types.ts";
 
 const secret = (name: string, more: Partial<Variable> = {}): Variable => ({ name, label: name, secret: true, ...more });
 const adapter = (id: string, name: string | null, variables: Variable[] = [], url: string | null = `https://${id}.example`) =>
-  ({ id, name, variables, origin: "builtin", url, used_by: [] }) as unknown as ListedAdapter;
+  ({ id, name, variables, url, used_by: [] }) as unknown as ListedAdapter;
 
 const KEY = adapter(
   "key",

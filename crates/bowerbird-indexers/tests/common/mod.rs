@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::response::Response;
-use bowerbird_core::id::{AdapterId, IndexerId};
+use bowerbird_core::id::IndexerId;
 use bowerbird_core::store::Store;
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker};
+use bowerbird_indexers::{Adapters, Indexers, TABLES, Tracker};
 use bowerbird_secrets::Secrets;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -34,7 +34,7 @@ pub async fn serve(app: Router) -> String {
     url
 }
 
-/// Indexer `id` running built-in `adapter` at `url`, with [`USERNAME`] and [`PASSWORD`].
+/// Indexer `id` running shipped `adapter` at `url`, with [`USERNAME`] and [`PASSWORD`].
 pub fn indexers(adapter: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) {
     let (dir, _) =
         bowerbird_secrets::testing::secrets_with(&[("username", USERNAME), ("password", PASSWORD)]);
@@ -69,11 +69,10 @@ pub fn open_trackers(
     let items: BTreeMap<IndexerId, Tracker> = items.collect();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
-    let none: BTreeMap<AdapterId, Adapter> = BTreeMap::new();
     let http = HttpClient::new().unwrap();
     let indexers = Indexers::new(
         watch::channel(Arc::new(items)).1,
-        Adapters::new(watch::channel(Arc::new(none)).1),
+        Adapters::new(watch::channel(Arc::new(bowerbird_indexers::shipped().clone())).1),
         Arc::new(host),
         http,
         secrets.clone(),
@@ -81,4 +80,15 @@ pub fn open_trackers(
         Arc::new(|| None),
     );
     (indexers, secrets)
+}
+
+/// A store holding each shipped Adapter's fixtures, as a start places them.
+pub fn store_with_fixtures(dir: &Path) -> Store {
+    let store = Store::open(dir.join("bowerbird.db"), &[TABLES, bowerbird_auth::TABLES]).unwrap();
+    for id in bowerbird_indexers::shipped().keys() {
+        store
+            .call_at_start(|connection| bowerbird_indexers::place_fixtures(connection, id))
+            .unwrap();
+    }
+    store
 }

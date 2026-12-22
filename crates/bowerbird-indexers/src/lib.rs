@@ -27,22 +27,22 @@ mod tracker;
 mod variable;
 
 pub use adapter::{
-    Adapter, AdapterOrigin, Adapters, BasedOn, SignIn, built_in, check_source, validate_adapter,
+    Adapter, Adapters, SHIPPED, SignIn, check_source, rewrite_older, shipped, validate_adapter,
 };
 pub use adapter_check::{
     AdapterCheck, AdapterCheckInput, AdapterCheckOutput, AdapterProblem, AdapterProblemKind,
     ListedCheck, SaveChecked,
 };
 pub use adapter_contract::{
-    AdapterContract, AdapterContractAdapter, AdapterContractBody, AdapterContractBuiltIn,
-    AdapterContractFailure, AdapterContractFunction, AdapterContractHostFunction,
-    AdapterContractInput, AdapterContractLimits, AdapterContractOutput, AdapterContractParts,
+    AdapterContract, AdapterContractAdapter, AdapterContractBody, AdapterContractFailure,
+    AdapterContractFunction, AdapterContractHostFunction, AdapterContractInput,
+    AdapterContractLimits, AdapterContractOutput, AdapterContractParts, ShippedAdapter,
 };
 pub use adapter_fixture::{
     AdapterFixture, AdapterFixtureInput, AdapterFixtureKeep, AdapterFixtureKeepInput,
     AdapterFixtureKept, AdapterFixtureList, AdapterFixtureListInput, AdapterFixtureListOutput,
     AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
-    delete_fixtures,
+    delete_fixtures, place_fixtures, place_fixtures_with,
 };
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
@@ -77,14 +77,10 @@ pub fn validate_indexer(
         let adapter_id = &indexer.adapter;
         let adapter = match save_items.get::<Adapter>(adapter_id) {
             Some(InSave::Saved(adapter)) => Some(adapter),
-            // #1815: only a refused file holds a built-in's id, and deleting it changes nothing.
-            Some(InSave::Deleted) => match adapters.built_in(adapter_id) {
-                Some(built_in) => Some(built_in),
-                None => {
-                    let message = format!("uses {adapter_id}, which this save removes");
-                    return vec![ValidationError::new("adapter", message)];
-                }
-            },
+            Some(InSave::Deleted) => {
+                let message = format!("uses {adapter_id}, which this save removes");
+                return vec![ValidationError::new("adapter", message)];
+            }
             Some(InSave::Refused) => return Vec::new(),
             None => adapters.get(adapter_id),
         };
