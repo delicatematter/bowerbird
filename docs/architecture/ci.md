@@ -1,28 +1,32 @@
 # CI
 
-### Every job runs on the self-hosted runner
-**Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs. It also accepts the literal `catflap` (next section).
-**Over:** GitHub-hosted runners for anything; the label written in each workflow.
-**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs four jobs at a time, so a new job costs everyone queue time.
-**Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the Adapter on purpose.
+### Every job runs on catflap-linux, on either architecture
+**Chose:** `runs-on: catflap-linux`, a self-hosted label that arm64 and x86_64 runners both take. Every job works on both, so it runs in the CI image, which has both architectures, uses no Docker, and puts `runner.arch` in its cache keys. `.github/check-runs-on.sh`, ci.yml's first step, is line-based and fails closed: it accepts only `catflap-linux` and the exceptions below.
+**Over:** GitHub-hosted runners, whose minutes and rate limits every agent would share; a label per architecture, which leaves runners idle while the others queue.
+**Because:** GitHub then balances the jobs by itself.
+**On `catflap`, arm64 only:** ci-image.yml, which needs Docker.
+**On `${{ vars.CI_RUNNER }}`, x86_64 only:** image.yml's hardened-restart check, which runs the x86_64 image. Under QEMU it cannot pass: QEMU finds `/proc/self/exe` by itself, so the restart works even with `/proc` hidden.
+**Given up:** clippy and the tests cover whichever architecture the job landed on; the shipped one is x86_64. A job handed to a runner that is offline waits up to 5 minutes for another.
+**Watch for:**
+- A runner may mount its own CA bundle over `/etc/ssl/certs`. Nothing from there may go into an image; relay.yml takes the public roots from the CI image.
+- In a Kubernetes pod a step ends only once its output closes, so a background process left running hangs the job.
 
-### Jobs run on Catflap, arm64, cold
-**Chose:** every job but two runs on `catflap`: one fresh arm64 Linux VM per job, nothing kept on the runner, destroyed at 30 minutes, at most four at once. `.github/catflap-setup.sh` installs the CI image's tools on each VM. Clippy and the tests run natively for `aarch64-unknown-linux-musl`. The shipped x86_64 binaries are cross-built: zig compiles the C deps and clang with lld links them against Rust's own musl, so they stay static-pie; and the job checks they are x86-64 and static, and that the image is `linux/amd64`, before it pushes. ci.yml is split into jobs that each fit 30 minutes cold; a Renovate PR runs all three, and no check is required.
-**Still on `CI_RUNNER`:** ci-image.yml, which builds the x86_64 CI image by running its installs, and image.yml's hardened-restart check, which runs the x86_64 image under rootless runc with the amd64 seccomp profile. On arm64 both would need full emulation.
-**Given up:** the tested binary is arm64 and the shipped one x86_64.
-**Fallback:** point a job back at `${{ vars.CI_RUNNER }}` with its CI-image container.
+### x86_64 binaries are cross-built on arm64
+**Chose:** in the arm64 CI image, zig compiles the C deps and clang with lld links them against Rust's own musl, so the binaries stay static-pie. The image sets cargo's variables for it, so a workflow only names the target. Each job checks its binary is x86-64 and static before it pushes.
+**Over:** a build under emulation; shipping only what the server built.
+**Because:** either machine can then publish.
 
 ### CI builds everything for musl
-**Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.
+**Chose:** `CARGO_BUILD_TARGET` is the machine's own musl target for clippy and the tests, set by the CI image, and x86_64's for what ships.
 **Over:** host-target clippy and tests plus a separate musl build.
-**Because:** the C code (SQLite, crypto) compiles once, and the static check inspects the debug binary the tests already built. The target is set only in CI so `cargo` on a Mac stays native.
+**Because:** the C code (SQLite, crypto) compiles once. The target is set only in CI so `cargo` on a Mac stays native.
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### The toolchain is baked into the CI image
-**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, cargo-machete, crane, uidmap with file capabilities and moby's seccomp profile, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml, image.yml and advisories.yml pin it by tag and digest; ci.yml fails if they differ.
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, cargo-machete, crane, uidmap with file capabilities, moby's seccomp profile and, on arm64, the cross tools and QEMU. `ci-image.yml` builds it for amd64 and arm64 from `.github/ci-image/`. The other workflows pin it by tag and digest; ci.yml fails if they differ.
 **Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
-**Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The image is built without Docker: `install.sh` runs in the base image and every file it adds becomes one layer.
-**Still from the network:** the image itself (cached on the self-hosted runner after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
+**Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The amd64 half is built under QEMU: no label asks for x86_64 with Docker.
+**Still from the network:** the image itself (an ephemeral VM pulls it for every job), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
 **Revisit if:** the self-hosted runner gets a registry mirror or a crate cache; then point the job at it.
 
 ### Rebuilding the image is part of the PR that changes it
@@ -34,11 +38,11 @@
 ### A published tag is not rebuilt
 **Chose:** ci-image.yml asks ghcr.io whether the tag exists and, if so, prints its digest and stops. `workflow_dispatch` always rebuilds.
 **Over:** rebuilding on every push to a PR that touches the inputs.
-**Because:** a rebuild holds one of the self-hosted runner's slots for ~4 minutes and moves the tag off the digest the PR already pinned. The base image has no crane, so the check is curl against the registry's token endpoint.
+**Because:** a rebuild holds a runner for minutes and moves the tag off the digest the PR already pinned. The runner has no crane, so the check is curl against the registry's token endpoint.
 **Revisit if:** the build becomes reproducible, so a rebuild yields the same digest.
 
 ### GitHub's cache for Rust builds, one entry per job
-**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job before each main run. image.yml adds the root `Cargo.toml`'s hash to its key's prefix: rust-cache's own key leaves it out, so a `[profile.release]` change would restore a stale exact hit and never save.
+**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job and architecture before each main run. image.yml adds the root `Cargo.toml`'s hash to its key's prefix: rust-cache's own key leaves it out, so a `[profile.release]` change would restore a stale exact hit and never save.
 **Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
 **Because:** measured on the self-hosted runner: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
 **Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
@@ -70,7 +74,7 @@
 ### Only Renovate's PRs run ci.yml; ours merge on the local gate
 **Chose:** ci.yml's jobs run on Renovate's PRs (`renovate`), on main once an hour (`schedule`, minute 17) and on `workflow_dispatch`. A PR by anyone else gets no job. No check is required: the local gate is the gate for dev work, and landers merge on it.
 **Over:** a run for every PR, as before 20 Dec.
-**Because:** the machine that builds also hosts the Catflap VMs, so every PR was tested twice on it and overloaded it. A product decision.
+**Because:** every PR was tested twice, by the local gate and by CI. A product decision.
 **Revisit if:** a break reaches main that the local gate missed.
 
 | Case | ci.yml | ci-image.yml |
@@ -79,7 +83,7 @@
 | Other PR from this repository opened or pushed | no job | job runs if the inputs changed |
 | A fork's PR opened or pushed | no job | no job |
 | A PR closes | jobs skip, cancels the PR's run | job skips, cancels the PR's run |
-| Push to main | checks, test; one in progress, newest pending | — |
+| Push to main | — (hourly: checks, test) | — |
 | `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
 
 A fork's PR can edit these conditions, so they save runs and are no protection. The repository setting that makes outside contributors' runs wait for approval is (#1746).
@@ -87,14 +91,12 @@ A fork's PR can edit these conditions, so they save runs and are no protection. 
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
 
 ### The published image restarts in place under rootless runc, hardened
-**Chose:** image.yml's push step, once the image is pushed, starts it by digest from the job's local registry under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `server.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.
+**Chose:** image.yml's `hardened-restart` job, once the image is pushed, starts it by digest under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `server.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.
 **Over:** a Docker daemon or a privileged pod, which widen the runner for one check; and `setpriv` on the unpacked image.
-**Because:** runc is in the runner image already, and job pods allow user namespaces. What it took:
+**Because:** runc is in the runner image already. What it took:
 - runc wants the container's root mapped to the caller. The image's 65534 maps to the job user's first subordinate id, through `newuidmap`.
-- A setuid `newuidmap` fails in a pod without `CAP_SYS_ADMIN`. A file capability keeps the caller's uid, which owns the new namespace. install.sh sets it; ci-image.yml's `tar --xattrs` keeps it.
+- A setuid `newuidmap` fails in a container without `CAP_SYS_ADMIN`. A file capability keeps the caller's uid, which owns the new namespace. install.sh sets it; ci-image.yml's `tar --xattrs` keeps it.
 - The pod's `/proc` has masked entries, so the kernel refuses a new procfs. The container binds the pod's.
 - No network namespace: it serves on the pod's loopback.
 - The profile is moby's `seccomp/default.json`, pinned in install.sh and resolved as dockerd does for amd64 with no capabilities.
-
-It runs in the image job, not a job of its own, because a second job waits for another runner: 1 to 15 minutes on 2026-12-18.
 **Revisit if:** job pods set `allowPrivilegeEscalation: false`, which strips the file capability.

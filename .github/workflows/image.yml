@@ -16,7 +16,7 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false
 
-# Catflap VMs are arm64: the server's x86_64 binary is cross-built (catflap-setup.sh cross).
+# The shipped architecture, whichever machine builds it: the CI image cross-builds on arm64.
 env:
   CARGO_TERM_COLOR: always
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
@@ -26,8 +26,13 @@ env:
 jobs:
   image:
     name: static binary and image
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 28
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     defaults:
@@ -37,9 +42,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
-
-      - name: install tools
-        run: .github/catflap-setup.sh node rust cross crane qemu
 
       - name: version
         id: version
@@ -57,7 +59,7 @@ jobs:
       - name: prune old Rust caches
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-image-
+        run: .github/prune-caches.sh v0-rust-image-${{ runner.arch }}-
 
       # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -65,8 +67,8 @@ jobs:
           cache-bin: false
           # rust-cache's key skips the root Cargo.toml, so a [profile.release] change would
           # restore an exact hit, never save, and rebuild every dependency on every run.
-          # In the prefix, not `key:`, which rust-cache puts after `v0-rust-`: prune-caches.sh matches v0-rust-image-.
-          prefix-key: v0-rust-image-${{ hashFiles('Cargo.toml') }}
+          # In the prefix, not `key:`, which rust-cache puts after `v0-rust-`: prune-caches.sh matches the part before the hash.
+          prefix-key: v0-rust-image-${{ runner.arch }}-${{ hashFiles('Cargo.toml') }}
 
       - name: cargo build --release
         env:
@@ -85,8 +87,9 @@ jobs:
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
-          # Under user-mode QEMU: the VM is arm64.
-          out=$(qemu-x86_64-static "$bin" --version)
+          run=()
+          [ "$(uname -m)" = x86_64 ] || run=(qemu-x86_64-static)
+          out=$("${run[@]}" "$bin" --version)
           echo "$out"
           grep -qxF "bowerbird $VERSION ($GITHUB_SHA)" <<<"$out"
 
@@ -154,15 +157,16 @@ jobs:
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile, on
-  # CI_RUNNER: a Catflap VM could only emulate it. After the push, as before; a failure fails the run.
+  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile: the server
+  # only, as QEMU finds /proc/self/exe by itself and passes where the kernel would refuse. After
+  # the push; a failure fails the run.
   hardened-restart:
     name: hardened restart
     needs: image
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:d4c58074ffec2ffe@sha256:8ed2e20e7f9bbe388329aae91798710bc1f0f7983dba1cf1ad7f9419b96a28e6
+      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cargo test --locked --all-features, within a Catflap VM's small disk. bowerbird-engine
+# cargo test --locked --all-features, within a small CI disk. bowerbird-engine
 # has over a hundred integration tests, each a static binary; built at once they fill it. So
 # they build and run a batch at a time, and each batch's binaries go before the next.
 set -euo pipefail
@@ -17,8 +17,7 @@ cargo test --locked --all-features -p bowerbird-engine --lib --bins
 cargo test --locked --all-features -p bowerbird-engine --doc
 drop_tests
 
-# No process substitution: a Catflap VM has no /dev/fd.
-mapfile -t tests <<<"$(find crates/bowerbird-engine/tests -maxdepth 1 -name '*.rs' -exec basename {} .rs \; | grep -vx kept_files | sort)"
+mapfile -t tests < <(find crates/bowerbird-engine/tests -maxdepth 1 -name '*.rs' -exec basename {} .rs \; | grep -vx kept_files | sort)
 for ((i = 0; i < ${#tests[@]}; i += batch)); do
   args=()
   for t in "${tests[@]:i:batch}"; do args+=(--test "$t"); done

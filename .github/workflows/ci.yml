@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # the CI image
   actions: write # prune-caches.sh
 
 concurrency:
@@ -21,12 +22,10 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
-# Catflap VMs are arm64: clippy and the tests run natively for aarch64-unknown-linux-musl. The
-# server's x86_64 binaries are cross-built by `static link` here and by image.yml.
+# A catflap-linux job lands on arm64 or x86_64. The CI image sets CARGO_BUILD_TARGET to that
+# architecture's musl target, for clippy and the tests.
 env:
   CARGO_TERM_COLOR: always
-  CARGO_BUILD_TARGET: aarch64-unknown-linux-musl
-  CC_aarch64_unknown_linux_musl: musl-gcc
   # Fail the build instead of embedding the placeholder page when ui/dist is missing.
   BOWERBIRD_UI_REQUIRED: "1"
 
@@ -36,18 +35,20 @@ defaults:
 
 jobs:
   checks:
-    name: fmt, deny, clippy, UI (arm64)
+    name: fmt, deny, clippy, UI
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 28
+    container: &ci
+      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: every job runs on the self-hosted runners
         run: .github/check-runs-on.sh
-
-      - name: install tools
-        run: .github/catflap-setup.sh node rust lint
 
       # A bash test beside the script it tests: image.yml runs main-tag.sh, not node.
       - name: image.yml moves :main only forward
@@ -77,12 +78,12 @@ jobs:
         if: ${{ github.event_name == 'schedule' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-clippy-
+        run: .github/prune-caches.sh v0-rust-clippy-${{ runner.arch }}-
 
       # Saving costs minutes, so only main saves (docs/architecture/ci.md).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          prefix-key: v0-rust-clippy-
+          prefix-key: v0-rust-clippy-${{ runner.arch }}-
           cache-bin: false
           save-if: ${{ github.event_name == 'schedule' }}
 
@@ -101,8 +102,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
-      # Nothing on Catflap runs the CI image; the hardened-restart job in image.yml and
-      # advisories' fallback still do, so the pins must still follow its inputs.
       - name: the CI image pin matches its inputs
         if: ${{ !cancelled() }}
         run: |
@@ -123,15 +122,13 @@ jobs:
         run: pnpm audit --prod
 
   test:
-    name: test (arm64)
+    name: test
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 28
+    container: *ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: install tools
-        run: .github/catflap-setup.sh node rust
 
       - name: UI build
         working-directory: ui
@@ -143,35 +140,35 @@ jobs:
         if: ${{ github.event_name == 'schedule' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-test-
+        run: .github/prune-caches.sh v0-rust-test-${{ runner.arch }}-
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          prefix-key: v0-rust-test-
+          prefix-key: v0-rust-test-${{ runner.arch }}-
           cache-bin: false
           save-if: ${{ github.event_name == 'schedule' }}
 
       # Logs memory and disk every 30 s: a full disk drops the runner and loses the job's log.
+      # The logger must die with the step: in a Kubernetes pod a step ends only once its output closes.
       - name: cargo test
         run: |
-          (while sleep 30; do echo "vm: $(free -m | awk '/Mem:/ {print $3 " of " $2 " MB"}'), disk $(df -h --output=used,size / | tail -1)"; done) &
-          .github/catflap-test.sh
+          (while sleep 30; do echo "host: $(free -m | awk '/Mem:/ {print $3 " of " $2 " MB"}'), disk $(df -h --output=used,size / | tail -1)"; done) &
+          trap 'kill $!' EXIT
+          .github/test.sh
 
   # The shipped architecture. On main, image.yml checks the release binary and relay.yml the
   # relay, so this runs for Renovate's PRs and on dispatch only: image.yml's is the one deploys
   # wait for.
   static-link:
-    name: static link (x86_64 cross build)
+    name: static link (x86_64)
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 28
+    container: *ci
     env:
       CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: install tools
-        run: .github/catflap-setup.sh node rust cross
 
       - name: UI build
         working-directory: ui
@@ -205,10 +202,12 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed'
       && github.event.pull_request.user.login == 'renovate' && !contains(github.head_ref, 'ci-image')
       && (github.event.sender.login != 'renovate' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 5
+    container: *ci
     permissions:
       contents: read
+      packages: read # the CI image
       pull-requests: write
     steps:
       - name: set or drop the rebase label

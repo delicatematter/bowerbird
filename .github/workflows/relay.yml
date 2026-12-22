@@ -16,7 +16,7 @@ concurrency:
   group: relay
   cancel-in-progress: false
 
-# Cross-built on Catflap's arm64 VMs, as in image.yml.
+# The shipped architecture, as in image.yml.
 env:
   CARGO_TERM_COLOR: always
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
@@ -26,8 +26,13 @@ jobs:
     name: build if changed, publish, deploy
     # A hand run on a branch would deploy that branch and move :main.
     if: github.ref == 'refs/heads/main'
-    runs-on: catflap
+    runs-on: catflap-linux
     timeout-minutes: 28
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
@@ -35,9 +40,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # version.sh counts commits on main
-
-      - name: install tools
-        run: .github/catflap-setup.sh node rust cross crane
 
       - name: version
         id: version
@@ -84,7 +86,9 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/relay"
           mkdir -p "$dir"
-          cp "target/$CARGO_BUILD_TARGET/relay/bowerbird-relay" /etc/ssl/certs/ca-certificates.crt "$dir/"
+          cp "target/$CARGO_BUILD_TARGET/relay/bowerbird-relay" "$dir/"
+          # Not /etc/ssl/certs: a runner may mount its own CA bundle there.
+          cp /usr/local/share/public-roots.crt "$dir/ca-certificates.crt"
           digest=$(deploy/relay/release.sh publish "$dir")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 

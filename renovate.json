@@ -13,13 +13,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "ci-image.yml's BASE, which must equal its job container",
-      "managerFilePatterns": ["/^\\.github/workflows/ci-image\\.yml$/"],
-      "matchStrings": ["BASE: (?<depName>ghcr\\.io/actions/actions-runner):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]+)"],
-      "datasourceTemplate": "docker"
-    },
-    {
-      "customType": "regex",
       "description": "Node in the CI image",
       "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
       "matchStrings": ["NODE_VERSION=(?<currentValue>\\S+)"],
@@ -95,14 +88,21 @@
       "matchManagers": ["github-actions", "rust-toolchain", "custom.regex"],
       "groupName": "CI image",
       "automerge": false,
-      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
+    },
+    {
+      "description": "The CI image's base",
+      "matchPackageNames": ["ghcr.io/actions/actions-runner"],
+      "groupName": "CI image",
+      "automerge": false,
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
     },
     {
       "matchManagers": ["npm"],
       "matchDepTypes": ["packageManager"],
       "groupName": "CI image",
       "automerge": false,
-      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
+      "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in every workflow (docs/architecture/ci.md)."]
     }
   ]
 }

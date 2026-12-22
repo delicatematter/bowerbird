@@ -39,7 +39,7 @@
 ### crane assembles the images, also from a laptop
 **Chose:** `release.sh` builds both images with crane in a registry inside the run, from cargo's binary in CI or the `Dockerfile`'s on a laptop. crane signs in to Cloudflare's registry with `wrangler containers registries credentials`.
 **Over:** `wrangler deploy` building from the `Dockerfile`, or `wrangler containers push`.
-**Because:** both need a Docker daemon, which the self-hosted runner lacks. One recipe in both places means the first deploy by hand proves the workflow's path. Cloudflare documents only `wrangler containers push`; that pushing with `crane` and `wrangler containers registries credentials` works is proved by the first deploy by hand.
+**Because:** both need a Docker daemon, which the CI jobs lack. One recipe in both places means the first deploy by hand proves the workflow's path. Cloudflare documents only `wrangler containers push`; that pushing with `crane` and `wrangler containers registries credentials` works is proved by the first deploy by hand.
 **Revisit if:** Cloudflare's registry refuses crane's push; then this one job runs where Docker is.
 
 ### Installs that used the relay are counted in the Durable Object's storage ([#2567](https://github.com/delicatematter/bowerbird/issues/2567))
