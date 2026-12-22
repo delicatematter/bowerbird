@@ -56,19 +56,29 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # The builds ci.yml runs; check builds what clippy needs. The cache keeps only dependencies.
+      # The dependencies of what ci.yml runs; check builds what clippy needs. Our own crates are not
+      # in the cache, so main not compiling must not cost it; anything else that fails must.
       - name: build
         if: ${{ runner.arch == env.WANT && steps.cache.outputs.cache-hit != 'true' }}
         run: |
-          cargo check --locked --all-targets --all-features
-          cargo test --locked --all-features --workspace --no-run
-          cargo build --locked --all-features -p bowerbird -p bowerbird-relay --bins --target x86_64-unknown-linux-musl
+          build() {
+            cargo "$@" --locked --all-features --keep-going 2>&1 | tee "$RUNNER_TEMP/log" && return
+            failed=$(grep -E '^error: (could not compile|failed)' "$RUNNER_TEMP/log" || true)
+            [ -n "$failed" ] && ! grep -qv '^error: could not compile `bowerbird' <<<"$failed"
+          }
+          export CARGO_TERM_COLOR=never
+          build check --workspace --all-targets
+          # --benches is the unit tests: they need every dev-dependency. Linking every test program
+          # ran a pod out of memory.
+          build build --workspace --benches
+          build build -p bowerbird -p bowerbird-relay --bins --target x86_64-unknown-linux-musl
 
   # No label asks for x86_64, and about one job in ten lands there. The others end at once.
   x86_64:
     runs-on: catflap-linux
     timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
         copy: [1, 2, 3, 4, 5, 6, 7, 8]
     container: *ci
