@@ -14,7 +14,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::DownloadClientNow;
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
+use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings, Tried};
 use bowerbird_library::{LibraryConfig, Overlap, save_path_refusal, save_path_warning};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
@@ -37,6 +37,7 @@ pub(crate) struct Asking {
     pub(crate) client: Arc<DownloadClientNow>,
     pub(crate) http: HttpClient,
     pub(crate) secrets: Secrets,
+    pub(crate) tried: Tried,
 }
 
 /// Refuses a save that moves the save path, or adds or moves a Media path, into an
@@ -120,7 +121,8 @@ impl Asking {
         }
         let client = Qbittorrent::new(next, self.http.clone(), self.secrets.clone())
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
-        let Some(client) = client.map(|client| client.with_password(typed.cloned())) else {
+        let Some(client) = client.map(|client| client.trial(typed.cloned(), self.tried.clone()))
+        else {
             return Ok((None, None));
         };
         let Some(folder) = client.save_path().await? else {
@@ -320,6 +322,8 @@ impl SavePathOverlap {
 #[allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 mod tests {
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use bowerbird_core::{CallContext, Caller, Event, WarningKind};
     use serde_json::{Value, json};
@@ -609,10 +613,18 @@ mod tests {
 
     /// A qBittorrent that logs `admin` in with `hunter2` and saves in `folder`.
     async fn qbittorrent(folder: &Path) -> String {
+        counting(folder).await.0
+    }
+
+    /// [`qbittorrent`], and how many sign-ins it was sent.
+    async fn counting(folder: &Path) -> (String, Arc<AtomicUsize>) {
         use axum::http::{HeaderMap, StatusCode, header};
         use axum::response::IntoResponse;
         let preferences = json!({"save_path": folder, "auto_tmm_enabled": false});
-        let login = |body: String| async move {
+        let logins = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&logins);
+        let login = move |body: String| async move {
+            counted.fetch_add(1, Ordering::Relaxed);
             match body == "username=admin&password=hunter2" {
                 true => ([(header::SET_COOKIE, "SID=1")], "Ok.").into_response(),
                 false => StatusCode::UNAUTHORIZED.into_response(),
@@ -633,7 +645,7 @@ mod tests {
         let listener = (tokio::net::TcpListener::bind("127.0.0.1:0").await).expect("a port");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         tokio::spawn(async move { axum::serve(listener, app).await });
-        url
+        (url, logins)
     }
 
     /// Sets the client as onboarding does: the password typed in the same save.
@@ -716,6 +728,31 @@ mod tests {
         let answer = call(&app, "settings_save", library(&[("shows", &shows)])).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
         assert!(answer["unchecked"].is_string(), "{answer}");
+    }
+
+    /// A save signs in once: the client it makes takes over the session, or the refusal, since
+    /// qBittorrent bans an address after five.
+    #[tokio::test]
+    async fn a_save_signs_in_to_qbittorrent_once() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let (films, shows) = (folder(&base, "films"), folder(&base, "shows"));
+        let app = crate::app_in(&base);
+        call(&app, "settings_save", library(&[("films", &films)])).await;
+        let (url, logins) = counting(&folder(&base, "downloads")).await;
+        // The second wrong one changes only the Secret, so the client is not built again.
+        for (n, password) in ["wrong", "wrong too", "hunter2"].into_iter().enumerate() {
+            let answer = call(&app, "settings_save", client(&url, password)).await;
+            assert_eq!(answer["errors"], json!([]), "{answer}");
+            let checked = call(&app, "media_path_check", json!({"path": shows})).await;
+            let right = password == "hunter2";
+            assert_eq!(
+                checked.get("save_path_unknown").is_none(),
+                right,
+                "{checked}"
+            );
+            assert_eq!(logins.load(Ordering::Relaxed), n + 1, "after {password}");
+        }
     }
 
     /// #3255: an overlap already there raises the Warning, and does not hold up a save of the

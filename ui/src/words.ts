@@ -1300,7 +1300,7 @@ export const FOLDER_STATE_LABEL = {
   overlaps: "Overlaps",
   read_only: "Read-only",
   failed: "Check failed",
-  save_path_unknown: "qBittorrent did not say where it saves downloads",
+  save_path_unknown: "qBittorrent did not say where downloads go",
 } as const;
 
 /** A save of qBittorrent's settings that could not learn where it saves. */

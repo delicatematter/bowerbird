@@ -6,5 +6,5 @@ mod qbittorrent_settings;
 mod save_folder;
 mod torrent;
 
-pub use client::{Qbittorrent, QbittorrentError};
+pub use client::{Qbittorrent, QbittorrentError, Tried};
 pub use qbittorrent_settings::{PathMapping, QbittorrentSettings};

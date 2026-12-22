@@ -49,6 +49,9 @@ pub struct Qbittorrent {
     secrets: Secrets,
     /// Used in place of the saved Secret.
     typed_password: Option<Plaintext>,
+    tried: Tried,
+    /// Leaves its sign-in in `tried`; every other client takes one from there.
+    trial: bool,
     /// Held across a login, so parallel calls log in once.
     session: Mutex<LoginState>,
 }
@@ -59,13 +62,47 @@ struct Built {
     client: Option<Arc<dyn DownloadClient>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct LoginState {
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
     cookie: Option<String>,
     /// The last refusal of the username or password, when, and the password refused: a
     /// new one is tried at once.
     refused: Option<(Instant, OperationError, Plaintext)>,
+}
+
+/// What a sign-in was made with.
+#[derive(PartialEq)]
+struct SignIn {
+    base: String,
+    username: String,
+    password: Plaintext,
+}
+
+/// How the last sign-in of a [`Qbittorrent::trial`] went, for the client its settings become:
+/// a save signs in once, so a wrong password counts once toward qBittorrent's ban.
+#[derive(Clone, Default)]
+pub struct Tried(Arc<std::sync::Mutex<Option<(SignIn, LoginState)>>>);
+
+impl Tried {
+    fn leave(&self, of: SignIn, state: LoginState) {
+        // No answer is no sign-in.
+        if state.cookie.is_none() && state.refused.is_none() {
+            return;
+        }
+        // Poisoned, it is only one more sign-in.
+        if let Ok(mut held) = self.0.lock() {
+            *held = Some((of, state));
+        }
+    }
+
+    fn take(&self, of: &SignIn) -> Option<LoginState> {
+        let mut held = self.0.lock().ok()?;
+        let (_, state) = held.take_if(|(tried, _)| tried == of)?;
+        Some(state).filter(|state| {
+            (state.refused.as_ref()).is_none_or(|(at, _, _)| at.elapsed() < REFUSED_FOR)
+        })
+    }
 }
 
 /// `torrents/add`'s JSON answer from qBittorrent 5.2 (Web API 2.14.0) on.
@@ -93,15 +130,20 @@ impl Qbittorrent {
             settings,
             secrets,
             typed_password: None,
+            tried: Tried::default(),
+            trial: false,
             session: Mutex::default(),
         }))
     }
 
-    /// Logs in with `password`, typed in a save that has not sealed it yet.
+    /// For settings not saved yet: logs in with `password`, typed in the same save, and leaves
+    /// how that went in `tried` for the client those settings become.
     #[must_use]
-    pub fn with_password(self, password: Option<Plaintext>) -> Self {
+    pub fn trial(self, password: Option<Plaintext>, tried: Tried) -> Self {
         Self {
             typed_password: password,
+            tried,
+            trial: true,
             ..self
         }
     }
@@ -113,12 +155,14 @@ impl Qbittorrent {
         live: Live<QbittorrentSettings>,
         http: HttpClient,
         secrets: Secrets,
+        tried: Tried,
     ) -> Result<impl Fn() -> Option<Arc<dyn DownloadClient>> + Send + Sync, QbittorrentError> {
         let build = move |settings: &QbittorrentSettings| {
             let client = Self::new(settings.clone(), http.clone(), secrets.clone())?;
-            Ok::<_, QbittorrentError>(
-                client.map(|client| Arc::new(client) as Arc<dyn DownloadClient>),
-            )
+            Ok::<_, QbittorrentError>(client.map(|client| {
+                let tried = tried.clone();
+                Arc::new(Self { tried, ..client }) as Arc<dyn DownloadClient>
+            }))
         };
         let settings = live.get();
         let client = build(&settings)?;
@@ -241,6 +285,36 @@ impl Qbittorrent {
             return Err(error.clone());
         }
         session.cookie = None;
+        let of = SignIn {
+            base: self.base.clone(),
+            username: username.to_owned(),
+            password: password.clone(),
+        };
+        if !self.trial
+            && let Some(tried) = self.tried.take(&of)
+        {
+            *session = tried;
+            if let Some((_, error, _)) = &session.refused {
+                return Err(error.clone());
+            }
+            if session.cookie.as_deref() != stale {
+                return Ok(session.cookie.clone());
+            }
+            session.cookie = None;
+        }
+        let answer = self.log_in(&mut session, username, password).await;
+        if self.trial {
+            self.tried.leave(of, session.clone());
+        }
+        answer
+    }
+
+    async fn log_in(
+        &self,
+        session: &mut LoginState,
+        username: &str,
+        password: Plaintext,
+    ) -> Result<Option<String>, OperationError> {
         match self.login(username, &password).await {
             Ok(fresh) => {
                 *session = LoginState {
@@ -385,7 +459,7 @@ impl Qbittorrent {
             return Ok(id);
         }
         // Nothing added also means qBittorrent already has it: ours only if it is in our
-        // category, or a later remove would delete another user's files.
+        // category, or a later remove would delete another owner's files.
         match self.info(&id).await? {
             // A file it cannot read is a 415, so this is qBittorrent itself (still
             // starting, say): the Release waits rather than being refused.

@@ -154,11 +154,13 @@ fn app(
     let http = HttpClient::new()?;
     let qbittorrent: Live<bowerbird_indexers::qbittorrent::QbittorrentSettings> =
         settings.section()?;
+    let tried = bowerbird_indexers::qbittorrent::Tried::default();
     let download_client: Arc<DownloadClientNow> =
         Arc::new(bowerbird_indexers::qbittorrent::Qbittorrent::following(
             qbittorrent.clone(),
             http.clone(),
             secrets.clone(),
+            tried.clone(),
         )?);
     let asked_client = Arc::clone(&download_client);
     let (asking_http, asking_secrets) = (http.clone(), secrets.clone());
@@ -502,6 +504,7 @@ fn app(
                 client: Arc::clone(&asked_client),
                 http: asking_http,
                 secrets: asking_secrets,
+                tried,
             }),
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
