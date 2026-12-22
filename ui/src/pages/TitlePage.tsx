@@ -233,7 +233,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         <History title={title} />
       </div>
       {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, edits)} film={film} onSave={() => answer(true)} onCancel={() => answer(false)} />
+        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, edits, previewing.plan.title)} film={film} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
       {panel && "pick" in panel && (
         <TitlePick

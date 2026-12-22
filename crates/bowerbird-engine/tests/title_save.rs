@@ -436,10 +436,18 @@ async fn in_shadow_a_save_refuses_a_move_and_a_deletion() {
         }))
         .await;
     for part in ["move", "delete"] {
-        let refused = json!({"part": part, "cause": "shadow", "reason": ""});
+        let refused = json!({"part": part, "cause": "shadow", "reason": "shadow"});
         let all = plan["refused"].as_array().unwrap();
         assert!(all.contains(&refused), "{part}: {plan}");
     }
+    let empty = page
+        .plan(json!({"seasons_unwanted": [3], "seasons_deleted": [3]}))
+        .await;
+    assert_eq!(
+        empty["refused"],
+        json!([]),
+        "season 3 holds no file: {empty}"
+    );
     assert!(page.world.path(ONE).exists());
 }
 
@@ -455,6 +463,7 @@ async fn a_match_goes_first_so_the_seasons_are_the_new_entrys() {
     assert_eq!(plan["search"]["seasons"], json!([4]));
     let saved = page.save(input).await.unwrap();
     assert_eq!(saved["title"]["ids"]["tmdb_id"], OTHER);
+    assert_eq!(plan["title"]["tags"], saved["title"]["tags"]);
     assert_eq!(saved["jobs"].as_array().unwrap().len(), 1, "{saved}");
 }
 

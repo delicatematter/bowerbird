@@ -3504,7 +3504,7 @@ export type SavePart = "match" | "tags" | "wanted" | "delete" | "profile" | "loc
 export type SaveRefusal = {
   cause: SaveRefused;
   part: SavePart;
-  /** The values behind it; empty when the cause says all. */
+  /** The values behind it, or `cause` again when it says all. */
   reason: string;
 };
 

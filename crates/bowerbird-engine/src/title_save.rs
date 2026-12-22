@@ -147,11 +147,23 @@ pub enum SaveRefused {
 pub struct SaveRefusal {
     pub part: SavePart,
     pub cause: SaveRefused,
-    /// The values behind it; empty when the cause says all.
+    /// The values behind it, or `cause` again when it says all.
     pub reason: String,
 }
 
 impl SaveRefusal {
+    fn file(part: SavePart, cause: MoveRefused, reason: String) -> Self {
+        Self {
+            part,
+            cause: SaveRefused::File(cause),
+            reason: if reason.is_empty() {
+                cause.to_string()
+            } else {
+                reason
+            },
+        }
+    }
+
     fn of(part: SavePart, error: OperationError) -> Self {
         Self {
             part,
@@ -161,16 +173,7 @@ impl SaveRefusal {
     }
 
     fn words(&self) -> String {
-        let cause = match self.cause {
-            SaveRefused::File(cause) => cause.to_string(),
-            SaveRefused::Error(cause) => cause.to_string(),
-        };
-        let said = if self.reason.is_empty() {
-            &cause
-        } else {
-            &self.reason
-        };
-        format!("{}: {said}", self.part)
+        format!("{}: {}", self.part, self.reason)
     }
 }
 
@@ -562,10 +565,8 @@ impl Engine {
                 // Already there: nothing to move.
                 Ok(plan) if plan.output.from == *to => {}
                 Ok(plan) => {
-                    refused.extend(plan.output.refused.iter().map(|refusal| SaveRefusal {
-                        part: SavePart::Move,
-                        cause: SaveRefused::File(refusal.cause),
-                        reason: refusal.reason.clone(),
+                    refused.extend(plan.output.refused.iter().map(|refusal| {
+                        SaveRefusal::file(SavePart::Move, refusal.cause, refusal.reason.clone())
                     }));
                     let id = input.title_id.clone();
                     let seasons = input.seasons_deleted.clone();
@@ -837,17 +838,6 @@ fn delete_seasons(
     written: &mut Written,
 ) -> Result<(), StoreError> {
     let seasons = &input.seasons_deleted;
-    let mut refuse = |cause, reason: String| {
-        written.refused.push(SaveRefusal {
-            part: SavePart::Delete,
-            cause,
-            reason,
-        });
-    };
-    if engine.inner.mode.is_shadow() {
-        refuse(SaveRefused::File(MoveRefused::Shadow), String::new());
-        return Ok(());
-    }
     let scope = want::of_title(transaction, title_id)?.map(|want| want.scope);
     let parts = want::parts(transaction, title_id)?;
     let of_seasons = |part: &&Part| part.season.is_some_and(|season| seasons.contains(&season));
@@ -856,14 +846,24 @@ fn delete_seasons(
             .is_some_and(|scope| scope.includes(part, bowerbird_core::Announced::Before))
     });
     if let Some(season) = wanted.and_then(|part| part.season) {
-        let reason = format!("season {season} is wanted: only a season not wanted is deleted");
-        refuse(SaveRefused::Error(ErrorKind::Conflict), reason);
+        written.refused.push(SaveRefusal {
+            part: SavePart::Delete,
+            cause: SaveRefused::Error(ErrorKind::Conflict),
+            reason: format!("season {season} is wanted: only a season not wanted is deleted"),
+        });
         return Ok(());
     }
     let going: Vec<MediaFileId> = (media_file::live_of_title(transaction, title_id)?.into_iter())
         .filter(|file| (parts.iter().filter(of_seasons)).any(|part| part.id == file.part_id))
         .map(|file| file.id)
         .collect();
+    let mut refuse = |cause, reason| {
+        (written.refused).push(SaveRefusal::file(SavePart::Delete, cause, reason));
+    };
+    if engine.inner.mode.is_shadow() && !going.is_empty() {
+        refuse(MoveRefused::Shadow, String::new());
+        return Ok(());
+    }
     let live = media_file::live_of_title(transaction, title_id)?;
     let shared = |file: &media_file::MediaFile| {
         live.iter().any(|other| {
@@ -883,7 +883,7 @@ fn delete_seasons(
     } = match clear_files(transaction, &engine.inner.library_config, &rows, &going)? {
         Ok(cleared) => cleared,
         Err(absent) => {
-            refuse(SaveRefused::File(MoveRefused::Absent), absent.message);
+            refuse(MoveRefused::Absent, absent.message);
             return Ok(());
         }
     };

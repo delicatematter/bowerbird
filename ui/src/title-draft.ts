@@ -196,8 +196,8 @@ export function searchLine({ search, title }: Pick<TitleSaveOutput, "search"> & 
 
 const onOff = (on: boolean) => (on ? "On" : "Off");
 
-/** Each edited setting as it is and as Save leaves it. */
-export function settingsOf(got: Got, edits: TitleEdits): SettingChange[] {
+/** Each edited setting as it is and as Save leaves it; `saved` is the plan's Title, whose new match brings Tags of its own. */
+export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags">): SettingChange[] {
   const { title } = got;
   const rows: SettingChange[] = [];
   const row = (name: string, now: string, after: string) => void rows.push({ name, now, after });
@@ -205,11 +205,12 @@ export function settingsOf(got: Got, edits: TitleEdits): SettingChange[] {
   if (edits.profile !== undefined) row("Profile", title.profile_id ?? "None", edits.profile || "None");
   if (edits.wanted !== undefined) row("Wanted", onOff(!edits.wanted), onOff(edits.wanted));
   if (edits.move) row("Media path", edits.move.from, edits.move.to);
-  if (edits.tags) row("Tags", title.tags.join(", ") || "None", [...title.tags.filter((tag) => !edits.tags?.removed.includes(tag)), ...edits.tags.added].join(", ") || "None");
+  const tags = [title.tags, saved.tags].map((all) => [...all].sort().join(", ") || "None");
+  if (tags[0] !== tags[1]) row("Tags", tags[0], tags[1]);
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
     if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;
-    const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${have} of ${group.parts_out_all}`;
+    const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${have} of ${group.parts_out_all || group.parts_total}`;
     row(seasonLabel(group.season), of(group.wanted, group.parts_available), of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available));
   }
   if (edits.newEpisodes !== undefined) row("New episodes", onOff(!edits.newEpisodes), onOff(edits.newEpisodes));

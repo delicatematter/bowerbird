@@ -44,16 +44,20 @@ export function sessionEnded() {
 }
 
 /**
- * Throws a failed answer's error. A body that is no error (an empty 404, a proxy page) gets the status as its message:
- * HTTP/2 has no `statusText`. A proxy's 502 to 504 means Bowerbird is not answering, as during a restart.
+ * Whether a proxy answered for a Bowerbird that is not up, as during a deploy: 502 to 504, or a 404 without JSON, as
+ * a reverse proxy gives with nothing to route to. Bowerbird's own 404s are JSON.
  */
+const unanswered = ({ status, headers }: Pick<Response, "status" | "headers">): boolean =>
+  (status >= 502 && status <= 504) || (status === 404 && !headers.get("content-type")?.includes("json"));
+
+/** Throws a failed answer's error. A body that is no error gets the status as its message: HTTP/2 has no `statusText`. */
 export async function refused(response: Response): Promise<never> {
   const body = await response.json().catch(() => undefined);
   if (body?.error?.message) throw new ApiError(body.error);
   const { status, statusText } = response;
   const code = `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
   throw new ApiError(
-    status >= 502 && status <= 504 ? { kind: "unavailable", message: `Unavailable: ${code}` } : { kind: "internal", message: code },
+    unanswered(response) ? { kind: "unavailable", message: `Unavailable: ${code}` } : { kind: "internal", message: code },
   );
 }
 
@@ -70,10 +74,10 @@ export const READ_WAITS_MS = [2_000, 4_000, 6_000];
 
 /**
  * How long to wait before trying `name` again after `tries` tries, or undefined to stop there. Only a read is tried
- * again, and only when no answer came (`status` undefined) or the proxy answered 502 to 504.
+ * again, and only when no `response` came or a proxy answered in Bowerbird's place.
  */
-export function retryWait(name: string, tries: number, status?: number): number | undefined {
-  if (!READS.has(name) || (status !== undefined && (status < 502 || status > 504))) return undefined;
+export function retryWait(name: string, tries: number, response?: Pick<Response, "status" | "headers">): number | undefined {
+  if (!READS.has(name) || (response && !unanswered(response))) return undefined;
   return READ_WAITS_MS[tries - 1];
 }
 
@@ -96,7 +100,7 @@ export async function call<T>(name: string, args: object = {}, signal?: AbortSig
       await pause(wait);
       continue;
     }
-    const wait = retryWait(name, tries, response.status);
+    const wait = retryWait(name, tries, response);
     if (wait === undefined) return parse(response);
     await pause(wait);
   }

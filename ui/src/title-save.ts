@@ -8,7 +8,7 @@ import { MOVE_REFUSED_LABEL } from "./words";
 /** What the server refused, under the line it was edited on. */
 export type Refused = Partial<Record<EditKey, string>>;
 
-const saidOf = ({ cause, reason }: SaveRefusal) => [cause in MOVE_REFUSED_LABEL && MOVE_REFUSED_LABEL[cause as keyof typeof MOVE_REFUSED_LABEL], reason].filter(Boolean).join(" ");
+const saidOf = ({ cause, reason }: SaveRefusal) => [cause in MOVE_REFUSED_LABEL && MOVE_REFUSED_LABEL[cause as keyof typeof MOVE_REFUSED_LABEL], reason !== cause && reason].filter(Boolean).join(" ");
 
 /** What Save would do; a refused part refuses it whole. */
 export async function planSave({ title }: TitleGetOutput, edits: TitleEdits): Promise<{ plan?: TitleSaveOutput; refused: Refused }> {
