@@ -1,20 +1,19 @@
 # CI
 
 ### Every job runs on catflap-linux, on either architecture
-**Chose:** `runs-on: catflap-linux`, a self-hosted label that arm64 and x86_64 runners both take. Every job works on both, so it runs in the CI image, which has both architectures, uses no Docker, and puts `runner.arch` in its cache keys. `.github/check-runs-on.sh`, ci.yml's first step, is line-based and fails closed: it accepts only `catflap-linux` and the exceptions below.
+**Chose:** `runs-on: catflap-linux`, a self-hosted label that arm64 and x86_64 runners both take. Every job works on both, so it runs in the CI image, which has both architectures, uses no Docker, and puts `runner.arch` in its cache keys. `.github/check-runs-on.sh`, ci.yml's first step, is line-based and fails closed: it accepts only `catflap-linux` and `catflap`.
 **Over:** GitHub-hosted runners, whose minutes and rate limits every agent would share; a label per architecture, which leaves runners idle while the others queue.
 **Because:** GitHub then balances the jobs by itself.
-**On `catflap`, arm64 only:** ci-image.yml, which needs Docker.
-**On `${{ vars.CI_RUNNER }}`, x86_64 only:** image.yml's hardened-restart check, which runs the x86_64 image. Under QEMU it cannot pass: QEMU finds `/proc/self/exe` by itself, so the restart works even with `/proc` hidden.
-**Given up:** clippy and the tests cover whichever architecture the job landed on; the shipped one is x86_64. A job handed to a runner that is offline waits up to 5 minutes for another.
+**On `catflap`, arm64 only:** ci-image.yml, which needs Docker, and image.yml's arm64 build. With no such runner, nothing publishes.
+**Given up:** clippy and the tests cover whichever architecture the job landed on; both ship. A job handed to a runner that is offline waits up to 5 minutes for another.
 **Watch for:**
 - A runner may mount its own CA bundle over `/etc/ssl/certs`. Nothing from there may go into an image; relay.yml takes the public roots from the CI image.
 - In a Kubernetes pod a step ends only once its output closes, so a background process left running hangs the job.
 
 ### x86_64 binaries are cross-built on arm64
-**Chose:** in the arm64 CI image, zig compiles the C deps and clang with lld links them against Rust's own musl, so the binaries stay static-pie. The image sets cargo's variables for it, so a workflow only names the target. Each job checks its binary is x86-64 and static before it pushes.
-**Over:** a build under emulation; shipping only what the server built.
-**Because:** either machine can then publish.
+**Chose:** in the arm64 CI image, zig compiles the C deps and clang with lld links them against Rust's own musl, so the binaries stay static-pie. The image sets cargo's variables for it, so a workflow only names the target. Each job checks its binary's architecture and that it is static before it pushes.
+**Over:** a build under emulation; publishing only from x86_64 runners.
+**Because:** either architecture can then build it.
 
 ### CI builds everything for musl
 **Chose:** `CARGO_BUILD_TARGET` is the machine's own musl target for clippy and the tests, set by the CI image, and x86_64's for what ships.
@@ -46,6 +45,12 @@
 **Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
 **Because:** measured on the self-hosted runner: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
 **Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
+
+### One image tag for amd64 and arm64
+**Chose:** image.yml builds a binary per architecture in its own job, and a third job joins them under one OCI index with crane. Every tag, and the digest its `Image:` line prints, is the index's.
+**Over:** a tag per architecture, which each user would have to choose; both builds in one job, twice as long.
+**Because:** Docker and Kubernetes pick the architecture from the index, so a deploy that pins the digest needs no change.
+**Revisit if:** a third architecture ships.
 
 ### Images are assembled in a registry inside the job
 **Chose:** `crane registry serve` inside the job; images are built there and only copied to ghcr.io, never read back.
@@ -91,12 +96,13 @@ A fork's PR can edit these conditions, so they save runs and are no protection. 
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
 
 ### The published image restarts in place under rootless runc, hardened
-**Chose:** image.yml's `hardened-restart` job, once the image is pushed, starts it by digest under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `server.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.
+**Chose:** image.yml's `hardened-restart` job, once the image is pushed, starts this machine's architecture of it by digest under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `server.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.
 **Over:** a Docker daemon or a privileged pod, which widen the runner for one check; and `setpriv` on the unpacked image.
 **Because:** runc is in the runner image already. What it took:
 - runc wants the container's root mapped to the caller. The image's 65534 maps to the job user's first subordinate id, through `newuidmap`.
 - A setuid `newuidmap` fails in a container without `CAP_SYS_ADMIN`. A file capability keeps the caller's uid, which owns the new namespace. install.sh sets it; ci-image.yml's `tar --xattrs` keeps it.
 - The pod's `/proc` has masked entries, so the kernel refuses a new procfs. The container binds the pod's.
 - No network namespace: it serves on the pod's loopback.
-- The profile is moby's `seccomp/default.json`, pinned in install.sh and resolved as dockerd does for amd64 with no capabilities.
+- On a VM the job container is privileged: Docker's own profile refuses user namespaces.
+- The profile is moby's `seccomp/default.json`, pinned in install.sh and resolved as dockerd does for the machine with no capabilities.
 **Revisit if:** job pods set `allowPrivilegeEscalation: false`, which strips the file capability.

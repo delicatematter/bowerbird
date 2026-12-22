@@ -5,7 +5,7 @@ FROM ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf161
 USER root
 RUN --mount=type=bind,target=/repo /repo/.github/ci-image/install.sh /repo
 USER runner
-# A server pod reports all the host's CPUs but may use only a few, and its memory is limited.
+# A job in a pod sees all the host's CPUs but may use only a few.
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     CARGO_BUILD_JOBS=4 \

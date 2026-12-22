@@ -15,13 +15,17 @@ subgid=$(awk -F: -v u="$(id -un)" '$1 == u {print $2; exit}' /etc/subgid)
 [ -n "$subuid" ] && [ -n "$subgid" ] || { echo "$(id -un) has no subordinate ids"; exit 1; }
 work=$(mktemp -d)
 
-# Docker's profile, resolved as dockerd does for amd64 with no capabilities.
-jq '{
+# Docker's profile, resolved as dockerd does for this machine with no capabilities.
+case $(uname -m) in
+  x86_64) arch=amd64 scmp=SCMP_ARCH_X86_64 ;;
+  aarch64) arch=arm64 scmp=SCMP_ARCH_AARCH64 ;;
+esac
+jq --arg arch "$arch" --arg scmp "$scmp" '{
   defaultAction, defaultErrnoRet,
-  architectures: [.archMap[] | select(.architecture == "SCMP_ARCH_X86_64") | .architecture, .subArchitectures[]],
+  architectures: [.archMap[] | select(.architecture == $scmp) | .architecture, .subArchitectures[]],
   syscalls: [.syscalls[]
-    | select((.includes.arches // ["amd64"]) | index("amd64"))
-    | select((.excludes.arches // []) | index("amd64") | not)
+    | select((.includes.arches // [$arch]) | index($arch))
+    | select((.excludes.arches // []) | index($arch) | not)
     | select((.includes.caps // []) == [])
     | {names, action} + (if .errnoRet then {errnoRet} else {} end) + (if .args then {args} else {} end)]
 }' "$profile" > "$work/seccomp.json"

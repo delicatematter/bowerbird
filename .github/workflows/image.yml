@@ -1,6 +1,6 @@
 name: image
 
-# Every merge to main publishes ghcr.io/delicatematter/bowerbird as :<commit sha>; :main moves only forward (main-tag.sh).
+# Every merge to main publishes ghcr.io/delicatematter/bowerbird, for amd64 and arm64, as :<commit sha>; :main moves only forward (main-tag.sh).
 on:
   push:
     branches: [main]
@@ -16,29 +16,29 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false
 
-# The shipped architecture, whichever machine builds it: the CI image cross-builds on arm64.
 env:
   CARGO_TERM_COLOR: always
-  CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
   BOWERBIRD_UI_REQUIRED: "1"
   IMAGE: ghcr.io/delicatematter/bowerbird
 
 jobs:
-  image:
-    name: static binary and image
+  # On either architecture: the CI image cross-builds x86_64 on arm64.
+  amd64:
+    name: static binary (amd64)
     runs-on: catflap-linux
     timeout-minutes: 28
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
+    container: &ci
+      image: ghcr.io/delicatematter/bowerbird-ci:40195180e7bde616@sha256:36d5a66fc243440b9018df3fa9285eb08ac6152c96609f24a1de40b7ca18e4c6
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
+    env:
+      ARCH: amd64
+      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
     defaults:
       run:
         shell: bash
-    steps:
+    steps: &build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
@@ -59,7 +59,7 @@ jobs:
       - name: prune old Rust caches
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/prune-caches.sh v0-rust-image-${{ runner.arch }}-
+        run: .github/prune-caches.sh "v0-rust-image-$ARCH-${{ runner.arch }}-"
 
       # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -68,7 +68,7 @@ jobs:
           # rust-cache's key skips the root Cargo.toml, so a [profile.release] change would
           # restore an exact hit, never save, and rebuild every dependency on every run.
           # In the prefix, not `key:`, which rust-cache puts after `v0-rust-`: prune-caches.sh matches the part before the hash.
-          prefix-key: v0-rust-image-${{ runner.arch }}-${{ hashFiles('Cargo.toml') }}
+          prefix-key: v0-rust-image-${{ env.ARCH }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml') }}
 
       - name: cargo build --release
         env:
@@ -76,22 +76,71 @@ jobs:
           BOWERBIRD_VERSION: ${{ steps.version.outputs.version }}
         run: cargo build --locked --release -p bowerbird
 
-      - name: the binary is x86_64, statically linked and runs
+      - name: the binary is for its architecture, statically linked and runs
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           bin=target/$CARGO_BUILD_TARGET/release/bowerbird
           file -b "$bin"
-          file -b "$bin" | grep -q 'x86-64'
-          file -b "$bin" | grep -Eq 'static(-pie)? linked'
+          case $ARCH in amd64) machine='x86-64' ;; arm64) machine='ARM aarch64' ;; esac
+          file -b "$bin" | grep -q "$machine"
+          file -b "$bin" | grep -Eq '(static-pie|statically) linked'
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
           run=()
-          [ "$(uname -m)" = x86_64 ] || run=(qemu-x86_64-static)
+          [ "$ARCH $(uname -m)" != 'amd64 aarch64' ] || run=(qemu-x86_64-static)
           out=$("${run[@]}" "$bin" --version)
           echo "$out"
           grep -qxF "bowerbird $VERSION ($GITHUB_SHA)" <<<"$out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bowerbird-${{ env.ARCH }}
+          path: target/${{ env.CARGO_BUILD_TARGET }}/release/bowerbird
+          retention-days: 1
+          if-no-files-found: error
+
+  # On catflap: only the arm64 CI image is sure to build arm64.
+  arm64:
+    name: static binary (arm64)
+    runs-on: catflap
+    timeout-minutes: 28
+    container: *ci
+    env:
+      ARCH: arm64
+      CARGO_BUILD_TARGET: aarch64-unknown-linux-musl
+    defaults:
+      run:
+        shell: bash
+    steps: *build
+
+  # Joins the two into one tag, so a deploy that pins its digest gets its own architecture.
+  image:
+    name: image
+    needs: [amd64, arm64]
+    runs-on: catflap-linux
+    timeout-minutes: 15
+    container: *ci
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
+
+      - name: version
+        id: version
+        run: |
+          v=$(.github/version.sh)
+          echo "version=$v" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/built
 
       - name: push images
         id: push
@@ -113,27 +162,36 @@ jobs:
           push() {
             local bin="$1" image="$2"
             shift 2
-            local root="$RUNNER_TEMP/rootfs-$bin" build="localhost:55000/$bin"
-            mkdir -p "$root"
-            install -m 0755 "target/$CARGO_BUILD_TARGET/release/$bin" "$root/$bin"
-            tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/$bin-layer.tar" -C "$root" "$bin"
-            # The four folders the binary defaults to, empty and the runtime user's alone.
-            mkdir -p "$root/state" "$root/secrets" "$root/cache" "$root/key"
-            tar --owner=65534 --group=65534 --numeric-owner --mode=0700 -rf "$RUNNER_TEMP/$bin-layer.tar" \
-              -C "$root" state secrets cache key
-            # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
-            crane append --oci-empty-base -f "$RUNNER_TEMP/$bin-layer.tar" -t "$build:layer" >&2
-            crane mutate "$build:layer" -t "$build:final" \
-              --set-platform linux/amd64 \
-              --entrypoint "/$bin" \
-              --user 65534:65534 \
-              -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
-              -l org.opencontainers.image.revision="$GITHUB_SHA" \
-              -l org.opencontainers.image.version="$VERSION" \
-              "$@" >&2
-            local platform
-            platform=$(crane config "$build:final" | jq -r '"\(.os)/\(.architecture)"')
-            [ "$platform" = linux/amd64 ] || { echo "::error::the image is $platform, not linux/amd64" >&2; exit 1; }
+            local build="localhost:55000/$bin" arch root layer
+            for arch in amd64 arm64; do
+              root="$RUNNER_TEMP/rootfs-$bin-$arch" layer="$RUNNER_TEMP/$bin-$arch.tar"
+              mkdir -p "$root"
+              install -m 0755 "$RUNNER_TEMP/built/$bin-$arch/$bin" "$root/$bin"
+              tar --owner=0 --group=0 --numeric-owner -cf "$layer" -C "$root" "$bin"
+              # The four folders the binary defaults to, empty and the runtime user's alone.
+              mkdir -p "$root/state" "$root/secrets" "$root/cache" "$root/key"
+              tar --owner=65534 --group=65534 --numeric-owner --mode=0700 -rf "$layer" \
+                -C "$root" state secrets cache key
+              # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
+              crane append --oci-empty-base -f "$layer" -t "$build:$arch-layer" >&2
+              crane mutate "$build:$arch-layer" -t "$build:$arch" \
+                --set-platform "linux/$arch" \
+                --entrypoint "/$bin" \
+                --user 65534:65534 \
+                -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+                -l org.opencontainers.image.revision="$GITHUB_SHA" \
+                -l org.opencontainers.image.version="$VERSION" \
+                "$@" >&2
+            done
+            crane index append -m "$build:amd64" -m "$build:arm64" -t "$build:final" >&2
+            # Each platform must serve the binary built for it.
+            local machine
+            for arch in amd64 arm64; do
+              case $arch in amd64) machine='x86-64' ;; arm64) machine='ARM aarch64' ;; esac
+              crane export --platform "linux/$arch" "$build:final" - | tar -xO "$bin" >"$RUNNER_TEMP/served"
+              file -b "$RUNNER_TEMP/served" | tee /dev/stderr | grep -q "$machine" \
+                || { echo "::error::linux/$arch serves another architecture" >&2; exit 1; }
+            done
             local digest
             digest=$(crane digest "$build:final")
             # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
@@ -157,19 +215,20 @@ jobs:
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile: the server
-  # only, as QEMU finds /proc/self/exe by itself and passes where the kernel would refuse. After
-  # the push; a failure fails the run.
+  # Runs the image for this machine's architecture under rootless runc with Docker's seccomp
+  # profile. After the push; a failure fails the run.
   hardened-restart:
     name: hardened restart
     needs: image
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: catflap-linux
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:aa130c41f9e4acf5@sha256:2186fe7857a7114513e2be82273dadf9891cacd6434bce3b8a08c5d84ee2a0c5
+      image: ghcr.io/delicatematter/bowerbird-ci:40195180e7bde616@sha256:36d5a66fc243440b9018df3fa9285eb08ac6152c96609f24a1de40b7ca18e4c6
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+      # For user namespaces under Docker; Kubernetes pods allow them and ignore this.
+      options: --privileged
     defaults:
       run:
         shell: bash
@@ -187,6 +246,7 @@ jobs:
           for i in $(seq 10); do crane digest "$ref" >/dev/null && break; [ "$i" -lt 10 ] || exit 1; sleep 3; done
           root="$RUNNER_TEMP/root"
           mkdir "$root"
-          crane export "$ref" - | tar -x -C "$root" --no-same-owner
-          crane config "$ref" > "$RUNNER_TEMP/config.json"
+          case $(uname -m) in x86_64) platform=linux/amd64 ;; aarch64) platform=linux/arm64 ;; esac
+          crane export --platform "$platform" "$ref" - | tar -x -C "$root" --no-same-owner
+          crane config --platform "$platform" "$ref" > "$RUNNER_TEMP/config.json"
           .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json" /usr/local/share/seccomp/default.json

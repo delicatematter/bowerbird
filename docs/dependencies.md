@@ -92,6 +92,7 @@ Actions are pinned to a commit. Downloaded tools are pinned to a version and a c
 | `Swatinem/rust-cache` | Keeps compiled crates between runs | Knowing what to keep and prune is most of the work | **One maintainer.** What it restores goes into the build |
 | `cargo-deny` | Checks advisories, licenses and banned crates | It reads the RustSec database | Embark Studios |
 | `cargo-machete` | Finds crates no code uses | A plain text search misses renames and macros | One maintainer |
+| `actions/upload-artifact`, `actions/download-artifact` | Hand each architecture's binary to the job that joins them | GitHub's artifact API is only for its actions | GitHub. See the binaries that ship |
 | `crane` | Builds and pushes images without Docker | Registry protocols and image formats | Google. Sees the registry token |
 | `node`, `pnpm` | Run and install the UI's build | They are the npm toolchain | OpenJS Foundation; pnpm team |
 | `rustup` and the Rust toolchain | Compile Bowerbird | They are the compiler | Rust project |

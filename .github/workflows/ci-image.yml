@@ -27,7 +27,7 @@ env:
   IMAGE: ghcr.io/delicatematter/bowerbird-ci
 
 jobs:
-  # On catflap, not catflap-linux: it needs Docker. BuildKit runs the amd64 half under its own QEMU.
+  # On catflap: catflap-linux has no Docker for steps. BuildKit runs the amd64 half under its own QEMU.
   image:
     name: CI image
     # Not for a fork's PR: the runner is self-hosted (docs/architecture/ci.md).
