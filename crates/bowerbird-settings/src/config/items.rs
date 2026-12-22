@@ -1512,6 +1512,7 @@ fn parse(text: &str) -> File {
 }
 
 /// Write beside, then rename: a reader sees the old file or the new one, never half.
+/// The file is its owner's alone.
 fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
     let io_error = |source| ConfigError::Io {
         path: path.to_owned(),
@@ -1524,7 +1525,7 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
         .and_then(|n| n.to_str())
         .unwrap_or_default();
     let temporary = folder.join(format!(".{name}.tmp"));
-    let mut file = fs::File::create(&temporary).map_err(io_error)?;
+    let mut file = confined::create_private(&temporary).map_err(io_error)?;
     file.write_all(text.as_bytes()).map_err(io_error)?;
     // Else a power loss can leave the new name pointing at an empty file.
     file.sync_all().map_err(io_error)?;
@@ -2221,5 +2222,15 @@ mod tests {
             .find(|error| error.field == "media_paths.films.path")
             .unwrap();
         assert_eq!(refusal.message, format!("an absolute path, like {example}"));
+    }
+
+    #[test]
+    fn a_written_file_is_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.yaml");
+        write_atomically(&path, "a: 1").unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

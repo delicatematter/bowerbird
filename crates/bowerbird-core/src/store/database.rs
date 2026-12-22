@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
+use crate::confined::PRIVATE;
 use crate::{ErrorKind, OperationError};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -276,6 +278,7 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| wrap(e.into()))?;
     }
+    make_private(path).map_err(|e| wrap(e.into()))?;
     let mut connection = Connection::open(path).map_err(|e| wrap(e.into()))?;
     let journal_mode: String =
         connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
@@ -311,6 +314,28 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     }
     transaction.commit()?;
     Ok(connection)
+}
+
+/// Makes the database its owner's alone, one an older build made included. SQLite gives the
+/// `-wal` and `-shm` files it makes the database's own mode.
+fn make_private(path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(PRIVATE)
+        .open(path)?;
+    for end in ["", "-wal", "-shm"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(end);
+        match fs::set_permissions(&file, fs::Permissions::from_mode(PRIVATE)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                // Another user's file, or a mount without modes: the store still works.
+                tracing::warn!(path = %path.display(), %error, "the database stays readable by others");
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// A connection for [`Store::read`], on the store [`open`] made.
@@ -673,5 +698,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(read, 0);
+    }
+
+    #[test]
+    fn the_database_is_its_owners_alone_one_an_older_build_made_included() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bowerbird.db");
+        fs::write(&path, b"").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let _store = opened(&dir, &[OLD]).unwrap();
+        for file in ["bowerbird.db", "bowerbird.db-wal", "bowerbird.db-shm"] {
+            let mode = fs::metadata(dir.path().join(file))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{file}");
+        }
     }
 }

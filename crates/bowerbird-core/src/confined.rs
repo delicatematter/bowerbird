@@ -6,9 +6,13 @@
     reason = "the one place outside the Library guard that removes and renames"
 )]
 
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
+
+/// The owner reads and writes; no one else does either.
+pub(crate) const PRIVATE: u32 = 0o600;
 
 /// Removes the file `path`, which must sit inside `dir` once symlinks and `..` are
 /// resolved. A symlink is removed, not what it points at. Missing is not an error.
@@ -33,6 +37,19 @@ pub fn remove_dir_all(dir: &Path, path: &Path) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+/// Creates `path` empty, or empties it, readable and writable by its owner alone.
+pub fn create_private(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(PRIVATE)
+        .open(path)?;
+    // `mode` holds only for a file it creates: a crash can leave one from an older build.
+    file.set_permissions(fs::Permissions::from_mode(PRIVATE))?;
+    Ok(file)
 }
 
 /// Renames `from` onto `to`, both inside `dir`, replacing a file at `to` atomically.
@@ -119,5 +136,19 @@ mod tests {
         fs::write(real.join("a"), b"a").unwrap();
         remove_file(&alias, &alias.join("a")).unwrap();
         assert!(!real.join("a").exists());
+    }
+
+    #[test]
+    fn a_private_file_is_its_owners_alone_even_over_an_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        fs::write(&path, b"longer than what follows").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        create_private(&path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }

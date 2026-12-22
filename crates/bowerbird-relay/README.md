@@ -193,6 +193,7 @@ Each `[[upstream]]`:
 - **A client that does not read its answer:** the connection is closed once `request_timeout_secs` passes, checked every second. The deadline runs from hand-over, so a slow honest client is cut too: at 20 KB/s and the default 30 s, an answer over about 600 KB breaks off mid-body. Metadata answers average 12 KB.
 - **Open connections:** at most 61,440, a TLS handshake in progress included. Past it, a new connection is closed unanswered and counted as refusal reason `connections`. The number assumes the deploy files' open-file limit of 65,536 and leaves 4,096 descriptors for cache files and upstream connections. Run with a lower limit, such as a plain `cargo run` or `docker run` at 1,024, and descriptors run out before the bound.
 - **Unread answers:** all together at most 64 × `max_body_bytes` (512 MiB by default). Past it, every new answer is 503 `unread_answers` with `Retry-After: 1`. Honest answers average 12 KB and are written in well under a second, so together they hold a few MB.
+- **Path or query too long:** past 1,024 bytes together on a pass-through path, 414 `too_long`, and no upstream call.
 - **Upstream error:** cached for 5 minutes, so a missing id cannot be used to hammer the upstream.
 - **Too large, timed out or unreachable:** the same refusal answers from memory for `failure_memory_secs`, at most 10,000 keys, so a repeat costs no call and no bytes.
 - **A refused sign-in:** TheTVDB is not asked to sign in again for `failure_memory_secs`. Every call that needs a token gets 502 meanwhile.

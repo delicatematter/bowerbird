@@ -271,7 +271,8 @@ impl Handler {
         if let Some(entry) = self.fresh(&key, upstream).await {
             return answer(entry, How::Hit);
         }
-        self.flight(&key, || self.assemble(&key, ask, upstream))
+        self.flights
+            .share(&key, || self.assemble(&key, ask, upstream))
             .await
     }
 

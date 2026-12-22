@@ -80,6 +80,9 @@ enum KeyAttach {
     },
 }
 
+/// A sign-in answers one token.
+const MAX_SIGN_IN: u64 = 64 << 10;
+
 // TheTVDB's tokens last a month; renewing earlier avoids a refused call at the edge.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(25 * 86_400);
 
@@ -391,8 +394,12 @@ impl Upstream {
         if !response.status().is_success() {
             return Err(FetchError::Login(response.status().as_u16()));
         }
-        let bytes = response.bytes().await.map_err(fetch_error)?;
-        on_bytes(len(&bytes));
+        let bytes = read(response, MAX_SIGN_IN, on_bytes)
+            .await
+            .map_err(|error| match error {
+                FetchError::TooLarge(_) => FetchError::LoginAnswer,
+                other => other,
+            })?;
         let answer: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| FetchError::LoginAnswer)?;
         let value = answer["data"]["token"]
@@ -435,13 +442,10 @@ impl Upstream {
         if let Some(modified) = &conditional.last_modified {
             request = request.header(IF_MODIFIED_SINCE, modified);
         }
-        let mut response = request.send().await.map_err(fetch_error)?;
+        let response = request.send().await.map_err(fetch_error)?;
         let status = response.status();
         if status.is_redirection() && status.as_u16() != 304 {
             return Err(FetchError::Redirect);
-        }
-        if response.content_length().is_some_and(|l| l > self.max_body) {
-            return Err(FetchError::TooLarge(self.max_body));
         }
         let header = |name| {
             response
@@ -461,14 +465,7 @@ impl Upstream {
         }
         let etag = header(ETAG);
         let last_modified = header(LAST_MODIFIED);
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(fetch_error)? {
-            on_bytes(len(&chunk));
-            body.extend_from_slice(&chunk);
-            if u64::try_from(body.len()).unwrap_or(u64::MAX) > self.max_body {
-                return Err(FetchError::TooLarge(self.max_body));
-            }
-        }
+        let body = read(response, self.max_body, on_bytes).await?;
         Ok(Fetched {
             status: status.as_u16(),
             content_type,
@@ -508,6 +505,26 @@ fn fetch_error(error: reqwest::Error) -> FetchError {
     } else {
         FetchError::Unreachable(error.without_url().to_string())
     }
+}
+
+/// The body, refused once it passes `max` bytes.
+async fn read(
+    mut response: reqwest::Response,
+    max: u64,
+    on_bytes: &(dyn Fn(u64) + Sync),
+) -> Result<Vec<u8>, FetchError> {
+    if response.content_length().is_some_and(|l| l > max) {
+        return Err(FetchError::TooLarge(max));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(fetch_error)? {
+        on_bytes(len(&chunk));
+        body.extend_from_slice(&chunk);
+        if len(&body) > max {
+            return Err(FetchError::TooLarge(max));
+        }
+    }
+    Ok(body)
 }
 
 async fn read_secret(upstream: &UpstreamName, file: &Path) -> Result<Plaintext, KeyError> {

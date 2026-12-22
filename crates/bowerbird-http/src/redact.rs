@@ -1,20 +1,50 @@
+use std::ops::Range;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use bowerbird_core::{Access, OperationError, SecretMarker};
 
-/// Parameters that carry a secret: `apikey`, TMDB v3's `api_key`, trackers' `passkey`,
-/// `torrent_pass`, `authkey` and `;tp=`. Any name ending in `apikey` or `api_key` counts
-/// too.
-const SECRET_PARAMS: &[&str] = &[
-    "apikey",
-    "api_key",
-    "access_token",
+/// Names that carry a secret, compared in lower case without `_` and `-`: trackers' `passkey`,
+/// `torrent_pass`, `authkey` and `;tp=` among them.
+const SECRET_NAMES: &[&str] = &[
     "token",
     "passkey",
     "password",
-    "torrent_pass",
+    "torrentpass",
     "authkey",
     "rsskey",
+    "clientsecret",
     "tp",
 ];
+
+/// A name ending in one of these counts too: `site_apikey`, TMDB v3's `api_key`.
+const SECRET_ENDINGS: &[&str] = &[
+    "apikey",
+    "apitoken",
+    "accesstoken",
+    "authtoken",
+    "refreshtoken",
+];
+
+/// A JSON member with a text value: its name, then the value up to its closing quote.
+static JSON_MEMBER: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#""([A-Za-z0-9_-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"#));
+
+/// An HTML form field.
+static INPUT: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"(?i)<input\b(?:[^>"']|"[^"]*"|'[^']*')*"#));
+
+static ATTRIBUTE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"(?i)[\s"'/](name|value)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#));
+
+#[allow(
+    clippy::expect_used,
+    reason = "every pattern is a literal, and the tests run each one"
+)]
+fn regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("literal pattern compiles")
+}
 
 const REDACTED: &str = "REDACTED";
 
@@ -35,8 +65,51 @@ pub fn redact_error(error: OperationError, access: &Access) -> OperationError {
     }
 }
 
-/// `text` with the value of every secret parameter replaced by [`REDACTED`].
+/// `text` with the value of every secret parameter, JSON member and form field replaced by
+/// [`REDACTED`].
 pub fn redact_names(text: &str) -> String {
+    redact_parameters(&redact_fields(text))
+}
+
+fn redact_fields(text: &str) -> String {
+    let members = JSON_MEMBER.captures_iter(text).filter_map(|found| {
+        let value = found.get(2)?;
+        is_secret_name(found.get(1)?.as_str()).then(|| value.range())
+    });
+    let inputs = INPUT.find_iter(text).filter_map(|input| {
+        let mut secret = false;
+        let mut value = None;
+        for attribute in ATTRIBUTE.captures_iter(input.as_str()) {
+            let held = (2..=4).find_map(|group| attribute.get(group))?;
+            if attribute[1].eq_ignore_ascii_case("name") {
+                secret = is_secret_name(held.as_str());
+            } else {
+                value = Some(input.start() + held.start()..input.start() + held.end());
+            }
+        }
+        value.filter(|_| secret)
+    });
+    let mut values: Vec<Range<usize>> = members
+        .chain(inputs)
+        .filter(|value| !value.is_empty())
+        .filter(|value| !text[value.clone()].starts_with(SecretMarker::PREFIX))
+        .collect();
+    values.sort_by_key(|value| value.start);
+    let mut out = String::with_capacity(text.len());
+    let mut kept = 0;
+    for value in values {
+        // A member can sit inside a field's value, already gone.
+        if value.start >= kept {
+            out.push_str(&text[kept..value.start]);
+            out.push_str(REDACTED);
+            kept = value.end;
+        }
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
+fn redact_parameters(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((at, equals)) = next_equals(rest) {
@@ -47,14 +120,17 @@ pub fn redact_names(text: &str) -> String {
             .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
             .map_or(0, |(i, c)| i + c.len_utf8());
         let mut name = &head[name_start..];
-        // `%3Fpasskey`: the escape's two hex digits are not part of the name.
+        // `%3Fpasskey`, or `%253Fpasskey` encoded twice: the escape is not part of the name.
         if head[..name_start].ends_with('%') {
+            while let Some(inner) = name.strip_prefix("25") {
+                name = inner;
+            }
             name = name.get(2..).unwrap_or_default();
         }
         out.push_str(head);
         out.push_str(&tail[..equals]);
         let value = &tail[equals..];
-        if is_secret_param(name) && !value.starts_with(SecretMarker::PREFIX) {
+        if is_secret_name(name) && !value.starts_with(SecretMarker::PREFIX) {
             // `%3D` means the address sits encoded inside another, so `%26` ends the value.
             let encoded = equals > 1;
             let end = value
@@ -76,26 +152,31 @@ pub fn redact_names(text: &str) -> String {
     out
 }
 
-/// Where the next `=` or `%3D` starts, and its length. One pass up to the match: this
-/// runs over whole response bodies, so a rescan per `=` would be quadratic.
+/// Where the next `=` starts, `%3D` and `%253D` included, and its length. One pass up to the
+/// match: this runs over whole response bodies, so a rescan per `=` would be quadratic.
 fn next_equals(text: &str) -> Option<(usize, usize)> {
     let bytes = text.as_bytes();
     bytes.iter().enumerate().find_map(|(i, &b)| match b {
         b'=' => Some((i, 1)),
-        b'%' if bytes.get(i + 1) == Some(&b'3')
-            && bytes
-                .get(i + 2)
-                .is_some_and(|d| d.eq_ignore_ascii_case(&b'd')) =>
-        {
-            Some((i, 3))
+        b'%' => {
+            let escape = bytes.get(i + 1..)?;
+            [&b"3d"[..], b"253d"]
+                .iter()
+                .find(|equals| {
+                    escape
+                        .get(..equals.len())
+                        .is_some_and(|e| e.eq_ignore_ascii_case(equals))
+                })
+                .map(|equals| (i, equals.len() + 1))
         }
         _ => None,
     })
 }
 
-fn is_secret_param(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    SECRET_PARAMS.contains(&name.as_str()) || name.ends_with("apikey") || name.ends_with("api_key")
+fn is_secret_name(name: &str) -> bool {
+    let name = name.replace(['_', '-'], "").to_ascii_lowercase();
+    SECRET_NAMES.contains(&name.as_str())
+        || SECRET_ENDINGS.iter().any(|ending| name.ends_with(ending))
 }
 
 #[cfg(test)]
@@ -159,5 +240,42 @@ mod tests {
             ),
             "https://t/rss/⟦access:passkey⟧/x.torrent?apikey=REDACTED&passkey=⟦access:passkey⟧"
         );
+    }
+
+    #[test]
+    fn a_secret_outside_a_link_is_redacted_by_its_name() {
+        let cases = [
+            (
+                r#"{"response":{"passkey":"made-up","authkey" : "ma\"de","id":"7"}}"#,
+                r#"{"response":{"passkey":"REDACTED","authkey" : "REDACTED","id":"7"}}"#,
+            ),
+            (
+                r#"{"token":"","api-token":"t"#,
+                r#"{"token":"","api-token":"REDACTED"#,
+            ),
+            (
+                r#"{"token":"⟦access:token⟧","title":"The Token"}"#,
+                r#"{"token":"⟦access:token⟧","title":"The Token"}"#,
+            ),
+            (
+                r#"<input type="text" value="made-up" name="passkey"><input name="q" value="dune">"#,
+                r#"<input type="text" value="REDACTED" name="passkey"><input name="q" value="dune">"#,
+            ),
+            (
+                "<INPUT name=rss_key value=made-up>",
+                "<INPUT name=rss_key value=REDACTED>",
+            ),
+            (
+                "?torrentpass=a&rss_key=b&api_token=c&q=dune",
+                "?torrentpass=REDACTED&rss_key=REDACTED&api_token=REDACTED&q=dune",
+            ),
+            (
+                "u=https%253A%252F%252Ft%252F%253Fpasskey%253Dmade-up%2526id%253D1",
+                "u=https%253A%252F%252Ft%252F%253Fpasskey%253DREDACTED%2526id%253D1",
+            ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(redact_names(text), expected, "{text}");
+        }
     }
 }

@@ -88,6 +88,7 @@ struct State {
     seen: Mutex<Vec<Recorded>>,
     generation: AtomicUsize,
     refuse_sign_ins: AtomicBool,
+    long_sign_ins: AtomicBool,
     hold: Mutex<Option<Arc<Semaphore>>>,
     arrived: Notify,
 }
@@ -123,6 +124,7 @@ impl StandIn {
             seen: Mutex::new(Vec::new()),
             generation: AtomicUsize::new(1),
             refuse_sign_ins: AtomicBool::new(false),
+            long_sign_ins: AtomicBool::new(false),
             hold: Mutex::new(None),
             arrived: Notify::new(),
         });
@@ -251,6 +253,10 @@ impl StandIn {
     }
 
     /// Ends the current token, as TheTVDB does when one expires.
+    pub fn lengthen_sign_ins(&self) {
+        self.state.long_sign_ins.store(true, Ordering::SeqCst);
+    }
+
     pub fn revoke_token(&self) {
         self.state.generation.fetch_add(1, Ordering::SeqCst);
     }
@@ -304,7 +310,14 @@ async fn answer(state: &State, request: Request<Incoming>) -> Response<Full<Byte
             return unauthorized();
         }
         let token = state.token();
-        let answer = serde_json::json!({ "status": "success", "data": { "token": token } });
+        let filler = if state.long_sign_ins.load(Ordering::SeqCst) {
+            "x".repeat(65 << 10)
+        } else {
+            String::new()
+        };
+        let answer = serde_json::json!({
+            "status": "success", "data": { "token": token }, "filler": filler,
+        });
         return reply(200, Bytes::from(answer.to_string()), None, false);
     }
     let bearer = parts

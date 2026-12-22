@@ -38,6 +38,10 @@ pub const ERROR_LIFETIME: Duration = Duration::from_secs(300);
 /// Failed fetches remembered at once; past it a new one is not, and costs a call again.
 const MAX_FAILURES: usize = 10_000;
 
+/// The longest pass-through key. The cache index holds every key in memory, and an honest
+/// one is far shorter.
+const MAX_KEY: usize = 1024;
+
 pub struct Deps {
     /// `connections::TOTAL` permits outside tests: one per open connection.
     pub connections: Arc<Semaphore>,
@@ -86,6 +90,55 @@ pub(crate) struct Refused {
 
 type Flight = Arc<OnceCell<Outcome>>;
 
+/// The fills under way, so concurrent misses for one key share one.
+#[derive(Default)]
+struct Flights(Mutex<HashMap<CacheKey, Flight>>);
+
+impl Flights {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<CacheKey, Flight>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    async fn share<F: Future<Output = Outcome>>(
+        &self,
+        key: &CacheKey,
+        fill: impl FnOnce() -> F,
+    ) -> Outcome {
+        let flight = self.lock().entry(key.clone()).or_default().clone();
+        let seat = Seat {
+            flights: self,
+            key,
+            flight,
+        };
+        seat.flight.get_or_init(fill).await.clone()
+    }
+}
+
+/// One caller's place in a flight. A client that disconnects drops its future, so only a
+/// drop sees every way out.
+struct Seat<'a> {
+    flights: &'a Flights,
+    key: &'a CacheKey,
+    flight: Flight,
+}
+
+impl Drop for Seat<'_> {
+    fn drop(&mut self) {
+        let mut flights = self.flights.lock();
+        let Some(shared) = flights.get(self.key) else {
+            return;
+        };
+        if !Arc::ptr_eq(shared, &self.flight) {
+            return;
+        }
+        // Let go under the lock, so of two callers leaving at once the second counts right.
+        drop(std::mem::take(&mut self.flight));
+        if shared.initialized() || Arc::strong_count(shared) == 1 {
+            flights.remove(self.key);
+        }
+    }
+}
+
 pub struct Handler {
     upstreams: HashMap<UpstreamName, Upstream>,
     cache: FileCache,
@@ -93,7 +146,7 @@ pub struct Handler {
     egress_soft: Option<u64>,
     egress_hard: Option<u64>,
     egress_daily_soft: Option<u64>,
-    flights: Mutex<HashMap<CacheKey, Flight>>,
+    flights: Flights,
     /// An outside id's key, the ask by the upstream's own id, and when it is forgotten.
     ids: Mutex<HashMap<CacheKey, (titles::Ask, Duration)>>,
     /// Failed fetches by key, with when they are forgotten.
@@ -158,7 +211,7 @@ impl Handler {
             egress_soft: config.monthly_egress_soft_bytes,
             egress_hard: config.monthly_egress_hard_bytes,
             egress_daily_soft: config.daily_egress_soft_bytes,
-            flights: Mutex::new(HashMap::new()),
+            flights: Flights::default(),
             failures: Mutex::new(HashMap::new()),
             ids: Mutex::new(HashMap::new()),
             failure_memory: Duration::from_secs(config.failure_memory_secs),
@@ -311,6 +364,9 @@ impl Handler {
             return self.refuse(label, refused(StatusCode::NOT_FOUND, "query", None));
         };
         let key = CacheKey::new(&upstream.name, sub, &query);
+        if key.as_str().len() > MAX_KEY {
+            return self.refuse(label, refused(StatusCode::URI_TOO_LONG, "too_long", None));
+        }
 
         let outcome = match self.fresh(&key, upstream).await {
             Some(entry) => Outcome::Answer(Answer {
@@ -318,7 +374,8 @@ impl Handler {
                 how: How::Hit,
             }),
             None => {
-                self.flight(&key, || self.fill(&key, upstream, sub, &query))
+                self.flights
+                    .share(&key, || self.fill(&key, upstream, sub, &query))
                     .await
             }
         };
@@ -415,24 +472,6 @@ impl Handler {
             return None;
         }
         self.cache.read(key).await
-    }
-
-    /// Concurrent misses for one key share one fill.
-    async fn flight<F: Future<Output = Outcome>>(
-        &self,
-        key: &CacheKey,
-        fill: impl FnOnce() -> F,
-    ) -> Outcome {
-        let flight = {
-            let mut flights = self.flights.lock().unwrap_or_else(|p| p.into_inner());
-            flights.entry(key.clone()).or_default().clone()
-        };
-        let outcome = flight.get_or_init(fill).await.clone();
-        let mut flights = self.flights.lock().unwrap_or_else(|p| p.into_inner());
-        if flights.get(key).is_some_and(|f| Arc::ptr_eq(f, &flight)) {
-            flights.remove(key);
-        }
-        outcome
     }
 
     async fn fill(&self, key: &CacheKey, upstream: &Upstream, sub: &str, query: &str) -> Outcome {
@@ -902,5 +941,40 @@ mod tests {
         );
         assert!(!ok("append_to_response=season/x"), "not digits");
         assert!(!ok("append_to_response=season/"), "no digits");
+    }
+
+    fn landed() -> Outcome {
+        Outcome::Refused(refused(StatusCode::NOT_FOUND, "landed", None))
+    }
+
+    #[tokio::test]
+    async fn a_flight_its_last_caller_leaves_is_forgotten() {
+        let flights = Flights::default();
+        let key = CacheKey::from_stored("tmdb /movie/1 ".to_owned());
+        let mut first = Box::pin(flights.share(&key, std::future::pending));
+        let mut second = Box::pin(flights.share(&key, || async { landed() }));
+        assert!(
+            pending_after_a_poll(first.as_mut()).await,
+            "the first fills"
+        );
+        assert!(
+            pending_after_a_poll(second.as_mut()).await,
+            "the second waits"
+        );
+        drop(first);
+        assert_eq!(flights.lock().len(), 1, "the second still waits on it");
+        second.await;
+        assert!(flights.lock().is_empty(), "it landed");
+
+        let mut only = Box::pin(flights.share(&key, std::future::pending));
+        assert!(pending_after_a_poll(only.as_mut()).await);
+        drop(only);
+        assert!(flights.lock().is_empty(), "its only caller left");
+    }
+
+    /// Polls once; whether it is still pending.
+    async fn pending_after_a_poll<F: Future>(mut future: std::pin::Pin<&mut F>) -> bool {
+        std::future::poll_fn(|cx| std::task::Poll::Ready(future.as_mut().poll(cx).is_pending()))
+            .await
     }
 }

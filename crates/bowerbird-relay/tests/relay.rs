@@ -542,7 +542,7 @@ async fn the_cache_stays_under_its_size_on_disk() {
     let relay = setup.relay(clock()).await;
 
     // Small error answers under long, client-chosen queries: the key, not the body, is the bulk.
-    let padding = "x".repeat(2000);
+    let padding = "x".repeat(900);
     for n in 0..20 {
         relay
             .get(&format!("/tmdb/search/movie?query={padding}{n}"))
@@ -688,4 +688,32 @@ async fn an_answer_too_large_is_remembered_briefly() {
     assert_eq!(calls_at_first, 1, "repeats answered from memory");
     assert_eq!(later.body, r#"{"error":"too_large"}"#, "asked again");
     assert_eq!(setup.tmdb.calls(), 2, "a minute on, one call more");
+}
+
+#[tokio::test]
+async fn a_path_or_query_too_long_is_refused_and_asks_no_upstream() {
+    let setup = Setup::new(Options::default()).await;
+    let relay = setup.relay(clock()).await;
+    let long = "a".repeat(1024);
+    for target in [
+        format!("/tmdb/movie/{long}"),
+        format!("/tmdb/search/movie?query={long}"),
+    ] {
+        let got = relay.get(&target).await;
+        assert_eq!(got.status, 414);
+        assert_eq!(&got.body[..], br#"{"error":"too_long"}"#);
+    }
+    assert_eq!(setup.tmdb.calls(), 0);
+}
+
+#[tokio::test]
+async fn a_sign_in_answer_too_long_is_refused_and_not_asked_again() {
+    let setup = Setup::new(Options::default()).await;
+    common::tvdb_show(&setup.tvdb).await;
+    setup.tvdb.lengthen_sign_ins();
+    let relay = setup.relay(clock()).await;
+    for id in [1, 2] {
+        assert_eq!(relay.get(&format!("/tvdb/series/{id}")).await.status, 502);
+    }
+    assert_eq!(setup.tvdb.logins(), 1);
 }
