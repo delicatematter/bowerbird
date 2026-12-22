@@ -330,7 +330,7 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
         "nothing left"
     );
     assert_eq!(status.figures.ratio, Some(0.0), "nothing uploaded yet");
-    let files = download_client.files(&id).await.unwrap();
+    let files = download_client.files(&id).await.unwrap().files;
     let name = "Night.of.the.Living.Dead.1968.1080p.BluRay.x264-EXAMPLE.mkv";
     let paths: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(

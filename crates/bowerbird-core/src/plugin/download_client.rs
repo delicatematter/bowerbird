@@ -38,7 +38,7 @@ pub trait DownloadClient: Send + Sync {
     fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>>;
+    ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>>;
 
     fn remove<'a>(
         &'a self,
@@ -247,6 +247,14 @@ pub struct DownloadFile {
     /// Absolute, as Bowerbird sees it: the client maps its own paths if they differ.
     pub path: PathBuf,
     pub bytes: u64,
+}
+
+/// A Download's files and the folder the client saved them under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadFiles {
+    /// Other Downloads' files lie under it too.
+    pub save_path: PathBuf,
+    pub files: Vec<DownloadFile>,
 }
 
 /// Whether removing a Download also deletes its files.

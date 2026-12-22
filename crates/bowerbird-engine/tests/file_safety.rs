@@ -2243,6 +2243,39 @@ impl ContainerReader for Lengths {
     }
 }
 
+/// Puts a link to another file in the video's place as Verify reads it.
+struct Swapping;
+
+impl ContainerReader for Swapping {
+    fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        if path.ends_with("downloads/dune.mkv") {
+            std::fs::remove_file(path).unwrap();
+            symlink("../private", path).unwrap();
+        }
+        Box::pin(std::future::ready(Ok(None)))
+    }
+}
+
+/// BEHAVIORS.md 8.49: the Download's file was checked when Process began; the placer checks it
+/// again.
+#[tokio::test]
+async fn a_download_swapped_for_a_link_after_it_was_listed_is_not_placed() {
+    let reader = Arc::new(Swapping);
+    let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+    lib.write("private", b"private");
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    assert!(format!("{steps:?}").contains("leads outside"), "{steps:#?}");
+    assert!(!lib.path(format!("films/{NEW_PATH}")).exists());
+    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD, "kept");
+}
+
 /// BEHAVIORS.md 8.9: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, and an
 /// upgrade replaces both. The trailer beside them stays, and a scan after finds nothing gone.
 #[tokio::test]

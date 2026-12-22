@@ -2,10 +2,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::confined;
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, FetchedLink,
-    RemoveFiles,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
+    FetchedLink, RemoveFiles, SourcePath,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
@@ -412,10 +411,7 @@ impl Qbittorrent {
         form
     }
 
-    async fn download_files(
-        &self,
-        id: &ClientDownloadId,
-    ) -> Result<Vec<DownloadFile>, OperationError> {
+    async fn download_files(&self, id: &ClientDownloadId) -> Result<DownloadFiles, OperationError> {
         let not_found = || {
             OperationError::new(
                 ErrorKind::NotFound,
@@ -436,11 +432,11 @@ impl Qbittorrent {
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
         tokio::task::spawn_blocking(move || {
-            files
+            let files = files
                 .into_iter()
                 .map(|file| {
                     let path = content_path(&root, &file.name)?;
-                    if follows_out(&root, &file.name) {
+                    if SourcePath::in_download(&root, &path).leads_outside() {
                         return Err(leads_out(&file.name));
                     }
                     Ok(DownloadFile {
@@ -448,7 +444,11 @@ impl Qbittorrent {
                         bytes: file.size,
                     })
                 })
-                .collect()
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(DownloadFiles {
+                save_path: root,
+                files,
+            })
         })
         .await
         .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
@@ -550,16 +550,6 @@ fn content_path(root: &Path, name: &str) -> Result<PathBuf, OperationError> {
     Ok(root.join(relative))
 }
 
-/// Whether a symlink leads the file `name` out of its Download: the first folder or file of
-/// `name` under the save path `root`, which other Downloads share.
-fn follows_out(root: &Path, name: &str) -> bool {
-    let Some(top) = Path::new(name).components().next() else {
-        return false;
-    };
-    let top = root.join(top);
-    top.is_symlink() || confined::leads_outside(&top, &root.join(name))
-}
-
 /// Internal, not Unavailable like `parse`: this stops the Job instead of retrying a name
 /// that will never change.
 fn leads_out(name: &str) -> OperationError {
@@ -607,7 +597,7 @@ impl DownloadClient for Qbittorrent {
     fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
+    ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.download_files(id).boxed()
     }
 
@@ -725,7 +715,8 @@ mod tests {
             ("single.mkv", true),
             ("Linked/other.mkv", true),
         ] {
-            assert_eq!(follows_out(&root, name), out, "{name}");
+            let source = SourcePath::in_download(&root, root.join(name));
+            assert_eq!(source.leads_outside(), out, "{name}");
         }
     }
 }

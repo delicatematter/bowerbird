@@ -63,7 +63,7 @@ In Shadow (invariant 7) nothing Shadow starts writes into a Media path; Move to 
 **Revisit if:** people keep Libraries of links on purpose.
 
 ### A symlink is never followed out of its root
-**Chose:** a Download's files, a scan, an adopt, an Import and Library Doctor refuse a path that `confined::leads_outside` its root once both are resolved. A Download's root is its own top folder or file, not the save path. The scan lists such an entry as `leads_outside`; a recorded file behind one is still there, never gone.
+**Chose:** a Download's files, a scan, an adopt, an Import and Library Doctor refuse a path that `confined::leads_outside` its root once both are resolved. A Download's root is its own top folder or file, not the save path; the placer asks again right before each link, copy or move, as a Download is listed long before. The scan lists such an entry as `leads_outside`; a recorded file behind one is still there, never gone.
 **Over:** refusing every symlink; following them all.
 **Because:** a root is often a link a person set up, and links inside it are harmless, but one leading out would bring in files nobody put there.
 **Revisit if:** people keep Libraries of links to other disks on purpose.

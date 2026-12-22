@@ -20,9 +20,9 @@ use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFile, FetchedLink, IndexerProtocol, PartMetadata, Placed, PlacementMethod, Placer,
-    Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire, SourcePath, StorageProbe,
-    TitleMetadata,
+    DownloadFile, DownloadFiles, FetchedLink, IndexerProtocol, PartMetadata, Placed,
+    PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
+    SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
@@ -106,7 +106,7 @@ impl DownloadClient for Client {
     fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
+    ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         self.0.files(id)
     }
 

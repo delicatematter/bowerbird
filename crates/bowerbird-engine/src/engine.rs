@@ -12,10 +12,10 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
-    FailingCause, FetchedLink, IndexerProtocol, NameChecks, Picture, Placed, PlacementMethod,
-    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked,
-    Unread, cannot_read, past_the_cache, unchecked,
+    DownloadClient, DownloadFile, DownloadFiles, DownloadProgress, DownloadState, EpisodeOrder,
+    EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol, NameChecks, Picture, Placed,
+    PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind,
+    Tracks, Unchecked, Unread, cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -5555,7 +5555,7 @@ impl Engine {
         let reason = match status.state {
             DownloadState::Completed => {
                 let files = match self.files(Stage::Fetch, id).await {
-                    Ok(files) => files?,
+                    Ok(files) => files?.files,
                     Err(lost) => {
                         return self
                             .lost(job, title, held, release, Stage::Fetch, lost)
@@ -6730,7 +6730,7 @@ impl Engine {
         let files = client.files(id).await;
         self.client_said(&files).await;
         let files = match files {
-            Ok(files) => files,
+            Ok(files) => files.files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
             Err(error) => {
                 return Ok(Some(format!(
@@ -6905,7 +6905,7 @@ impl Engine {
         &self,
         stage: Stage,
         id: &ClientDownloadId,
-    ) -> Result<Option<Vec<DownloadFile>>, Lost> {
+    ) -> Result<Option<DownloadFiles>, Lost> {
         let files = self.client(stage)?.files(id).await;
         self.client_said(&files).await;
         match files {
@@ -7051,7 +7051,7 @@ impl Engine {
         id: &ClientDownloadId,
         stop: &AtomicBool,
     ) -> Option<Transition> {
-        let files = match self.files(Stage::Process, id).await {
+        let DownloadFiles { save_path, files } = match self.files(Stage::Process, id).await {
             Ok(files) => files?,
             Err(lost) => {
                 return self
@@ -7095,7 +7095,7 @@ impl Engine {
                 profile.as_ref().filter(|_| !job.picked),
                 held.clone(),
                 release,
-                files,
+                (&save_path, files),
                 stop,
             )
             .await;
@@ -7175,7 +7175,7 @@ impl Engine {
         profile: Option<&CompiledProfile>,
         held: Vec<Part>,
         release: &Release,
-        files: Vec<DownloadFile>,
+        (save_path, files): (&Path, Vec<DownloadFile>),
         stop: &AtomicBool,
     ) -> Placing {
         let plugins = &self.inner.plugins;
@@ -7876,17 +7876,21 @@ impl Engine {
                     at,
                 });
             }
-            let made = unpacked
-                .as_ref()
-                .is_some_and(|(_, dir)| path.starts_with(dir));
+            let made = (unpacked.as_ref())
+                .map(|(_, dir)| dir)
+                .filter(|dir| path.starts_with(dir));
+            let source = match made {
+                Some(dir) => SourcePath::in_folder(dir, &path),
+                None => SourcePath::in_download(save_path, &path),
+            };
             let placed = match self
                 .place_at(
                     job_id,
-                    &path,
+                    source,
                     destination,
                     &placed_path,
                     retiring,
-                    if made { &moving } else { &methods },
+                    if made.is_some() { &moving } else { &methods },
                 )
                 .await
             {
@@ -8604,7 +8608,7 @@ impl Engine {
     async fn place_at(
         &self,
         job_id: &JobId,
-        source: &Path,
+        source: SourcePath,
         destination: DestinationPath,
         placed_path: &LibraryPath,
         retiring: Option<Cleared>,
@@ -8634,20 +8638,14 @@ impl Engine {
             .inner
             .plugins
             .placer
-            .place(
-                SourcePath::new(source),
-                destination,
-                job_id,
-                methods,
-                retire,
-            )
+            .place(source.clone(), destination, job_id, methods, retire)
             .await;
         if let Some(temp) = temp {
             self.forget_placing(temp).await;
         }
         tracing::debug!(
             %job_id,
-            source = %source.display(),
+            source = %source.as_path().display(),
             destination = %placed_path,
             replacing,
             method = placed.as_ref().ok().map(|placed| placed.method.as_str()),

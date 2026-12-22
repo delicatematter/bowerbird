@@ -229,6 +229,8 @@ pub enum PlacementError {
     NoMethods,
     #[error("{} is not a regular file", .0.display())]
     NotAFile(PathBuf),
+    #[error("{} leads outside the folder it was found under", .0.display())]
+    LeadsOutside(PathBuf),
     #[error("destination {} has no file name", .0.display())]
     NoFileName(PathBuf),
     #[error("{}: {source}", path.display())]
@@ -253,6 +255,7 @@ impl From<PlacementError> for OperationError {
         let kind = match &error {
             PlacementError::NoMethods
             | PlacementError::NotAFile(_)
+            | PlacementError::LeadsOutside(_)
             | PlacementError::NoFileName(_) => ErrorKind::InvalidInput,
             PlacementError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => {
                 ErrorKind::NotFound
@@ -354,6 +357,14 @@ impl Placement {
             // A crash's leftover, or the method before's: this Job's own, and it is the
             // one placing now.
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
+            // Asked at each attempt: the Download was listed long before, and a copy that
+            // failed took its time.
+            let given = self.source.as_path();
+            if self.source.leads_outside()
+                || fs::canonicalize(given).map_err(io_error(given))? != source
+            {
+                return Err(PlacementError::LeadsOutside(given.to_path_buf()));
+            }
             match attempt(method, &source, &temp) {
                 Ok(()) => {
                     let replaced = match retire.take().map(|retire| retire(&temp)) {
@@ -661,7 +672,7 @@ mod tests {
 
         fn placement(&self, methods: &[PlacementMethod]) -> Placement {
             Placement {
-                source: SourcePath::new(self.path("source")),
+                source: SourcePath::in_download(self.dir.path(), self.path("source")),
                 destination: DestinationPath::new(self.path("library/film.mkv")),
                 job: JobId::generate(),
                 methods: methods.to_vec(),
@@ -873,7 +884,7 @@ mod tests {
             Err(PlacementError::NoMethods)
         ));
         let directory = Placement {
-            source: SourcePath::new(dir.dir.path()),
+            source: SourcePath::in_folder(dir.dir.path(), dir.dir.path()),
             destination: DestinationPath::new(dir.path("x")),
             job: JobId::generate(),
             methods: vec![PlacementMethod::Copy],
@@ -882,6 +893,51 @@ mod tests {
             directory.place_with(write_temp, rename_noreplace, None),
             Err(PlacementError::NotAFile(_))
         ));
+    }
+
+    /// A link put in place of the source, before the placement or while an earlier method was
+    /// tried, is refused by every method, and nothing is left at the destination.
+    #[test]
+    fn a_source_swapped_for_a_link_out_of_its_root_is_refused() {
+        let swap = |dir: &Dir| {
+            fs::write(dir.path("elsewhere"), b"private").unwrap();
+            fs::remove_file(dir.path("source")).unwrap();
+            std::os::unix::fs::symlink(dir.path("elsewhere"), dir.path("source")).unwrap();
+        };
+        for method in [
+            PlacementMethod::Hardlink,
+            PlacementMethod::Copy,
+            PlacementMethod::Move,
+        ] {
+            let dir = Dir::new();
+            swap(&dir);
+            let placed = dir
+                .placement(&[method])
+                .place_with(write_temp, rename_noreplace, None);
+            assert!(
+                matches!(placed, Err(PlacementError::LeadsOutside(_))),
+                "{method}: {placed:?}"
+            );
+            assert_eq!(dir.library(), Vec::<String>::new(), "{method}");
+            assert_eq!(fs::read(dir.path("elsewhere")).unwrap(), b"private");
+
+            let dir = Dir::new();
+            let first_fails = |tried, source: &Path, temp: &Path| {
+                if tried == PlacementMethod::Reflink {
+                    swap(&dir);
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                write_temp(tried, source, temp)
+            };
+            let placed = dir
+                .placement(&[PlacementMethod::Reflink, method])
+                .place_with(first_fails, rename_noreplace, None);
+            assert!(
+                matches!(placed, Err(PlacementError::LeadsOutside(_))),
+                "{method}, swapped midway: {placed:?}"
+            );
+            assert_eq!(dir.library(), Vec::<String>::new(), "{method}");
+        }
     }
 
     #[test]

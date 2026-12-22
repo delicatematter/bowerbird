@@ -419,7 +419,7 @@ impl Engine {
         let destination = DestinationPath::new(copy.clone());
         let writing = destination.placing_path(&job);
         let placing = self.inner.plugins.placer.place(
-            SourcePath::new(source.to_path_buf()),
+            SourcePath::in_folder(&moved.folders.0, source),
             destination,
             &job,
             &methods,

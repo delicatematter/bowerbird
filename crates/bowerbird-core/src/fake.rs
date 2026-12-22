@@ -3,6 +3,7 @@
 //! `[dev-dependencies]`. They touch no disk and no network.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -13,9 +14,10 @@ use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, IndexerProtocol,
-    MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, ReadFailure,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
+    DownloadFigures, DownloadFile, DownloadFiles, DownloadState, FeedPage, FetchedLink,
+    IndexerProtocol, MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed,
+    Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
+    TorrentFile,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -532,6 +534,15 @@ impl FakeDownloads {
     }
 }
 
+/// The deepest folder holding every file.
+fn common_folder(files: &[DownloadFile]) -> PathBuf {
+    let mut folder = (files.first().and_then(|file| file.path.parent()))
+        .map(Path::to_owned)
+        .unwrap_or_default();
+    while !files.iter().all(|file| file.path.starts_with(&folder)) && folder.pop() {}
+    folder
+}
+
 impl DownloadClient for FakeDownloadClient {
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
     /// it still holds, or one with the same info hash, answers that Download's id, as a
@@ -608,13 +619,17 @@ impl DownloadClient for FakeDownloadClient {
     fn files<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-    ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
+    ) -> BoxFuture<'a, Result<DownloadFiles, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.files_calls += 1;
         if let Some(error) = downloads.down.as_ref().or(downloads.files_error.as_ref()) {
             return future::ready(Err(error.clone())).boxed();
         }
         let files = (downloads.statuses.get(id)).map(|download| download.files.clone());
+        let files = files.map(|files| DownloadFiles {
+            save_path: common_folder(&files),
+            files,
+        });
         future::ready(files.ok_or_else(|| not_found(id))).boxed()
     }
 
@@ -811,7 +826,6 @@ impl Placer for FakePlacer {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::Arc;
 
     use super::*;
@@ -870,11 +884,11 @@ mod tests {
             bytes,
         };
         client.complete(&id, vec![file("dune.mkv", 9)]);
-        let files = download_client.files(&id).await.unwrap();
+        let files = download_client.files(&id).await.unwrap().files;
         let films = tempfile::tempdir().unwrap();
         placer
             .place(
-                SourcePath::new(&files[0].path),
+                SourcePath::in_folder("", &files[0].path),
                 DestinationPath::new(films.path().join("Dune (2021)/Dune (2021).mkv")),
                 &JobId::generate(),
                 &[PlacementMethod::Copy],

@@ -19,7 +19,7 @@ pub use container_reader::{
 };
 pub use download_client::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFigures, DownloadFile,
-    DownloadProgress, DownloadState, RemoveFiles, Stuck, StuckKind,
+    DownloadFiles, DownloadProgress, DownloadState, RemoveFiles, Stuck, StuckKind,
 };
 pub use indexer_protocol::{
     DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, IndexerProtocol,

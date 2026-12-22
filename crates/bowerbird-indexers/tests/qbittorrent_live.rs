@@ -200,7 +200,7 @@ async fn the_client_reads_a_real_qbittorrent() {
     assert_eq!(status.figures.seconds_left, None, "{status:?}");
     assert_eq!(status.figures.ratio, Some(0.0), "{status:?}");
     assert_eq!(status.figures.bytes_done, Some(40_000), "{status:?}");
-    let files = client.files(&id).await.unwrap();
+    let files = client.files(&id).await.unwrap().files;
     let paths: Vec<&Path> = files.iter().map(|f| f.path.as_path()).collect();
     assert_eq!(paths, [live.here.join(&name)], "mapped to this side");
 

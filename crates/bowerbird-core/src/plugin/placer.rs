@@ -5,6 +5,7 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::confined;
 use crate::id::JobId;
 use crate::operation::OperationError;
 use crate::text_enum;
@@ -88,18 +89,46 @@ text_enum! {
     }
 }
 
-/// The file a Placement reads. Never written; only `move` takes it away.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(transparent)]
-pub struct SourcePath(PathBuf);
+/// The file a Placement reads, with the folder no symlink may lead it out of. Never written;
+/// only `move` takes it away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourcePath {
+    path: PathBuf,
+    root: PathBuf,
+    /// A Download's own top folder or file, which nobody set up as a link.
+    root_is_no_link: bool,
+}
 
 impl SourcePath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+    /// A file under `folder`, which may itself be a symlink a person set up.
+    pub fn in_folder(folder: impl Into<PathBuf>, path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            root: folder.into(),
+            root_is_no_link: false,
+        }
+    }
+
+    /// A Download's file. Its root is the first folder or file under `save_path`, which other
+    /// Downloads share.
+    pub fn in_download(save_path: &Path, path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        let top = (path.strip_prefix(save_path).ok()).and_then(|name| name.components().next());
+        Self {
+            root: top.map_or_else(|| save_path.to_owned(), |top| save_path.join(top)),
+            root_is_no_link: true,
+            path,
+        }
     }
 
     pub fn as_path(&self) -> &Path {
-        &self.0
+        &self.path
+    }
+
+    /// Whether the file, as the disk is now, lies outside its root.
+    pub fn leads_outside(&self) -> bool {
+        (self.root_is_no_link && self.root.is_symlink())
+            || confined::leads_outside(&self.root, &self.path)
     }
 }
 
