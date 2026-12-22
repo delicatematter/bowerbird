@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changesOf, newEpisodesOn, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
+import { changesOf, draftedWords, editName, needsProfile, newEpisodesOn, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
 import type { TitleGetOutput, TitleSaveOutput, TitleSeason } from "../src/types.ts";
 
 const season = (n: number, more: Partial<TitleSeason> = {}) => ({ season: n, wanted: true, airing: false, parts_available: 30, parts_out_all: 30, parts_total: 30, ...more }) as TitleSeason;
@@ -91,6 +91,17 @@ test("a season says what its edit does to its files", () => {
   assert.equal(seasonNote(half, { wanted: true }), "Searches 15 missing episodes");
 });
 
+test("wanting something takes a Profile, saved or drafted", () => {
+  const bare = { profile_id: null };
+  const ticked: TitleEdits = { seasons: { 11: { wanted: true } } };
+  assert.equal(needsProfile(bare, ticked), true);
+  assert.equal(needsProfile(bare, { ...ticked, profile: "1080p" }), false);
+  assert.equal(needsProfile(show.title, ticked), false);
+  assert.equal(needsProfile(show.title, { ...ticked, profile: "" }), true);
+  assert.equal(needsProfile(bare, { seasons: { 11: { wanted: false, delete: true } }, locked: true }), false);
+  assert.equal(seasonNote(half, { wanted: true }, false), "Needs a Profile");
+});
+
 test("Preview says what is searched in one line", () => {
   const line = (seasons: number[]) => searchLine({ search: { seasons, waits: null }, title: film.title } as TitleSaveOutput);
   assert.equal(line([12]), "Will search for season 12");
@@ -103,7 +114,7 @@ test("Preview says what is searched in one line", () => {
 test("Preview's settings show each as it is and as it will be", () => {
   const edits: TitleEdits = { newEpisodes: false, tags: { added: ["comedy"], removed: ["latenight"] }, seasons: { 12: { wanted: false, delete: true }, 11: { wanted: true }, 13: { release: { name: "Pack", sizeText: "9 GB" } } } };
   assert.deepEqual(settingsOf(show, edits, { tags: ["comedy"] }), [
-    { name: "Tags", now: "latenight", after: "comedy" },
+    { name: "Tags", now: "Has latenight", after: "No latenight, has comedy" },
     { name: "Season 12", now: "Wanted, 15 of 30", after: "Not wanted, 0 of 30" },
     { name: "Season 11", now: "Not wanted, 30 of 30", after: "Wanted, 30 of 30" },
     { name: "New episodes", now: "On", after: "Off" },
@@ -114,8 +125,27 @@ test("Preview lists the Tags a new match brings, and counts a season not out yet
   const match = { name: "Juror #2", year: 2024 } as TitleEdits["match"];
   assert.deepEqual(settingsOf(film, { match }, { tags: ["thriller", "2020s"] }), [
     { name: "Match", now: "Digger (2026)", after: "Juror #2 (2024)" },
-    { name: "Tags", now: "None", after: "2020s, thriller" },
+    { name: "Tags", now: "No 2020s, thriller", after: "Has 2020s, thriller" },
   ]);
   const silo = { ...show, seasons: [season(4, { wanted: false, parts_available: 0, parts_out_all: 0, parts_total: 10 })] };
   assert.deepEqual(settingsOf(silo, { seasons: { 4: { wanted: true } } }, show.title), [{ name: "Season 4", now: "Not wanted, 0 of 10", after: "Wanted, 0 of 10" }]);
+});
+
+test("Preview names the size a Profile aims for", () => {
+  const aim = (id: string) => ({ "2160p": "17.8 GB", "1080p": "5.35 GB" })[id];
+  assert.deepEqual(settingsOf(film, { profile: "1080p" }, film.title, aim), [{ name: "Profile", now: "2160p, near 17.8 GB", after: "1080p, near 5.35 GB" }]);
+});
+
+test("the Release line follows a drafted Profile, Locked and Wanted", () => {
+  const held = { ...film, media_files: [{}] } as unknown as TitleGetOutput;
+  assert.equal(draftedWords(held, { profile: "1080p" }, "over"), "Looks for a smaller file once saved");
+  assert.equal(draftedWords(held, { profile: "1080p" }, "on"), "On target once saved, not looking");
+  assert.equal(draftedWords(held, { profile: "1080p", locked: true }, "over"), "Locked once saved, not looking");
+  assert.equal(draftedWords(film, { wanted: false }, undefined), "Not looking once saved");
+  assert.equal(draftedWords(held, { tags: { added: ["x"], removed: [] } }, "over"), undefined);
+});
+
+test("a refused edit is named as its line is", () => {
+  const edits: TitleEdits = { seasons: { 12: { wanted: false, delete: true }, 13: { wanted: false } } };
+  assert.deepEqual(["season.12", "season.13", "move"].map((key) => editName(edits, key as Parameters<typeof editName>[1])), ["Delete season 12", "Season 13", "Media path"]);
 });

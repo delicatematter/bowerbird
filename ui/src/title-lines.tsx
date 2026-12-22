@@ -2,43 +2,53 @@
 import type { ReactNode } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
-import { RunningDownload } from "./cancel-download";
+import { useCancelDownload } from "./cancel-download";
 import { ErrorBox, PathName, ReleaseName, WantLine, WantPill, When, useAction, useChoices } from "./common";
+import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { ProfileSelect } from "./profile-select";
+import { liveDownload, useNow } from "./live";
 import { isWantable } from "./rematch";
 import { offersNewEpisodes } from "./scope";
 import { asks } from "./scope-adding";
 import { SettingLine } from "./setting-line";
-import { overTarget } from "./size-scale";
+import { against } from "./size-scale";
+import { sizesFor } from "./size-slider";
 import { Switch } from "./switch";
 import { useRoots } from "./title-dialogs";
-import { newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
-import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useSearchPlan, useTagOrder, useWantDetail, type HeadPanel } from "./title-head";
+import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
+import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, useWantDetail, type HeadPanel } from "./title-head";
 import { placesOf } from "./title-places";
-import type { DatedPart, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
-import { METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, episodesLabel, isShow, newestFirst, partNumbers, releaseWords, troubled, withoutYear } from "./words";
+import { useNames } from "./tracker-names";
+import type { DatedPart, DownloadProgress, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
+import { METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 export function TitleLines(props: {
   got: TitleGetOutput;
   edits: TitleEdits;
+  /** The drafted one too. */
+  profileId: string | null;
   refused: Partial<Record<EditKey, string>>;
   again: Map<string, Warning>;
   onEdit: (change: TitleEdits) => void;
   onPanel: (panel: HeadPanel) => void;
 }) {
-  const { got, edits, refused, again, onEdit, onPanel } = props;
+  const { got, edits, profileId, refused, again, onEdit, onPanel } = props;
   const { title, want } = got;
   const show = isShow(title.kind);
   const line = (key: Exclude<EditKey, `season.${number}`>) => ({ changed: key in edits, error: refused[key] });
   const undo = (key: Exclude<keyof TitleEdits, "seasons">) => edits[key] !== undefined && <ButtonSecondary onClick={() => onEdit({ [key]: undefined })}>Undo</ButtonSecondary>;
   const { ids } = title;
+  const unprofiled = needsProfile(title, edits);
+  useHold(unprofiled);
+  const attempt = useAttempt(title);
+  const matched = (want ? want.matched : ids.tmdb_id != null || ids.tvdb_id != null || ids.imdb_id != null) && !(attempt.status === "ready" && attempt.value.items.length > 0);
   const source = show && ids.tvdb_id != null ? METADATA_SOURCE_LABEL.tvdb : METADATA_SOURCE_LABEL.tmdb;
   const entry = (one: { name: string; year?: number | null }) => `${source}: ${withoutYear(one.name, one.year)}${one.year == null ? "" : `, ${one.year}`}`;
   return (
     <div className="setting-lines">
-      <SettingLine label="Profile" {...line("profile")}>
+      <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile}>
         <ProfileSelect
           brief
           value={edits.profile ?? title.profile_id ?? ""}
@@ -52,7 +62,7 @@ export function TitleLines(props: {
           <Switch label={WANTED_LABEL} on={edits.wanted ?? !asks(want)} onChange={(wanted) => onEdit({ wanted })} />
         </SettingLine>
       )}
-      <ReleaseLine got={got} edits={edits} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
+      <ReleaseLine got={got} edits={edits} profileId={profileId} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
       <SettingLine
         label="Media path"
         {...line("move")}
@@ -101,8 +111,10 @@ export function TitleLines(props: {
               <s className="tone-info">{entry(title)}</s>
               <span className="tone-pending">{entry(edits.match)}</span>
             </>
-          ) : (
+          ) : matched ? (
             entry(title)
+          ) : (
+            <span className="tone-info">{NO_MATCH_LABEL}</span>
           )}
         </div>
       </SettingLine>
@@ -133,13 +145,17 @@ function Suggested({ titleId, to, onMove }: { titleId: string; to: string; onMov
 }
 
 /** What it looks for or downloads, or the Release picked for a film. */
-function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
-  const { got, edits, again, changed, error, undo, onPanel } = props;
-  const { title, want, downloads, jobs } = got;
+function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
+  const { got, edits, profileId, again, changed, error, undo, onPanel } = props;
+  const { title, want, downloads, jobs, media_files: files } = got;
   const show = isShow(title.kind);
   const parts = got.seasons.flatMap((group) => group.parts ?? []);
-  const plan = useSearchPlan(title);
+  const searched = useSearchPlan(title);
+  const plan = searched.status === "ready" ? searched.value : undefined;
   const refused = plan?.not_searched != null;
+  const running = show ? undefined : downloads[0];
+  const job = running && jobs.find((one) => one.client_download_id === running.client_download_id);
+  const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
     <SettingLine
@@ -149,8 +165,9 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; again: Map
       actions={
         <>
           {undo}
-          <SearchNow title={title} want={want} parts={parts} planned={plan?.part_ids ?? []} refused={refused} />
-          {!show && canPick(title, want, parts) && !refused && <ButtonSecondary onClick={() => onPanel({ pick: {} })}>{RELEASE_CHOICE_LABEL.pick}…</ButtonSecondary>}
+          {running ? cancel.opener : <SearchNow title={title} want={want} parts={parts} planned={plan?.part_ids ?? []} refused={refused} />}
+          {/* A better file on its way is replaced by canceling it first. */}
+          {!(running && files.length > 0) && !show && canPick(title, want, parts) && !refused && <ButtonSecondary onClick={() => onPanel({ pick: {} })}>{RELEASE_CHOICE_LABEL.pick}…</ButtonSecondary>}
         </>
       }
     >
@@ -159,45 +176,66 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; again: Map
           <span className="tone-pending">
             <ReleaseName name={edits.release.name} />
           </span>
+        ) : running ? (
+          <FilmDownload download={running} name={job?.release_name} />
         ) : downloads.length > 0 ? (
-          byEpisode(downloads, parts).map(({ download, episodes }) => (
-            <div key={download.client_download_id}>
-              {show && <b>{episodes}</b>}
-              <RunningDownload titleId={title.id} jobs={jobs} download={download} />
-            </div>
-          ))
+          <ShowDownloads downloads={downloads} />
         ) : (
-          <Looking got={got} parts={parts} />
+          <Looking got={got} edits={edits} profileId={profileId} parts={parts} />
         )}
+        {cancel.asking}
+        {cancel.error}
         {incomplete && <WantFileAgain warning={incomplete} />}
       </div>
     </SettingLine>
   );
 }
 
-/** Newest first, each with the episodes it brings. */
-function byEpisode(downloads: TitleGetOutput["downloads"], parts: DatedPart[]) {
-  const partById = new Map(parts.map((part) => [part.id, part] as const));
-  return newestFirst(
-    downloads.map((download) => {
-      const its = download.part_ids.flatMap((id) => partById.get(id) ?? []);
-      const seasons = its.flatMap(({ season }) => season ?? []);
-      return { download, episodes: episodesLabel(partNumbers(its)), season: seasons.length > 0 ? Math.min(...seasons) : null };
-    }),
+/** Its Release, how far it is, and that in words; amber while no data comes. */
+function FilmDownload({ download, name }: { download: DownloadProgress; name?: string | null }) {
+  const now = useNow();
+  const live = liveDownload(download);
+  const says = clientSays(live);
+  return (
+    <div className={`release-download${live.stuck ? " stuck" : ""}`}>
+      {name && <ReleaseName name={name} />}
+      <div className="bar" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(live.progress * 100)}>
+        <div className="bar-fill" style={{ width: `${live.progress * 100}%` }} />
+      </div>
+      <span className="type-small tone-info">
+        {downloadLine(live, now)}
+        {live.stuck && says && <Help text={says} about={downloadWord(live)} />}
+      </span>
+    </div>
   );
 }
 
+/** All of them in one line; each episode's own is in its season. */
+function ShowDownloads({ downloads }: { downloads: DownloadProgress[] }) {
+  useNow();
+  return <span className="tone-info">{downloadsLine(downloads.map(liveDownload))}</span>;
+}
+
 /** What it looks for, in words; a state a person can clear, as the Wants page words it; then the last search and what it missed. */
-function Looking({ got, parts }: { got: TitleGetOutput; parts: DatedPart[] }) {
+function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits: TitleEdits; profileId: string | null; parts: DatedPart[] }) {
   const { title, want, want_state: state } = got;
   const detail = useWantDetail(want, state);
+  const names = useNames();
   const choices = useChoices();
-  const levels = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === title.profile_id)?.levels : undefined;
-  const missing = parts.some((part) => part.state === "missing");
+  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
+  const judged = profile && sizesFor(got, profile);
+  const fits = judged?.held && against(judged.sizes, judged.held.bytes);
+  const drafted = draftedWords(got, edits, fits);
+  const missing = !drafted && parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
+  const missed = missing && detail ? missedLines(detail, parts) : [];
+  // Only a film's one miss fits the line; a show's are behind the mark.
+  const lead = !isShow(title.kind) && detail?.missed.length === 1 && detail.missed[0].releases > 0 && missedLead(detail.missed[0], names.tracker);
   return (
     <>
-      {want && state && troubled(state) ? (
+      {drafted ? (
+        <span className="tone-pending">{drafted}</span>
+      ) : want && state && troubled(state) ? (
         <>
           <span>
             <WantPill state={state} kind={title.kind} />
@@ -205,14 +243,20 @@ function Looking({ got, parts }: { got: TitleGetOutput; parts: DatedPart[] }) {
           {detail && <WantLine want={detail} linked={false} />}
         </>
       ) : (
-        <span className="tone-info">{releaseWords(got, parts, !!levels && overTarget(levels, got.media_files), Date.now())}</span>
+        <span className={missing ? undefined : "tone-info"}>{releaseWords(got, parts, fits === "over", Date.now())}</span>
       )}
-      {missing && last && (
-        <span className="type-small tone-info">
-          Last search <When at={last} />
+      {missing && (
+        // Its height is held while it is read.
+        <span className="type-small tone-info last-search">
+          {last && (
+            <>
+              Last search <When at={last} />
+              {lead && `: ${lead}`}
+            </>
+          )}
+          {missed.length > 0 && <Help details about="Last search" text={missed.map((line, at) => <div key={at}>{line}</div>)} />}
         </span>
       )}
-      {missing && detail && missedLines(detail, parts).map((line, at) => <span key={at} className="type-small tone-info">{line}</span>)}
     </>
   );
 }
@@ -238,32 +282,31 @@ function Moved({ got, plan }: { got: TitleGetOutput; plan: TitleMoveOutput }) {
   );
 }
 
-/** Its Tags, one removed struck, one added after them. */
+/** Its Tags but `film` and `show`, which the head says: one removed struck, one added after them. */
 function TagLine({ got, edits, onEdit }: { got: TitleGetOutput; edits: TitleEdits; onEdit: (change: TitleEdits) => void }) {
   const { title } = got;
   const { ordered, fixed } = useTagOrder(title);
+  const listed = ordered.filter((tag) => !fixed.includes(tag));
   const { added, removed } = edits.tags ?? { added: [], removed: [] };
   const add = (tag: string) => onEdit({ tags: tagAdded(title, edits.tags, tag) });
   return (
-    <>
-      <ul className="tags">
-        {[...ordered, ...added].map((tag) => {
+    <ul className="tags">
+        {[...listed, ...added].map((tag) => {
           const off = removed.includes(tag);
           const edited = off || added.includes(tag);
           return (
-            <li key={tag} className={`tag${edited ? " edited" : ""}${fixed.includes(tag) ? " fixed" : ""}`}>
+            <li key={tag} className={`tag${edited ? " edited" : ""}`}>
               {off ? <s>{tag}</s> : tag}
               {isShow(title.kind) && <Help tip={`tag.${tag}`} about={tag} />}
-              {!fixed.includes(tag) && (
-                <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} Tag ${tag}`} onClick={() => (off ? add(tag) : onEdit({ tags: tagRemoved(title, edits.tags, tag) }))}>
-                  {off ? "+" : "×"}
-                </button>
-              )}
+              <button type="button" className="link" aria-label={`${off ? "Keep" : "Remove"} Tag ${tag}`} onClick={() => (off ? add(tag) : onEdit({ tags: tagRemoved(title, edits.tags, tag) }))}>
+                {off ? "+" : "×"}
+              </button>
             </li>
           );
         })}
-      </ul>
-      <TagAdder has={[...title.tags, ...added]} onAdd={add} />
-    </>
+      <li>
+        <TagAdder has={[...title.tags, ...added]} onAdd={add} />
+      </li>
+    </ul>
   );
 }

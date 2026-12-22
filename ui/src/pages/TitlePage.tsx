@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { ButtonSecondary } from "../button";
-import { Empty, ErrorBox, Loading, NotFound, PathName, StatePill, readBack, useAction, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, NotFound, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, type Loaded } from "../common";
 import { DraftProvider } from "../fields";
 import { FileCopies, keepChange } from "../file-copies";
 import { Help } from "../help";
@@ -10,15 +10,16 @@ import { wantNamed, type Saved } from "../notice";
 import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
 import { Link, redirect, useLocation } from "../router";
+import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
-import { TitleSizes } from "../size-slider";
+import { TitleSizes, useAim } from "../size-slider";
 import { MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
-import { changesOf, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
-import { TitleName, useAttempt, type HeadPanel } from "../title-head";
+import { changesOf, editName, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
+import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
-import { TitlePreviewDialog } from "../title-preview";
+import { RefusedPreview, TitlePreviewDialog } from "../title-preview";
 import { planSave, saveTitle, type Refused as RefusedEdits } from "../title-save";
 import { SeasonTable } from "../title-seasons";
 import { Refused } from "../title-refused";
@@ -72,7 +73,16 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     return <ErrorBox error={loaded.error} />;
   }
   if (loaded.value.title.removed) return <Removed got={loaded.value} />;
-  return <Drafted key={titleId} got={loaded.value} />;
+  return <Opened key={titleId} got={loaded.value} />;
+}
+
+/** Drawn once what its lines stand on is in too, so none moves as it comes. */
+function Opened({ got }: { got: TitleGetOutput }) {
+  const waits = [useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title)].some((loaded) => loaded.status === "loading");
+  // Once drawn it stays, whatever is read again.
+  const drawn = useRef(false);
+  drawn.current ||= !waits;
+  return drawn.current ? <Drafted got={got} /> : <Loading />;
 }
 
 /** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). */
@@ -128,8 +138,11 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const edits = pending(got, typed);
   const [refused, setRefused] = useState<RefusedEdits>({});
   const [panel, setPanel] = useState<HeadPanel>();
-  const [previewing, setPreviewing] = useState<{ plan: TitleSaveOutput; answer: (go: boolean) => void }>();
+  // With the edits it was asked for: the page stays open to more while the plan is asked.
+  const [previewing, setPreviewing] = useState<{ plan: TitleSaveOutput; of: TitleEdits; answer: (go: boolean) => void }>();
+  const [cannot, setCannot] = useState<[string, string][]>();
   const roots = useRoots();
+  const aim = useAim(got);
   const close = () => setPanel(undefined);
   // `?pick=1`: a cancel's Select different Release, from this page or another.
   const { path, query } = useLocation();
@@ -146,10 +159,15 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   };
   const edit = (change: TitleEdits) => setEdits({ ...edits, ...change });
   /** Answers whether to save, once the person has read what that does. */
-  const preview = async () => {
+  const preview: Before = async (shown) => {
     const { plan, refused: said } = await planSave(got, edits);
     setRefused(said);
-    return !!plan && new Promise<boolean>((resolve) => setPreviewing({ plan, answer: resolve }));
+    if (!plan) {
+      setCannot(Object.entries(said).map(([key, why]) => [editName(edits, key as EditKey), why ?? ""]));
+      return "refused";
+    }
+    shown();
+    return new Promise<boolean>((resolve) => setPreviewing({ plan, of: edits, answer: resolve }));
   };
   const save = async () => {
     const { saved, refused: said } = await saveTitle(got, edits);
@@ -209,7 +227,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
             </section>
           )}
           <TitleSizes got={got} profileId={profileId} wanted={wanted} />
-          <TitleLines got={got} edits={edits} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
+          <TitleLines got={got} edits={edits} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
           {show &&
             (seasons.length === 0 ? (
               <Empty title="No episodes" />
@@ -233,8 +251,9 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         <History title={title} />
       </div>
       {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, edits, previewing.plan.title)} film={film} onSave={() => answer(true)} onCancel={() => answer(false)} />
+        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan.title, aim)} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
+      {cannot && <RefusedPreview refused={cannot} onClose={() => setCannot(undefined)} />}
       {panel && "pick" in panel && (
         <TitlePick
           title={title}

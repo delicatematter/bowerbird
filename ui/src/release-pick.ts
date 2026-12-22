@@ -1,6 +1,6 @@
 // Pick Release: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
-import type { Kind, PartState, Scope } from "./types";
+import type { Kind, ListedRelease, PartState, Scope } from "./types";
 
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
 export type ReleaseChoice = "best" | "pick";
@@ -50,6 +50,22 @@ export function pickAtParts(parts: { season: number | null; number: number | nul
 export function openingSeason(seasons: number[], wanted: { season: number | null; state: PartState; out?: boolean }[]): number | undefined {
   const gap = (season: number) => wanted.some((part) => part.season === season && part.out === true && part.state !== "available");
   return [...seasons.filter((season) => season !== 0), ...seasons.filter((season) => season === 0)].find(gap) ?? seasons[0];
+}
+
+/** How many Releases Pick Release lists before Show all, as the Tuner does. */
+const TOP = 10;
+
+/** The recommended first, as its Tracker's points may not count in its score; then the highest score, the held and the recommended always among them; `all`: every one. */
+export function topRows<T extends { score?: number; state?: string; recommended?: boolean }>(rows: T[], all: boolean): T[] {
+  let room = TOP - rows.filter((row) => row.state).length;
+  return [...rows].sort((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false) || (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || !!row.state || room-- > 0);
+}
+
+/** A whole season is picked as a season pack: a list for one drops the Releases of single episodes, and says it did. */
+export function packsOnly<T extends { releases: ListedRelease[] }>(list: T, at: PickAt): T & { singles: boolean } {
+  if (at.season === undefined || at.episode !== undefined) return { ...list, singles: false };
+  const releases = list.releases.filter((release) => release.pack);
+  return { ...list, releases, singles: releases.length < list.releases.length };
 }
 
 /** Where Pick Release's list stands: coming, with a Release to pick, or with none. */

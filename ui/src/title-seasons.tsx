@@ -1,12 +1,14 @@
 // A show's seasons, one to a line: each wanted whole or not, drafted until Save (title-draft.ts).
 import { Fragment, useState } from "react";
 import { ButtonSecondary } from "./button";
+import { CancelDownload } from "./cancel-download";
 import { ErrorBox, Loading, PartPill, ReleaseName } from "./common";
 import { FieldError } from "./fields";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { Link } from "./router";
+import { heldSizes } from "./size-scale";
 import { SliderOf } from "./size-slider";
 import { seasonEdited, seasonFiles, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
 import { partsOf, useSeasonRead } from "./title-pick";
@@ -35,12 +37,15 @@ import {
   seasonLabel,
   sizeLabel,
   trackLines,
+  undated,
 } from "./words";
 
 type Shared = {
   got: TitleGetOutput;
   /** The Profile its sliders are drawn by: a drafted one too. */
   profileId: string | null;
+  /** The largest episode held, by which every slider is scaled. */
+  most: number;
   /** Each Part's Warning of a file that never finished, answered by wanting it again. */
   again: Map<string, Warning>;
 };
@@ -53,7 +58,8 @@ type TableProps = Shared & {
   onPick: (season: number) => void;
 };
 
-export function SeasonTable(props: TableProps) {
+export function SeasonTable(shared: Omit<TableProps, "most">) {
+  const props = { ...shared, most: Math.max(0, ...heldSizes(shared.got.media_files).map((one) => one.bytes)) };
   return (
     <table className="seasons">
       <thead>
@@ -77,7 +83,7 @@ export function SeasonTable(props: TableProps) {
 }
 
 function SeasonRow(props: TableProps & { group: TitleSeason }) {
-  const { group, got, edits, profileId, refused, wantable, onEdits, onPick, again } = props;
+  const { group, got, edits, profileId, most, refused, wantable, onEdits, onPick, again } = props;
   const [open, setOpen] = useState(false);
   const { season } = group;
   const name = season === null ? "Episodes" : seasonLabel(season);
@@ -97,7 +103,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             <span className="chevron" aria-hidden="true" />
             <span>
               {name}
-              {edit && <span className="type-small tone-pending">{seasonNote(group, edit)}</span>}
+              {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null)}</span>}
             </span>
           </button>
           {error && <FieldError aside>{error}</FieldError>}
@@ -107,7 +113,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
           {group.parts_available} of {group.parts_out_all || group.parts_total}
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
-        <td>{season !== null && group.bytes > 0 && <SliderOf files={seasonFiles(got, season)} profileId={profileId} own={got.title.profile_id} />}</td>
+        <td>{season !== null && group.bytes > 0 && <SliderOf files={seasonFiles(got, season)} most={most} profileId={profileId} own={got.title.profile_id} />}</td>
         <td>
           {season !== null &&
             (wanted
@@ -126,9 +132,9 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
       </tr>
       {open &&
         (group.parts ? (
-          <Episodes parts={group.parts} files={got.media_files} got={got} profileId={profileId} again={again} />
+          <Episodes parts={group.parts} files={got.media_files} got={got} profileId={profileId} most={most} again={again} />
         ) : (
-          season !== null && <SeasonParts season={season} got={got} profileId={profileId} again={again} />
+          season !== null && <SeasonParts season={season} got={got} profileId={profileId} most={most} again={again} />
         ))}
     </>
   );
@@ -147,10 +153,11 @@ function SeasonParts({ season, ...rest }: Shared & { season: number }) {
   return <Episodes {...rest} parts={partsOf(loaded.value, season)} files={loaded.value?.media_files ?? []} />;
 }
 
-function Episodes({ parts, files, got, profileId, again }: Shared & { parts: DatedPart[]; files: TitleFile[] }) {
+function Episodes({ parts, files, got, profileId, most, again }: Shared & { parts: DatedPart[]; files: TitleFile[] }) {
   const names = useNames();
   const gone = new Map(got.file_gone.flatMap((warning) => warning.parts.map((part) => [part.id, warning.id] as const)));
   const jobs = new Map(got.jobs.map((job) => [job.id, job] as const));
+  const canceling = new Set<string>();
   const upgradeOf = (part: DatedPart) => {
     const job = jobs.get(got.upgrades.find((one) => one.part_id === part.id)?.job_id ?? "");
     // A Shadow choice shows only on Compare: the Part reads as it would without it (#3079).
@@ -162,21 +169,27 @@ function Episodes({ parts, files, got, profileId, again }: Shared & { parts: Dat
       const its = files.filter((file) => file.part_id === part.id);
       const download = got.downloads.find((one) => one.part_ids.includes(part.id));
       const upgrade = upgradeOf(part);
-      const date = part.out ? (part.out_date ?? part.release_dates.air) : (part.release_dates.air ?? part.out_date);
+      const date = part.release_dates.air ?? part.out_date;
       const warning = again.get(part.id);
       const code = episodeCode(part.season, part.number);
+      // One Cancel to a Download, on the first of its episodes here.
+      const first = download && !canceling.has(download.client_download_id);
+      if (download) canceling.add(download.client_download_id);
+      const job = first ? got.jobs.find((one) => one.client_download_id === download.client_download_id) : undefined;
       return (
-        <tr key={part.id} className={`episode${its.length > 0 ? "" : " off"}`}>
+        <tr key={part.id} className={`episode${part.state === "missing" ? " missing" : its.length > 0 || part.state !== "skipped" ? "" : " off"}`}>
           <td />
           <td>
-            <span className="tone-info figure">{part.number === null ? "" : `E${String(part.number).padStart(2, "0")}`}</span> {part.name !== null && episodeName(part.name)}
+            <div className="episode-name">
+              <span className="tone-info figure">{part.number === null ? "" : `E${String(part.number).padStart(2, "0")}`}</span>
+              <span>{part.name !== null && undated(episodeName(part.name))}</span>
+            </div>
           </td>
           <td className="tone-info">{date && dayLabel(date)}</td>
           <td>
             <PartWord part={part} download={download} gone={gone.get(part.id)} upgrade={upgrade} />
             {its.map((file) => (
               <Fragment key={file.id}>
-                <Help details text={fileHover(file, names)} about={code} />
                 {file.unchecked && <span className="tone-info">{UNCHECKED_WORD[file.unchecked]}</span>}
                 {file.not_found && <span className="tone-error">{NOT_FOUND}</span>}
               </Fragment>
@@ -185,8 +198,13 @@ function Episodes({ parts, files, got, profileId, again }: Shared & { parts: Dat
             {warning && <WantFileAgain warning={warning} about={code} />}
           </td>
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
-          <td>{its.length > 0 && <SliderOf files={its} profileId={profileId} own={got.title.profile_id} />}</td>
-          <td />
+          <td>{its.length > 0 && <SliderOf files={its} most={most} profileId={profileId} own={got.title.profile_id} />}</td>
+          <td>
+            {job && download && <CancelDownload jobId={job.id} titleId={got.title.id} download={liveDownload(download)} />}
+            {its.map((file) => (
+              <Help key={file.id} details text={fileHover(file, names)} about={code} />
+            ))}
+          </td>
         </tr>
       );
     });

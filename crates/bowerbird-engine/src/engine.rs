@@ -8097,8 +8097,8 @@ impl Engine {
     /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
     /// With deleting, the whole removal is refused, plan too, while a Media path of its files
     /// may not be mounted.
-    /// A plan changes nothing and says what removing would do. In Shadow, deleting refuses
-    /// any removal, plan too, whether or not the Title has files.
+    /// A plan changes nothing and says what removing would do. In Shadow, a removal that would
+    /// delete files is refused, plan too.
     /// An apply given its plan's `deletes_files` refuses when deleting has changed since.
     pub async fn remove_title(
         &self,
@@ -8109,13 +8109,7 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.storage.get().delete_files_of_removed_titles;
-        if delete && self.inner.mode.is_shadow() {
-            return Err(
-                OperationError::new(ErrorKind::Conflict, "Shadow deletes no files").with_hint(
-                    "turn storage.delete_files_of_removed_titles off, then remove again",
-                ),
-            );
-        }
+        let shadow = self.inner.mode.is_shadow();
         if !plan && shown_deletes.is_some_and(|shown| shown != delete) {
             let now = if delete {
                 "deleting was turned on since the plan; nothing removed"
@@ -8126,7 +8120,7 @@ impl Engine {
         }
         // A plan changes nothing, so it does not scan.
         let files_not_found = if delete {
-            self.find_moved(&title_id, !plan).await?
+            self.find_moved(&title_id, !plan && !shadow).await?
         } else {
             Vec::new()
         };
@@ -8147,6 +8141,15 @@ impl Engine {
                     {
                         files.push(file.clone());
                     }
+                }
+                if delete && shadow && !files.is_empty() {
+                    return Ok(Err(OperationError::new(
+                        ErrorKind::Conflict,
+                        "Shadow deletes no files",
+                    )
+                    .with_hint(
+                        "turn storage.delete_files_of_removed_titles off, then remove again",
+                    )));
                 }
                 let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
                 let ClearedFiles {

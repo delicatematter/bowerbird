@@ -3,12 +3,16 @@ import { call } from "./api";
 import { toOperationError } from "./common";
 import { changesOf, refusedKeys, saveInput, type EditKey, type TitleEdits } from "./title-draft";
 import type { SaveRefusal, TitleGetOutput, TitleSaveOutput } from "./types";
-import { MOVE_REFUSED_LABEL } from "./words";
+import { saveRefusalWords } from "./words";
 
 /** What the server refused, under the line it was edited on. */
 export type Refused = Partial<Record<EditKey, string>>;
 
-const saidOf = ({ cause, reason }: SaveRefusal) => [cause in MOVE_REFUSED_LABEL && MOVE_REFUSED_LABEL[cause as keyof typeof MOVE_REFUSED_LABEL], reason !== cause && reason].filter(Boolean).join(" ");
+const saidOf = (one: SaveRefusal) => {
+  const { word, says } = saveRefusalWords(one);
+  // A reason that names the word already is not led by it.
+  return word && says?.includes(word) ? says : [word, says].filter(Boolean).join(": ");
+};
 
 /** What Save would do; a refused part refuses it whole. */
 export async function planSave({ title }: TitleGetOutput, edits: TitleEdits): Promise<{ plan?: TitleSaveOutput; refused: Refused }> {

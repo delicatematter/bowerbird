@@ -1,28 +1,11 @@
 // A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files (#1517, #1899).
 import { call } from "./api";
-import { JobChosenWhy } from "./chosen-why";
-import { DownloadBar, ErrorBox, useAction, ReleaseName } from "./common";
+import { ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
-import { liveDownload } from "./live";
 import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
-import type { DownloadCancelOutput, DownloadProgress, Job, JobListOutput } from "./types";
+import type { DownloadCancelOutput, JobListOutput } from "./types";
 import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, sizeLabel } from "./words";
-
-/** A Title's running Download on its Title's page: its Release by name, its bar and Cancel. */
-export function RunningDownload(props: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
-  const { titleId, jobs, download } = props;
-  const job = jobs.find((one) => one.client_download_id === download.client_download_id);
-  return (
-    <>
-      {job?.release_name && <ReleaseName name={job.release_name} />}
-      {job?.release_name && <JobChosenWhy jobId={job.id} />}
-      <DownloadBar download={download} />
-      {/* A Stopping Download leaves the client by itself. */}
-      {job && !download.stopping && <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} />}
-    </>
-  );
-}
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
 type Figures = { bytes_done: number | null; bytes: number | null };
@@ -43,7 +26,8 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   );
 }
 
-type CancelProps = { jobId: string; titleId: string; download: Figures };
+/** With no Job there is nothing to cancel, and no button. */
+type CancelProps = { jobId?: string; titleId: string; download?: Figures & { stopping?: boolean } };
 
 /** Cancel…, then the confirm in its place. */
 export function CancelDownload(props: CancelProps) {
@@ -83,7 +67,8 @@ export function useCancelDownload(props: CancelProps) {
     );
   const wantId = confirm.asking?.wantId;
   return {
-    opener: (
+    // A Stopping Download leaves the client by itself.
+    opener: jobId !== undefined && !download?.stopping && (
       <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>
         Cancel…
       </button>
@@ -103,7 +88,7 @@ export function useCancelDownload(props: CancelProps) {
           )
         }
       >
-        <Question tracker={confirm.asking.tracker} download={download} />
+        <Question tracker={confirm.asking.tracker} download={download ?? { bytes: null, bytes_done: null }} />
       </Confirm>
     ),
     error: action.error && <ErrorBox error={action.error} />,

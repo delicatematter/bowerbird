@@ -454,10 +454,10 @@ A list of groups with one choice that must be given adds the same way, its other
 **Because:** #2010: a year was mono on a card and sans in search, a running time mono in one place and sans in another, and the kind mark orange on a card but gray in search. Off-step sizes read as mistakes, and a scale gives the next page no size to invent.
 **Revisit if:** a page needs a size between two steps for a reason the scale cannot meet; then a step joins the scale.
 
-### A card's lines sit level across a row
-**Chose:** a card's name keeps two lines' height, cut after the second with the full name as its `title`; the state line follows the year, and the bar sits last.
-**Over:** the state line pushed to the card's foot, which a bar or a note under it raised.
-**Because:** #2010: a show held in part, or a name of two lines, set its card's lines apart from its neighbors'.
+### A card's lines follow its name
+**Chose:** a card's name takes the one or two lines it needs, cut after the second with the full name as its `title`; the genre line comes right under it, and the bar sits last.
+**Over:** two lines' height for every name, which kept the lines level across a row (#2010) and left most cards an empty line.
+**Because:** most names take one line, and the gap read as something missing.
 **Revisit if:** names of three lines are common enough that the cut hides what tells two Titles apart.
 
 ### Activity folds runs of Title Events, and hides none
@@ -566,7 +566,7 @@ A list of groups with one choice that must be given adds the same way, its other
 **Because:** #2190: `anywhere` let the path column shrink to one letter at 768 and 1024, and the confirm in its cell took the path column's width at 1440. Short cells that always wrapped gave a long path their room even at 1440. A folder name is one name, and a cut path hides the part that tells two apart.
 
 ### Pick Release is a dialog in the Tuner's look
-**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `release_list` with the Tuner's `ReleaseTable`: a score per row, the recommended one first and then the highest, rows prefixed Recommended or Current. A row compared with a held file shows the comparison's score, not the ranking's, which adds the points that never count against a file (`full_season`, and the Tracker's beside a file of no known Tracker). The held file is the row of the Release it came from, else `held_file`, a row of its own scored the same way. Choose puts the pick in the page's draft; on a Warning, which has no draft, it takes it at once. The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430), and picking widens that dialog to 80rem (#2447). Each row reads `per_hour` beside its size.
+**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `release_list` with the Tuner's `ReleaseTable`: a score per row, the recommended one first and then the highest, rows prefixed Recommended or Current. A row's comparison opens under it once picked, never all at once: 146 open tables made a page 23,500 px tall. `topRows` shows ten, the held and the recommended; `packsOnly` keeps single episodes out of a season's list. A row compared with a held file shows the comparison's score, not the ranking's, which adds the points that never count against a file (`full_season`, and the Tracker's beside a file of no known Tracker). The held file is the row of the Release it came from, else `held_file`, a row of its own scored the same way. Choose puts the pick in the page's draft; on a Warning, which has no draft, it takes it at once. The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430), and picking widens that dialog to 80rem (#2447). Each row reads `per_hour` beside its size.
 **Over:** a panel under the season that asked (#1885); groups for Best, fitting and ruled out (#2019); the browser scoring the held file.
 **Because:** a row can be checked by eye.
 **Revisit if:** the highest score is often a ruled-out Release, so the first row misleads.

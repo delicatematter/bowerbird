@@ -45,5 +45,5 @@ export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; min
 export function levelBrief(level: LevelSummary | undefined): string | undefined {
   if (!level) return undefined;
   const target = perHour(level.two_hours.target);
-  return target === null ? levelLabel(level) : `${levelLabel(level)} near ${rateLabel(target)}`;
+  return target === null ? levelLabel(level) : `${level.resolution ?? levelLabel(level)} near ${rateLabel(target)}`;
 }

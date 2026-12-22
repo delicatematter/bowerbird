@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
 import { useHeld } from "./form-hold";
 import { sayDone, type Saved, type Submit } from "./notice";
-import { DOING_LABEL, DONE_LABEL } from "./words";
+import { CHECKING_LABEL, DOING_LABEL, DONE_LABEL } from "./words";
 
 /** How long the check of a save that worked stands. */
 const CHECK_MS = 2000;
@@ -12,11 +12,17 @@ const CHECK_MS = 2000;
 /** What a save answers: what it saved, or that it was refused, with why where no field on the page says it. */
 export type Outcome = Saved | { refused: ReactNode };
 
+/**
+ * Asked before a save: false stops there with nothing sent, "refused" with the cross of a refused save. The button reads
+ * Checking… until `shown`: what it asks is on the page.
+ */
+export type Before = (shown: () => void) => Promise<boolean | "refused">;
+
 export type Saving = {
   /** Unset at rest; a refusal's cross stays until the next save. */
-  now?: "running" | Asked;
-  /** `before` is asked first, the button still at rest: false stops there, with nothing sent. */
-  run: (work: () => Promise<Outcome>, before?: () => Promise<boolean>) => Promise<void>;
+  now?: "checking" | "running" | Asked;
+  /** `before` is asked first. */
+  run: (work: () => Promise<Outcome>, before?: Before) => Promise<void>;
 };
 
 /** One save's state, for every button that sends it. The Notice says it worked, unless `quiet`. */
@@ -29,8 +35,11 @@ export function useSaving(submit: Submit = "Save", quiet = false): Saving {
     if (asking.current) return;
     if (before) {
       asking.current = true;
-      const go = await before().finally(() => (asking.current = false));
-      if (!go) return;
+      clearTimeout(timer.current);
+      setNow("checking");
+      const go = await before(() => setNow(undefined)).finally(() => (asking.current = false));
+      setNow(go === "refused" ? { ok: false } : undefined);
+      if (go !== true) return;
     }
     clearTimeout(timer.current);
     setNow("running");
@@ -56,25 +65,26 @@ export function SaveButton(props: {
   disabled?: boolean;
   /** Nothing to save. */
   idle?: boolean;
-  before?: () => Promise<boolean>;
+  before?: Before;
   onSave?: () => Promise<Outcome>;
 }) {
   const { submit = "Save", saving, onSave } = props;
   const { now } = saving;
   const held = useHeld();
-  const running = now === "running";
+  const doing = now === "checking" || now === "running" ? now : undefined;
   return (
     <span className="save-asked">
-      {now && now !== "running" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
+      {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
       <button
         type={onSave ? "button" : "submit"}
-        className="primary saving-button"
-        disabled={props.disabled || held || props.idle || running}
-        aria-busy={running || undefined}
+        className={`primary saving-button${doing === "running" ? " running" : ""}`}
+        disabled={props.disabled || held || props.idle || !!doing}
+        aria-busy={!!doing || undefined}
         onClick={onSave && (() => void saving.run(onSave, props.before))}
       >
-        <span className={running ? "off" : undefined}>{submit}</span>
-        <span className={running ? undefined : "off"}>{DOING_LABEL[submit]}</span>
+        <span className={doing ? "off" : undefined}>{submit}</span>
+        <span className={doing === "running" ? undefined : "off"}>{DOING_LABEL[submit]}</span>
+        {props.before && <span className={`checking${doing === "checking" ? "" : " off"}`}>{CHECKING_LABEL}</span>}
       </button>
     </span>
   );
@@ -88,7 +98,7 @@ export function SaveCancel(props: {
   disabled?: boolean;
   /** Nothing to save or cancel: both drawn disabled. */
   idle?: boolean;
-  before?: () => Promise<boolean>;
+  before?: Before;
   onSave?: () => Promise<Outcome>;
   onCancel: () => void;
   className?: string;
@@ -99,7 +109,7 @@ export function SaveCancel(props: {
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
       <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} before={props.before} onSave={props.onSave} />
-      <button type="button" disabled={props.idle || saving.now === "running"} onClick={props.onCancel}>
+      <button type="button" disabled={props.idle || saving.now === "running" || saving.now === "checking"} onClick={props.onCancel}>
         Cancel
       </button>
       {props.children}

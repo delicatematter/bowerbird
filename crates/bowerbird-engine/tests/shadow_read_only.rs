@@ -233,3 +233,26 @@ async fn in_shadow_a_removal_that_keeps_files_removes_the_title() {
     );
     assert_eq!(common::read(&world.path("films").join(HELD)), b"video");
 }
+
+#[tokio::test]
+async fn in_shadow_a_title_with_no_files_is_removed() {
+    let world = read_only_shadow().await;
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, world.settings());
+    let registry = world.registry_with(&hd(), &engine);
+    let (want, _) = world
+        .matched_film("Paper Lanterns", 2025, "hd", PartState::Missing, None)
+        .await;
+    let removed = call(
+        &registry,
+        "title_remove",
+        json!({"title_id": want.title.id}),
+    )
+    .await;
+    writable(&world);
+    let removed = removed.unwrap();
+    assert_eq!(
+        (&removed["applied"], &removed["files"]),
+        (&json!(true), &json!(0))
+    );
+}

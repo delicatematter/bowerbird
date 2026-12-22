@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, DownloadProgress, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Score, Title, TitleFile, Tracks, WantProgress, WantState } from "../src/types.ts";
 import {
   audioFacts,
   daysAhead,
@@ -20,6 +20,10 @@ import {
   type TrackerState,
   differenceCell,
   reasonLine,
+  comparisonWords,
+  saveRefusalWords,
+  stateNote,
+  undated,
   factCell,
   scoreParts,
   sizeTextLabel,
@@ -445,6 +449,7 @@ test("a Title's Release line says what is looked for, or that nothing is", () =>
   assert.equal(say({ want: null, want_state: null }), "Not looking");
   assert.equal(say({ want_state: "searching" }), "Searching your Trackers");
   assert.equal(say({ want_state: "unreleased" }, [part({ release_dates: { digital: "2026-12-29" } })]), "Digital release in 7 days");
+  assert.equal(say({ want_state: "missing" }, [part({ release_dates: { digital: "2026-12-29" } })]), "Digital release in 7 days", "out in cinemas, its digital date ahead");
   assert.equal(say({ media_files: [held] }), "Looking for a better file");
   assert.equal(say({ media_files: [held] }, [part({})], true), "Looking for a smaller file");
   assert.equal(say({ media_files: [{ ...held, wants_better: false }] }), "On target, not looking");
@@ -453,6 +458,24 @@ test("a Title's Release line says what is looked for, or that nothing is", () =>
   const show = { title: { kind: "show", locked: false, profile_id: "1080p" }, media_files: [held] };
   assert.equal(say(show, [part({ id: "part_2" }), part({ id: "part_3" })]), "Looking for 2 missing episodes, and better files for 1");
   assert.equal(say(show, []), "Looking for better files for 1 episode");
+});
+
+const running = (more: object) => ({ part_ids: ["part_1"], state: "downloading", progress: 0.61, seconds_left: 240, stuck: null, stopping: false, ...more }) as unknown as DownloadProgress;
+
+test("under a Title's state: how far its Download is, or when it comes out", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const note = (got: object, parts: object[] = []) => stateNote({ title: { kind: "film" }, media_files: [], downloads: [], ...got } as unknown as Parameters<typeof stateNote>[0], parts as Parameters<typeof stateNote>[1], now);
+  assert.equal(note({ downloads: [running({})] }), "61%, 4 mins left");
+  assert.equal(note({ downloads: [running({ stuck: { kind: "stalled", reason: null, since: "2026-12-22T09:00:00Z" } })] }), "No data for 3 hrs");
+  assert.equal(note({ media_files: [{ part_id: "part_1" }], downloads: [running({})] }), "A better file is downloading");
+  assert.equal(note({}, [{ release_dates: { digital: "2026-12-29" } }]), "Digital release 29 Dec 2026, in 7 days");
+  assert.equal(note({ title: { kind: "show" }, downloads: [running({})] }, [{ id: "part_1", state: "downloading" }, { id: "part_2", state: "missing" }]), "1 episode, 1 missing");
+});
+
+test("a refusal says the values behind it, or what its constant means", () => {
+  assert.deepEqual(saveRefusalWords({ cause: "shadow", reason: "shadow" }), { word: "Shadow", says: "Bowerbird moves and deletes no files in Shadow" });
+  assert.deepEqual(saveRefusalWords({ cause: "taken", reason: "films/Paper Harbor (2018)" }), { word: "Taken", says: "films/Paper Harbor (2018)" });
+  assert.deepEqual(saveRefusalWords({ cause: "loose", reason: "loose" }), { word: "Loose", says: undefined });
 });
 
 test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {
@@ -645,6 +668,8 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
   assert.equal(episodeName("The FBI Files"), "The FBI Files");
   assert.equal(episodeName("UFO"), "UFO");
   assert.equal(episodeName("UFO 2"), "UFO 2");
+  assert.equal(undated("November 16, 2025: Public Media"), "Public Media");
+  assert.equal(undated("June 5, 2025"), "June 5, 2025");
 });
 
 // #1884, #1882, #1892 (vocabulary.md, "Miss reasons").
@@ -733,6 +758,7 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.equal(differenceCell("level", comparison), "1 higher");
   assert.equal(differenceCell("source", comparison), undefined);
   assert.equal(reasonLine(comparison), "score_up · 541 → 712");
+  assert.equal(comparisonWords(comparison), "Higher score: 541 → 712");
 });
 
 // #2657.
@@ -910,9 +936,9 @@ test("the size panel's words", () => {
   assert.equal(sizeSpan(null, 6.57e9), "up to 6.57 GB");
   assert.equal(sizeSpan(1e9, null), "from 1 GB");
   assert.equal(sizeHeading({ show: false, held: 73.4e9, target: 17.8e9, wanted: true }), "73.4 GB, target 17.8 GB");
-  assert.equal(sizeHeading({ show: true, held: 3e9, target: 2e9, wanted: true }), "Episodes near 3 GB, target 2 GB");
+  assert.equal(sizeHeading({ show: true, held: 3e9, target: 2e9, wanted: true }), "Episodes are near 3 GB, target 2 GB");
   assert.equal(sizeHeading({ show: false, target: 64.5e9, wanted: true }), "A file near 64.5 GB is wanted");
-  assert.equal(sizeHeading({ show: false, target: 64.5e9, wanted: false }), "Target 64.5 GB");
+  assert.equal(sizeHeading({ show: false, target: 64.5e9, wanted: false }), "The target is a file near 64.5 GB");
 });
 
 test("a date to come, in days from today", () => {

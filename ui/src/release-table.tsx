@@ -25,8 +25,6 @@ export type ReleaseRowView = {
   fewSeeders: boolean;
   /** Why it is ruled out, drawn as a red tag. */
   reason?: ReactNode;
-  /** Under the row, outside its look: what it is compared against. */
-  extra?: ReactNode;
   action?: ReactNode;
   onToggle?: () => void;
   open?: boolean;
@@ -37,7 +35,7 @@ export type ReleaseRowView = {
 /** A list without scores: the engine's served order, the ruled out after. One with scores comes sorted by them. */
 const ordered = (rows: ReleaseRowView[]) => [...rows.filter((row) => !row.out), ...rows.filter((row) => row.out)];
 
-/** `picks`: a click on a row picks it, where it else opens what is under it. */
+/** `picks`: a click on a row picks it too, beside opening what is under it. */
 export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string; picks?: boolean }) {
   const { rows, quality, score, action, picks } = props;
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
@@ -58,11 +56,6 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
         {(score ? rows : ordered(rows)).map((row) => (
           <Fragment key={row.name}>
             <Row row={row} quality={quality} score={score} action={action !== undefined} picks={picks} />
-            {row.extra && (
-              <tr className="more">
-                <td colSpan={columns}>{row.extra}</td>
-              </tr>
-            )}
             {row.open && row.expansion && (
               <tr className="more">
                 <td colSpan={columns}>{row.expansion}</td>
@@ -86,7 +79,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
           <button
             type="button"
             className="release-table-name"
-            aria-expanded={picks ? undefined : !!row.open}
+            aria-expanded={row.expansion ? !!row.open : undefined}
             aria-pressed={picks ? row.selected : undefined}
             onClick={(event) => {
               event.stopPropagation();

@@ -1843,6 +1843,8 @@ export type ListedRelease = {
    */
   indexer_id: IndexerId;
   name: string;
+  /** Its name holds a whole season, not single episodes. */
+  pack: boolean;
   /**
    * A Rate, `17.5GB/h`: `size` over the running time of the Parts it holds, as the Profile
    * judges it. Null without a size or a known running time.

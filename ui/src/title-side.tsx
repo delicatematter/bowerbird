@@ -1,5 +1,5 @@
 // The left column of a Title's page: its poster, its state and what its file is. Nothing here is set.
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Poster, ReleaseName } from "./common";
 import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
@@ -13,6 +13,7 @@ import {
   PART_STATE_LABEL,
   RECOGNIZED_BY,
   UNCHECKED_WORD,
+  WANT_STATE_LABEL,
   audioFacts,
   dateLabel,
   daysAhead,
@@ -23,8 +24,10 @@ import {
   sharedWords,
   shortQuality,
   sizeLabel,
+  stateNote,
   subtitleFacts,
   titleState,
+  upgradesOnly,
   videoFacts,
   wantStateTip,
 } from "./words";
@@ -36,35 +39,46 @@ type Row = [name: string, value: ReactNode];
 export function TitleSide({ got }: { got: TitleGetOutput }) {
   const { title, media_files: files, seasons } = got;
   const part = isShow(title.kind) ? undefined : seasons[0]?.parts?.[0];
-  const rows = isShow(title.kind) ? showFacts(got) : files.length > 0 ? filmFacts(got) : noFile(part);
+  const rows = isShow(title.kind) ? showFacts(got) : files.length > 0 ? filmFacts(got) : noFile(part, got.file_gone.length > 0 && part?.state === "skipped");
   return (
     <aside className="title-side">
       <Poster url={title.poster} />
       <State got={got} part={part} />
       <dl className="title-side-facts">
         {rows.map(([name, value]) => (
-          <div key={name}>
-            <dt className="type-control">{name}</dt>
-            <dd>{value}</dd>
-          </div>
+          <Fragment key={name}>
+            <div>
+              <dt className="type-control">{name}</dt>
+              <dd>{value}</dd>
+            </div>
+            {name === "Quality" && !isShow(title.kind) && <Origin file={files[0]} />}
+          </Fragment>
         ))}
-        {files.length > 0 && !isShow(title.kind) && <Origin file={files[0]} />}
       </dl>
     </aside>
   );
 }
 
-/** The card's word for it. Everything out is held while a show may return, so it reads In Library. */
+/** The card's word for it. Everything out is held while a show waits for new episodes, so it reads In Library. */
 function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
-  useNow();
+  const now = useNow();
   const gone = part?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === part.id)) : undefined;
-  const { word, tone } = got.want_state === "may_return" ? { word: PART_STATE_LABEL.available } : titleState({ ...got, downloads: got.downloads.map(liveDownload) });
+  const downloads = got.downloads.map(liveDownload);
+  const { word, tone } =
+    got.want_state === "may_return" || (got.want_state === "unreleased" && got.parts_available > 0) || upgradesOnly({ ...got, downloads })
+      ? { word: PART_STATE_LABEL.available }
+      : titleState({ ...got, downloads }, false);
   const trouble = !!gone || tone === "trouble";
+  const stalled = !trouble && downloads.some((download) => download.stuck) && word === WANT_STATE_LABEL.stalled;
+  const note = !trouble && stateNote({ ...got, downloads }, got.seasons.flatMap((group) => group.parts ?? []), now);
   return (
-    <p className={`title-side-state type-title${trouble ? " tone-error" : ""}`}>
-      {gone ? <Link to={`/settings/warnings/${gone.id}`}>{GONE_LABEL}</Link> : word}
-      {!gone && trouble && got.want_state && <Help tip={wantStateTip(got.want_state, got.title.kind)} about={word} />}
-    </p>
+    <div className="title-side-state">
+      <p className={`type-title${trouble ? " tone-error" : stalled ? " tone-attention" : ""}`}>
+        {gone ? <Link to={`/settings/warnings/${gone.id}`}>{GONE_LABEL}</Link> : word}
+        {!gone && trouble && got.want_state && <Help tip={wantStateTip(got.want_state, got.title.kind)} about={word} />}
+      </p>
+      {note && <p className="tone-info">{note}</p>}
+    </div>
   );
 }
 
@@ -105,11 +119,14 @@ const RELEASES: [keyof DatedPart["release_dates"], string][] = [
   ["physical", "Disc"],
 ];
 
-function noFile(part?: DatedPart): Row[] {
-  const dates = RELEASES.map(([key, name]): [string, ReactNode] => {
+function noFile(part: DatedPart | undefined, gone: boolean): Row[] {
+  if (gone) return [["File", "Not on disk"]];
+  const known = RELEASES.flatMap(([key, name]): [string, string][] => {
     const date = part?.release_dates[key];
-    return [name, date && [dateLabel(date), daysAhead(date, Date.now())].filter(Boolean).join(", ")];
+    return date ? [[name, date]] : [];
   });
+  // Once all are past, no date says when it comes.
+  const dates = known.some(([, date]) => daysAhead(date, Date.now())) ? known.map(([name, date]): Row => [name, dateLabel(date)]) : [];
   return filled([["File", "None yet"], ...dates]);
 }
 

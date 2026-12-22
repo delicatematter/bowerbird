@@ -2,7 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ButtonSecondary } from "./button";
+import { ButtonDanger, ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
@@ -14,13 +14,12 @@ import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
-import { Confirm } from "./confirm";
 import { AskDelete } from "./delete";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { refusalsIn, type Refusal } from "./refusals";
-import { SaveCancel, useSaving, type Saving } from "./save-cancel";
+import { SaveCancel, useSaving, type Before, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { refusalLine } from "./tuner";
 import { builtinOf, fittingUnit, isLong, menuUnits, placeholderOf, shownNumber, storedOf, unitOf, wordAfter, unitWords, type Unit } from "./units";
@@ -87,7 +86,7 @@ type Draft = {
 };
 
 /** Edits a page keeps itself, counted and saved with the Draft's: its own `save` is false where any was refused. */
-export type HeldEdits = { changes: number; save: () => Promise<boolean>; cancel: () => void; /** What the Save button reads. */ submit?: Submit; /** Asked first; false stops there. */ before?: () => Promise<boolean> };
+export type HeldEdits = { changes: number; save: () => Promise<boolean>; cancel: () => void; /** What the Save button reads. */ submit?: Submit; /** Asked first. */ before?: Before };
 
 /** An edit outside settings: `save` sends `value`, and throws if refused. Saved before the settings, in name order. */
 export type OwnEdit = { value: string; save: () => Promise<void> };
@@ -124,17 +123,21 @@ export function useLeaveGuard(held: boolean): ReactNode {
   }, [held]);
   if (!leave) return null;
   return (
-    <Modal label={LEAVE} onClose={() => setLeave(undefined)}>
-      <Confirm
-        action="Leave"
-        onConfirm={() => {
-          setLeave(undefined);
-          leave();
-        }}
-        onBack={() => setLeave(undefined)}
-      >
-        {LEAVE}
-      </Confirm>
+    <Modal label={LEAVE} className="leave-dialog" onClose={() => setLeave(undefined)}>
+      <div className="dialog-head">
+        <h2>{LEAVE}</h2>
+      </div>
+      <div className="actions">
+        <ButtonDanger
+          onClick={() => {
+            setLeave(undefined);
+            leave();
+          }}
+        >
+          Leave
+        </ButtonDanger>
+        <ButtonSecondary onClick={() => setLeave(undefined)}>Cancel</ButtonSecondary>
+      </div>
     </Modal>
   );
 }

@@ -1,7 +1,9 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedWith, canAdd, listedOf, pickAtOf, pickAtParts } from "../src/release-pick.ts";
+import { addedWith, canAdd, listedOf, pickAtOf, pickAtParts, packsOnly, topRows } from "../src/release-pick.ts";
+
+import type { ListedRelease } from "../src/types.ts";
 
 const chosen = (...seasons: number[]) => ({
   selection: { seasons },
@@ -58,4 +60,18 @@ test("Add waits only while Releases are listed, or coming, and none is picked", 
   const loading = listedOf({ status: "loading" });
   assert.equal(canAdd("pick", loading, undefined), false);
   assert.equal(canAdd("best", loading, undefined), true);
+});
+
+test("Pick Release lists ten by score, and the held and recommended wherever they stand", () => {
+  const rows = [...Array(30)].map((_, at) => ({ score: at, state: at === 2 ? "Current" : at === 20 ? "Recommended" : undefined, recommended: at === 20 }));
+  const shown = topRows(rows, false).map((row) => row.score);
+  assert.deepEqual(shown, [20, 29, 28, 27, 26, 25, 24, 23, 22, 2]);
+  assert.equal(topRows(rows, true).length, 30);
+});
+
+test("a whole season lists season packs only, and says single episodes were left out", () => {
+  const list = { releases: [{ pack: true }, { pack: false }] as ListedRelease[] };
+  assert.deepEqual(packsOnly(list, { season: 13 }), { releases: [{ pack: true }], singles: true });
+  assert.equal(packsOnly(list, { season: 13, episode: 2 }).releases.length, 2);
+  assert.equal(packsOnly(list, {}).singles, false);
 });

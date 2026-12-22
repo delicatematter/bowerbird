@@ -101,15 +101,14 @@ export function useWantDetail(want: Want | WantDetail | null, state?: WantState 
 }
 
 /** Which Parts a search now would search, and why it would search none. */
-export function useSearchPlan(title: Title): WantSearchOutput | undefined {
-  const loaded = useLoad(
+export function useSearchPlan(title: Title) {
+  return useLoad(
     `want_search:plan:${title.id}`,
     () => call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "job") ||
       (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config_applied")),
   );
-  return loaded.status === "ready" ? loaded.value : undefined;
 }
 
 /** Why a search started nothing; Already running only when no other cause holds. */
@@ -126,10 +125,13 @@ export function SearchNow(props: { title: Title; want: Want | null; parts: Part[
   const { title, want, parts, planned, refused } = props;
   // Nothing is searched until the Want is matched (BEHAVIORS.md 1.2).
   if (want && !want.matched) return null;
-  const missing = !!want?.matched && offers(want.state, "search") && parts.some((part) => part.state === "missing");
+  const asked = !!want?.matched && offers(want.state, "search");
+  const missing = asked && parts.some((part) => part.state === "missing");
+  // A film being searched keeps the button, off, so it does not come and go.
+  const searching = asked && !isShow(title.kind) && parts.some((part) => part.state === "searching");
   const better = parts.some((part) => part.state === "available" && planned.includes(part.id));
-  if (!missing && !better) return null;
-  return <SearchNowButton title={title} disabled={refused} />;
+  if (!missing && !better && !searching) return null;
+  return <SearchNowButton title={title} disabled={refused || searching} />;
 }
 
 /** The one Search now button: the Title's page and a Stopped Want's card draw it. */

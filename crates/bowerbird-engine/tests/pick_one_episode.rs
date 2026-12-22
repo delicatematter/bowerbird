@@ -182,6 +182,9 @@ async fn a_season_list_reads_each_size_per_hour_of_what_it_holds() {
     let rows = h.season_list(&title_id).await;
     assert_eq!(row(&rows, E1)["per_hour"], "3GB/h", "{rows:#?}");
     assert_eq!(row(&rows, PACK)["per_hour"], "3GB/h", "{rows:#?}");
+    // Pick Release lists only the pack for a whole season.
+    assert_eq!(row(&rows, PACK)["pack"], true, "{rows:#?}");
+    assert_eq!(row(&rows, E1)["pack"], false, "{rows:#?}");
 }
 
 /// With no running time from the metadata source, no row reads a size per hour: an assumed

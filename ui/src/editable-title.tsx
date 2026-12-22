@@ -42,7 +42,7 @@ export function EditableTitle(props: {
         <button ref={opener} type="button" title="Rename" onClick={() => setTyped(shown)}>
           {shown}
         </button>
-        {saving.now && saving.now !== "running" && saving.now.ok && <AskedMark asked={saving.now} done={DONE_LABEL.Save} />}
+        {typeof saving.now === "object" && saving.now.ok && <AskedMark asked={saving.now} done={DONE_LABEL.Save} />}
       </h3>
     );
 

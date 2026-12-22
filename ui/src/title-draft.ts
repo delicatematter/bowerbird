@@ -111,12 +111,19 @@ export function wantedAfter(got: Got, edits: TitleEdits): boolean {
   return newEpisodesOn(got, edits) || got.seasons.some(({ season, wanted }) => (season === null ? wanted : seasonWanted(got, edits, season)));
 }
 
-/** What a season's edit does, under its name. */
-export function seasonNote(group: TitleSeason, edit: SeasonEdit): string | undefined {
+/** Whether an edit wants something while the Title has no Profile, which `title_save` refuses. */
+export function needsProfile(title: Pick<Title, "profile_id">, edits: TitleEdits): boolean {
+  if (edits.profile ?? title.profile_id) return false;
+  return Boolean(edits.wanted || edits.newEpisodes || edits.release) || Object.values(edits.seasons ?? {}).some(({ wanted, release }) => wanted || release);
+}
+
+/** What a season's edit does, under its name. `profiled`: the Title has a Profile, or the draft gives it one. */
+export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true): string | undefined {
   const have = group.parts_available;
   const missing = Math.max(0, group.parts_out_all - have);
   const its = have === 1 ? "Its file" : `Its ${have} files`;
   if (edit.delete) return `${its} ${have === 1 ? "is" : "are"} deleted`;
+  if (!profiled && (edit.wanted || edit.release)) return "Needs a Profile";
   if (edit.release) return edit.release.name;
   if (edit.wanted === false) return have > 0 ? `${its} ${have === 1 ? "stays" : "stay"}` : "Not wanted";
   if (!edit.wanted) return undefined;
@@ -167,6 +174,40 @@ export function refusedKeys(edits: TitleEdits, part: SavePart): EditKey[] {
   }
 }
 
+/**
+ * The Release line under a draft that changes what is looked for, in words; undefined where it changes nothing. `fits`: the
+ * held file, or a show's average episode, against the drafted Profile.
+ */
+export function draftedWords(got: Pick<Got, "title" | "media_files">, edits: TitleEdits, fits: "over" | "under" | "on" | undefined): string | undefined {
+  const held = got.media_files.length > 0;
+  if (edits.wanted === false && !held) return "Not looking once saved";
+  if (edits.wanted) return "Looks for a file once saved";
+  if (!held || (edits.profile === undefined && edits.locked === undefined)) return undefined;
+  if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved, not looking" : undefined;
+  if (edits.profile === "" || !fits) return edits.profile === "" ? "Not looking once saved" : undefined;
+  if (fits === "on") return edits.profile === undefined ? undefined : "On target once saved, not looking";
+  const size = fits === "over" ? "smaller" : "larger";
+  return got.title.kind === "film" ? `Looks for a ${size} file once saved` : `Looks for ${size} files once saved`;
+}
+
+const EDIT_NAMES: Record<Exclude<EditKey, `season.${number}`>, string> = {
+  profile: "Profile",
+  wanted: "Wanted",
+  release: "Release",
+  move: "Media path",
+  tags: "Tags",
+  newEpisodes: "New episodes",
+  match: "Match",
+  locked: "Locked",
+};
+
+/** An edit as its line names it: "Media path", "Delete season 12". */
+export function editName(edits: TitleEdits, key: EditKey): string {
+  if (!key.startsWith("season.")) return EDIT_NAMES[key as keyof typeof EDIT_NAMES];
+  const season = Number(key.slice("season.".length));
+  return edits.seasons?.[season]?.delete ? `Delete ${seasonLabel(season).toLowerCase()}` : seasonLabel(season);
+}
+
 // ---- Preview: only what Save will do, by `title_save`'s plan.
 
 export type SettingChange = { name: string; now: string; after: string };
@@ -196,17 +237,30 @@ export function searchLine({ search, title }: Pick<TitleSaveOutput, "search"> & 
 
 const onOff = (on: boolean) => (on ? "On" : "Off");
 
-/** Each edited setting as it is and as Save leaves it; `saved` is the plan's Title, whose new match brings Tags of its own. */
-export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags">): SettingChange[] {
+const named = (word: string, tags: string[]) => tags.length > 0 && `${word} ${tags.join(", ")}`;
+
+/** "Has crime" to "No crime, has dark-comedy": only the Tags that change. */
+const tagsSaid = (has: string[], no: string[]) => {
+  const said = [named("no", no), named("has", has)].filter(Boolean).join(", ");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+
+/** Each edited setting as it is and as Save leaves it; `saved` is the plan's Title, whose new match brings Tags of its own, `aim` is the size a Profile aims for here. */
+export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags">, aim: (profileId: string) => string | undefined = () => undefined): SettingChange[] {
   const { title } = got;
   const rows: SettingChange[] = [];
   const row = (name: string, now: string, after: string) => void rows.push({ name, now, after });
+  const profileSaid = (id: string | null) => {
+    const near = id && aim(id);
+    return near ? `${id}, near ${near}` : id || "None";
+  };
   if (edits.match) row("Match", nameAndYear(title.name, title.year), nameAndYear(edits.match.name, edits.match.year));
-  if (edits.profile !== undefined) row("Profile", title.profile_id ?? "None", edits.profile || "None");
+  if (edits.profile !== undefined) row("Profile", profileSaid(title.profile_id), profileSaid(edits.profile));
   if (edits.wanted !== undefined) row("Wanted", onOff(!edits.wanted), onOff(edits.wanted));
+  const added = saved.tags.filter((tag) => !title.tags.includes(tag)).sort();
+  const removed = title.tags.filter((tag) => !saved.tags.includes(tag)).sort();
+  if (added.length + removed.length > 0) row("Tags", removed.length > 0 ? tagsSaid(removed, []) : tagsSaid([], added), tagsSaid(added, removed));
   if (edits.move) row("Media path", edits.move.from, edits.move.to);
-  const tags = [title.tags, saved.tags].map((all) => [...all].sort().join(", ") || "None");
-  if (tags[0] !== tags[1]) row("Tags", tags[0], tags[1]);
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
     if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;

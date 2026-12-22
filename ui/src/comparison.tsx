@@ -5,6 +5,8 @@ import { bySeason, shownFacts } from "./comparison-season.ts";
 import type { Comparison, Fact, Facts, FileComparison } from "./types";
 import {
   COMPARISON_COLUMN_LABEL,
+  RELEASE_ROW_LABEL,
+  comparisonWords,
   differenceCell,
   FACT_LABEL,
   FACTS,
@@ -16,8 +18,8 @@ import {
   targetLabel,
 } from "./words";
 
-/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. */
-export function Comparisons({ compared }: { compared: Comparison[] }) {
+/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. `worded`: as Pick Release words it. */
+export function Comparisons({ compared, worded }: { compared: Comparison[]; worded?: boolean }) {
   if (compared.length === 0) return null;
   return (
     <div className="comparisons">
@@ -25,12 +27,10 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
         const facts = shownFacts(comparison);
         const differences = facts.map((fact) => differenceCell(fact, comparison));
         const differ = differences.some((difference) => difference != null);
-        const columns: string[] = [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
+        const columns: string[] = [worded ? RELEASE_ROW_LABEL.held : COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
         return (
           <details key={index} className="comparison" open>
-            <summary>
-              <code>{reasonLine(comparison)}</code>
-            </summary>
+            <summary>{worded ? comparisonWords(comparison) : <code>{reasonLine(comparison)}</code>}</summary>
             <FactTable
               columns={differ ? [...columns, COMPARISON_COLUMN_LABEL.difference] : columns}
               rows={facts.map((fact, at) => {

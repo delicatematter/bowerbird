@@ -5,14 +5,37 @@ import { PathName, ReleaseName } from "./common";
 import { Modal } from "./modal";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleSaveOutput } from "./types";
-import { PREVIEW_WORDS, countOf, sizeLabel } from "./words";
+import { PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
 
 const filesOf = ({ files, bytes }: { files: number; bytes: number }) => `${countOf(files, "file")}, ${sizeLabel(bytes)}`;
 
 type PreviewedSave = Pick<TitleSaveOutput, "search" | "move" | "deleted" | "canceled" | "release_names"> & { title: Pick<TitleSaveOutput["title"], "name" | "year"> };
 
-export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The one file a film's move takes, under both folders. */ film?: string; onSave: () => void; onCancel: () => void }) {
-  const { plan, settings, film, onSave, onCancel } = props;
+/** A save the server would refuse: which edit, and why. Nothing of it is sent. */
+export function RefusedPreview({ refused, onClose }: { refused: [name: string, why: string][]; onClose: () => void }) {
+  return (
+    <Modal label={PREVIEW_WORDS.title} className="title-preview" onClose={onClose}>
+      <div className="dialog-head">
+        <h2>{PREVIEW_WORDS.title}</h2>
+      </div>
+      <div className="dialog-scroll">
+        <Section name="Not saved" deletes>
+          {refused.map(([name, why]) => (
+            <p key={name}>
+              {name}: {why}
+            </p>
+          ))}
+        </Section>
+      </div>
+      <div className="actions">
+        <ButtonSecondary onClick={onClose}>Back to changes</ButtonSecondary>
+      </div>
+    </Modal>
+  );
+}
+
+export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The one file a film's move takes, under both folders. */ film?: string; /** The move goes to another disk. */ copies?: boolean; onSave: () => void; onCancel: () => void }) {
+  const { plan, settings, film, copies, onSave, onCancel } = props;
   const { move, deleted, canceled, release_names: releases } = plan;
   const searches = searchLine(plan);
   const deletes = deleted.length > 0;
@@ -44,6 +67,7 @@ export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: Setti
                 <PathName path={at(move.to_folder)} />
               </dd>
             </dl>
+            {!copies && <p className="type-small">{SAME_DISK}</p>}
           </Section>
         )}
         {deletes && (
@@ -79,7 +103,7 @@ export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: Setti
 function Section({ name, figure, deletes, children }: { name: string; figure?: string; deletes?: boolean; children: ReactNode }) {
   return (
     <section>
-      <h3 className={`type-control${deletes ? " tone-error" : ""}`}>
+      <h3 className={deletes ? "tone-error" : undefined}>
         {name}
         {figure && <span>{figure}</span>}
       </h3>

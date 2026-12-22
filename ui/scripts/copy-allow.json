@@ -288,5 +288,30 @@
     "file": "src/words.ts",
     "text": "Disc release",
     "reason": "A film's release date, not a Release."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "A better file is downloading",
+    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Better files are downloading",
+    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Episodes are near x",
+    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "The target is x an episode",
+    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "The target is a file near x",
+    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
   }
 ]

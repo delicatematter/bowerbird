@@ -194,7 +194,7 @@ a.skip-link:focus-visible {
 .title-main header h1 {
   font-family: var(--display);
   font-size: var(--type-3xl);
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
 }
 
 .type-h1,
@@ -245,7 +245,10 @@ th,
 .head-summary,
 .sign-in-form label.check,
 .kind-slot h3,
-.tuner-title-name {
+.tuner-title-name,
+.title-main .meta,
+.title-main .tag button.link,
+.title-preview h3 {
   font-family: var(--text);
   font-size: var(--type-base);
   letter-spacing: normal;
@@ -262,6 +265,9 @@ textarea,
 .filter-check,
 .meta,
 .seasons td,
+.title-preview td,
+.field-over > span,
+.from-to dt,
 td button.season-open,
 .scope details,
 .story,
@@ -288,6 +294,8 @@ h3,
 .card-state,
 .card-note,
 .want-line > button,
+.title-preview dt,
+.title-preview thead th,
 .tag,
 .cell-note,
 .events .when,
@@ -356,6 +364,12 @@ textarea,
 .release-table .rel {
   font-family: var(--mono);
   font-size: var(--type-s);
+  letter-spacing: normal;
+}
+
+.from-to code.path {
+  font-family: var(--mono);
+  font-size: var(--type-base);
   letter-spacing: normal;
 }
 
@@ -1437,6 +1451,11 @@ td .field-error {
   contain: inline-size;
 }
 
+/* Under the season's name, past its chevron. */
+.season-open + .field-error {
+  padding-left: calc(10px + var(--space-6));
+}
+
 .notice {
   margin: 0 var(--space-7) var(--space-6);
   padding: var(--space-4) var(--space-6);
@@ -2133,11 +2152,9 @@ td .field-error {
   color: var(--faint);
 }
 
-/* Two lines' room whatever the name's length, and the bar last on the card, so the lines under the
-   name sit level across a row (#2010). The full name is the card's `title`. */
+/* Cut after the second line. The full name is the card's `title`. */
 .card .card-name {
   display: -webkit-box;
-  height: 2.6em;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2221,6 +2238,7 @@ td .field-error {
   grid-template-columns: 360px minmax(0, 1fr);
   align-items: start;
   gap: var(--space-10) calc(var(--space-10) + var(--space-7));
+  line-height: 22px;
 }
 
 .title-side {
@@ -2229,8 +2247,19 @@ td .field-error {
 }
 
 .title-side-state,
+.title-side-state > p,
 .title-side-facts {
   margin: 0;
+}
+
+.title-side-state {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.title-side-state > .type-title,
+.size-panel > h2 {
+  line-height: 30px;
 }
 
 .title-side-facts {
@@ -2240,7 +2269,7 @@ td .field-error {
 
 .title-side-facts > div {
   display: grid;
-  grid-template-columns: 4.75rem minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: var(--space-7);
   align-items: baseline;
 }
@@ -2249,6 +2278,7 @@ td .field-error {
 .setting-line-name {
   color: var(--faint);
   font-weight: 400;
+  line-height: 20px;
 }
 
 .title-side-facts dd {
@@ -2273,6 +2303,11 @@ td .field-error {
 
 .title-main header h1 {
   margin: 0 0 var(--space-6);
+  line-height: 46px;
+}
+
+.title-main .meta {
+  column-gap: var(--space-7);
 }
 
 .size-panel {
@@ -2295,8 +2330,11 @@ td .field-error {
   gap: var(--space-2) var(--space-4);
 }
 
-.size-legend {
+/* Closer to the slider it explains than the headline is. */
+.size-panel > .size-legend {
   column-gap: var(--space-8);
+  margin-top: calc(-1 * var(--space-4));
+  line-height: 20px;
 }
 
 .size-legend-mark {
@@ -2310,13 +2348,19 @@ td .field-error {
   display: block;
 }
 
+.size-panel > .size-slider {
+  margin-top: calc(-1 * var(--space-3));
+}
+
 .size-slider-label {
   position: relative;
   /* Its middle over the dot, never past the track's ends. */
   left: clamp(76px, var(--at), calc(100% - 76px));
-  display: inline-block;
-  margin-bottom: var(--space-3);
+  display: block;
+  width: max-content;
+  margin-bottom: 5px;
   transform: translateX(-50%);
+  line-height: 20px;
   white-space: nowrap;
 }
 
@@ -2324,6 +2368,10 @@ td .field-error {
   position: relative;
   display: block;
   height: 14px;
+}
+
+.size-panel .size-slider-track {
+  margin-block: 3px;
 }
 
 .size-slider-track::before,
@@ -2377,16 +2425,28 @@ td .field-error {
 .setting-line {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-7);
+  gap: var(--space-2) var(--space-7);
   min-height: calc(var(--control) + 2 * var(--space-6) + 1px);
   padding-block: var(--space-6);
   border-bottom: 1px solid var(--line-faint);
 }
 
 .setting-line-name {
+  display: flex;
   flex: 0 0 124px;
+  align-items: center;
+  gap: var(--space-4);
   white-space: nowrap;
+}
+
+.setting-line.changed > .setting-line-name {
+  color: var(--ink);
+}
+
+.setting-line .help-mark {
+  margin: 0;
 }
 
 .setting-line-value {
@@ -2396,6 +2456,12 @@ td .field-error {
   align-items: center;
   gap: var(--space-4) var(--space-7);
   min-width: 0;
+  min-height: var(--control);
+}
+
+/* Under the value it is about. */
+.setting-line > .field-error {
+  padding-left: calc(124px + var(--space-7));
 }
 
 .setting-line-actions {
@@ -2415,6 +2481,11 @@ td .field-error {
 
 .setting-line select {
   width: 200px;
+  border-color: var(--line-strong);
+}
+
+.setting-line .profile-pick-line {
+  column-gap: var(--space-7);
 }
 
 .setting-line.changed select {
@@ -2427,6 +2498,29 @@ td .field-error {
   justify-items: start;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* A running Download: its Release, its bar, its figures. */
+.release-download {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.release-download > .bar {
+  height: var(--space-3);
+  padding: 0;
+  border-radius: var(--radius-round);
+  background: var(--line);
+  box-shadow: none;
+}
+
+.release-download > .bar > .bar-fill {
+  background: var(--ink);
+}
+
+.release-download.stuck > .bar > .bar-fill {
+  background: var(--attention);
 }
 
 .locked-line,
@@ -2442,11 +2536,79 @@ td .field-error {
 }
 
 .setting-line .toolbar input {
+  flex: none;
   width: 8rem;
+  min-width: 0;
   min-height: var(--control-s);
+  padding-inline: var(--space-5);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-s);
 }
 
-.tag.edited {
+.setting-line .tags {
+  gap: var(--space-4);
+}
+
+.last-search {
+  min-height: 18px;
+  line-height: 18px;
+}
+
+.setting-line .last-search .help-mark {
+  margin-left: var(--space-3);
+}
+
+.title-main > .save-bar.bottom {
+  margin-bottom: var(--space-9);
+}
+
+.title-main .meta .kind {
+  gap: var(--space-4);
+}
+
+.pick-at {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.from-to > .move-arrow {
+  grid-column: 2;
+  line-height: 20px;
+}
+
+.setting-line .tag {
+  gap: var(--space-4);
+  min-height: var(--control-s);
+  padding-inline: var(--space-5);
+  border-color: var(--line-strong);
+  background: none;
+  color: var(--ink);
+  line-height: 20px;
+}
+
+/* The mark is as wide as it is drawn; its target reaches the chip's edge. */
+.setting-line .tag button.link {
+  position: relative;
+  width: auto;
+  height: auto;
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.setting-line .tag button.link::after {
+  content: "";
+  position: absolute;
+  inset: -6px -10px -6px -6px;
+}
+
+.setting-line .tag button.link:hover {
+  background: none;
+  color: var(--ink);
+}
+
+.setting-line .tag.edited,
+.setting-line .tag.edited button.link {
   border-color: var(--pending);
   color: var(--pending);
 }
@@ -2472,6 +2634,34 @@ td .field-error {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-7);
+  margin-bottom: var(--space-9);
+  padding: var(--space-7) var(--space-9);
+}
+
+.file-gone > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.file-gone a {
+  font-weight: 500;
+}
+
+.file-gone code.path {
+  color: var(--dim);
+}
+
+.title-side-state > .tone-error > a,
+.file-gone a {
+  text-decoration: none;
+}
+
+.title-side-state > .tone-error > a {
+  color: inherit;
+}
+
+.from-to strong {
+  font-weight: 500;
 }
 
 /* A show's seasons (title-seasons.tsx): set columns, so no season's figures move another's. */
@@ -2507,6 +2697,14 @@ td .field-error {
 
 table.seasons:not(.rows) > tbody > tr:nth-child(n) {
   --row-paint: var(--panel);
+}
+
+table.seasons:not(.rows) > tbody > tr.episode:nth-child(n) {
+  --row-paint: color-mix(in srgb, var(--panel) 65%, var(--black));
+}
+
+.seasons > tbody > tr:not(.episode):not(:first-child) > td {
+  border-top: 1px solid var(--line);
 }
 
 table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
@@ -2565,7 +2763,38 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 }
 
 .seasons td:last-child {
+  padding-right: var(--space-5);
   text-align: right;
+}
+
+.title-main .meta .kind-mark {
+  width: 16px;
+  height: 16px;
+}
+
+.episode-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.episode-name > .figure {
+  flex: none;
+  min-width: 30px;
+}
+
+.seasons .episode .pill {
+  font-weight: 400;
+}
+
+.seasons .episode.missing .pill {
+  color: var(--dim);
+}
+
+.seasons > tbody > tr.episode > td {
+  height: 40px;
+  padding-block: var(--space-2);
+  line-height: 20px;
 }
 
 .season-open {
@@ -2586,8 +2815,13 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   background: none;
 }
 
+.season-open > span:last-child {
+  line-height: 20px;
+}
+
 .season-open .type-small {
   display: block;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 
@@ -2612,6 +2846,15 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   width: min(560px, 100%);
 }
 
+.remove-files {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.move-dialog select {
+  min-width: 240px;
+}
+
 .dialog.pick-dialog {
   width: min(1040px, 100%);
 }
@@ -2620,8 +2863,36 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   width: min(720px, 100%);
 }
 
-.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) {
+.dialog.leave-dialog {
+  width: min(560px, 100%);
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog) {
+  gap: var(--space-9);
+  padding: var(--space-9);
+}
+
+.dialog.title-preview {
   gap: var(--space-8);
+  padding: var(--space-9);
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) {
+  line-height: 22px;
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog, .title-preview) .dialog-head > h2 {
+  line-height: 30px;
+}
+
+.dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog, .leave-dialog) > .actions {
+  margin-top: 0;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--line);
+}
+
+.title-preview > .actions {
+  margin-top: 0;
 }
 
 .dialog:is(.match-dialog, .move-dialog, .remove-dialog, .pick-dialog) p {
@@ -2667,7 +2938,7 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--space-7);
+  gap: var(--space-2) var(--space-7);
   margin: 0;
   padding: var(--space-7);
   border: 1px solid var(--line-faint);
@@ -2694,7 +2965,7 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 .title-preview section {
   display: grid;
   gap: var(--space-4);
-  padding-block: var(--space-6);
+  padding-block: 14px;
   border-top: 1px solid var(--line);
 }
 
@@ -2725,8 +2996,9 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 
 .title-preview dl {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: var(--space-2) var(--space-7);
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2) var(--space-6);
   margin: 0;
 }
 
@@ -2742,11 +3014,27 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   overflow-wrap: anywhere;
 }
 
+.title-preview th:first-child {
+  width: 24%;
+}
+
 .title-preview table > thead th {
-  border-bottom: 1px solid var(--line);
+  padding-top: 0;
+  border: 0;
   background: none;
   color: var(--faint);
   font-weight: 400;
+}
+
+.title-preview tbody td {
+  border-top: 1px solid var(--line-faint);
+  border-bottom: 0;
+  line-height: 20px;
+}
+
+.title-preview td:first-child,
+.title-preview p {
+  color: var(--dim);
 }
 
 .title-preview table:not(.rows) > tbody > tr:nth-child(n) {
@@ -5246,8 +5534,23 @@ table.account-list {
     padding-right: 0;
   }
 
-  .setting-line {
+  .setting-line-name {
+    flex-basis: 116px;
+  }
+
+  /* Under the value, so neither squeezes the other. */
+  .setting-line-actions {
+    flex-basis: 100%;
     flex-wrap: wrap;
+    padding-left: calc(116px + var(--space-7));
+  }
+
+  .setting-line > .field-error {
+    padding-left: calc(116px + var(--space-7));
+  }
+
+  .pick-dialog .release-table :is(th, td):is(:nth-child(2), :nth-child(4), :nth-child(5)) {
+    display: none;
   }
 
   /* What a season's name, count and button leave no room for. */
@@ -5256,7 +5559,7 @@ table.account-list {
   }
 
   .seasons th:nth-child(1) {
-    width: 56px;
+    width: 76px;
   }
 
   .seasons th:nth-child(2) {
@@ -7305,6 +7608,18 @@ button.bin-button:active {
 
 .saving-button > span {
   grid-area: 1 / 1;
+}
+
+.saving-button > .checking {
+  margin-inline: calc(-1 * var(--space-4));
+}
+
+/* While it runs it is at work, not off. */
+button.primary.saving-button.running:disabled {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--selected-ink);
+  opacity: 1;
 }
 
 .saving-button > .off {

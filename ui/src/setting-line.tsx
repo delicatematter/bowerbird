@@ -6,11 +6,9 @@ export function SettingLine({ label, changed, error, actions, children }: { labe
   return (
     <div className={`setting-line${changed ? " changed" : ""}`}>
       {label && <span className="setting-line-name type-control">{label}</span>}
-      <div className="setting-line-value">
-        {children}
-        {error && <FieldError aside>{error}</FieldError>}
-      </div>
+      <div className="setting-line-value">{children}</div>
       {actions && <div className="setting-line-actions">{actions}</div>}
+      {error && <FieldError aside>{error}</FieldError>}
     </div>
   );
 }

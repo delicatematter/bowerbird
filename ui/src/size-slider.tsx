@@ -1,8 +1,8 @@
 // A file's size against its Profile's target and allowed range (docs/components.md, Size slider).
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
-import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
-import type { TitleFile, TitleGetOutput } from "./types";
+import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes, rowScale } from "./size-scale";
+import type { ProfileSummary, TitleFile, TitleGetOutput } from "./types";
 import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
 
 const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
@@ -52,6 +52,31 @@ function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; v
   );
 }
 
+/** What a Profile takes for a Title: its file, or a show's average episode. Undefined with no running time to size by. */
+export function sizesFor(got: TitleGetOutput, profile: ProfileSummary) {
+  const show = isShow(got.title.kind);
+  const files = heldSizes(got.media_files);
+  const held = show ? averageOf(files) : files[0];
+  const minutes = got.seasons.flatMap((group) => group.parts ?? []).map((part) => spanMinutes(part.running)).find((one) => one);
+  const seconds = held?.seconds ?? (minutes ?? 0) * 60;
+  // Another Profile's Levels are not the ones the file was judged by.
+  const level = levelOf(profile.levels, profile.id === got.title.profile_id ? held : undefined);
+  if (!level || seconds === 0) return undefined;
+  const at = sizesAt(level, seconds);
+  // An average is near, not exact.
+  return { held, sizes: show && at.target !== null ? { ...at, target: Number(at.target.toPrecision(2)) } : at };
+}
+
+/** The size each Profile aims for on this Title, for its Preview. */
+export function useAim(got: TitleGetOutput): (profileId: string) => string | undefined {
+  const choices = useChoices();
+  return (profileId) => {
+    const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
+    const target = profile && sizesFor(got, profile)?.sizes.target;
+    return target ? sizeLabel(target) : undefined;
+  };
+}
+
 /**
  * A Title's panel under the Profile it has or, once another is picked, that one: its file, or a show's average episode,
  * against that Profile's sizes. None where there is no running time or no Profile to size it by.
@@ -59,18 +84,10 @@ function Mark({ kind, name, value }: { kind: "target" | "range"; name: string; v
 export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; profileId: string | null; wanted: boolean }) {
   const choices = useChoices();
   const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
-  if (!profile) return null;
+  const judged = profile && sizesFor(got, profile);
+  if (!judged) return null;
+  const { sizes, held } = judged;
   const show = isShow(got.title.kind);
-  const files = heldSizes(got.media_files);
-  const held = show ? averageOf(files) : files[0];
-  const minutes = got.seasons.flatMap((group) => group.parts ?? []).map((part) => spanMinutes(part.running)).find((one) => one);
-  const seconds = held?.seconds ?? (minutes ?? 0) * 60;
-  // Another Profile's Levels are not the ones the file was judged by.
-  const level = levelOf(profile.levels, profileId === got.title.profile_id ? held : undefined);
-  if (!level || seconds === 0) return null;
-  const at = sizesAt(level, seconds);
-  // An average is near, not exact.
-  const sizes = show && at.target !== null ? { ...at, target: Number(at.target.toPrecision(2)) } : at;
   const size = held?.bytes;
   const heading = sizeHeading({ show, held: size, target: sizes.target, wanted });
   // Another Profile's target is not in force yet.
@@ -88,7 +105,7 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; pr
           : heading
       }
       sizes={sizes}
-      scale={scaleTo([at], held && [held.bytes])}
+      scale={scaleTo([sizes], held && [held.bytes])}
       held={held?.bytes}
       label={size === undefined ? undefined : `${show ? "Average episode" : "This file"}, ${sizeLabel(size)}`}
     />
@@ -96,12 +113,12 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; pr
 }
 
 /** A table row's slider: its file, or a season's average episode, under the Profile `profileId`; `own` is the one its files were judged by. */
-export function SliderOf({ files, profileId, own }: { files: TitleFile[]; profileId: string | null; own: string | null }) {
+export function SliderOf({ files, most, profileId, own }: { files: TitleFile[]; /** The largest file of its table. */ most: number; profileId: string | null; own: string | null }) {
   const choices = useChoices();
   const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
   const held = averageOf(heldSizes(files));
   const level = profile && held && levelOf(profile.levels, profileId === own ? held : undefined);
   if (!level || !held) return null;
   const sizes = sizesAt(level, held.seconds);
-  return <SizeSlider small sizes={sizes} scale={scaleTo([sizes], [held.bytes])} held={held.bytes} />;
+  return <SizeSlider small sizes={sizes} scale={rowScale(sizes, most)} held={held.bytes} />;
 }

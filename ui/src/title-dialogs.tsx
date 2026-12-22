@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { call } from "./api";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, PathName, Poster, toOperationError, useAction, useLoad, useMediaPaths } from "./common";
-import { Help } from "./help";
 import { Modal } from "./modal";
 import { say, titleNamed } from "./notice";
 import { heldRunningSeconds, lengthAgainst } from "./rematch";
@@ -11,7 +10,7 @@ import { navigate } from "./router";
 import { movedAs } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleRemoveOutput, TitleSearchOutput } from "./types";
-import { LENGTH_LABEL, MATCHED_NOW, MOVE_REFUSED_LABEL, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, removeWords, sizeLabel, withoutYear } from "./words";
+import { LENGTH_LABEL, MATCHED_NOW, REMOVED_LABEL, countOf, filesMoved, isShow, kindWord, saveRefusalWords, removeWords, sizeLabel, withoutYear } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -70,6 +69,9 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
             <dd>
               <Placed root={roots.get(plan.from) ?? plan.from} rest={at ?? ""} />
             </dd>
+            <dt className="move-arrow" aria-hidden="true">
+              ↓
+            </dt>
             <dt>To</dt>
             <dd>{shown && <Placed root={roots.get(shown.to) ?? shown.to} rest={at ?? ""} />}</dd>
           </dl>
@@ -79,11 +81,14 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
               Needs {sizeLabel(shown.needs_bytes)}, {shown.free_bytes == null ? "free space unknown" : `${sizeLabel(shown.free_bytes)} free`}
             </p>
           )}
-          {shown?.refused.map((refusal) => (
-            <p key={`${refusal.cause}:${refusal.reason}`} className="tone-error">
-              <strong>{MOVE_REFUSED_LABEL[refusal.cause]}</strong> {refusal.reason}
-            </p>
-          ))}
+          {shown?.refused.map((refusal) => {
+            const { word, says } = saveRefusalWords(refusal);
+            return (
+              <p key={`${refusal.cause}:${refusal.reason}`} className="tone-info">
+                <strong className="tone-error">{word}</strong> {says}
+              </p>
+            );
+          })}
         </>
       )}
       {planning.error && <ErrorBox error={planning.error} />}
@@ -178,7 +183,7 @@ const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
 
 /**
  * Removes at once, once it has said what that does to the files and the Want, from `title_remove`'s plan. A refused plan
- * (Shadow while removing deletes files) leaves the button off, its reason behind the `?`.
+ * (Shadow while removing deletes files) says why and leaves the button off.
  */
 export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onClose: () => void }) {
   const [plan, setPlan] = useState<TitleRemoveOutput>();
@@ -211,17 +216,23 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
         <h2>{heading}</h2>
       </div>
       {!plan && !refused && <Loading />}
-      {plan && <p>{removeWords(plan, wanted)}</p>}
-      {plan && files.length > 0 && (
-        <div>
+            {refused && !TRANSIENT.includes(refused.kind) && (
+        <p className="tone-error">
+          Not removed: {refused.message}
+        </p>
+      )}
+      {(plan || refused) && files.length > 0 && (
+        <div className="remove-files">
+          {plan && <p>{removeWords(plan, wanted)}:</p>}
           {placesOf(files, true).map(({ media_path_id, path }) => (
             <PathName key={`${media_path_id}/${path}`} path={`${roots.get(media_path_id) ?? media_path_id}/${path}`} />
           ))}
           <p className="tone-info">
-            {countOf(plan.files, "file")}, {sizeLabel(total(files))}
+            {countOf(plan?.files ?? files.length, "file")}, {sizeLabel(total(files))}
           </p>
         </div>
       )}
+      {plan && files.length === 0 && <p>{removeWords(plan, wanted)}</p>}
       {plan && plan.kept.length > 0 && (
         <div>
           Kept, shared with others:
@@ -241,7 +252,6 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
         <ButtonSecondary disabled={removing.pending} onClick={onClose}>
           Cancel
         </ButtonSecondary>
-        {refused && !TRANSIENT.includes(refused.kind) && <Help text={refused.message} about="Remove" />}
       </div>
     </Modal>
   );

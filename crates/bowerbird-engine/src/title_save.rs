@@ -98,13 +98,15 @@ impl TitleSaveInput {
             return invalid("a season is in both seasons_wanted and seasons_unwanted");
         }
         if self.profile_id == Some(None) && self.asks() {
-            return invalid("profile_id null wants nothing: name no season or Release with it");
+            return invalid(
+                "profile_id null wants nothing: name no season, new episodes or Release with it",
+            );
         }
         Ok(())
     }
 
     fn asks(&self) -> bool {
-        self.searches() || !self.release_names.is_empty()
+        self.searches() || self.new_episodes == Some(true) || !self.release_names.is_empty()
     }
 
     fn searches(&self) -> bool {

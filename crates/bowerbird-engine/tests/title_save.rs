@@ -303,6 +303,18 @@ async fn one_refused_part_refuses_the_whole_save() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn nothing_is_wanted_without_a_profile() {
+    let page = Page::new().await;
+    for asked in [
+        json!({"profile_id": null, "seasons_wanted": [1]}),
+        json!({"profile_id": null, "new_episodes": true}),
+    ] {
+        let error = page.save(asked).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidInput);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not() {
     let page = Page::new().await;
     assert_eq!(

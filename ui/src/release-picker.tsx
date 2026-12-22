@@ -1,12 +1,14 @@
 // Pick Release's list: what every Tracker has, ranked by score.
+import { useState } from "react";
 import { call } from "./api";
+import { ButtonSecondary } from "./button";
 import { type Loaded, sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
 import { Help } from "./help";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, ReleaseListOutput, Tag } from "./types";
 import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_ROW_LABEL, sizeLabel, sizeTextLabel } from "./words";
-import { listedOf, type Listed, type PickAt } from "./release-pick";
+import { listedOf, packsOnly, topRows, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable, type ReleaseRowView } from "./release-table";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -14,14 +16,16 @@ export type ListFor =
   | { title_id: string }
   | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[] };
 
-export type ReleaseList = { loaded: Loaded<ReleaseListOutput | undefined>; listed: Listed };
+type Listing = ReleaseListOutput & { /** Releases of single episodes were left out of a whole season's list. */ singles: boolean };
+
+export type ReleaseList = { loaded: Loaded<Listing | undefined>; listed: Listed };
 
 /** The list for `at`, asked only while `on`. */
 export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): ReleaseList {
   const asked = on && at !== undefined;
   const key = asked ? `release_list:${JSON.stringify({ ...of, ...at })}` : "release_list:off";
   // No live refresh: each load asks every Tracker, so it runs only when what is asked changes.
-  const loaded = useLoad(key, async () => (asked ? call<ReleaseListOutput>("release_list", { ...of, ...at }) : undefined), false);
+  const loaded = useLoad(key, async () => (asked ? packsOnly(await call<ReleaseListOutput>("release_list", { ...of, ...at }), at) : undefined), false);
   const listed = listedOf(
     loaded.status === "ready" ? { status: "ready", releases: loaded.value?.releases ?? [] } : loaded,
   );
@@ -33,23 +37,37 @@ const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_ou
 /** Pick Release's head in a word or two: nothing out, nothing found, or none that fits. */
 export function headWords(list: ReleaseList): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
-  const { out, releases, running_release } = list.loaded.value;
+  const { out, releases, running_release, singles } = list.loaded.value;
   if (!out) return PART_STATE_LABEL.unreleased;
+  if (releases.length === 0 && singles) return "No season pack";
   if (releases.length === 0) return JOB_OUTCOME_LABEL.nothing_found;
   const fits = (release: ListedRelease) =>
     release.best || (release.pickable && !isRuledOut(release)) || sameRelease(release.name, running_release);
   return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
-/** The Releases to pick from, by score, the held file among them; the recommended one leads, as its Tracker's points may not count in it. A click picks one. */
+/** The Releases to pick from, the recommended first and then by score, the held file among them. A click picks one and opens how it compares. */
 export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
   const { releases, unsearched, terms, held_file: held } = list;
-  const rows = [...releases.map((release) => listedRow(release, picked, onPick)), ...(held ? [heldRow(held)] : [])].sort(
-    (a, b) => Number(b.recommended) - Number(a.recommended) || (b.score ?? 0) - (a.score ?? 0),
-  );
+  const [open, setOpen] = useState<string>();
+  const [all, setAll] = useState(false);
+  const rowOf = (release: ListedRelease) => {
+    const { compared, name, pickable } = release;
+    return listedRow(release, {
+      picked: picked === name || (picked === undefined && release.held),
+      open: open === name,
+      onToggle: pickable || compared?.length ? () => {
+        setOpen(open === name ? undefined : name);
+        if (pickable) onPick(release);
+      } : undefined,
+    });
+  };
+  const rows = [...releases.map(rowOf), ...(held ? [heldRow(held, picked === undefined)] : [])];
+  const shown = topRows(rows, all);
   return (
     <div className="release-pick">
-      {releases.length > 0 && <ReleaseTable quality score picks rows={rows} />}
+      {releases.length > 0 && <ReleaseTable quality score picks rows={shown} />}
+      {shown.length < rows.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {rows.length}</ButtonSecondary>}
       {releases.length === 0 && terms.length > 0 && (
         <p className="muted">
           Asked <AskedTerms terms={terms} />
@@ -60,7 +78,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutpu
   );
 }
 
-function listedRow(release: ListedRelease, picked: string | undefined, onPick: (release: ListedRelease) => void): ReleaseRowView {
+function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean; onToggle?: () => void }): ReleaseRowView {
   return {
     name: release.name,
     tracker: <TrackerName id={release.indexer_id} />,
@@ -69,7 +87,7 @@ function listedRow(release: ListedRelease, picked: string | undefined, onPick: (
     quality: release.quality,
     score: release.score,
     state: release.held ? RELEASE_ROW_LABEL.held : release.best ? RELEASE_ROW_LABEL.best : undefined,
-    selected: picked === release.name,
+    selected: row.picked,
     recommended: release.best,
     out: isRuledOut(release),
     fewSeeders: release.rule === "min_seeders",
@@ -79,12 +97,14 @@ function listedRow(release: ListedRelease, picked: string | undefined, onPick: (
         {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
       </>
     ) : undefined,
-    extra: release.compared?.length ? <Comparisons compared={release.compared} /> : undefined,
-    onToggle: release.pickable ? () => onPick(release) : undefined,
+    open: row.open,
+    expansion: release.compared?.length ? <Comparisons compared={release.compared} worded /> : undefined,
+    onToggle: row.onToggle,
   };
 }
 
-const heldRow = (held: RankedRelease): ReleaseRowView => ({
+/** `lit`: chosen until another is picked, as the Tuner draws a held file. */
+const heldRow = (held: RankedRelease, lit: boolean): ReleaseRowView => ({
   name: held.name,
   tracker: held.indexer_id && <TrackerName id={held.indexer_id} />,
   sizeText: held.bytes != null && sizeLabel(held.bytes),
@@ -92,7 +112,7 @@ const heldRow = (held: RankedRelease): ReleaseRowView => ({
   quality: held.quality,
   score: held.score.total,
   state: RELEASE_ROW_LABEL.held,
-  selected: false,
+  selected: lit,
   recommended: false,
   out: false,
   fewSeeders: false,

@@ -13,6 +13,7 @@ import type {
   BestMissed,
   ChosenWhy,
   Comparison,
+  ComparisonReason,
   Fact,
   Facts,
   Point,
@@ -151,6 +152,9 @@ export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Preview: "Saved", Add
 /** What the same button reads while its request runs. */
 export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Preview: "Saving…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
 
+/** The save button while what it would do is asked. */
+export const CHECKING_LABEL = "Checking…";
+
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
@@ -278,9 +282,12 @@ export function removeWords(plan: { files: number; deletes_files: boolean }, wan
   return capitalized([wanted && "its Want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
+/** A move that renames. */
+export const SAME_DISK = "Same disk, so nothing is copied";
+
 /** "1 file, 4.75 GB. Same disk, nothing is copied": a move's files. */
 export const filesMoved = (files: number, bytes: number, copies: boolean): string =>
-  `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Another disk, so each file is copied" : "Same disk, so nothing is copied"}`;
+  `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Another disk, so each file is copied" : SAME_DISK}`;
 
 /** In Change match, the entry the Title has now. */
 export const MATCHED_NOW = "matched now";
@@ -379,7 +386,7 @@ export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_
   } else if (files.length === 0) {
     if (!looking) return NOT_LOOKING;
     if (state === "searching") return "Searching your Trackers";
-    return state === "unreleased" ? outWords(parts[0], now) : "Nothing found yet";
+    return outWords(parts[0], now) ?? (state === "unreleased" ? PART_STATE_LABEL.unreleased : "Nothing found yet");
   } else if (better > 0) return `Looking for a ${smaller ? "smaller" : "better"} file`;
   if (files.length > 0 && title.locked) return "Locked, not looking";
   if (files.length > 0 && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
@@ -388,12 +395,48 @@ export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_
 
 const NOT_LOOKING = "Not looking";
 
-/** "Digital release in 7 days", from the date it can first be had. */
-function outWords(part: DatedPart | undefined, now: number): string {
+/** "Digital release in 7 days", from the date it can first be had; `dated`: "Digital release 29 Dec 2026, in 7 days". Nothing once that has come. */
+export function outWords(part: DatedPart | undefined, now: number, dated = false): string | undefined {
   const { digital, physical } = part?.release_dates ?? {};
   const [date, name] = digital ? [digital, "Digital release"] : physical ? [physical, "Disc release"] : [part?.out_date, "Out"];
   const ahead = date && daysAhead(date, now);
-  return ahead ? `${name} ${ahead}` : PART_STATE_LABEL.unreleased;
+  return ahead ? `${name} ${dated ? `${dateLabel(date)}, ` : ""}${ahead}` : undefined;
+}
+
+type Running = Pick<TitleGetOutput, "media_files"> & { downloads: DownloadProgress[] };
+
+const fetched = (downloads: DownloadProgress[]): Set<string> => new Set(downloads.flatMap((download) => download.part_ids));
+
+/** What stands under a Title page's state: how far its Download is, or when a film comes out. */
+export function stateNote(got: Running & Pick<TitleGetOutput, "title">, parts: DatedPart[], now: number): string | undefined {
+  const downloads = got.downloads.filter((download) => !download.stopping);
+  const [first] = downloads;
+  if (!first) return !isShow(got.title.kind) && got.media_files.length === 0 ? outWords(parts[0], now, true) : undefined;
+  if (upgradesOnly({ ...got, downloads })) return downloads.length === 1 ? "A better file is downloading" : "Better files are downloading";
+  if (isShow(got.title.kind)) {
+    const coming = fetched(downloads);
+    const missing = parts.filter((part) => !coming.has(part.id) && (part.state === "missing" || part.state === "searching")).length;
+    return [countOf(coming.size, "episode"), missing > 0 && `${missing} missing`].filter(Boolean).join(", ");
+  }
+  if (first.stuck) return `No data for ${durationLabel(Math.max(1, (now - new Date(first.stuck.since).getTime()) / 1000))}`;
+  if (first.state !== "downloading") return undefined;
+  return [percent(first.progress), first.seconds_left != null && `${durationLabel(Math.max(1, first.seconds_left))} left`].filter(Boolean).join(", ");
+}
+
+/** Whether every Part on its way is held already. */
+export const upgradesOnly = ({ media_files: files, downloads }: Running): boolean => {
+  const held = new Set<string>(files.map((file) => file.part_id));
+  return downloads.length > 0 && [...fetched(downloads)].every((id) => held.has(id));
+};
+
+/** A show's running Downloads on its Release line: "2 episodes downloading, 41%". */
+export const downloadsLine = (downloads: DownloadProgress[]): string =>
+  [`${countOf(fetched(downloads).size, "episode")} ${downloadsLabel(downloads, false)?.toLowerCase() ?? ""}`.trim(), percent(downloadsFraction(downloads))].join(", ");
+
+/** A film's running Download on its Release line: how far, how fast, from how many, how much. */
+export function downloadLine(download: DownloadShown, now: number): string {
+  const { lead, rest } = downloadWords({ ...download, upload_bytes_per_second: null, leechers: null }, now);
+  return [...lead, ...rest].join(", ");
 }
 
 /** Why a search started nothing: its Want state's word, Quota spent or Waiting. */
@@ -651,6 +694,33 @@ export const FACT_LABEL: Record<Fact, string> = {
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
+
+/** Why a Release betters the held file or not, in Pick Release; History and Compare keep the constant. */
+const COMPARISON_WORDS: Record<ComparisonReason, string> = {
+  level_up: "Better Level",
+  level_down: "Lower Level",
+  held_pre_release: "Current file a pre-release",
+  held_no_level: "Current file meets no Level",
+  held_incomplete: "Current file incomplete",
+  language_unlisted: "Language not listed",
+  language_up: "Better language",
+  language_down: "Worse language",
+  score_up: "Higher score",
+  score_short: "Score not high enough",
+  done: "Nothing better wanted",
+  same_file: "Same file",
+  maybe_same_file: "Maybe the same file",
+  file_shared: "File shared with other episodes",
+  picked: "Current file picked by hand",
+  locked: "Locked",
+};
+
+/** "Score not high enough: 6267 → 6306, S13E19". */
+export function comparisonWords(comparison: Comparison): string {
+  const { decided, held, release, parts, reason } = comparison;
+  const words = COMPARISON_WORDS[reason as ComparisonReason] ?? reason;
+  return [decided ? `${words}: ${factCell(decided, held)} → ${factCell(decided, release)}` : words, parts].filter(Boolean).join(", ");
+}
 
 /** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
 export const RELEASE_ROW_LABEL = { held: "Current", maybe: "Same file?", best: "Recommended" } as const;
@@ -1047,12 +1117,12 @@ export function sizeSpan(min: number | null, max: number | null): string {
 
 const SIZE_SCALE: Record<string, number> = { MB: 1e6, GB: 1e9, TB: 1e12 };
 
-/** The size panel's headline: "73.4 GB, target 17.8 GB", "Episodes near 3 GB, target 2 GB", "A file near 64.5 GB is wanted". */
+/** The size panel's headline: "73.4 GB, target 17.8 GB", "Episodes are near 3 GB, target 2 GB", "A file near 64.5 GB is wanted". */
 export function sizeHeading({ show, held, target, wanted }: { show: boolean; held?: number; target: number | null; wanted: boolean }): string {
   const aim = target === null ? undefined : sizeLabel(target);
-  if (held !== undefined) return [show ? `Episodes near ${sizeLabel(held)}` : sizeLabel(held), aim && `target ${aim}`].filter(Boolean).join(", ");
+  if (held !== undefined) return [show ? `Episodes are near ${sizeLabel(held)}` : sizeLabel(held), aim && `target ${aim}`].filter(Boolean).join(", ");
   if (!aim) return "Any size in range";
-  return wanted ? `${show ? "Episodes" : "A file"} near ${aim} ${show ? "are" : "is"} wanted` : `Target ${aim}`;
+  return wanted ? `${show ? "Episodes" : "A file"} near ${aim} ${show ? "are" : "is"} wanted` : show ? `The target is ${aim} an episode` : `The target is a file near ${aim}`;
 }
 
 /** "in 7 days", from the start of today; nothing for a day gone by. */
@@ -1085,6 +1155,9 @@ export function episodeName(name: string): string {
     .map((word) => (/^[^\p{L}]*[IVX]+[^\p{L}]*$/u.test(word) ? word : word.toLowerCase().replace(/\p{L}/u, (letter) => letter.toUpperCase())))
     .join("");
 }
+
+/** "Public Media" for "November 16, 2025: Public Media": Aired is its own column. */
+export const undated = (name: string): string => name.replace(/^[A-Z][a-z]+ \d{1,2}, \d{4}: (?=\S)/, "");
 
 export const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -1971,6 +2044,15 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   split: "Split",
   changed: "Changed",
 };
+
+/** The causes whose word alone does not say what is refused. */
+const MOVE_REFUSED_WHY: Partial<Record<MoveRefused, string>> = { shadow: "Bowerbird moves and deletes no files in Shadow" };
+
+/** Why a save or a move is refused: its constant's word, then the values behind it, or what the constant means where there are none. */
+export function saveRefusalWords({ cause, reason }: { cause: string; reason: string }): { word?: string; says?: string } {
+  const known = cause as MoveRefused;
+  return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? reason : MOVE_REFUSED_WHY[known] };
+}
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the

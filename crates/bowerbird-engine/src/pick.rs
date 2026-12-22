@@ -192,6 +192,8 @@ pub struct ReleaseListOutput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedRelease {
     pub name: String,
+    /// Its name holds a whole season, not single episodes.
+    pub pack: bool,
     /// The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
     /// the same Release.
     pub indexer_id: IndexerId,
@@ -731,6 +733,15 @@ fn own_parts(job_parts: &[PartId], asked: &[PartId], covered: &[PartId]) -> Opti
     own.iter().any(|part| asked.contains(part)).then_some(own)
 }
 
+/// Whether its name holds a whole season.
+fn is_pack(subject: &Subject, release: &Release) -> bool {
+    let parsed = bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(release);
+    let orders = Orders::new(&subject.inputs.orders, &subject.parts);
+    let published_at = release.published_at.as_deref();
+    let named = decide::named(&parsed, published_at, &subject.parts, &orders, &[]);
+    matches!(named, Named::Pack { .. })
+}
+
 /// Its row word when its name gives a Part a running Job holds: Shadowed when only Shadow
 /// choices hold them, else Running.
 fn held_word(subject: &Subject, judged: &Judged, asked: &[PartId]) -> Option<&'static str> {
@@ -1145,6 +1156,7 @@ impl Engine {
             };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
+                pack: is_pack(&subject, &one.release),
                 indexer_id: one.release.indexer_id.clone(),
                 quality: one.quality,
                 size: one.release.bytes.map(Size::measured),

@@ -14,7 +14,7 @@ export function MissedWords({ missed, leadSaid = false }: { missed: Missed; lead
   if (asked(missed)) {
     pieces.push(
       <>
-        {"asked "}
+        {pieces.length > 0 ? "asked " : "Asked "}
         <AskedTerms terms={missed.terms} />
       </>,
     );
@@ -23,7 +23,7 @@ export function MissedWords({ missed, leadSaid = false }: { missed: Missed; lead
   if (notSearched(missed)) {
     pieces.push(
       <>
-        {"not searched: "}
+        {pieces.length > 0 ? "not searched: " : "Not searched: "}
         <TrackerNames ids={missed.unsearched} />
       </>,
     );
