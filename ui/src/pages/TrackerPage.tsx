@@ -1,8 +1,8 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
-import { Confirm, useConfirm } from "../confirm";
+import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
+import { AskDelete } from "../delete";
 import { BinButton } from "../bin";
 import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
@@ -250,7 +250,7 @@ function UnreadSignIn(props: InputProps) {
   return (
     <>
       <Input {...props} label={field.key} />
-      <BinButton remove label={`Remove ${BASE}.${field.key}`} disabled={disabled} onClick={() => onChange(undefined)} />
+      <BinButton remove word="Remove" what={`${BASE}.${field.key}`} disabled={disabled} onDelete={() => onChange(undefined)} />
     </>
   );
 }
@@ -397,33 +397,21 @@ function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }
 }
 
 function RemoveTracker({ id, name }: { id: string; name: string }) {
-  const confirm = useConfirm();
-  const action = useAction();
   return (
     <div className="tracker-remove">
-      {confirm.asking ? (
-        <Confirm
-          as="span"
-          action="Remove"
-          busy={action.pending}
-          // Past the leave guard: unsaved edits to a removed Tracker have nothing to keep.
-          onConfirm={() =>
-            action.run(
-              () => saveItemsAsked([{ kind: "tracker", id, item: null }]),
-              (removed) => removed && redirect("/settings/trackers"),
-            )
-          }
-          onBack={confirm.back}
-        >
-          Remove {name}?
-        </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
-          Remove…
-        </button>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
+      <AskDelete
+        what={`Tracker ${name}`}
+        onDelete={async () => {
+          if (!(await saveItemsAsked([{ kind: "tracker", id, item: null }]))) return false;
+          // Past the leave guard: unsaved edits to a deleted Tracker have nothing to keep.
+          redirect("/settings/trackers");
+        }}
+        button={(ask) => (
+          <button type="button" aria-label={`Delete ${name}`} onClick={ask}>
+            Delete…
+          </button>
+        )}
+      />
     </div>
   );
 }
-

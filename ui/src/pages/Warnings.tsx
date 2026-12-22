@@ -19,7 +19,7 @@ import {
   withCode,
 } from "../common";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
-import { Confirm, useConfirm } from "../confirm";
+import { AskDelete } from "../delete";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { useFocusBack } from "../panel";
@@ -43,7 +43,6 @@ import {
   capitalized,
   episodesLabel,
   nameAndYear,
-  removeTitleQuestion,
   partNumbers,
   warningAnswerLabel,
   warningWord,
@@ -506,8 +505,6 @@ function useAnswers(warning: WarningDetail) {
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting a gone file again on a Title only a scan adopted asks for a Profile; an incomplete one takes the asker's.
   const [choosing, setChoosing] = useState(false);
-  const confirm = useConfirm();
-  const removing = confirm.asking === true;
   const want = warning.title_want;
   const needsProfile = warning.kind === "file_gone" && !want && warning.title?.profile_id == null;
   const answer = (choice: WarningAnswer, profile_id?: string) => {
@@ -515,17 +512,10 @@ function useAnswers(warning: WarningDetail) {
       setChoosing(true);
       return;
     }
-    if (choice === "remove" && !removing) {
-      confirm.ask(true);
-      return;
-    }
     setSent(choice);
     action.run(
       () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
-      () => {
-        setChoosing(false);
-        confirm.done();
-      },
+      () => setChoosing(false),
     );
   };
   const [picking, setPicking] = useState(false);
@@ -537,38 +527,41 @@ function useAnswers(warning: WarningDetail) {
   const next = nextStep(warning);
   if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched && !next) return undefined;
   const episodes = episodesLabel(partNumbers(warning.parts));
+  const film = warning.title?.kind === "film" ? warning.title : undefined;
   const panel = answered ? (
     <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
   ) : picking && pickable ? (
     <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
   ) : choosing ? (
     <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
-  ) : removing ? (
-    <Confirm action={WARNING_ANSWER_LABEL.remove} busy={action.pending} onConfirm={() => answer("remove")} onBack={confirm.back}>
-      {warning.title?.kind === "film"
-        ? removeTitleQuestion(warning.title, undefined, Boolean(want))
-        : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}
-    </Confirm>
   ) : undefined;
   return {
-    open: choosing || removing || picking || !!action.error,
+    open: choosing || picking || !!action.error,
     panel,
     error: action.error && <ErrorBox error={action.error} />,
     buttons: (
       <div className="actions">
-        {warning.answers.map((choice) => (
-          <button
-            key={choice}
-            ref={choice === "remove" ? confirm.opener : undefined}
-            type="button"
-            className={choice === "cancel" || choice === "remove" ? undefined : "primary"}
-            disabled={action.pending}
-            onClick={() => answer(choice)}
-          >
-            {warningAnswerLabel(warning.kind, choice)}
-            {choice === "remove" && "…"}
-          </button>
-        ))}
+        {warning.answers.map((choice) =>
+          choice === "remove" ? (
+            <AskDelete
+              key={choice}
+              word="Remove"
+              what={film ? nameAndYear(film.name, film.year) : episodes || "these episodes"}
+              onDelete={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => setSent(choice))}
+              button={(ask) => (
+                <button type="button" disabled={action.pending} onClick={ask}>
+                  {WARNING_ANSWER_LABEL.remove}…
+                </button>
+              )}
+            >
+              {film ? want && <p>Its Want canceled</p> : <p>With nothing else on disk, the show goes.</p>}
+            </AskDelete>
+          ) : (
+            <button key={choice} type="button" className={choice === "cancel" ? undefined : "primary"} disabled={action.pending} onClick={() => answer(choice)}>
+              {warningAnswerLabel(warning.kind, choice)}
+            </button>
+          ),
+        )}
         {refusedPath && <ScanButton mediaPath={refusedPath} />}
         {unmatched && (
           <Link className="button" to={`/wants/${unmatched}`}>

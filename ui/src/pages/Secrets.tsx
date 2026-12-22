@@ -1,8 +1,7 @@
 // Settings > Advanced: every Secret with its last use.
 import { call } from "../api";
 import { BinButton } from "../bin";
-import { Empty, ErrorBox, Loading, useAction, When } from "../common";
-import { Confirm, useConfirm } from "../confirm";
+import { Empty, ErrorBox, Loading, When } from "../common";
 import { useSecretList } from "../fields";
 import { SECRET_MASK } from "../secret-box";
 import { Link } from "../router";
@@ -39,14 +38,12 @@ function By({ use }: { use: SecretUse }) {
 
 export function Secrets() {
   const list = useSecretList();
-  const action = useAction();
   if (list.status === "loading") return <Loading />;
   if (list.status === "failed") return <ErrorBox error={list.error} />;
   const { secrets } = list.value;
   return (
     <>
       <ListHead title="Secrets" />
-      {action.error && <ErrorBox error={action.error} />}
       {secrets.length === 0 ? (
         <Empty title="No Secrets" />
       ) : (
@@ -74,7 +71,7 @@ export function Secrets() {
                   <td>{secret.last_use && <By use={secret.last_use} />}</td>
                   <td>
                     {secret.set && secret.used_by.length === 0 && (
-                      <RemoveSecret name={secret.name} action={action} />
+                      <BinButton what={`Secret ${secret.name}`} onDelete={() => call("secret_remove", { name: secret.name })} />
                     )}
                   </td>
                 </tr>
@@ -84,35 +81,5 @@ export function Secrets() {
         </div>
       )}
     </>
-  );
-}
-
-function RemoveSecret({
-  name,
-  action,
-}: {
-  name: string;
-  action: ReturnType<typeof useAction>;
-}) {
-  const confirm = useConfirm();
-  if (confirm.asking) {
-    return (
-      <Confirm
-        as="span"
-        action="Remove"
-        busy={action.pending}
-        onConfirm={() =>
-          action.run(() => call("secret_remove", { name }), confirm.done)
-        }
-        onBack={confirm.back}
-      />
-    );
-  }
-  return (
-    <BinButton
-      opener={confirm.opener}
-      label={`Remove ${name}`}
-      onClick={() => confirm.ask(true)}
-    />
   );
 }

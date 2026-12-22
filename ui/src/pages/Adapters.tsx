@@ -141,7 +141,7 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
           Duplicate
         </Link>
         {/* Drawn disabled when it cannot act (rule 36), so Duplicate keeps its place on every row. */}
-        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton label={`Remove ${name}`} disabled />}
+        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`Adapter ${name}`} onDelete={() => undefined} disabled />}
       </td>
     </tr>
   );

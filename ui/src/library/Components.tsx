@@ -223,7 +223,7 @@ export function Components() {
           </div>
         </Part>
         <Part name="BinButton" from="bin.tsx">
-          <BinButton label="Delete Example" />
+          <BinButton what="Profile Example" onDelete={() => undefined} />
         </Part>
         <Part name="ResetIconButton" from="icons.tsx">
           <ResetIconButton />

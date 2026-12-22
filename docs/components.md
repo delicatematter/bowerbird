@@ -34,7 +34,7 @@ Paths are under `ui/src/`.
 | Save button | Every Save, Apply and Add of a form: `Saving…` while its request runs, then a check for 2 seconds, or a cross once refused; `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` | `--success` `--error` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` `--chevron` |
-| Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--error` `--raised` |
+| Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx`, which asks | `--dim` `--error` `--raised` |
 | Plain row | A read-only fact in a group that is no setting (Version, Install ID, MCP) | `PlainRow` from `fields.tsx` | `--key-col` |
 | Error under a field | A refusal tied to one key | `FieldError` from `fields.tsx` | `--error` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
@@ -52,12 +52,13 @@ Paths are under `ui/src/`.
 | Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx` | `--ink` `--selected-ink` |
 | Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
 | Danger and link buttons | The one red delete; a quiet word | `ButtonDanger`, `ButtonLink` from `button.tsx` | `--red` `--dim` |
-| Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
+| Delete bin | Asks in the delete dialog, then deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
 | Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` | `--dim` |
 | Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
-| Destroy | Asks, then deletes; the one red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
+| Delete dialog | Names the thing ("Delete Profile 4k-web?"), then Delete and Cancel; every delete that is not a bin opens it from its own button | `AskDelete` from `delete.tsx` | `--red` `--error` `--white` |
+| Destroy | Asks in place before a step that is not a delete, or whose plan needs the page; the red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
 
 ## Hints and states
 

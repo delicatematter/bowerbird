@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { AskDelete, type Delete } from "./delete";
 
 // The gray bin that deletes a row; red on hover or press.
 export function Bin() {
@@ -9,19 +9,17 @@ export function Bin() {
   );
 }
 
-// `remove`: the wider bin of a value's list rows in Settings.
-export function BinButton(props: { label: string; onClick?: () => void; opener?: Ref<HTMLButtonElement>; disabled?: boolean; remove?: boolean }) {
+/** Deletes a row, once its dialog is answered: there is no bin that asks nothing. `remove`: the wider one of a value's list rows. */
+export function BinButton({ disabled, remove, ...asked }: Delete & { disabled?: boolean; remove?: boolean }) {
+  const { what, word = "Delete" } = asked;
   return (
-    <button
-      ref={props.opener}
-      type="button"
-      className={props.remove ? "remove bin-button" : "bin-button"}
-      title={props.remove ? "Remove" : undefined}
-      aria-label={props.label}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
-      <Bin />
-    </button>
+    <AskDelete
+      {...asked}
+      button={(ask) => (
+        <button type="button" className={remove ? "remove bin-button" : "bin-button"} title={remove ? word : undefined} aria-label={`${word} ${what}`} disabled={disabled} onClick={ask}>
+          <Bin />
+        </button>
+      )}
+    />
   );
 }

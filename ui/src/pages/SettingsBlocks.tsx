@@ -6,8 +6,8 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEve
 import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
-import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { AskDelete, type Delete } from "../delete";
+import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
@@ -720,45 +720,21 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
 }
 
 /**
- * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
+ * Delete for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
  * `onDone` follows a removal, as leaving the removed item's own page.
  */
 export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean; onDone?: () => void }) {
   const { kind, id, reset } = props;
-  const name = props.name ?? id;
-  const verb = reset ? "Reset" : "Remove";
-  const confirm = useConfirm();
-  const action = useAction();
-  return (
-    <>
-      {confirm.asking ? (
-        <Confirm
-          as="span"
-          action={verb}
-          busy={action.pending}
-          onConfirm={() =>
-            action.run(
-              () => saveItemsAsked([{ kind, id, item: null }]),
-              (saved) => {
-                if (!saved) return;
-                confirm.done();
-                props.onDone?.();
-              },
-            )
-          }
-          onBack={confirm.back}
-        >
-          {verb} {name}
-          {reset && " to built-in"}?
-        </Confirm>
-      ) : reset ? (
-        <ResetIconButton opener={confirm.opener} onClick={() => confirm.ask(true)} />
-      ) : (
-        <BinButton opener={confirm.opener} label={`${verb} ${name}`} onClick={() => confirm.ask(true)} />
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-    </>
-  );
+  const asked: Delete = {
+    what: `${configKindOne(kind) ?? kind} ${props.name ?? id}${reset ? " to built-in" : ""}`,
+    word: reset ? "Reset" : "Delete",
+    // False: its Preview was canceled.
+    onDelete: async () => {
+      if (!(await saveItemsAsked([{ kind, id, item: null }]))) return false;
+      props.onDone?.();
+    },
+  };
+  return reset ? <AskDelete {...asked} button={(ask) => <ResetIconButton onClick={ask} />} /> : <BinButton {...asked} />;
 }
 
 /**
@@ -1214,74 +1190,43 @@ type Removal = {
   onRemove: (defaults: Record<string, string>) => void;
 };
 
-/**
- * Remove and its confirm. The last Media path cannot go; a Default goes in one save with the Default picked in its
- * place (BEHAVIORS 8.32).
- */
-function useRemove(props: Removal) {
+/** The last Media path cannot go; a Default goes in one save with the Default picked in its place (BEHAVIORS 8.32). */
+function RemovePath(props: Removal) {
   const { id, named, others, defaultOf, status } = props;
-  const confirm = useConfirm();
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const label = `Remove Media path ${id}${named}`;
+  const what = `Media path ${id}`;
   if (others.length === 0) {
-    return {
-      asking: false,
-      button: (
-        <span className="nowrap">
-          <BinButton label={label} disabled />
-          <Help tip="storage.last" about={label} />
-        </span>
-      ),
-      confirm: null,
-    };
+    return (
+      <span className="nowrap">
+        <BinButton word="Remove" what={what} onDelete={() => undefined} disabled />
+        <Help tip="storage.last" about={`Remove ${what}${named}`} />
+      </span>
+    );
   }
   const refused = status?.remove_refused ?? [];
   const held = status && status.held.files > 0 ? status.held : undefined;
   const chosen = Object.fromEntries(defaultOf.map((kind) => [defaultKey(kind), picked[kind] ?? others[0].id]));
-  return {
-    asking: confirm.asking !== undefined,
-    button: (
-      <BinButton opener={confirm.opener} label={label} onClick={() => confirm.ask(true)} />
-    ),
-    confirm: confirm.asking && (
-      <Confirm
-        as="div"
-        action={refused.length > 0 ? undefined : "Remove"}
-        onConfirm={() => {
-          confirm.done();
-          props.onRemove(chosen);
-        }}
-        onBack={confirm.back}
-      >
-        {refused.length > 0 ? (
-          refusalWords(refused)
-        ) : (
-          <>
-            Remove {id}?
-            {held && (
-              <>
-                {" "}
-                {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · on disk · in Library · not scanned
-              </>
-            )}
-            {defaultOf.map((kind) => (
-              <span key={kind} className="nowrap">
-                {" · "}
-                {everyOther(kind)} →{" "}
-                <select aria-label={`${everyOther(kind)} then`} value={chosen[defaultKey(kind)]} onChange={(event) => setPicked({ ...picked, [kind]: event.target.value })}>
-                  {others.map((other) => (
-                    <option key={other.id} value={other.id}>
-                      {other.id}
-                    </option>
-                  ))}
-                </select>
-              </span>
+  return (
+    <BinButton word="Remove" what={what} refused={refused.length > 0 ? <p>{refusalWords(refused)}</p> : undefined} onDelete={() => props.onRemove(chosen)}>
+      {held && (
+        <p>
+          {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · on disk · in Library · not scanned
+        </p>
+      )}
+      {defaultOf.map((kind) => (
+        <label key={kind}>
+          {everyOther(kind)} →{" "}
+          <select aria-label={`${everyOther(kind)} then`} value={chosen[defaultKey(kind)]} onChange={(event) => setPicked({ ...picked, [kind]: event.target.value })}>
+            {others.map((other) => (
+              <option key={other.id} value={other.id}>
+                {other.id}
+              </option>
             ))}
-          </>
-        )}
-      </Confirm>
-    ),
-  };
+          </select>
+        </label>
+      ))}
+    </BinButton>
+  );
 }
 
 function MediaPathCard(props: {
@@ -1303,7 +1248,6 @@ function MediaPathCard(props: {
 }) {
   const { entry, kind, suffix } = props;
   const { id } = entry;
-  const remove = useRemove(props.removal);
   const column = capitalized(kindsWord(kind));
   return (
     <li className="media-card" data-media-path={id}>
@@ -1312,13 +1256,13 @@ function MediaPathCard(props: {
         <span className="row-name">{id}</span>
         <RuleTags rules={entry.rules} kind={kind} />
       </span>
-      <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+      <span className="row-actions">
         {entry.editable && (
           <>
             <button type="button" aria-label={`Edit Media path ${id}${suffix}`} onClick={props.onEdit}>
               Edit
             </button>
-            {remove.button}
+            <RemovePath {...props.removal} />
           </>
         )}
       </span>
@@ -1327,7 +1271,6 @@ function MediaPathCard(props: {
         <PathState id={id} status={entry.status} suffix={suffix} />
         {props.also.length > 0 && <span className="muted">· also {props.also.map(kindsWord).join(", ")}</span>}
       </span>
-      {remove.confirm}
     </li>
   );
 }
@@ -1347,7 +1290,6 @@ function DefaultCard(props: {
 }) {
   const { kind, entry, suffix } = props;
   const [changing, setChanging] = useState(false);
-  const remove = useRemove(props.removal ?? { id: "", named: "", others: [], defaultOf: [], onRemove: () => {} });
   const words = everyOther(kind);
   return (
     <div className={props.error ? "media-default invalid" : "media-default"} data-media-path={entry?.id} data-kind={kind}>
@@ -1376,7 +1318,7 @@ function DefaultCard(props: {
             →
           </span>
           {entry ? <span className="row-name">{entry.id}</span> : <span className="trouble">{NOT_SET}</span>}
-          <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+          <span className="row-actions">
             <button type="button" aria-label={`Change ${words}`} onClick={() => setChanging(true)}>
               Change
             </button>
@@ -1385,7 +1327,7 @@ function DefaultCard(props: {
                 <button type="button" aria-label={`Edit Media path ${entry.id}${suffix}`} onClick={props.onEdit}>
                   Edit
                 </button>
-                {remove.button}
+                {props.removal && <RemovePath {...props.removal} />}
               </>
             )}
           </span>
@@ -1397,7 +1339,6 @@ function DefaultCard(props: {
         </span>
       )}
       {props.error && <FieldError>{props.error}</FieldError>}
-      {remove.confirm}
     </div>
   );
 }
@@ -1443,7 +1384,6 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
 /** An Unsorted Media path: its `::` grip drags it onto a Kind's column; Edit is the keyboard's way. */
 function TrayCard(props: { entry: Placed; onEdit: () => void; onDrag: (on: boolean) => void; removal: Removal }) {
   const { entry } = props;
-  const remove = useRemove(props.removal);
   const draggable = entry.editable;
   return (
     <li
@@ -1467,17 +1407,16 @@ function TrayCard(props: { entry: Placed; onEdit: () => void; onDrag: (on: boole
         {entry.path && <PathName path={entry.path} />}
         <PathState id={entry.id} status={entry.status} suffix="" />
       </span>
-      <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+      <span className="row-actions">
         {entry.editable && (
           <>
             <button type="button" aria-label={`Edit Media path ${entry.id}`} onClick={props.onEdit}>
               Edit
             </button>
-            {remove.button}
+            <RemovePath {...props.removal} />
           </>
         )}
       </span>
-      {remove.confirm}
     </li>
   );
 }
@@ -1823,7 +1762,7 @@ function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; li
           <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
-      <BinButton label={`Remove rule ${props.n}`} onClick={props.onRemove} />
+      <BinButton word="Remove" what={`rule ${props.n}${typed ? `: ${typed}` : ""}`} onDelete={props.onRemove} />
       {error && <FieldError>{error}</FieldError>}
     </li>
   );

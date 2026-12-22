@@ -192,6 +192,10 @@ export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Medi
 /** Every confirm's safe choice (#1870). */
 export const KEEP_LABEL = "Keep";
 
+/** What a delete's button reads while it runs, by its word at rest. */
+export const DELETING_LABEL = { Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…", Reset: "Resetting…" } as const;
+export type DeleteWord = keyof typeof DELETING_LABEL;
+
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 

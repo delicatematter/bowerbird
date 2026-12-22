@@ -71,7 +71,7 @@
   },
   {
     "file": "src/pages/Warnings.tsx",
-    "text": "Leave x out? With nothing else on disk, the show goes.",
+    "text": "With nothing else on disk, the show goes.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

@@ -5,6 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
+import { AskDelete } from "../delete";
 import { FieldError, FieldKey, Input, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT } from "../units";
@@ -558,9 +559,9 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {removal === "reset" && <ResetIconButton onClick={props.onRemove} />}
-          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Remove ${id}`} />}
-          {(removal === "remove" || typeof removal === "object") && <BinButton label={`Remove ${id}`} disabled={removal !== "remove"} onClick={props.onRemove} />}
+          {removal === "reset" && <AskDelete word="Reset" what={`Profile ${id} to built-in`} onDelete={props.onRemove} button={(ask) => <ResetIconButton onClick={ask} />} />}
+          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Delete Profile ${id}`} />}
+          {(removal === "remove" || typeof removal === "object") && <BinButton what={`Profile ${id}`} disabled={removal !== "remove"} onDelete={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -676,7 +677,7 @@ function LevelRow(props: {
         </td>
       ))}
       <td>
-        <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
+        <BinButton what={`Level ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${id}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
     </tr>
   );
@@ -963,7 +964,7 @@ function TitleRow(props: {
         )}
         {searching && <Spinner label="Searching" />}
         <span className="tuner-spring" />
-        {props.onRemove && <BinButton label={`Remove ${title.name}`} onClick={props.onRemove} />}
+        {props.onRemove && <BinButton word="Remove" what={`${title.name} from Fitting`} onDelete={props.onRemove} />}
       </div>
       {open && failed && (
         <p className="trouble tuner-failed">

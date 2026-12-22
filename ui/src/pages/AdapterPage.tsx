@@ -5,7 +5,6 @@ import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { Empty, ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
-import { Confirm, useConfirm } from "../confirm";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
@@ -369,31 +368,8 @@ function FixtureRow({ adapter, fixture, result, editable }: { adapter: AdapterId
         {passes !== undefined && <span className={pillClass(passes ? undefined : "trouble")}>{ADAPTER_CHECK_WORDS[passes ? "passes" : "fails"]}</span>}
         {problem?.got && <span className="muted"> {problem.got}</span>}
       </td>
-      <td className="row-actions">{editable && <RemoveFixture adapter={adapter} name={fixture.name} />}</td>
+      <td className="row-actions">{editable && <BinButton what={`fixture ${fixture.name}`} onDelete={() => call("adapter_fixture_remove", { adapter, name: fixture.name })} />}</td>
     </tr>
-  );
-}
-
-function RemoveFixture({ adapter, name }: { adapter: AdapterId; name: string }) {
-  const confirm = useConfirm();
-  const action = useAction();
-  return (
-    <>
-      {confirm.asking ? (
-        <Confirm
-          as="span"
-          action="Remove"
-          busy={action.pending}
-          onConfirm={() => action.run(() => call("adapter_fixture_remove", { adapter, name }), confirm.done)}
-          onBack={confirm.back}
-        >
-          Remove {name}?
-        </Confirm>
-      ) : (
-        <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-    </>
   );
 }
 

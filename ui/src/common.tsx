@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
+import { AskDelete } from "./delete";
 import type { Frame } from "./frames";
 import { PageHead } from "./page-head";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
@@ -718,9 +719,16 @@ export function Tags(props: {
           {tag}
           {tipped && <Help tip={`tag.${tag}`} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
-            <button type="button" className="link" aria-label={`Remove the Tag ${tag}`} onClick={() => onRemove(tag)}>
-              ×
-            </button>
+            <AskDelete
+              what={`Tag ${tag}`}
+              word="Remove"
+              onDelete={() => onRemove(tag)}
+              button={(ask) => (
+                <button type="button" className="link" aria-label={`Remove Tag ${tag}`} onClick={ask}>
+                  ×
+                </button>
+              )}
+            />
           )}
         </li>
       ))}

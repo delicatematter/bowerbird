@@ -28,10 +28,10 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
     `KindTag` and `.pill` (common.tsx) are plain text.
 13. Of the buttons with words, only one that deletes or destroys is filled `--red`. `--recommended` never means delete, even in a theme where the two look alike.
-    `Confirm` (ui/src/confirm.tsx) draws the one `button.danger`.
+    `DeleteDialog` (ui/src/delete.tsx) and `Confirm` (ui/src/confirm.tsx) draw `button.danger`.
 14. A control that depends on a feature is drawn disabled and follows the feature.
     `Switch` with `disabled`, its `?` saying why.
-15. No dialog opens for a reversible action or for a single field; the field is edited in its row.
+15. No dialog opens for a reversible action, other than a delete (rule 59), or for a single field; the field is edited in its row.
     `FieldEditor`.
 16. An explainer uses a fixed example that ships with the binary, never the Library.
     `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
@@ -123,6 +123,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     - A table row has at most 5 fields to edit, its order arrows and bin not counted.
     - A word that every row of a table repeats stands once, in the head; a field keeps its unit (rule 43).
     Not checked.
+59. Every delete and remove asks first, in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. Dismiss, Cancel and closing ask nothing.
+    `BinButton` (ui/src/bin.tsx) opens it itself; any other button uses `AskDelete` (ui/src/delete.tsx). A Title's Remove… and the Organizer keep their plan as the question.
 
 ## Tokens
 

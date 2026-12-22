@@ -5,7 +5,6 @@ import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
-import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
 import { Dialog } from "../form";
 import { Help } from "../help";
@@ -115,26 +114,14 @@ function ConnectionRow(props: {
 }) {
   const { connection, reached } = props;
   const { source, name } = connection;
-  const confirm = useConfirm();
-  const [removing, setRemoving] = useState(false);
-  const [refused, setRefused] = useState<OperationError>();
   const remove = async () => {
-    setRemoving(true);
-    setRefused(undefined);
-    try {
-      const saved = await call<SettingsSaveOutput>("settings_save", { reset: [`compare.${source}`] });
-      if (saved.errors.length > 0) throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
-      // The key goes with it, unless a hand edit has another setting name the same Secret.
-      const list = await call<SecretListOutput>("secret_list", {});
-      const secret = list.secrets.find((entry) => entry.name === connection.keyName);
-      if (secret && secret.used_by.length === 0) await call("secret_remove", { name: secret.name });
-      confirm.done();
-      props.onRemoved();
-    } catch (error) {
-      setRefused(toOperationError(error));
-    } finally {
-      setRemoving(false);
-    }
+    const saved = await call<SettingsSaveOutput>("settings_save", { reset: [`compare.${source}`] });
+    if (saved.errors.length > 0) throw new ApiError({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
+    // The key goes with it, unless a hand edit has another setting name the same Secret.
+    const list = await call<SecretListOutput>("secret_list", {});
+    const secret = list.secrets.find((entry) => entry.name === connection.keyName);
+    if (secret && secret.used_by.length === 0) await call("secret_remove", { name: secret.name });
+    props.onRemoved();
   };
   return (
     <tr data-connection={source}>
@@ -154,16 +141,9 @@ function ConnectionRow(props: {
             <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
               Edit
             </button>
-            {confirm.asking ? (
-              <Confirm as="span" action="Remove" busy={removing} onConfirm={remove} onBack={confirm.back}>
-                Remove {name}?
-              </Confirm>
-            ) : (
-              <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
-            )}
+            <BinButton what={`${name} connection`} onDelete={remove} />
           </>
         )}
-        {refused && <ErrorBox error={refused} />}
       </td>
     </tr>
   );

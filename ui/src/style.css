@@ -305,8 +305,6 @@ h3,
 .media-column-head .muted,
 .media-card .row-actions button,
 .media-default .row-actions button,
-.media-card > .confirm button,
-.media-default > .confirm button,
 .media-default-head,
 .media-method,
 .explain-col-head,
@@ -462,9 +460,7 @@ td button,
 .episodes .act button,
 .season-pick,
 .media-card .row-actions button,
-.media-default .row-actions button,
-.media-card > .confirm button,
-.media-default > .confirm button {
+.media-default .row-actions button {
   min-height: var(--control-s);
   padding: 0 var(--space-5);
 }
@@ -3510,29 +3506,6 @@ span.nowrap {
   white-space: nowrap;
 }
 
-/* Remove asks over the card's foot, so the card keeps its height and nothing below it moves (rule 34). */
-.media-card:has(> .confirm),
-.media-default:has(> .confirm) {
-  position: relative;
-}
-
-.media-card > .confirm,
-.media-default > .confirm {
-  position: absolute;
-  inset: 0;
-  z-index: var(--layer-raised);
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-5);
-  border-radius: var(--radius);
-  background: var(--sunken);
-  color: var(--dim);
-}
-
-.media-default > .confirm {
-  background: var(--raised);
-}
-
 .media-default-head {
   display: flex;
   align-items: center;
@@ -3704,7 +3677,6 @@ code.path > span {
 }
 
 /* The buttons keep their room under the confirm row, so no column moves. */
-.row-actions.asking > *,
 .cancel-download.asking > * {
   visibility: hidden;
 }
@@ -4628,6 +4600,18 @@ table.account-list {
   outline: none;
 }
 
+.dialog.delete-dialog {
+  width: min(30rem, 100%);
+}
+
+.delete-dialog h2 {
+  overflow-wrap: anywhere;
+}
+
+.delete-dialog p {
+  margin: 0;
+}
+
 .dialog-head {
   display: flex;
   align-items: center;
@@ -5488,35 +5472,6 @@ td.row-actions {
   visibility: hidden;
 }
 
-/* Not wrapping, so the table counts its whole width and narrows another column instead of overflowing. */
-.row-actions .confirm {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  margin: 0;
-}
-
-/* A row's Remove asks over the row's right end: the buttons keep their room and no column moves (rule 34). */
-tr:has(> td.row-actions > .confirm) {
-  position: relative;
-}
-
-td.row-actions:has(> .confirm) > :not(.confirm, .error-box) {
-  visibility: hidden;
-}
-
-td.row-actions > .confirm {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  padding-left: var(--space-6);
-  background: var(--panel);
-  translate: 0 -50%;
-}
-
-tr:hover > td.row-actions > .confirm {
-  background: var(--row-hover);
-}
-
 .config-rows {
   margin-bottom: var(--space-6);
 }
@@ -5579,10 +5534,6 @@ tr:hover > td.row-actions > .confirm {
 
   .stack .row-actions > * + * {
     margin-left: 0;
-  }
-
-  .stack .row-actions .confirm {
-    flex-wrap: wrap;
   }
 }
 

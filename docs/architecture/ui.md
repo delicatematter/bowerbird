@@ -476,8 +476,14 @@ A list of groups with one choice that must be given adds the same way, its other
 **Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile change; folding keeps them in the history without one first scan filling the first screen.
 **Revisit if:** another Event kind comes in runs.
 
-### A destructive action asks in place, focused on the safe choice
-**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the destructive action, then Keep, focus on Keep. One is open at a time in the whole app: opening another closes it (#2448). One whose action cannot be done says why and offers Keep alone. Only `Confirm` draws `button.danger`, filled red; the button that opens it is plain. Closing a dialog or leaving a page with unsaved edits asks through it too. In a table, the confirm opens in a row of its own under its row, and the opener keeps its room hidden, so no column or row moves (#2209).
+### Every delete asks in one dialog
+**Chose:** `DeleteDialog` (`ui/src/delete.tsx`): the title names the thing, then what else goes, Delete and Cancel, focus on Cancel. `BinButton` opens it itself, so a bin that asks nothing cannot be drawn. It stays open while the delete runs, and shows a refusal inside.
+**Over:** asking in the row (#494, #2209), which list rows, Levels and Tags skipped; an Undo.
+**Because:** a product decision.
+**Revisit if:** many things are deleted in one visit, one by one.
+
+### Another destructive action asks in place, focused on the safe choice
+**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the destructive action, then Keep, focus on Keep. One is open at a time in the whole app: opening another closes it (#2448). One whose action cannot be done says why and offers Keep alone. The button that opens it is plain. Closing a dialog or leaving a page with unsaved edits asks through it too.
 **Over:** a modal dialog (except the leave question, a `Confirm` in a `Modal`: it has no row to sit beside); the browser's `confirm()`; focus on the destructive button; a safe word per page (Keep it, Keep want, Back).
 **Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter. #1870: the destructive choice was gray text, weaker than the safe one, and the safe word changed page to page.
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.

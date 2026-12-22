@@ -3,7 +3,6 @@ import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { BinButton } from "../bin";
-import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
 import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft, useShown } from "../fields";
 import { ButtonPrimary } from "../button";
@@ -228,13 +227,7 @@ function Users({ user }: { user: User }) {
                 </td>
                 <td className="row-actions">
                   {person.id !== user.id && (
-                    <AskFirst
-                      label="Remove"
-                      busyLabel="Removing…"
-                      about={person.email}
-                      busy={remove.pending}
-                      onConfirm={() => remove.run(() => call<User>("user_remove", { email: person.email }))}
-                    />
+                    <BinButton what={`User ${person.email}`} onDelete={() => call<User>("user_remove", { email: person.email })} />
                   )}
                 </td>
               </tr>
@@ -303,7 +296,6 @@ function Tokens() {
   const action = useAction();
   // `token_list` lists valid Tokens only, so the revoked one is named here.
   const [revoked, setRevoked] = useState<Token>();
-  const revoke = (token: Token) => action.run(() => call<Token>("token_remove", { token_id: token.id }), setRevoked);
 
   return (
     <>
@@ -353,13 +345,7 @@ function Tokens() {
                     <When at={token.expires_at} />
                   </td>
                   <td className="row-actions">
-                    <AskFirst
-                      label="Revoke"
-                      busyLabel="Revoking…"
-                      about={token.name}
-                      busy={action.pending}
-                      onConfirm={() => revoke(token)}
-                    />
+                    <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id }).then(setRevoked)} />
                   </td>
                 </tr>
               ))}
@@ -373,18 +359,4 @@ function Tokens() {
 /** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set up without the DNS name. */
 export function McpAddress({ address }: { address: string | null }) {
   return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET_UP}</span>;
-}
-
-/** `about` names the row in the opener's accessible name. */
-function AskFirst(props: { label: string; busyLabel: string; about: string; busy: boolean; onConfirm: () => void }) {
-  const { label, busyLabel, about, busy, onConfirm } = props;
-  const confirm = useConfirm();
-  if (confirm.asking) {
-    return (
-      <Confirm as="span" action={busy ? busyLabel : label} busy={busy} onConfirm={onConfirm} onBack={confirm.back} />
-    );
-  }
-  return (
-    <BinButton opener={confirm.opener} label={`${label} ${about}`} disabled={busy} onClick={() => confirm.ask(true)} />
-  );
 }

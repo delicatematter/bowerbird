@@ -1,4 +1,3 @@
-import type { Ref } from "react";
 
 // The counter-clockwise arrow: the one button without words (design language rule 46).
 export function ResetIcon() {
@@ -27,9 +26,9 @@ export function CrossIcon() {
   );
 }
 
-export function ResetIconButton(props: { onClick?: () => void; opener?: Ref<HTMLButtonElement>; disabled?: boolean }) {
+export function ResetIconButton(props: { onClick?: () => void; disabled?: boolean }) {
   return (
-    <button ref={props.opener} type="button" className="reset-button" aria-label="Reset" title="Reset" disabled={props.disabled} onClick={props.onClick}>
+    <button type="button" className="reset-button" aria-label="Reset" title="Reset" disabled={props.disabled} onClick={props.onClick}>
       <ResetIcon />
     </button>
   );

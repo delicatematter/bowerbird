@@ -13,6 +13,7 @@ import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help, HintScope, tipText } from "./help";
 import { Confirm } from "./confirm";
+import { AskDelete } from "./delete";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { previewed } from "./preview-dialog";
@@ -783,9 +784,16 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       {/* After the keys, never where Edit was: a second click there removes nothing (#2200). */}
       {field.nullable && !field.pinned && (
         <div className="group-end">
-          <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}>
-            Remove
-          </button>
+          <AskDelete
+            what={name}
+            word="Remove"
+            onDelete={remove}
+            button={(ask) => (
+              <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={ask}>
+                Remove
+              </button>
+            )}
+          />
         </div>
       )}
     </fieldset>
@@ -1202,7 +1210,7 @@ function ListInput(props: {
                     </td>
                   ))}
                   <td className="row-end">
-                    <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
+                    <BinButton remove word="Remove" what={rowWords(row, item, props.label, index)} disabled={props.disabled} onDelete={() => remove(index)} />
                     {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
                   </td>
                 </tr>
@@ -1219,13 +1227,20 @@ function ListInput(props: {
       {items.map((entry, index) => (
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
-          <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
+          <BinButton remove word="Remove" what={rowWords(entry, item, props.label, index)} disabled={props.disabled} onDelete={() => remove(index)} />
           {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
         </span>
       ))}
       {add}
     </div>
   );
+}
+
+/** A list's row by what it holds, else by its place: `original from engine.languages`. */
+function rowWords(row: unknown, item: Field, list: string, index: number): string {
+  const cells = item.shape === "group" ? item.fields.map((field) => [at(row, field.key), field] as const) : [[row, item] as const];
+  const named = cells.find(([value]) => typeof value === "string" && value !== "");
+  return named ? `${choiceWords(named[0] as string, named[1])} from ${list}` : `row ${index + 1} of ${list}`;
 }
 
 function MapInput(props: {
@@ -1254,9 +1269,10 @@ function MapInput(props: {
             <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errors={props.errors} onChange={(v) => props.onChange({ ...map, [key]: v })} />
             <BinButton
               remove
-              label={`Remove ${props.label}.${key}`}
+              word="Remove"
+              what={`${props.label}.${key}`}
               disabled={props.disabled}
-              onClick={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
+              onDelete={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
             />
             {error && <FieldError>{error}</FieldError>}
           </div>
