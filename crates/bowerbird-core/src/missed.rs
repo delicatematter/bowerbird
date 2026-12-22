@@ -268,8 +268,7 @@ mod tests {
         }
     }
 
-    // #1884, vocabulary.md "Miss reasons". Mutation: "fit no level" or "refused before" back:
-    // the lead fails; the one-cause NoLevel arm back: the single-cause lead fails.
+    // #1884, vocabulary.md "Miss reasons".
     #[test]
     fn missed_reasons_read_as_words() {
         let mut some = missed(
@@ -344,7 +343,6 @@ mod tests {
     }
 
     /// #2747: a pack holding an episode left out reads as its own cause, one pack or many.
-    /// Mutation: the count-1 arm removed fails the first lead.
     #[test]
     fn packs_holding_left_out_episodes_read_as_their_own_cause() {
         for (releases, lead) in [
@@ -359,7 +357,6 @@ mod tests {
     }
 
     /// #2866: beside another cause, one pack missing an episode reads in the singular.
-    /// Mutation: the count-1 arm removed fails the first lead.
     #[test]
     fn one_pack_missing_an_episode_beside_another_cause_reads_singular() {
         for (packs, lead) in [
@@ -384,8 +381,7 @@ mod tests {
         }
     }
 
-    /// #2640: terms stored before `releases` existed still read. Mutation: the default
-    /// removed fails it.
+    /// #2640: terms stored before `releases` existed still read.
     #[test]
     fn stored_terms_without_releases_read_as_none_brought() {
         let terms: SearchTerms =

@@ -1296,8 +1296,6 @@ const YEARLESS: &str = "Glass.Harbor.1080p.BluRay.x264-GRP";
 /// #1564: a pick names the Title, so it settles which of two same-named films a Release
 /// naming no year is for. The list marks the Release `Same name`, and Best Release does not
 /// take it. Picked for the 1984 film, it is placed for that film only.
-/// Mutation: `ruled_out_words` and `not_pickable` treat `same_named` as `title_match`: the
-/// row is not pickable and the pick is refused.
 #[tokio::test]
 async fn a_release_naming_no_year_picked_for_one_of_two_films_is_placed_for_that_one() {
     let h = harness(FakeFeed::new(true));
@@ -1331,7 +1329,6 @@ async fn a_release_naming_no_year_picked_for_one_of_two_films_is_placed_for_that
 
 /// #1564: the Release picked for the 1984 film is downloading. Picked for the 2021 film
 /// too, it is refused with a reason: one Download is never placed as two Titles.
-/// Mutation: `Engine::pick` skips `job::other_title_running`: the 2021 pick starts a Job.
 #[tokio::test]
 async fn a_release_picked_for_one_film_cannot_be_picked_for_its_namesake_while_it_runs() {
     let h = harness(FakeFeed::new(true));
@@ -1355,7 +1352,6 @@ async fn a_release_picked_for_one_film_cannot_be_picked_for_its_namesake_while_i
 
 /// #1564: a pick settles only a Release that fits the Title it is for. One naming the other
 /// film's year is still another film.
-/// Mutation: `not_pickable` passes `title_match`: the 2021 Release is fetched for 1984.
 #[tokio::test]
 async fn a_release_naming_the_namesakes_year_cannot_be_picked() {
     let h = harness(FakeFeed::new(true));

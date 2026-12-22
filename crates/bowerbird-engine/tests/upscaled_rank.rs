@@ -211,8 +211,6 @@ impl Harness {
 /// The trial's case, nothing held: with only the upscaled 4K and a 1080p Release out, the
 /// upscaled one keeps its Level and is taken, in the search, the pick list and
 /// `release_explain`.
-///
-/// Mutation: `level` read as 0: the 1080p one, 371 against 54, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     let (upscaled, hd) = (
@@ -230,8 +228,6 @@ async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
 /// The trial's case with a 4K Release that is not upscaled also out: that one, 5133, is
 /// taken over the upscaled one, 5054 (5000 + 100 + 704 + 250 - 1000), though it has no HDR and is farther from
 /// the target.
-///
-/// Mutation: `upscaled` read as 0: the upscaled Release, 6054, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscaled_one() {
     let found = [
@@ -272,8 +268,6 @@ async fn a_held_1080p_file_is_replaced_by_the_upscaled_4k() {
 /// #2657: a held 4K file from a Release that is not upscaled, far off target, 5133, against
 /// the upscaled Release on target with HDR, 5344: better in every reader, and the Release side
 /// shows the mark.
-///
-/// Mutation: `upscaled` read as -1500: every reader serves `score_short`.
 #[tokio::test]
 async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
     // 10.2 GB/h: on target.
@@ -299,8 +293,6 @@ async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
 
 /// #2657: a file held from the upscaled Release at 20.4 GB/h, off target, 5054, against a 4K
 /// Release that is not upscaled at 19 GB/h with the same HDR, 6093: replaced in every reader.
-///
-/// Mutation: the held side scored without `upscaled`: 6054 is short and nothing is taken.
 #[tokio::test]
 async fn a_held_upscaled_file_off_target_is_replaced_by_a_4k_copy_that_is_not() {
     let web = release(
@@ -322,9 +314,6 @@ const KC: &str = "Hot Tub Time Machine 2010 BluRay 2160p PROPER Ai DTS-HD MA Tru
 
 /// #2935: the KC upscale scores `upscaled` and no `hdr`. Beside a 4K Release that is not
 /// upscaled it loses; alone at its Level it is taken.
-///
-/// Mutation: `bare_ai` always false: it scores `hdr`, not `upscaled`, and beats the web
-/// Release.
 #[tokio::test]
 async fn a_kc_ai_upscale_scores_no_hdr_and_is_taken_only_when_its_level_has_nothing_else() {
     let (kc, hd, uhd) = (

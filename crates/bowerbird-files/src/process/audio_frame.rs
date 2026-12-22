@@ -752,7 +752,6 @@ mod tests {
         assert_eq!(dolby_digital(&seven_one).channels, Some(8));
     }
 
-    /// Mutation: the JOC flag read from `addbsi`'s first bit: Atmos reads false.
     #[test]
     fn an_eac3_frame_states_atmos_by_its_joc_flag() {
         let atmos = build::eac3(7, true, None, true);
@@ -770,7 +769,6 @@ mod tests {
         );
     }
 
-    /// Mutation: the X sync word not looked for: DTS:X reads DTS-HD MA.
     #[test]
     fn a_dts_frame_states_its_kind_and_channels() {
         let (xll, x, xbr) = (build::xll(false), build::xll(true), build::xbr());
@@ -787,7 +785,6 @@ mod tests {
         }
     }
 
-    /// Mutation: Atmos read from `substream_info`'s low bit: reads false.
     #[test]
     fn a_truehd_major_sync_states_channels_and_atmos() {
         // L/R, C, LFE, Ls/Rs, Lrs/Rrs: 7.1.

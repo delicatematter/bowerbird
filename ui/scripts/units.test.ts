@@ -15,7 +15,6 @@ const roundTrip = (one: Field, stored: string) => {
   return { word: unit.word, shown, again: storedOf(shown, unit) };
 };
 
-// Mutation: the unit taken from the stored value instead of the built-in one, or `stored` writing the number bare.
 test("a duration, a size and a rate show in the key's unit and store a value the server reads as before", () => {
   const span = roundTrip(field("schedules.ask_if_still_wanted_after", "span", { default: "12h" }), "90m");
   assert.deepEqual([span.word, span.shown], ["hrs", "1.5"]);
@@ -35,7 +34,6 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   const calls = roundTrip(field("rate_limit.calls", "frequency", { default: "10/m" }), "40/10s");
   assert.deepEqual([calls.word, calls.shown, calls.again], ["/min", "240", "240/m"]);
 
-  // Mutation: the quota taking the shape's per-minute example.
   const quota = roundTrip(field("tmdb.rate_limit.daily", "frequency", { example: "10/m" }), "1000/d");
   assert.deepEqual([quota.word, quota.shown, quota.again], ["/day", "1000", "1000/d"]);
 });
@@ -47,14 +45,12 @@ test("text that is not a number stays as typed, so the field refuses it; empty s
   assert.equal(storedOf(" ", unit), undefined);
 });
 
-// Mutation: `digitsOf` returning one width for every field.
 test("a field is as wide as its expected value, in a few steps", () => {
   assert.equal(digitsOf(field("pruning.keep_activity", "span", { default: "30d" }), unitOf(field("pruning.keep_activity", "span", { default: "30d" }))), 4);
   assert.equal(digitsOf(field("serve.port", "integer", { default: 9090, maximum: 65535 }), undefined), 6);
   assert.equal(digitsOf(field("max_bytes", "integer", { maximum: 18446744073709552000 }), undefined), 10);
 });
 
-// Mutation: every text input wide, or an address judged by its length alone.
 test("a text field is wide for an address or a path and as wide as its word otherwise", () => {
   assert.equal(textWidthOf(field("qbittorrent.username", "text", { example: "admin" }), ""), "short");
   assert.equal(textWidthOf(field("qbittorrent.url", "text", { example: "http://qb:80" }), ""), "wide");
@@ -62,7 +58,6 @@ test("a text field is wide for an address or a path and as wide as its word othe
   assert.equal(textWidthOf(field("auth.oidc.client_id", "text"), "0123456789-abcdefghijklmn"), "mid");
 });
 
-// Mutation: a letter shown for a word (`h`, `d`), or the plural kept for 1.
 test("time units are words: plural after a field, singular for 1 in a shown duration; data keeps its short form", () => {
   const letters = ["s", "m", "h", "d", "w", "o", "y"];
   assert.deepEqual(letters.map((l) => timeWord(l)), ["secs", "mins", "hrs", "days", "weeks", "months", "years"]);
@@ -74,7 +69,6 @@ test("time units are words: plural after a field, singular for 1 in a shown dura
   assert.equal(unitOf(field("x.rate", "rate", { default: "1.8GB/h" }))?.word, "GB/h");
 });
 
-// Mutation: the unit left fixed at the key's built-in one (3h reads 0.125 days), or the largest unit taken without a whole number.
 test("a duration shows in the largest menu unit that makes it whole", () => {
   const cases: [string, string, string, string][] = [
     ["3h", "d", "hrs", "3"],
@@ -94,7 +88,6 @@ test("a duration shows in the largest menu unit that makes it whole", () => {
   assert.equal(storedOf("3", spanUnit("h")), "3h");
 });
 
-// Mutation: the unit left at the key's built-in one (96/h reads 1.6 /min), or a pick storing the old unit.
 test("a rate and a size open in the unit they are stored in, and store the unit picked", () => {
   const calls = frequencyUnit("m");
   const cases: [string, Unit, string, string][] = [
@@ -121,7 +114,7 @@ test("a unit with no alternative has no menu: a percentage, and a quota, which t
   assert.deepEqual([quota.word, menuUnits(quota), menuUnits(PERCENT)], ["/day", [], []]);
 });
 
-// #3053. Mutation: the plural kept after a 1, or a data unit made singular.
+// #3053.
 test("the unit after a field is singular when the field reads 1", () => {
   const days = spanUnit("d");
   assert.deepEqual(["1", " 1 ", "2", "1.5", ""].map((shown) => wordAfter(days, shown)), ["day", "day", "days", "days", "days"]);

@@ -17,9 +17,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 /// One stand-in plays a server per path: Plex, a Jellyfin given as a Plex, and one that
-/// answers an error; a wrong token is refused at every path. Mutations: `reach` reading any
-/// JSON as Plex (`wrong_app` reads `ready`); the token not sent (every set one reads
-/// `refused`).
+/// answers an error; a wrong token is refused at every path.
 #[tokio::test]
 async fn a_test_reads_each_plex_in_the_client_state_words() {
     const TOKEN: &str = "made-up-token";

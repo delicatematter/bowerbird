@@ -317,7 +317,6 @@ mod tests {
     }
 
     /// #2585: the shared cases hold every codec and audio, so both writers word each one.
-    /// Mutation: dropping the `pcm` case fails it.
     #[test]
     fn every_codec_and_audio_has_a_word() {
         #[derive(serde::Deserialize)]

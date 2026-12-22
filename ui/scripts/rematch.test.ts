@@ -24,7 +24,6 @@ test("the pick refreshes the same Title onto the picked ids", () => {
   assert.deepEqual(rematchInput(title(), picked), { title_id: "title_1", tmdb_id: 22, imdb_id: "tt0000022" });
 });
 
-// Mutation: the first piece alone, not added up: 3000, not 5800.
 test("the held film's running time adds its pieces, and is none while one is unread", () => {
   const file = (more: Partial<TitleFile>) => ({ piece: null, running_seconds: 600, ...more }) as TitleFile;
   assert.equal(heldRunningSeconds([file({ running_seconds: 5820 })]), 5820);
@@ -35,7 +34,6 @@ test("the held film's running time adds its pieces, and is none while one is unr
   assert.equal(heldRunningSeconds([]), undefined);
 });
 
-// Mutation: `<=` to `<` in `lengthAgainst`: 110 against 100 reads Longer.
 test("an entry is marked only when more than a tenth off the held film", () => {
   assert.equal(lengthAgainst(97 * 60, 24), "shorter");
   assert.equal(lengthAgainst(97 * 60, 95), undefined);

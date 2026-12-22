@@ -108,8 +108,6 @@ async fn want_add_refuses_a_film_no_rule_takes_unless_a_media_path_is_picked() {
 }
 
 /// With no Library, then a Library of no Media path, want_add is refused (#2496).
-// Mutation: `unplaceable_of` answering None for no Library fails the first refusal; `none_at_all`
-// always false fails the second (its message names a placement rule).
 #[tokio::test(start_paused = true)]
 async fn want_add_is_refused_while_no_media_path_exists_and_taken_with_one() {
     let mut world = World::new();
@@ -467,7 +465,6 @@ async fn once_both_defaults_are_set_a_film_no_rule_takes_is_searched_and_its_war
 
 /// Unfinished Onboarding (no Media path, not skipped) has not reached the Media paths: a matched
 /// Want raises no `no_media_path` until a Media path ends it (#2213).
-// Mutation: `warn_no_media_path` without its `onboarding::unfinished` check fails the first assert.
 #[tokio::test(start_paused = true)]
 async fn no_media_path_waits_for_onboarding_to_end() {
     let (world, config) = world_taking(&[Kind::Show]);

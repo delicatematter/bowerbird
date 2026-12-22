@@ -484,8 +484,6 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
 /// key, and raises the `unknown_key` Warning; the start goes on. A client secret sealed
 /// before keeps OIDC on with no variable for it, and its field reads not pinned
 /// though the environment pins the rest of the group.
-///
-/// Mutation: `build` keeping an environment value for a Secret field fails the Warning.
 #[tokio::test]
 async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     const TYPED: &str = "typed-into-the-environment-c0ffee";

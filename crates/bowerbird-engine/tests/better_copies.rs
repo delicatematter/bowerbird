@@ -282,8 +282,6 @@ async fn a_canceled_wants_file_is_never_upgraded() {
 
 /// #1933: canceling a done film while its upgrade downloads stops that Download at the next
 /// round, as for a first download; the held file stays.
-// Mutation: `stop_reason` ignoring `canceled` leaves the upgrade in the client.
-// Mutation: `let_go` not marking an available Part stopping reads it running.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     let h = Harness::new();
@@ -602,8 +600,6 @@ async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
 
 /// #1995: narrowing a Scope past a held episode while its upgrade downloads stops that
 /// Download, as a cancel does (BEHAVIORS.md 1.5); the held file stays.
-// Mutation: `stop_reason` not stopping on skipped Parts leaves the upgrade in the client.
-// Mutation: `set_part_state` not marking a skipped Part stopping reads it running.
 #[tokio::test(start_paused = true)]
 async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file() {
     let h = Harness::new();
@@ -706,8 +702,6 @@ impl Harness {
 
 /// #2142: a fulfilled Want whose file is off its Level's target reads Off target on every
 /// read, wants better, and takes a Release on target from a Feed.
-///
-/// Mutation: `judged` ignoring `off_target`: every word reads `available`.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
     let h = Harness::new();
@@ -727,9 +721,6 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
 
 /// #2469: Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
 /// `want_list` lists it only under its own state, and `open` does not count it.
-///
-/// Mutation: `shown` with no `states` keeping all but Done and Canceled, as before: the
-/// default lists Arrow Lake.
 #[tokio::test(start_paused = true)]
 async fn want_list_leaves_out_an_off_target_want_unless_named() {
     let h = Harness::new();
@@ -764,8 +755,6 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
 /// #2610: the default list, its `total` and `open` count the states the description names:
 /// every state but available, canceled and off_target (BEHAVIORS 1.12), so they equal the
 /// sum of `by_state` over those states.
-///
-/// Mutation: `shown` with no `states` keeping off_target: `total` is 2, the open-state sum is 1.
 #[tokio::test(start_paused = true)]
 async fn the_default_lists_total_is_the_open_states_of_by_state() {
     let h = Harness::new();
@@ -814,9 +803,6 @@ async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
 
 /// #2142: the backlog search takes a missing Part searched a day ago before a done Want's
 /// file off target never searched, and that file a spacing later.
-///
-/// Mutation: `backlog_wanted` returning the off-target Parts among the others: Arrow Lake,
-/// never searched, goes first.
 #[tokio::test(start_paused = true)]
 async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
     let h = Harness::new();
@@ -843,8 +829,6 @@ async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
 
 /// #2142: while the backlog search catches up after a gap in a Feed, a search every two
 /// minutes, it never takes a file off target; once caught up it does.
-///
-/// Mutation: `backlog_wanted` ignoring `catching_up`: Arrow Lake is searched at once.
 #[tokio::test(start_paused = true)]
 async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
     let h = Harness::new();

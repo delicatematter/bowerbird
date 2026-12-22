@@ -126,8 +126,6 @@ impl Harness {
 
 /// #2657: a capture on target, 1100 less 300, beats a web Release at 8 GB/h, 500, in the
 /// search, the pick list and `release_explain`.
-///
-/// Mutation: `recorded_from_tv` read as 0: `release_explain` says 1100 over 500.
 #[tokio::test]
 async fn a_capture_on_target_beats_a_web_release_far_off_target() {
     let found = vec![offer("t", CAPTURE, 10), offer("t", WEB, 16)];
@@ -224,8 +222,6 @@ async fn a_capture_is_taken_when_it_is_all_there_is() {
 }
 
 /// A name with no source read is not a capture: at the same size it beats one by 300.
-///
-/// Mutation: `capture` reading `None` as a capture: the two tie and the score decides nothing.
 #[tokio::test]
 async fn an_unknown_source_is_not_a_capture() {
     let unknown = "Glass.Orchard.2019.1080p.x264-D";
@@ -239,8 +235,6 @@ async fn an_unknown_source_is_not_a_capture() {
 
 /// A Tracker's number weighs against the source: a capture at 8 GB/h from a Tracker worth
 /// 1000, 1200, beats a web Release on target, 1100.
-///
-/// Mutation: the Tracker row left out of the score: the web Release is taken.
 #[tokio::test]
 async fn a_trackers_number_weighs_against_the_source() {
     let liked = Arc::new(FakeFeed {
@@ -260,8 +254,6 @@ async fn a_trackers_number_weighs_against_the_source() {
 
 /// A file held as a capture on target is replaced by a web Release on target: 1100 over 800
 /// clears the upgrade threshold, on target or not (#2756).
-///
-/// Mutation: `upgrade` keeping a file on target: it reads `score_short`.
 #[tokio::test]
 async fn a_held_capture_on_target_is_replaced_by_a_web_copy_scoring_300_more() {
     let h = Harness::finding(Vec::new());

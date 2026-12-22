@@ -30,7 +30,7 @@ test("a picked Adapter becomes a Tracker at its address with each key left to fi
   });
 });
 
-// #1819. Mutation: every name left empty on a switch: this fails.
+// #1819.
 test("a switched Tracker keeps the Secret of each name both Adapters read, and drops the rest", () => {
   const saved = { adapter: "two", url: "https://two.example", user: "tracker.two.user", password: "tracker.two.password" };
   const copy = adapter("td-copy", "Tracker Two copy", ["user", "password", "passkey"]);
@@ -41,7 +41,6 @@ test("a switched Tracker keeps the Secret of each name both Adapters read, and d
   assert.deepEqual(switchedAdapter(saved, adapters[0] as ListedAdapter), { adapter: "one", url: "https://two.example", api_key: "" });
 });
 
-// Mutation: `saved` ignored: this fails.
 test("switching away and back in one draft brings the saved Secrets back", () => {
   const saved = { adapter: "two", url: "https://two.example", user: "tracker.two.user", password: "tracker.two.password" };
   const away = switchedAdapter(saved, adapters[0] as ListedAdapter, saved);

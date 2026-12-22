@@ -34,8 +34,6 @@ impl ContainerReader for Hangs {
 }
 
 /// A scan stuck on a header read for 10 minutes quits, fails saying so, and frees the queue.
-/// Mutation: `MediaPathScanTask::run` awaiting the scan without `unless_quiet`: it never ends,
-/// and the test's own limit fails it.
 #[tokio::test(start_paused = true)]
 async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
     let world = World::with_media_paths(|dir| vec![("films", dir.join("films"))]);

@@ -7,8 +7,6 @@ use bowerbird_files::process::testing::sequence_header::Hevc;
 use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_rules::parser::FilmParser;
 
-/// Mutation: the Matroska reader mapping `A_TRUEHD` to E-AC-3, or `V_MPEGH/ISO/HEVC` to
-/// H.264, fails it.
 #[tokio::test]
 async fn a_track_and_a_release_naming_the_same_codec_are_equal() {
     let name = "Quiet.Harbor.2021.2160p.UHD.BluRay.REMUX.HEVC.TrueHD.7.1-GRP";

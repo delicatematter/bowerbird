@@ -406,7 +406,7 @@ mod tests {
     use super::*;
 
     /// #2757: a decision an older build stored as `never_upgrade` reads Locked and is served
-    /// as `locked`. Mutation: the `was` word dropped: the stored word is refused.
+    /// as `locked`.
     #[test]
     fn an_old_stored_reason_reads_locked() {
         let read: ComparisonReason = serde_json::from_str(r#""never_upgrade""#).unwrap();
@@ -450,8 +450,7 @@ mod tests {
     }
 
     /// #2889: a comparison an older build stored with one target beside the facts reads it as
-    /// the held side's; the Release side's reads none. Mutation: `Stored` not moving it: the
-    /// held side reads none.
+    /// the held side's; the Release side's reads none.
     #[test]
     fn a_comparison_stored_with_one_target_reads_it_as_the_held_sides() {
         let side = serde_json::json!({

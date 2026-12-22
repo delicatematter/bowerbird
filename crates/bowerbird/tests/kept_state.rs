@@ -1685,9 +1685,6 @@ const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 
 /// #2682: decisions stored before the points ranking read, their retired words served raw,
 /// through `job_get`, `job_list`, `compare_list`, `release_explain` and `release_rank`.
-///
-/// Mutation: `Word` refusing a word its enum does not know: `job_get` leaves out the steps
-/// that hold one.
 #[tokio::test]
 async fn decisions_stored_before_the_points_ranking_read() {
     let dir = fixture_copy();
@@ -1762,8 +1759,6 @@ async fn decisions_stored_before_the_points_ranking_read() {
 /// #2685, #2697: a store from before a move was a Task per file: its done move Task holds
 /// `files` with no `placed`, under the old kind word `move`. Its kind has no handler, so
 /// nothing lists or counts it, its row stays as it was, and a move of that Title still plans.
-///
-/// Mutation: `newest_run` without `handled`: the old run is served, counting its Task.
 #[tokio::test]
 async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans() {
     let dir = fixture_copy();

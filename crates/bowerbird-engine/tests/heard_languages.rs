@@ -228,8 +228,6 @@ const PLACED: &str = "Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-2160p].mk
 
 /// A dubbing studio's Release states no language in its name, and its
 /// one audio track is a dub.
-///
-/// Mutation: `wrong_language` answering `None`: the dub is placed and nothing is refused.
 #[tokio::test(start_paused = true)]
 async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_taken() {
     let (library, ran) = dub_then_group(DUB, &[audio("hun")]).await;
@@ -249,8 +247,6 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
     );
 }
 
-/// Mutation: `takes_none_of` refusing when any heard language is not taken: the film with
-/// a Hungarian track beside its English one is refused.
 #[tokio::test(start_paused = true)]
 async fn a_download_with_a_wanted_track_among_several_is_kept() {
     let ran = dub_alone(&[audio("hun"), audio("eng")]).await;
@@ -261,9 +257,6 @@ async fn a_download_with_a_wanted_track_among_several_is_kept() {
 
 /// Not known is not wrong: `und` states no language, so the name's reading stands, here
 /// beside a Hungarian track.
-///
-/// Mutation: `language::heard` skipping a track of no language: the Hungarian track alone
-/// refuses it.
 #[tokio::test(start_paused = true)]
 async fn a_download_with_a_track_of_no_stated_language_is_kept() {
     let ran = dub_alone(&[audio("hun"), audio("und")]).await;
@@ -273,8 +266,6 @@ async fn a_download_with_a_track_of_no_stated_language_is_kept() {
 }
 
 /// The file wins over the name.
-///
-/// Mutation: `wrong_language` answering `None`: the dub is placed.
 #[tokio::test(start_paused = true)]
 async fn a_download_named_english_heard_only_in_hungarian_is_refused() {
     const NAMED: &str = "Paper.Lantern.2011.2160p.WEB-DL.ENG.H.265-DUB";
@@ -286,8 +277,6 @@ async fn a_download_named_english_heard_only_in_hungarian_is_refused() {
 }
 
 /// A pick is taken in any language (4.8).
-///
-/// Mutation: the rule run without a Profile: the picked dub is refused.
 #[tokio::test(start_paused = true)]
 async fn a_picked_download_heard_only_in_an_unwanted_language_is_placed() {
     let library = english_film(vec![listed(GROUP, 50, 20 * GB), listed(DUB, 10, 20 * GB)]).await;
@@ -303,9 +292,6 @@ async fn a_picked_download_heard_only_in_an_unwanted_language_is_placed() {
 
 /// A season pack is judged per episode file as every check after download judges it: one
 /// refused file refuses the whole pack, and nothing of it is placed.
-///
-/// Mutation: the rule run only on a Download's first video: the pack is placed with its
-/// Hungarian second episode.
 #[tokio::test(start_paused = true)]
 async fn a_pack_with_one_episode_heard_in_an_unwanted_language_is_refused_whole() {
     const PACK_DUB: &str = "Quiet.Hollow.S01.2160p.WEB-DL.H.265-DUB";
@@ -390,8 +376,6 @@ async fn searched(releases: Vec<Release>, downloads: Vec<Vec<(&str, Vec<u8>)>>) 
 
 /// BEHAVIORS.md 4.12: an Tracker Three name stating only Hungarian holds the original too, so
 /// `[original]` takes it, and its English track keeps it.
-///
-/// Mutation: `ReleaseLanguage::of` ignoring `added_dub`: nothing is taken.
 #[tokio::test(start_paused = true)]
 async fn a_name_stating_only_the_trackers_added_dub_is_taken_as_the_original() {
     let file = format!("{HUN}.mkv");

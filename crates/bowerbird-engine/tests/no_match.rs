@@ -598,8 +598,7 @@ async fn a_match_refused_as_already_wanted_reads_refused() {
 
 /// "Nora Quill Evergreen", kept apart from "Evergreen Nora Quill" by an open `not_merged`,
 /// waits on a person: its Want reads `not_merged` in `want_list`, `want_get` and the Title's
-/// `title_list` row, not `not_matched` (8.17). Mutation: the fact unread: all three read
-/// `not_matched`.
+/// `title_list` row, not `not_matched` (8.17).
 #[tokio::test]
 async fn a_want_kept_apart_reads_not_merged() {
     let world = World::new();

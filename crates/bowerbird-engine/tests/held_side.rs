@@ -113,9 +113,6 @@ impl Served {
 
 /// A film held under a name that states no quality, stored as 1080p SDR: a 2160p Release
 /// is a Level up in every reader, not `held_no_level`.
-///
-/// Mutation: `held_files` serving each file with no quality: `release_explain` reads
-/// `held_no_level`.
 #[tokio::test]
 async fn a_held_file_named_without_quality_is_compared_at_its_stored_level_by_every_reader() {
     let world = World::new();
@@ -173,9 +170,6 @@ async fn a_held_file_named_without_quality_is_compared_at_its_stored_level_by_ev
 
 /// An episode held at 2160p off target whose headers proved it SDR, against an HDR copy at a
 /// Level that prefers HDR: every reader serves `score_up`, 1200 over 500, and holds it SDR.
-///
-/// Mutation: `held_files` serving each file's HDR as not read: `release_explain`'s held
-/// side reads `unread`.
 #[tokio::test]
 async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader() {
     let world = World::new();
@@ -230,9 +224,6 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
 
 /// #2565: a film held under a name that states no language, whose audio tracks state
 /// Hungarian: every reader holds it as Hungarian, and the original betters it.
-///
-/// Mutation: `held_file` taking the name's languages over the tracks': the step and the pick
-/// list read `score_short`.
 #[tokio::test]
 async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader() {
     let world = World::new();
@@ -301,9 +292,6 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
 /// `hdr_loss`: two HDR copies are judged by score, and the HDR10 copy on target, 1200, is
 /// 117 above the Dolby Vision file at 15 GB/h, 1083: past the upgrade threshold of 100, it
 /// is taken.
-///
-/// Mutation: the parser's source reading removed: the copy scores no HDR, 1000, and every
-/// reader serves `score_short`.
 #[tokio::test]
 async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_hdr() {
     let world = World::new();
@@ -452,9 +440,6 @@ fn release(name: &str, gb: u64) -> Release {
 /// remux of the same disc. The held disc reads HDR10 from its source as its Release did
 /// (BEHAVIORS 2.1), so the two are judged by score: the remux, 478, is short of the disc,
 /// 617, and nothing is taken.
-///
-/// Mutation: `Quality::as_file` dropping a disc image's source reading: the held side
-/// reads `unread`. On main before #2583 it read `sdr` and `hdr_gain` took the remux.
 #[tokio::test]
 async fn a_held_uhd_disc_image_is_no_hdr_gain_for_an_hdr_release_of_the_same_disc() {
     let offered = release(
@@ -486,8 +471,6 @@ async fn a_held_uhd_disc_image_is_no_hdr_gain_for_an_hdr_release_of_the_same_dis
 
 /// #2583: a 1080p disc image placed, its headers never read and its name silent on HDR:
 /// its HDR is not known, and a 2160p HDR Release is still a Level up.
-///
-/// Mutation: `MediaFile::verified` ignoring `unchecked`: the held side reads `sdr`.
 #[tokio::test]
 async fn a_held_1080p_disc_image_reads_hdr_unread_and_a_level_up_still_replaces_it() {
     let offered = release(
@@ -516,8 +499,6 @@ async fn a_held_1080p_disc_image_reads_hdr_unread_and_a_level_up_still_replaces_
 /// #2583: an ordinary file placed and read by Verify, its name silent on HDR: it reads SDR
 /// as before, and an HDR Release on target, 1200, is `score_up` over it off target, 500, in
 /// every reader.
-///
-/// Mutation: `hdr_unread` ignoring `verified`: the held side reads `unread`.
 #[tokio::test]
 async fn a_placed_file_verify_read_as_sdr_still_loses_to_hdr() {
     let offered = release("Glass.Orchard.2019.2160p.WEB-DL.HDR10.x265-GRP", 18);
@@ -579,17 +560,12 @@ async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
 
 /// #2648: the file at 1.01 GB/h, 5, against the Release at 4.58, 774. The
 /// Release replaces it (#2657).
-///
-/// Mutation: `Scoring::UPGRADE_THRESHOLD` 800: nothing is taken.
 #[tokio::test]
 async fn a_release_above_the_target_outscores_a_file_far_below() {
     judged_across_the_target(100, 460, "score_up").await;
 }
 
 /// #2648: the file at 1.01 GB/h, 5, against the Release at 3.8, 886: it replaces the file.
-///
-/// Mutation: a Fit's distance counting only sizes above the target: the file reads
-/// `on_target` and nothing is taken.
 #[tokio::test]
 async fn a_release_above_the_target_replaces_a_file_below_by_score() {
     judged_across_the_target(100, 380, "score_up").await;

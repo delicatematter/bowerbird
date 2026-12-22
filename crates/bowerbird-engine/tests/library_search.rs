@@ -184,7 +184,6 @@ fn better(tracker: &str) -> Release {
 
 /// The run lists what betters the held file and starts no Job; Apply downloads that Release
 /// with no second search, and starts nothing for the film nothing was found for.
-/// Mutation: `start_found` offered an empty list: the Tracker is asked again.
 #[tokio::test(start_paused = true)]
 async fn apply_downloads_what_was_found_and_searches_nothing_again() {
     let h = Harness::new(1);
@@ -225,7 +224,7 @@ async fn apply_downloads_what_was_found_and_searches_nothing_again() {
 }
 
 /// A Title answered under 12 hours ago is not asked again, over a second run and a restart;
-/// past 12 hours it is. Mutation: `FRESH_FOR` at 0: every run asks.
+/// past 12 hours it is.
 #[tokio::test(start_paused = true)]
 async fn an_answer_under_12_hours_old_spares_the_search() {
     let mut h = Harness::new(1);
@@ -249,7 +248,6 @@ async fn an_answer_under_12_hours_old_spares_the_search() {
 
 /// Any search is kept, a Want's here, and past 12 hours its links are gone while its Releases
 /// still rank. What was found on them is then not applied.
-/// Mutation: `drop_old_links` not called: a link stays.
 #[tokio::test(start_paused = true)]
 async fn an_old_answer_keeps_its_releases_and_no_link() {
     const LINKED: &str = "SELECT count(links) FROM last_search_result";
@@ -298,7 +296,6 @@ async fn what_was_found_over_12_hours_ago_is_not_applied() {
 
 /// A Tracker out of its quota: its Titles wait, those the other answered in full are done, and
 /// Apply takes them, dropping the waiting ones.
-/// Mutation: `preview_title` judging a Title with a Tracker held: both read searched.
 #[tokio::test(start_paused = true)]
 async fn apply_during_a_quota_wait_takes_what_was_found() {
     let h = Harness::new(1);
@@ -334,7 +331,6 @@ async fn apply_during_a_quota_wait_takes_what_was_found() {
 }
 
 /// Of two Trackers one is held: only that one is asked later, and the Title waits for it.
-/// Mutation: `ask` taking every Tracker: the first is asked twice.
 #[tokio::test(start_paused = true)]
 async fn a_held_tracker_alone_is_asked_later() {
     let h = Harness::new(2);
@@ -377,7 +373,7 @@ async fn a_title_no_tracker_answers_reads_not_searched() {
 }
 
 /// Cancel drops the searches not made and offers the search again; a second start is refused
-/// while one runs. Mutation: `cancel_kind` left out: the Trackers are asked after Cancel.
+/// while one runs.
 #[tokio::test(start_paused = true)]
 async fn cancel_drops_the_waiting_searches() {
     let h = Harness::new(1);
@@ -399,7 +395,6 @@ async fn cancel_drops_the_waiting_searches() {
 }
 
 /// A later Job no Tracker answered leaves the Tuner card what the search before it found.
-/// Mutation: `last_searched` taking the newer of the two: the card has no such row.
 #[tokio::test(start_paused = true)]
 async fn a_job_no_tracker_answered_hides_no_kept_answer() {
     let h = Harness::new(1);

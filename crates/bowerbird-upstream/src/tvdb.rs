@@ -486,7 +486,6 @@ mod tests {
     /// #2916: TheTVDB tags an alias and a translation by language. A translation in another
     /// language than English is kept tagged, never as an Alias; an untagged alias counts as
     /// before.
-    /// Mutation: the loop keeps no translation but English: the Spanish one is lost.
     #[test]
     fn a_translation_and_an_alias_keep_their_language() {
         let series: Series = serde_json::from_value(serde_json::json!({

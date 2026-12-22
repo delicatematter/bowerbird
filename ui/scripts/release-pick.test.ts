@@ -31,7 +31,6 @@ test("a file's Parts pick at their episode, their one season, or the whole Title
   assert.deepEqual(pickAtParts(episodes), {});
 });
 
-// Mutation: pickAtOf ignores `out`: each line below answers a PickAt.
 test("Pick Release is off for what is not out", () => {
   assert.equal(pickAtOf("film", { selection: "all", future: false }, film(false)), undefined);
   assert.equal(pickAtOf("film", { selection: "all", future: false }, []), undefined);
@@ -44,7 +43,6 @@ const ready = (...pickable: boolean[]) => listedOf({ status: "ready", releases: 
 
 // Replaces #1499's "Add stays off while Pick Release has no Release", which held Add off with nothing
 // found: with nothing to pick, the Want is added on Best Release.
-// Mutation: addedWith keeps "pick" with nothing listed: Add stays off and the add is not on Best Release.
 test("with nothing to pick, Pick Release falls back to Best Release and Add works", () => {
   for (const nothing of [ready(), ready(false), listedOf({ status: "failed" })]) {
     assert.equal(nothing, "nothing");

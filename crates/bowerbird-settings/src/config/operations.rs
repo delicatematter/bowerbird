@@ -844,8 +844,6 @@ mod tests {
 
     /// #2700: the fixture's own `auth` section pins `oidc`, and the Secret its client secret
     /// names is still set and sealed: a Secret is filled on the page.
-    ///
-    /// Mutation: `mark` without its Secret rule refuses the save as pinned.
     #[tokio::test]
     async fn a_secret_a_pinned_group_names_is_set_and_sealed() {
         for caller in callers() {

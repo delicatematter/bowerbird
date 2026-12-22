@@ -284,8 +284,7 @@ impl Harness {
 
 /// The Tracker holds the episode only inside a season pack. The season
 /// search finds it, 4.4 passes it over for the episodes left out, and the Want says so,
-/// not Nothing found. Pick Release on the episode lists the pack. Mutation:
-/// `season_after` answering `None` reads Nothing found and lists nothing.
+/// not Nothing found. Pick Release on the episode lists the pack.
 #[tokio::test(start_paused = true)]
 async fn an_episode_held_only_in_a_pack_reads_that_the_pack_holds_episodes_left_out() {
     let h = Harness::new(&[PACK]);
@@ -308,8 +307,7 @@ async fn an_episode_held_only_in_a_pack_reads_that_the_pack_holds_episodes_left_
 }
 
 /// A Want that leaves no episode out takes the pack the season search finds: it fills the
-/// missing episode and betters a held one (4.5). Mutation: `season_after` answering
-/// `None` takes nothing.
+/// missing episode and betters a held one (4.5).
 #[tokio::test(start_paused = true)]
 async fn a_want_leaving_nothing_out_takes_the_pack_the_season_search_finds() {
     let h = Harness::new(&[PACK]);
@@ -321,7 +319,6 @@ async fn a_want_leaving_nothing_out_takes_the_pack_the_season_search_finds() {
 }
 
 /// A Tracker that answers the episode search with its own Release is asked once.
-/// Mutation: asking the season before the hold check asks twice.
 #[tokio::test(start_paused = true)]
 async fn a_tracker_that_finds_the_episode_is_asked_once() {
     let h = Harness::new(&[E2, PACK]);
@@ -332,8 +329,7 @@ async fn a_tracker_that_finds_the_episode_is_asked_once() {
 }
 
 /// A Tracker that answers the episode search with a Release of another episode, its word
-/// search matching a word in the name, is asked once too. Mutation: dropping the
-/// `first.is_empty()` filter asks twice.
+/// search matching a word in the name, is asked once too.
 #[tokio::test(start_paused = true)]
 async fn a_tracker_that_answers_with_another_episode_is_asked_once() {
     let h = Harness::new(&[
@@ -346,7 +342,6 @@ async fn a_tracker_that_answers_with_another_episode_is_asked_once() {
 }
 
 /// A Tracker that holds nothing is asked twice, and the Want reads Nothing found.
-/// Mutation: `season_after` answering `None` asks once.
 #[tokio::test(start_paused = true)]
 async fn a_tracker_that_holds_nothing_is_asked_twice() {
     let h = Harness::new(&[]);
@@ -358,7 +353,6 @@ async fn a_tracker_that_holds_nothing_is_asked_twice() {
 }
 
 /// A daily show's episode is searched by air date alone: its miss makes no season call.
-/// Mutation: `season_after` asking whatever the Numbering and season asks twice.
 #[tokio::test(start_paused = true)]
 async fn a_daily_shows_episode_miss_makes_no_season_call() {
     let h = Harness::new(&[]);
@@ -369,8 +363,7 @@ async fn a_daily_shows_episode_miss_makes_no_season_call() {
 
 /// #2787: the episodes the backlog's season search left are searched alone, and the season
 /// the Tracker just answered is not asked again; each Job's step says so. The first season
-/// search is the new Want's; the backlog's comes a day later. Mutation: `season_asked`
-/// answering no Tracker asks `S01` after each episode.
+/// search is the new Want's; the backlog's comes a day later.
 #[tokio::test(start_paused = true)]
 async fn episodes_a_season_search_left_ask_no_season_again() {
     let h = Harness::new(&[]);
@@ -383,8 +376,7 @@ async fn episodes_a_season_search_left_ask_no_season_again() {
 }
 
 /// #2787: when the backlog's season search failed at the Tracker, the first episode alone
-/// asks the season there; the next ones do not. Mutation: counting a failed step asks only
-/// the episodes.
+/// asks the season there; the next ones do not.
 #[tokio::test(start_paused = true)]
 async fn a_failed_season_search_leaves_the_season_to_the_first_episode() {
     let h = Harness::failing(&[], 2);
@@ -401,7 +393,7 @@ async fn a_failed_season_search_leaves_the_season_to_the_first_episode() {
 }
 
 /// #2787: past the backlog search's minimum interval the episode asks its season again, as
-/// a first search does. Mutation: `season_asked` reading every past search skips it.
+/// a first search does.
 #[tokio::test(start_paused = true)]
 async fn an_episode_searched_a_day_later_asks_its_season_again() {
     let h = Harness::new(&[]);

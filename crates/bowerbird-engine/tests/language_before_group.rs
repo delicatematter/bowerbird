@@ -14,8 +14,6 @@ use bowerbird_rules::LANGUAGES;
 use common::World;
 use serde_json::json;
 
-/// Mutation: `is_group` refusing only `LANGUAGE_CODES` and five-letter names reads group
-/// `HUN-RLS` and no language, so the Release is accepted.
 #[tokio::test]
 async fn a_hungarian_code_before_the_group_is_turned_down_for_an_english_film() {
     let world = World::new();

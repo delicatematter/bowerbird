@@ -249,8 +249,6 @@ impl Lib {
     }
 }
 
-/// Mutation: Decide's picked guard and the `picked!` filter off: the Feed's 1080p replaces
-/// the pick before Search now.
 #[tokio::test(start_paused = true)]
 async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked() {
     let lib = lib(true).await;
@@ -300,7 +298,6 @@ async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_aske
 }
 
 /// The held file goes only after the new one passes Verify.
-/// Mutation: Place takes a file Verify refuses: the sample replaces the held file.
 #[tokio::test(start_paused = true)]
 async fn a_pick_that_fails_verify_keeps_the_held_file() {
     let lib = lib(true).await;
@@ -316,7 +313,6 @@ async fn a_pick_that_fails_verify_keeps_the_held_file() {
     assert_eq!(lib.added(), [LOW], "a failed pick does not fall back");
 }
 
-/// Mutation: `job::settle` ignores the live file: the held Part reads needs help.
 #[tokio::test(start_paused = true)]
 async fn a_pick_whose_download_fails_keeps_the_held_file() {
     let lib = lib(true).await;
@@ -340,9 +336,6 @@ async fn a_pick_whose_download_fails_keeps_the_held_file() {
     assert_eq!(lib.added(), [LOW], "a failed pick does not fall back");
 }
 
-/// Mutation: `want::ask_pick` writes no Want when the Title has none: `title_get` has none.
-/// Mutation: `want::ask_pick` calls `fulfill` on the new Want: `want_fulfilled` at the pick.
-/// Mutation: Place retires only under a Profile: the held file stays.
 #[tokio::test(start_paused = true)]
 async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_locked() {
     let lib = lib(false).await;
@@ -393,7 +386,6 @@ async fn an_agent_picks_again_on_a_locked_title_a_pick_gave_a_want() {
 
 /// #1666: a failed pick keeps the old file, and that file stays Bowerbird's choice, not the
 /// person's: upgrades may still replace it.
-/// Mutation: `start_picked` marks every Part: the held file reads picked.
 #[tokio::test(start_paused = true)]
 async fn a_failed_pick_leaves_the_held_file_not_picked() {
     let lib = lib(true).await;
@@ -413,7 +405,6 @@ async fn a_failed_pick_leaves_the_held_file_not_picked() {
 
 /// #1774: listed as at a time before the file was recorded, the film reads as holding
 /// nothing then, so Best Release takes the 1080p it now holds.
-/// Mutation: `stored_at` ignoring `held_at`: nothing is Best.
 #[tokio::test]
 async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
     let lib = lib(true).await;
@@ -478,7 +469,6 @@ async fn picked_twice() -> Lib {
 }
 
 /// A failed pick puts nothing on the held file's mark: an earlier pick stays the person's.
-/// Mutation: `start_picked` clears a held Part's mark: the earlier pick reads not picked.
 #[tokio::test(start_paused = true)]
 async fn a_failed_pick_keeps_an_earlier_pick() {
     let lib = picked_twice().await;
@@ -491,7 +481,6 @@ async fn a_failed_pick_keeps_an_earlier_pick() {
 }
 
 /// A canceled pick ends the person's choice of its Release, not of the file held before.
-/// Mutation: `ask_cancel` clears the mark of every Part: the earlier pick reads not picked.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_pick_keeps_an_earlier_pick() {
     let lib = picked_twice().await;
@@ -506,7 +495,6 @@ async fn a_canceled_pick_keeps_an_earlier_pick() {
 
 /// #1899: Cancel and remove on a held film's pick never touches the held file, and a day of
 /// Feed rounds takes nothing for it. The Want reads what it holds, not Stopped.
-/// Mutation: `job::settle` ignores the live file: the held Part reads missing and stopped.
 #[tokio::test(start_paused = true)]
 async fn cancel_and_remove_on_a_held_film_leaves_its_file() {
     let lib = lib(true).await;
@@ -539,7 +527,6 @@ async fn cancel_and_remove_on_a_held_film_leaves_its_file() {
 
 /// A cancel read after Process placed the pick's file: the file is recorded (5.14), but
 /// it is no longer the person's choice.
-/// Mutation: `apply` marks the placed Parts picked whatever the record says: it reads picked.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
     let lib = lib(true).await;
@@ -566,7 +553,6 @@ async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
 
 /// #1802: a Profile picked for a held film with no Want asks for what it holds, a Want done
 /// at once; Locked stays as it was.
-/// Mutation: `set_title` refuses a Title with no Want: the call fails.
 #[tokio::test]
 async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
     let lib = lib(false).await;
@@ -585,8 +571,6 @@ async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
 
 /// #2619: None on a held film given a Profile puts it back as it was: its Want canceled, so
 /// nothing is looked for, and no Profile. A Profile picked again asks on the same Want.
-/// Mutation: `set_no_profile_in` without its `cancel_in`: the Want stays open; `ask_held_in`
-/// making a new Want past a canceled one: a second `want_added` and another Want id.
 #[tokio::test]
 async fn none_puts_a_held_film_back_with_no_open_want_and_can_be_undone() {
     let lib = lib(false).await;
@@ -632,7 +616,6 @@ async fn none_on_a_title_holding_no_file_is_refused() {
 
 /// #1802: Locked is a switch beside the Profile: on and off, the Profile and the
 /// Want stay.
-/// Mutation: `set_title_in` drops the Profile with Locked: `profile_id` is null.
 #[tokio::test]
 async fn locked_keeps_the_profile_and_the_want() {
     let lib = lib(true).await;

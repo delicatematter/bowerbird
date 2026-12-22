@@ -35,7 +35,6 @@ test("a Parts label counts its episodes and names its season", () => {
   assert.equal(seasonsOf(null), null);
 });
 
-// Mutation: weighting each line the same, not each episode: the size reads 7GB/h and the reason score_up.
 test("a season's lines read as one, averaged over its episodes", () => {
   const merged = bySeason([
     compared({ parts: "S01E01–E03", held: facts({ bytes_per_hour: 6_000_000_000, score: { total: 900, parts: [] } }) }),
@@ -63,7 +62,6 @@ test("a film's comparison and a shared file's stay as they are", () => {
   assert.deepEqual(bySeason([film, shared]), [film, shared]);
 });
 
-// Mutation: the Tracker row kept, or equal rows kept: the list grows.
 test("a table shows the deciding fact and what differs, never the Tracker", () => {
   assert.deepEqual(shownFacts(compared({})), ["score"]);
   assert.deepEqual(

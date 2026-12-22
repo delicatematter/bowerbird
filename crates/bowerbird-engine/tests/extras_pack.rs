@@ -190,7 +190,6 @@ fn sized(name: &str, bytes: u64) -> Release {
 
 const EXTRAS: &str = "Fernhollow.S01.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP";
 
-/// Mutation: the show parser never setting `extras`: the pack is taken for all six.
 #[tokio::test(start_paused = true)]
 async fn an_extras_pack_is_refused_for_a_season_want() {
     let h = Harness::wanted("Fernhollow", None, vec![sized(EXTRAS, 6 * GB)]).await;
@@ -201,8 +200,6 @@ async fn an_extras_pack_is_refused_for_a_season_want() {
     }
 }
 
-/// Mutation: the show parser never setting `extras`: it is refused only as it also holds
-/// S01E02.
 #[tokio::test(start_paused = true)]
 async fn an_extras_pack_is_refused_for_an_episode_want() {
     let h = Harness::wanted("Fernhollow", Some(&[1]), vec![sized(EXTRAS, GB)]).await;
@@ -213,7 +210,6 @@ async fn an_extras_pack_is_refused_for_an_episode_want() {
     }
 }
 
-/// Mutation: `extras` read from the show's name: the pack is refused.
 #[tokio::test(start_paused = true)]
 async fn a_season_pack_of_a_show_named_with_an_extras_word_is_a_pack() {
     const PACK: &str = "Bonus.Track.S01.1080p.WEB-DL-GRP";
@@ -221,7 +217,6 @@ async fn a_season_pack_of_a_show_named_with_an_extras_word_is_a_pack() {
     assert_eq!(h.taken(), [PACK]);
 }
 
-/// Mutation: Decide's running time over one episode: the step reads 6GB/h.
 #[tokio::test(start_paused = true)]
 async fn a_season_packs_size_per_hour_in_a_step_is_over_every_episode_it_holds() {
     const PACK: &str = "Fernhollow.S01.1080p.WEB-DL-GRP";
@@ -234,9 +229,6 @@ async fn a_season_packs_size_per_hour_in_a_step_is_over_every_episode_it_holds()
 
 /// BEHAVIORS 4.53: a special with an episode number is an episode, not extras, even one whose
 /// own name says so. The season's extras stay refused beside it.
-///
-/// Mutation: the show parser reading `extras` from a name with an episode number: the
-/// special named Behind the Scenes is refused.
 #[tokio::test(start_paused = true)]
 async fn a_wanted_special_with_an_episode_number_is_not_extras() {
     const PACK: &str = "Fernhollow.S00.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP";
@@ -267,8 +259,6 @@ const DUNE: &str = "Dune.Part.One.2021.1080p.WEB-DL.DDP5.1.H.264-GRP";
 
 /// BEHAVIORS 4.53 (#2616): a film Release named as extras is not the film. The search takes
 /// the next Release, and the pick list and `release_explain` give the same reason.
-///
-/// Mutation: the film parser never setting `extras`: the REMUX is taken.
 #[tokio::test(start_paused = true)]
 async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
     let found = vec![sized(DUNE_EXTRAS, 6_670_000_000), sized(DUNE, 4 * GB)];
@@ -307,8 +297,6 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
 }
 
 /// BEHAVIORS 4.53 (#2616): the word counts only after the title and year.
-///
-/// Mutation: `extras` read from the whole film name: the Release is refused.
 #[tokio::test(start_paused = true)]
 async fn a_film_named_with_an_extras_word_takes_its_own_releases() {
     const BONUS: &str = "Bonus.Track.2023.1080p.WEB-DL.DDP5.1.H.264-GRP";

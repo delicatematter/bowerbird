@@ -170,7 +170,7 @@ test("a show with no Parts reads its Want's word, Not wanted without one (#1777)
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, parts_needs_help: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, "Not out yet");
   assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Looking up");
-  // A match kept apart from another Title waits on a person, not on a lookup. Mutation: no `not_merged` word.
+  // A match kept apart from another Title waits on a person, not on a lookup.
   assert.deepEqual(titleState({ ...show, want_state: "not_merged" }), { word: "Not merged", tone: "trouble" });
   assert.equal(titleState({ ...show, want_state: "needs_pick" }).word, "Needs a match");
   assert.deepEqual(titleState({ ...show, want_state: null }), { word: "Not wanted", tone: "off" });
@@ -207,7 +207,7 @@ test("every Want state has a short word and a line behind its question mark", ()
   assert.equal(WANT_STATE_LABEL.off_target, "In Library");
 });
 
-// #2017. Mutation: put "Processor" back in `needs_help`'s line: the stage-name check fails.
+// #2017.
 test("a Want state's help is plain words a person can act on, no stage name", () => {
   for (const [state, help] of Object.entries(HINTS).filter(([id]) => id.startsWith("want."))) {
     assert.doesNotMatch(help, /\b(Processor|Placer|Guard)s?\b/, state);
@@ -262,7 +262,7 @@ test("a Scope's line names the seasonless Parts it takes", () => {
   assert.equal(scopeLabel(two, "show"), "Season 2, Episodes with no season");
 });
 
-// #1863. Mutation: the season filter dropped: S01E01 and S01E02 follow Season 1.
+// #1863.
 test("a Scope names a chosen season once, not again by its episodes", () => {
   const parts = [1, 2].map((number) => ({ season: 1, number })).concat({ season: 2, number: 3 });
   const picked = { selection: { seasons: [1], parts, seasonless: false }, future: true };
@@ -315,13 +315,13 @@ test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused
   assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "working");
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
   assert.equal(trackerState(listed(), feed({}), true), "working");
-  // #2208, mutation: no `unread` step: both read working.
+  // #2208.
   assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
   assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
-  // #2237, mutation: `polled_at` for `worked_at`: the first reads working, the second not_read.
+  // #2237.
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
   assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no Feed, no Access");
-  // A Tracker Config leaves out reads Invalid, not Not set up beside Invalid. Mutation: `ignored` unread.
+  // A Tracker Config leaves out reads Invalid, not Not set up beside Invalid.
   assert.equal(trackerState(undefined, undefined, true, true), "ignored");
   assert.equal(trackerState(undefined, undefined, true), "unset");
   assert.equal(trackerOn("ignored"), false);
@@ -346,7 +346,7 @@ test("a Part reads as its Want counts it: Choosing while its Job collects, Queue
 
 const stuck = (kind: "not_started" | "stalled") => ({ kind, since: "2026-12-01T00:00:00Z" });
 
-// #1878, mutation: `downloadWord` reads `state` before `stuck`: each reads Downloading.
+// #1878.
 test("a running Download reads one word, from its state as served, in the Want's order", () => {
   const moving = { state: "downloading", stopping: false, stuck: null } as const;
   assert.equal(downloadWord(moving), "Downloading");
@@ -359,7 +359,7 @@ test("a running Download reads one word, from its state as served, in the Want's
   }
 });
 
-// #1878, mutation: `jobWord` leaves out the download: a stuck Download's Job reads Downloading.
+// #1878.
 test("a running Job in Fetch reads its Download's word", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: null } as const;
   const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
@@ -371,7 +371,7 @@ test("a running Job in Fetch reads its Download's word", () => {
   assert.equal(jobWord({ ...job, stage: "process" }, download).word, "Processing", "a done Download stays in the client");
 });
 
-// #1878, mutation: `downloadsLabel` leaves out `stuck`: a card reads "Downloading 0%" beside a Not started Want.
+// #1878.
 test("a Library card reads a stuck Download as the Want does, and Client down before it", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0, bytes: null, ...over });
   const card = {
@@ -391,7 +391,7 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
   assert.equal(titleState({ ...card, want_state: "client_down" }).word, "Client down");
 });
 
-// #1989, mutation: `downloadsLabel` leaves out Paused or Error: the card reads "Downloading 25%" beside the Want's word.
+// #1989.
 test("a Library card reads a paused or failed Download as the Want does, in the Want's order", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over });
   const card = {
@@ -631,7 +631,7 @@ test("an ended Job reads what became of its files (#906)", () => {
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }, false).word, "Failed");
 });
 
-// #2147, mutation: `jobWord` reading Canceled from `canceled`, not `outcome`: the Job reads Failed.
+// #2147.
 test("a canceled download's Job and the Want's last search read one word", () => {
   const job = jobWord({ state: "failed", stage: "fetch", outcome: "canceled" });
   assert.deepEqual([job.word, ATTEMPT_OUTCOME_LABEL.canceled], ["Canceled", "Canceled"]);
@@ -659,14 +659,14 @@ test("a name that carries its year shows the year once", () => {
 test("a served Size and Span read as a page writes them", () => {
   assert.equal(sizeTextLabel("450.412345678GB"), "450 GB");
   assert.equal(sizeTextLabel(null), "");
-  // Design rule 43, mutation: the served Rate shown as is: it reads "target 9GB/h ±20%".
+  // Design rule 43.
   assert.equal(targetLabel({ rate: "9GB/h", tolerance: "20%" }), "target 9 GB/h ±20%");
   assert.equal(spanMinutes("2h11m"), 131);
   assert.equal(spanMinutes("1h30s"), 61);
   assert.equal(spanMinutes(undefined), undefined);
 });
 
-// #1887. Mutation: the hour bound widened to a day ("in 3 hrs" for 15:01).
+// #1887.
 test("a moment reads ago for a day back, in minutes for an hour ahead, else its clock and day", () => {
   const now = Date.parse("2026-12-14T12:00:00");
   const ahead = (seconds: number) => new Date(now + seconds * 1000).toISOString();
@@ -684,7 +684,7 @@ test("a moment reads ago for a day back, in minutes for an hour ahead, else its 
 });
 
 
-// #2006. Mutation: the single-word guard dropped ("UFO" reads "Ufo").
+// #2006.
 test("an episode name all in capitals reads word by word; a mixed or one-word name is kept", () => {
   assert.equal(episodeName("THE LONG WALK HOME (PART ONE)"), "The Long Walk Home (Part One)");
   assert.equal(episodeName("DON'T LOOK BACK"), "Don't Look Back");
@@ -694,15 +694,13 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
   assert.equal(episodeName("UFO 2"), "UFO 2");
 });
 
-// #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 days",
-// or a closest with no comma: the assertion on that word fails.
+// #1884, #1882, #1892 (vocabulary.md, "Miss reasons").
 test("search and match outcomes, a stuck Download, a miss and a source each read one plain name", async () => {
   const w = await import("../src/words.ts");
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
   assert.notEqual(w.NO_MATCH_LABEL, w.NOT_FOUND, "a missing match is not a missing file");
   assert.equal(HINTS["want.not_matched"].includes(w.NOT_FOUND), false);
-  // Not matched and No match read as one word. Mutation: either word back to "Not matched",
-  // or a card's file count reading a bare "Not found" beside the state.
+  // Not matched and No match read as one word.
   assert.equal(w.WANT_STATE_LABEL.not_matched, "Looking up");
   assert.deepEqual([w.filesNotFoundLabel(0), w.filesNotFoundLabel(1), w.filesNotFoundLabel(3)], [undefined, "File not found", "3 files not found"]);
   assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 days");
@@ -721,8 +719,7 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
 });
 
-// #2009 (ui.md, "One case rule on pages"). Mutation: "Title" back to "title" in titleRunLabel, or
-// "In Library" back to "In library": that assertion fails.
+// #2009 (ui.md, "One case rule on pages").
 test("a product noun keeps its capital in a label, a count and a state", async () => {
   const w = await import("../src/words.ts");
   const matched = Array.from({ length: 17 }, (_, n) => ({ id: `title_${n}`, change: "matched" }));
@@ -774,7 +771,7 @@ test("#2488: a comparison's cells read as the server writes them", () => {
   }
 });
 
-// #3080, mutation: the score's difference written held minus Release: it reads −171.
+// #3080.
 test("a comparison's Difference is Release minus held, the score with the minimum it had to pass", () => {
   const side = { beside_another: false, bytes_per_hour: 2_000_000_000, hdr: "sdr", language: "original", level: 2, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
   const comparison: Comparison = {
@@ -794,7 +791,7 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.equal(reasonLine(comparison), "score_up · 541 → 712");
 });
 
-// #2657, mutation: `pointKey` leaving out `scoring.`, or the language: the line differs.
+// #2657.
 test("#2657: a score's parts read by their keys, signed, a language by its name", () => {
   const parts: Score["parts"] = [
     { point: "level", points: 5000 },
@@ -846,8 +843,7 @@ test("#2619: subtitles read one line per format, each language once, a name its 
   ]);
 });
 
-// #2633: the reader and the page read one file, so a word added there is dropped here. Mutation: KIND_WORDS a copy
-// without "impaired": the hearing-impaired track's name "hearing impaired" shows twice.
+// #2633: the reader and the page read one file, so a word added there is dropped here.
 test("#2633: a name made of a kind's words is left out beside that kind, whatever the reader's file lists", async () => {
   const { default: file } = await import("../../crates/bowerbird-files/src/process/track_kind_words.json", { with: { type: "json" } });
   const { KIND_WORDS } = await import("../src/words.ts");
@@ -888,8 +884,7 @@ test("a scan that found only a removed Title's kept file says no \"not recognize
   assert.equal(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 }), "46 known, 1 not recognized");
 });
 
-// #3053: three switched on, one of them paused, read "2 of 3 on". Mutation: counting the Trackers called, or
-// leaving the paused one unnamed.
+// #3053: three switched on, one of them paused, read "2 of 3 on".
 test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
   const count = (...states: TrackerState[]) => trackersOnWords(states.map((state) => ({ state, on: state !== "off" })));
   assert.equal(count("working", "working", "paused"), "3 on · 1 paused");
@@ -898,7 +893,7 @@ test("the Trackers count is what the switches show, then what stops a switched-o
   assert.equal(count("ignored", "unset"), "2 on · 1 not set up · 1 invalid");
 });
 
-// The banner says "No Tracker is turned on" then. Mutation: counting on by state.
+// The banner says "No Tracker is turned on" then.
 test("an Invalid Tracker switched off is not counted on", () => {
   assert.equal(trackersOnWords([{ state: "ignored", on: false }]), "0 of 1 on");
   assert.equal(trackersOnWords([{ state: "ignored", on: true }, { state: "ignored", on: false }]), "1 of 2 on · 1 invalid");

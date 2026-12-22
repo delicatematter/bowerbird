@@ -183,9 +183,6 @@ impl Harness {
     }
 }
 
-/// Mutation: `title_lookup` reads the source's dates only (`ReleaseDates::out_day`): its
-/// `out` stays `[true, false, false, false]` once held, and disagrees with `release_list`.
-/// Mutation: `DatedPart::out` by dates only: `title_get` reads S01E02 and S01E03 not out.
 #[tokio::test(start_paused = true)]
 async fn a_part_held_or_on_its_way_is_out_on_every_page() {
     let h = Harness::new();
@@ -207,7 +204,6 @@ async fn a_part_held_or_on_its_way_is_out_on_every_page() {
 
 /// A Title Bowerbird does not have is out by its dates alone; a `missing` Part is out
 /// whatever its dates, as the season's Pick button counts it.
-/// Mutation: `is_out` takes `Missing` as not out: S01E02 reads not out.
 #[tokio::test(start_paused = true)]
 async fn a_title_not_added_goes_by_its_dates_and_a_missing_part_is_out() {
     let h = Harness::new();

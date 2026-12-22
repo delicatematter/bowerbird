@@ -246,8 +246,6 @@ mod tests {
 
     /// Under `4k-web` a 2160p Release scores 5,000 above a 1080p one: it wins with the default
     /// points and loses once a penalty is larger.
-    ///
-    /// Mutation: the Level compared before the score: the upscaled one at -6000 ranks first.
     #[test]
     fn a_release_one_level_up_wins_unless_a_penalty_outweighs_the_level() {
         let uhd = dune("Dune.2021.2160p.WEB-DL.H.265-GRP", 4500);
@@ -327,8 +325,6 @@ mod tests {
 
     /// #2657: under `4k-web`: the whole-season pack gets `full_season`
     /// once, not per episode, and a 2160p single still ranks before the 1080p pack.
-    ///
-    /// Mutation: `level` read as 0: the pack, 1000 more, ranks first.
     #[test]
     fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
         use crate::running::{Measured, Running};
@@ -431,8 +427,6 @@ mod tests {
     }
 
     /// #3135: of two alike, the one in the language with more points ranks first.
-    ///
-    /// Mutation: `add_language` not called: the two tie on score.
     #[test]
     fn the_language_with_more_points_wins_among_similar_releases() {
         let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 9000);
@@ -444,8 +438,6 @@ mod tests {
 
     /// #3135: a gap in quality wider than the gap in points wins: Dolby Vision over HDR10, 250,
     /// against 50.
-    ///
-    /// Mutation: the language ranked before the score: the original ranks first.
     #[test]
     fn a_quality_gap_larger_than_the_languages_points_gap_wins() {
         let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 9000);

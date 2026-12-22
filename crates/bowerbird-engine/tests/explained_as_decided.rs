@@ -189,9 +189,6 @@ impl Served {
 }
 
 /// A person picked the held film's Release: nothing betters it, in every reader.
-///
-/// Mutation: `explained` reading every file as not picked: `release_explain` reads
-/// `level_up`.
 #[tokio::test]
 async fn a_picked_films_file_reads_picked_in_every_reader() {
     let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 20 * GB);
@@ -208,9 +205,6 @@ async fn a_picked_films_file_reads_picked_in_every_reader() {
 
 /// A Locked Title keeps its held episode: a double episode over it and a missing
 /// one reads `locked` in every reader.
-///
-/// Mutation: `explained` reading the Title with `locked` off: `release_explain`
-/// reads `level_up`.
 #[tokio::test]
 async fn a_locked_titles_held_episode_reads_locked_in_every_reader() {
     let case = Case::new("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20 * GB);
@@ -227,9 +221,6 @@ async fn a_locked_titles_held_episode_reads_locked_in_every_reader() {
 
 /// One file holds E02 and E03: a double episode of E01 and E02 would leave E03 without it,
 /// so it reads `file_shared` in every reader.
-///
-/// Mutation: `explained` judging with an empty `sharing`: `release_explain` reads
-/// `level_up`.
 #[tokio::test]
 async fn a_file_shared_with_an_episode_the_release_leaves_reads_file_shared_in_every_reader() {
     let case = Case::new("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20 * GB);
@@ -243,8 +234,6 @@ async fn a_file_shared_with_an_episode_the_release_leaves_reads_file_shared_in_e
 
 /// A film of 90 minutes: the Release is measured over the stored running time, not an
 /// assumed 2 hours, in every reader.
-///
-/// Mutation: `explained` reading no stored running time: `release_explain` reads 9 GB/h.
 #[tokio::test]
 async fn a_release_is_measured_over_the_films_stored_running_time_in_every_reader() {
     let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 18 * GB);
@@ -259,8 +248,6 @@ async fn a_release_is_measured_over_the_films_stored_running_time_in_every_reade
 
 /// A film placed from a Tracker's Release: every reader names that Tracker on the held side
 /// and says whether it is preferred.
-///
-/// Mutation: `Offered::trackers` leaving the held Tracker out: the `tracker` check fails.
 #[tokio::test]
 async fn a_placed_files_tracker_is_on_the_held_side_in_every_reader() {
     let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 20 * GB);

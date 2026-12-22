@@ -168,8 +168,6 @@ impl Harness {
 
 /// Dolby Vision alone scores as Dolby Vision over a base does, 1350, and above HDR10, 1300, in
 /// the pick list, `release_explain` and a search.
-///
-/// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: HDR10 is taken.
 #[tokio::test]
 async fn dolby_vision_scores_the_same_with_a_base_or_without() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, ON)]);
@@ -205,8 +203,6 @@ async fn dolby_vision_scores_the_same_with_a_base_or_without() {
 
 /// Dolby Vision alone still counts as HDR: at 12 GB/h, 1267, it ranks before no HDR on
 /// target, 1100.
-///
-/// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: D is taken.
 #[tokio::test]
 async fn dolby_vision_alone_still_ranks_before_no_hdr() {
     let h = Harness::finding(vec![offer("t", ALONE, OFF), offer("t", SDR, ON)]);
@@ -218,8 +214,6 @@ async fn dolby_vision_alone_still_ranks_before_no_hdr() {
 }
 
 /// A Level that does not prefer HDR reads no base either: the copy on target is taken.
-///
-/// Mutation: the HDR rows read without `Fit::hdr_preferred`: C, 1217, is taken over 1100.
 #[tokio::test]
 async fn a_level_without_prefer_hdr_reads_no_base() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, OFF)]);
@@ -231,8 +225,6 @@ async fn a_level_without_prefer_hdr_reads_no_base() {
 }
 
 /// A Tracker worth 100 lifts its HDR10, 1400, over another Tracker's Dolby Vision, 1350.
-///
-/// Mutation: the Tracker row left out of the score: A is taken.
 #[tokio::test]
 async fn a_trackers_number_outweighs_dolby_vision() {
     let liked = Arc::new(FakeFeed {
@@ -253,9 +245,6 @@ async fn a_trackers_number_outweighs_dolby_vision() {
 /// A held Dolby Vision-only file is not replaced for its base alone: 2.6 replaces only a
 /// better copy, and by 2.3 two HDR copies are judged by size. On target it is kept; off
 /// target, an HDR10 copy no nearer the target does not replace it.
-///
-/// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: the held file lacks HDR and
-/// HDR10 replaces it.
 #[tokio::test]
 async fn a_held_dolby_vision_only_file_is_not_replaced_for_its_base_alone() {
     let h = Harness::finding(Vec::new());

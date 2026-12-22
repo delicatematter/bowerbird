@@ -293,8 +293,7 @@ async fn with_the_switch_off_a_pass_reads_nothing() {
     assert_eq!(got["watched"], Value::Null);
 }
 
-/// The switch turned off after a pass: the next pass clears what it stored. Mutation: the
-/// pass leaving the table alone without a syncing Jellyfin: Glass Harbor stays watched.
+/// The switch turned off after a pass: the next pass clears what it stored.
 #[tokio::test]
 async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
     let (synced, ids) = library(true, false).await;
@@ -314,9 +313,7 @@ async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
 }
 
 /// #2769: a Plex alone. Its token account's plays are stored as a Jellyfin's are, matched by
-/// the ids in its `Guid` entries. Mutations: `Item::played` true for every item (Copper
-/// Fields reads watched); the show call left out (Tin Lighthouse reads null); the page
-/// start not moved on (the pass fails at 200 pages); a music section read (its call fails).
+/// the ids in its `Guid` entries.
 #[tokio::test]
 async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
     let (synced, ids) = library(false, true).await;
@@ -353,8 +350,6 @@ async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
 }
 
 /// #2769: a Jellyfin and a Plex together: one history, the latest play of either winning.
-/// Mutation: `Outlets::watch_history` reading only the Jellyfins: Glass Harbor reads
-/// Jellyfin's earlier play.
 #[tokio::test]
 async fn with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins() {
     let (synced, ids) = library(true, true).await;

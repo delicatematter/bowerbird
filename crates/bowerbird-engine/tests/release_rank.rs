@@ -241,7 +241,6 @@ fn ranked(answer: &Value) -> Vec<(String, bool, Value)> {
         .collect()
 }
 
-/// Mutation: the tried points ignored: the tried ranking keeps the capture first.
 #[tokio::test]
 async fn a_tried_number_ranks_as_it_does_once_saved() {
     let h = Harness::new();
@@ -282,7 +281,6 @@ async fn a_tried_number_ranks_as_it_does_once_saved() {
     assert_eq!(h.tracker.searches(), searches, "no Tracker is asked");
 }
 
-/// Mutation: the tried Profile ignored: the tried ranking keeps the capture first.
 #[tokio::test]
 async fn a_tried_profile_ranks_as_it_does_once_saved() {
     let h = Harness::new();
@@ -303,8 +301,6 @@ async fn a_tried_profile_ranks_as_it_does_once_saved() {
 
 /// #2986: two Trackers list the same name. A Tracker number that moves the pick to the other
 /// Tracker's copy changes the pick though its name stays.
-///
-/// Mutation: `differs` compared by name: the moved pick does not differ.
 #[tokio::test]
 async fn a_pick_moved_to_the_same_name_on_another_tracker_differs() {
     let other = Arc::new(FakeFeed::default());
@@ -360,9 +356,6 @@ fn verdicts(answer: &Value) -> Vec<(String, bool, Value)> {
 /// #2756: with a web file held at 3.4 GB/h, 700, the capture, 800, replaces it under a
 /// tried upgrade threshold of 100 for films and not under 101, whatever the shows' number,
 /// before anything is saved. Saved, the number ranks as tried.
-///
-/// Mutation: `tried` dropping `with_scoring`: the tried 101 still takes the capture.
-/// `Offered::kind` read as a show: the 101-for-films row takes it.
 #[tokio::test]
 async fn a_tried_upgrade_threshold_decides_which_rows_replace_the_held_file() {
     let h = Harness::new();
@@ -422,8 +415,6 @@ async fn jobs_and_wants(h: &Harness) -> (i64, Vec<String>) {
 
 /// #2839: a card's ask for a Title never searched searches every Tracker once, starts no Job,
 /// changes no Want, and ranks what it found.
-///
-/// Mutation: no search on `search`, or its answers not kept: nothing is ranked.
 #[tokio::test]
 async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job() {
     let h = Harness::new();
@@ -452,9 +443,6 @@ async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job()
 }
 
 /// #2839: a search 11 hours old stands; at 13 hours a card's ask searches again.
-///
-/// Mutation: the age compared with 0: the 11-hour ask searches. Any search standing for
-/// good: the 13-hour ask does not search.
 #[tokio::test(start_paused = true)]
 async fn a_search_stands_12_hours() {
     let h = Harness::new();
@@ -471,8 +459,6 @@ async fn a_search_stands_12_hours() {
 }
 
 /// #2839: a Job's search counts as the Title's search.
-///
-/// Mutation: `last_searched` reading no Job's search: the ask searches again.
 #[tokio::test]
 async fn a_jobs_recent_search_stands_for_a_card() {
     let h = Harness::new();
@@ -488,8 +474,6 @@ async fn a_jobs_recent_search_stands_for_a_card() {
 }
 
 /// #2839: the Tuner shown twice at once asks twice for a Title: one search.
-///
-/// Mutation: a running search not looked for: two searches.
 #[tokio::test]
 async fn two_asks_at_once_search_a_title_once() {
     let h = Harness::new();
@@ -515,9 +499,6 @@ async fn two_asks_at_once_search_a_title_once() {
 
 /// #2839, #2845: a search a Tracker failed is reported on its Title's answer, by Tracker, and
 /// is not kept: the next ask searches again.
-///
-/// Mutation: the failed Tracker's answer kept: the second ask finds a search and asks no Tracker.
-/// The failure not kept in memory: the answer reports none.
 #[tokio::test]
 async fn a_failed_search_is_not_kept() {
     let h = Harness::new();
@@ -540,9 +521,6 @@ async fn a_failed_search_is_not_kept() {
 
 /// #2845: an ask that ends while its Tracker still answers leaves the search running, and its
 /// answers are kept.
-///
-/// Mutation: the search run inside the ask, not spawned: dropping the ask ends it, so no
-/// search ends and the test waits for good.
 #[tokio::test]
 async fn a_search_outlives_the_ask_that_started_it() {
     let h = Harness::new();
@@ -565,9 +543,6 @@ async fn a_search_outlives_the_ask_that_started_it() {
 }
 
 /// #2845: an ask with `search` answers while its Tracker still waits, and says a search runs.
-///
-/// Mutation: the search awaited inside the ask: the ask waits for good. `searching` read
-/// from Jobs alone: the answer says none runs.
 #[tokio::test]
 async fn an_ask_answers_before_the_search_ends() {
     let h = Harness::new();
@@ -596,8 +571,6 @@ async fn an_ask_answers_before_the_search_ends() {
 
 /// #2845: once the search ends, the next ask with `search` ranks its Releases and asks no
 /// Tracker.
-///
-/// Mutation: the ended search's answers not kept: the second ask searches again.
 #[tokio::test]
 async fn a_second_ask_finds_the_kept_search() {
     let h = Harness::new();
@@ -641,8 +614,6 @@ async fn per_hours(h: &Harness, title_id: &TitleId) -> Vec<Value> {
 }
 
 /// #2844: a step stored before `bytes` ranks with its `size`.
-///
-/// Mutation: `found` reading `bytes` only: both read size unknown.
 #[tokio::test]
 async fn a_search_stored_before_bytes_ranks_with_its_size() {
     let h = Harness::new();
@@ -657,8 +628,6 @@ async fn a_search_stored_before_bytes_ranks_with_its_size() {
 }
 
 /// #2844: `size` is per Part, so a pack of three ranks as three times it.
-///
-/// Mutation: `parts` ignored: the pack ranks as one Part's size.
 #[tokio::test]
 async fn a_season_pack_stored_before_bytes_ranks_with_its_whole_size() {
     let h = Harness::new();
@@ -673,8 +642,6 @@ async fn a_season_pack_stored_before_bytes_ranks_with_its_whole_size() {
 }
 
 /// #2844: a step with neither field is still size unknown.
-///
-/// Mutation: a missing `size` read as 0: the rows read 0.
 #[tokio::test]
 async fn a_step_with_no_size_still_reads_size_unknown() {
     let h = Harness::new();
@@ -690,9 +657,6 @@ const SMALL: &str = "Glass.Orchard.2019.720p.HDTV.x264-C";
 /// #2932: every row is scored, a refused one too; a row says its whole size, whether the
 /// held file came from it, and why it is out as a constant. A row only no better than the
 /// held file stays above the refused ones.
-///
-/// Mutation: `scored` returning Decide's score alone: the 720p row's score is null.
-/// `held` always false: the WEB-DL row is not marked.
 #[tokio::test]
 async fn every_row_is_scored_and_the_held_release_is_marked() {
     let h = Harness::new();
@@ -744,9 +708,6 @@ async fn every_row_is_scored_and_the_held_release_is_marked() {
 
 /// #3033: a row serves its seeders and the Rule that rules it out, so a list shows the number
 /// behind `Few seeders`; and `job_get` names the Release a held file came from.
-///
-/// Mutation: `seeders` or `rule` left null: the rows differ. `held` left empty: the Job's
-/// list is empty.
 #[tokio::test]
 async fn a_row_serves_its_seeders_and_ruling_rule_and_a_job_its_held_release() {
     let h = Harness::new();
@@ -797,8 +758,7 @@ async fn a_row_serves_its_seeders_and_ruling_rule_and_a_job_its_held_release() {
     assert_eq!(job["held"], json!([WEB]));
 }
 
-// #3053: a file a scan found names no Release. Mutation: the held row left out, given a
-// Tracker, or put at the end instead of by its Level and score.
+// #3053: a file a scan found names no Release.
 #[tokio::test]
 async fn a_held_file_with_no_known_release_is_a_row_of_its_own_in_rank_order() {
     let h = Harness::new();

@@ -28,7 +28,6 @@ test("a duration reads its largest unit and the next, as the server's running ti
   );
 });
 
-// Mutation: `firstWords` back on the raw Span: "Bowerbird 38m".
 test("a served Span reads as a duration wherever a page states it", () => {
   assert.equal(spanLabel("2h10m"), "2 hrs 10 mins");
   assert.equal(spanLabel("1w2d"), "9 days");
@@ -54,8 +53,6 @@ const SERVED = new Set(
     .filter((name) => name !== "length" && name !== "total"),
 );
 
-// Mutations: a size written by hand (`${bytes / 1e9}GB`); `{release.size ?? ""}` back in release-picker.tsx;
-// `sizeLabel(download.bytes / 1048576 * 1e6)` in Downloads.tsx.
 test("no page writes a size or a duration itself: words.ts's helpers, never a unit after a number or a served value as is", () => {
   assert.ok(SERVED.has("seed_time") && SERVED.has("size"), "types.ts still names its Spans and Sizes");
   const wrong: string[] = [];

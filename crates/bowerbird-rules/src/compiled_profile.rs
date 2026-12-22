@@ -1143,8 +1143,6 @@ mod tests {
 
     /// #3135: the points of its language are a row of every score, named by the language, for a
     /// held file and a Release alike. A file in a language off the list gets none.
-    ///
-    /// Mutation: `add_language` leaving `language` out: the rows name none.
     #[test]
     fn the_language_is_its_own_row_of_every_score() {
         use bowerbird_core::Language::{French, Hungarian, Original};
@@ -1261,8 +1259,6 @@ mod tests {
 
     /// #2103: with `engine.upgrade_language_when_done` off, a done Want takes no language swap,
     /// an earlier language nor the same one alone, but still a higher Level.
-    ///
-    /// Mutation: `better_language` not reading `when_done`: both language upgrades are taken off.
     #[test]
     fn a_done_want_swaps_for_a_language_only_with_the_switch() {
         use bowerbird_core::Language::{Hungarian, Original};
@@ -1290,9 +1286,6 @@ mod tests {
     /// #2142: a done Want's file off target still wants a Release scoring higher by the
     /// upgrade threshold at its Level; one on target, or at a Level with no target, wants
     /// nothing there. A Release that comes takes a file on target by score too (#2756).
-    ///
-    /// Mutation: `off_target` always false: the 11 GB/h rows fail. `upgrade_when_done`
-    /// keeping a file on target: the 42 GB row fails.
     #[test]
     fn a_done_wants_file_takes_one_scoring_higher_by_the_minimum_increase() {
         let profile = four_k();
@@ -1348,9 +1341,6 @@ mod tests {
 
     /// #2756: a file on target wants nothing better, but a copy at its Level scoring 100 more
     /// replaces it, open or done, and one 99 more does not.
-    ///
-    /// Mutation: `Score::replaces` with `>` for `>=`: the 100 row is kept. `upgrade` keeping
-    /// a file on target: every row is kept.
     #[test]
     fn a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99() {
         let profile = four_k();
@@ -1373,9 +1363,6 @@ mod tests {
     /// #2756: HDR is points like any other. At a Level that prefers it, against a file read
     /// as without HDR on target, 1000, an HDR10 copy at 21.5 GB/h, 1050, is kept out and one
     /// at 21 GB/h, 1100, replaces it.
-    ///
-    /// Mutation: `upgrade` answering `score_up` for HDR over a file without it at a Level
-    /// that prefers it: the 43 GB copy replaces.
     #[test]
     fn an_hdr_copy_less_than_100_above_a_file_without_hdr_does_not_replace_it() {
         let profile = compiled(json!({ "levels": [
@@ -1397,9 +1384,6 @@ mod tests {
 
     /// #2756: the upgrade threshold is the Title's Kind's: 100 for films, 300 for shows, a
     /// copy 200 more replaces a film and not an episode.
-    ///
-    /// Mutation: `upgrade_threshold` reading the film's number for every Kind: the show row
-    /// replaces.
     #[test]
     fn films_and_shows_each_use_their_own_upgrade_threshold() {
         let profile = four_k().with_scoring(Scoring {
@@ -1420,8 +1404,6 @@ mod tests {
 
     /// BEHAVIORS 2.3: Level is points like any other. At the default 5,000 a higher Level
     /// replaces a lower one and never the other way, and a penalty past it turns both round.
-    ///
-    /// Mutation: `upgrade` judging the Level before the score: the 4K copy at -5000 replaces.
     #[test]
     fn a_higher_level_replaces_a_lower_one_unless_a_penalty_outweighs_it() {
         let profile = four_k();
@@ -1580,9 +1562,6 @@ mod tests {
 
     /// #2756: at a Level with no target a file in range wants nothing better, and a copy
     /// replaces it by the score and the upgrade threshold alone: larger alone is no better.
-    ///
-    /// Mutation: `upgrade` keeping a file at a Level with no target: the tracker row reads
-    /// `score_short`.
     #[test]
     fn without_a_target_the_score_and_the_minimum_increase_decide() {
         let profile = plain();
@@ -1847,8 +1826,6 @@ mod tests {
 
     /// #2657: `on_target` in full at the target, falling in a straight line to 0 at the min
     /// and at the max. In a Level of 4 to 45 GB/h near 10, 7 and 27.5 each get half.
-    ///
-    /// Mutation: the share measured from the min on both sides: 27.5 GB/h reads 1000.
     #[test]
     fn on_target_is_graded_down_to_the_levels_ends() {
         let level = |target: Option<&str>| {
@@ -1871,8 +1848,6 @@ mod tests {
 
     /// #2657: under `4k-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
     /// 1165 (915 + 200 + 50) and ranks first; plain HDR10 at 9.6 GB/h scores 1133 (933 + 200).
-    ///
-    /// Mutation: `dolby_vision` read as 0: 1115 ranks second.
     #[test]
     fn dolby_vision_ranks_over_hdr10_by_its_score() {
         let profile = (crate::Profiles::builtin())
@@ -1890,8 +1865,6 @@ mod tests {
     }
 
     /// #2886: `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
-    ///
-    /// Mutation: `HDR10P` unread in the parser: `hdr10_plus` does not score.
     #[test]
     fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
         let profile = (crate::Profiles::builtin())
@@ -1911,8 +1884,6 @@ mod tests {
     }
 
     /// #2657: each number may be negative or positive, and 0 turns its row off.
-    ///
-    /// Mutation: `Score::add` keeping a row of 0: the 0 case lists `hdr`.
     #[test]
     fn each_number_is_signed_and_zero_turns_its_row_off() {
         let hdr10 = FilmParser.parse("Dune.2021.2160p.WEB-DL.HDR10-A").quality;
@@ -1932,9 +1903,6 @@ mod tests {
 
     /// One score, Level a part of it: each Level above the Profile's lowest adds `level`,
     /// 5,000. One Level adds no row.
-    ///
-    /// Mutation: the Level row counted from the highest Level: the three-Level case reads
-    /// [0, 5000, 10000].
     #[test]
     fn each_level_above_the_lowest_adds_its_points() {
         let sd = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
@@ -2038,8 +2006,6 @@ mod tests {
 
     /// #2889: a 1080p file at 4 GB/h against a 2160p Release at 9.5 GB/h
     /// under `4k-web`: 3 GB/h on the held side, 10 GB/h on the Release's.
-    ///
-    /// Mutation: the Release side given the held Level's target: it reads 3 GB/h.
     #[test]
     fn each_side_reads_against_its_own_levels_target() {
         assert_eq!(
@@ -2056,8 +2022,6 @@ mod tests {
 
     /// #2889, Paper Boats: an incomplete file meets no Level, so it has no target; the Release
     /// keeps its own.
-    ///
-    /// Mutation: the Release side's target taken from the held fit: it reads none.
     #[test]
     fn an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own() {
         assert_eq!(
@@ -2073,8 +2037,6 @@ mod tests {
     }
 
     /// #2889, Quiet Meadow: at one Level both sides read the same target.
-    ///
-    /// Mutation: the held side's target dropped from `facts`: it reads none.
     #[test]
     fn a_same_level_comparison_shows_one_target_on_both_sides() {
         assert_eq!(

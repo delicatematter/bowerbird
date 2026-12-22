@@ -312,8 +312,6 @@ mod tests {
 
     use super::{ChangedValue, changed_fields, changed_values};
 
-    /// Mutation: `changed_values` keeps a Secret field's values: `access.api_key` reads its
-    /// name; without the "holds one" case, `login` reads the name inside it.
     #[test]
     fn changed_values_tell_each_value_and_hide_a_secret_fields() {
         let before = json!({"access": {"api_key": "a.key", "user": "u"}, "follow": false});
@@ -341,7 +339,6 @@ mod tests {
         );
     }
 
-    /// Mutation: `differ` pushes `at` for equal values too: `name` and `levels` read changed.
     #[test]
     fn changed_fields_name_each_dotted_field_that_differs() {
         let before = json!({

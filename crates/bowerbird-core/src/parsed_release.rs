@@ -400,7 +400,6 @@ mod tests {
 
     /// #2585: the row is the kept-state fixture's, written by 4ae39ba5; the spellings are
     /// every codec and audio main stored before #2585.
-    /// Mutation: `H265` spelled `hevc`, or `DtsHd` spelled `dts_hd_ma`, fails it.
     #[test]
     fn a_stored_quality_from_before_reads() {
         let row = r#"{"source":"web_dl","resolution":"2160p","modifier":null,"codec":"h265","hdr":"hdr10","audio":"eac3","size":18000000000}"#;

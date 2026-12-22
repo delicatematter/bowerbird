@@ -80,7 +80,6 @@ fn row(kind: &str, name: &str, state: &str) -> (String, String, String) {
 /// #1537, #2690: `library_scan` queues a `media_path.scan` Task per Media path, named by it,
 /// and answers before either runs. A second call while they wait queues nothing and is
 /// refused. What each scan found is listed once its Task ends.
-/// Mutation: `queue` without `kind_has_task`: the second call answers.
 #[tokio::test]
 async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_runs() {
     let lib = lib();
@@ -124,8 +123,7 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
 }
 
 /// #2690: a Profile change queued after two scans runs before them: every kind that is not
-/// bulk goes first. Mutation: `next_queued` reading only the oldest queued Task: the change
-/// runs last.
+/// bulk goes first.
 #[tokio::test]
 async fn a_profile_change_queued_behind_scans_runs_before_them() {
     let lib = lib();

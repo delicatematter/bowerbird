@@ -208,7 +208,6 @@ impl Harness {
     }
 }
 
-/// Mutation: list `best` on the second row; and `pickable` true for every row.
 #[tokio::test(start_paused = true)]
 async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
     let h = Harness::new(Mode::default());
@@ -236,8 +235,6 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
 }
 
 /// #1535, #2019: the list words a Rule's reject as `RuledOut::short` does, but names the audio language.
-/// Mutation: `rule_words` gives the pill `Burned-in subs`: fails.
-/// Mutation: pick.rs drops its languages arm: the pill says `Other language`.
 #[tokio::test(start_paused = true)]
 async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     const SUBBED: &str = "Larkspur.2020.1080p.WEB-DL.HC-GROUP";
@@ -270,7 +267,6 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
 
 /// #1896: a 3D Release of the plain one's Level, with more seeders, is never Best; the list
 /// says 3D and a pick takes it.
-/// Mutation: `reject_3d` accepts every Release: the 3D row is Best.
 #[tokio::test(start_paused = true)]
 async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
     const THREE_D: &str = "Larkspur.2020.1080p.WEB-DL.3D.HSBS-GROUP";
@@ -300,7 +296,6 @@ async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
 }
 
 /// #2248: a group's name is never read for burned-in subtitles, so its only Release is taken.
-/// Mutation: `Group::blanked` blanks nothing: nothing is taken.
 #[tokio::test(start_paused = true)]
 async fn a_wanted_film_whose_only_release_is_from_a_group_ending_in_subs_is_taken() {
     const NORDSUBS: &str = "Larkspur.2020.1080p.WEB-DL.DDP5.1.H.264-NORDSUBS";
@@ -314,8 +309,6 @@ async fn a_wanted_film_whose_only_release_is_from_a_group_ending_in_subs_is_take
     assert_eq!(h.added(), [NORDSUBS]);
 }
 
-/// Mutation: pick.rs `listed` and `pick` ignore the kept list and search again: two searches.
-/// Mutation: engine.rs passes the Profile to Verify for a picked Job: the 720p file is refused.
 #[tokio::test(start_paused = true)]
 async fn a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed() {
     let h = Harness::new(Mode::default());
@@ -340,9 +333,6 @@ async fn a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed()
     );
 }
 
-/// Mutation: the `picked` filters off in want::available and available_done, and Decide's
-/// picked guard off: the Feed's 1080p replaces it (either alone holds). Search now keeps
-/// the picks: it takes nothing.
 #[tokio::test(start_paused = true)]
 async fn a_picked_file_is_kept_until_search_now() {
     let h = Harness::new(Mode::default());
@@ -368,7 +358,6 @@ async fn a_picked_file_is_kept_until_search_now() {
     assert_eq!(h.want(want_id).await["want"]["picked"], json!([]));
 }
 
-/// Mutation: Engine::refuse leaves a picked Part missing: the next search takes 1080p.
 #[tokio::test(start_paused = true)]
 async fn a_pick_the_client_refuses_waits_at_needs_help_and_takes_nothing_else() {
     let h = Harness::new(Mode::default());
@@ -391,7 +380,6 @@ async fn a_pick_the_client_refuses_waits_at_needs_help_and_takes_nothing_else() 
     );
 }
 
-/// Mutation: want_add drops the blank check: the Want is added with nothing picked.
 #[tokio::test(start_paused = true)]
 async fn pick_release_with_no_release_or_one_not_listed_is_refused_before_adding() {
     let h = Harness::new(Mode::default());
@@ -406,8 +394,6 @@ async fn pick_release_with_no_release_or_one_not_listed_is_refused_before_adding
     assert_eq!(listed["total"], 0, "nothing written: {listed}");
 }
 
-/// Mutation: not_pickable allows title_match: the other film is fetched.
-/// Mutation: `listed` judges nothing: the Want is written and Best Release fetches BEST.
 #[tokio::test(start_paused = true)]
 async fn a_release_for_another_film_cannot_be_picked() {
     let h = Harness::new(Mode::default());
@@ -421,8 +407,6 @@ async fn a_release_for_another_film_cannot_be_picked() {
 }
 
 /// The worker, woken by the new Want, matches it and starts its search before the pick.
-/// Mutation: `stored` counts an unchosen holder as elsewhere: the pick is refused as running.
-/// Mutation: start_picked refuses a held Part rather than `take_from`: a Conflict.
 #[tokio::test(start_paused = true)]
 async fn a_pick_wins_over_the_search_its_add_started() {
     let h = Harness::new(Mode::default());
@@ -464,7 +448,6 @@ async fn a_pick_wins_over_the_search_its_add_started() {
     assert_eq!(h.added(), [LOW]);
 }
 
-/// Mutation: Shadow's stop at Fetch off: the pick is added.
 #[tokio::test(start_paused = true)]
 async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
     let h = Harness::new(Mode::Shadow);
@@ -487,7 +470,6 @@ async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
     assert_eq!(shadowed, LOW);
 }
 
-/// Mutation: `listed` answers Take with nothing pickable: the add is refused as not listed.
 #[tokio::test(start_paused = true)]
 async fn with_nothing_to_pick_a_named_release_is_added_on_best_release() {
     for found in [vec![], vec![release(OTHER)]] {
@@ -502,7 +484,6 @@ async fn with_nothing_to_pick_a_named_release_is_added_on_best_release() {
     }
 }
 
-/// Mutation: `any_out` true for every Part: the tracker is searched for a film not out.
 #[tokio::test(start_paused = true)]
 async fn a_film_not_out_lists_nothing_and_is_added_on_best_release() {
     let h = Harness::with(Mode::default(), NOT_OUT, vec![release(BEST)]);
@@ -519,7 +500,6 @@ async fn a_film_not_out_lists_nothing_and_is_added_on_best_release() {
     assert!(h.added().is_empty());
 }
 
-/// Mutation: `asked` refuses a season with no Parts as NotFound.
 #[tokio::test(start_paused = true)]
 async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
     let h = Harness::new(Mode::default());
@@ -530,7 +510,7 @@ async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
     assert_eq!(h.tracker.searches(), 0);
 }
 
-/// #1576. Mutation: `named` refuses no empty list: the Want is added on Best Release.
+/// #1576.
 #[tokio::test(start_paused = true)]
 async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
     let h = Harness::new(Mode::default());
@@ -547,7 +527,7 @@ async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
     assert_eq!(h.tracker.searches(), 0);
 }
 
-/// #1613. Mutation: `named` ignores `absolute_numbers`: both names ask for every Part.
+/// #1613.
 #[tokio::test(start_paused = true)]
 async fn a_name_by_absolute_number_names_its_one_episode() {
     let h = Harness::new(Mode::default());
@@ -560,7 +540,6 @@ async fn a_name_by_absolute_number_names_its_one_episode() {
     assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
 }
 
-/// Mutation: `listed` refuses a Part not out: the add is refused.
 #[tokio::test(start_paused = true)]
 async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
     let h = Harness::new(Mode::default());
@@ -572,7 +551,6 @@ async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
     assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
 }
 
-/// Mutation: `named` refuses no empty list: the Tracker is searched for season 7.
 #[tokio::test(start_paused = true)]
 async fn want_search_with_a_name_for_a_season_the_show_lacks_is_refused() {
     let h = Harness::with(Mode::default(), OUT, Vec::new());
@@ -621,8 +599,6 @@ impl Harness {
 
 /// BEHAVIORS.md 4.8 and 5.15: Best Release never takes a canceled Download's Release
 /// again. The list marks it Blocked, and a pick still takes it.
-/// Mutation: `not_pickable` refuses a blocked Release: the pick is a conflict.
-/// Mutation: `ruled_out_words` ignores `blocked`: the row reads Refused.
 #[tokio::test(start_paused = true)]
 async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
     let h = Harness::new(Mode::default());
@@ -666,7 +642,6 @@ async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
 
 /// A canceled pick is no longer the person's choice: their Best Release takes the best, and
 /// its file is not marked picked.
-/// Mutation: `ask_cancel` keeps `picked`: the placed file reads picked.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_pick_goes_on_to_best_release() {
     let h = Harness::new(Mode::default());
@@ -714,8 +689,6 @@ async fn canceled_and_removed(h: &Harness, start: i64) -> Value {
 /// BEHAVIORS.md 5.15 (#1899): Cancel and remove sends nothing in the Download's place, and no
 /// Feed Release or scheduled search takes one for it later. The Want and its Part read
 /// Stopped; the Job reads Canceled.
-/// Mutation: `refuse` goes back to Search after a person's cancel: the next best is added.
-/// Mutation: `SEARCHED` leaves out the `stopped` mark: the Feed's 720p is taken.
 #[tokio::test(start_paused = true)]
 async fn cancel_and_remove_sends_nothing_and_no_later_search_takes_one() {
     let h = Harness::new(Mode::default());
@@ -754,7 +727,6 @@ async fn cancel_and_remove_sends_nothing_and_no_later_search_takes_one() {
 
 /// #1899: after Cancel and remove, the person's Best Release (a search of the Want) sends the
 /// next fitting Release, never the canceled one.
-/// Mutation: `search_title` keeps the `stopped` mark: nothing is searched.
 #[tokio::test(start_paused = true)]
 async fn best_release_after_cancel_and_remove_sends_the_next_fitting() {
     let h = Harness::new(Mode::default());
@@ -779,7 +751,6 @@ async fn best_release_after_cancel_and_remove_sends_the_next_fitting() {
 
 /// #1899: Cancel and remove on a held film's upgrade keeps the held file, and no later Feed
 /// Release upgrades it until the person asks.
-/// Mutation: `kept_as_is!` leaves out the `stopped` mark: the Feed's other 1080p is taken.
 #[tokio::test(start_paused = true)]
 async fn cancel_and_remove_on_an_upgrade_takes_no_other() {
     let h = Harness::with(Mode::default(), OUT, vec![release(LOW)]);
@@ -815,9 +786,6 @@ async fn cancel_and_remove_on_an_upgrade_takes_no_other() {
 /// BEHAVIORS.md 1.24: a list for what a running Download holds lists what the Trackers have,
 /// that Download's Release marked Running. A pick of another replaces it: the Download goes,
 /// its Release is blocked, and the pick downloads in its place.
-/// Mutation: `free_for_pick` freeing nothing: the list is a conflict.
-/// Mutation: `picked_over` canceling as `cancel_download` does: Best Release takes the next
-/// best, not the pick.
 #[tokio::test(start_paused = true)]
 async fn a_pick_replaces_the_running_download() {
     let h = Harness::new(Mode::default());
@@ -887,8 +855,6 @@ impl Harness {
 
 /// #1904, BEHAVIORS.md 4.9: a Profile change keeps a running pick's mark, which its Job
 /// sets again when it places, and says so.
-/// Mutation: `job::forget_picks` keeps nothing: the Want reads no pick while it downloads.
-/// Mutation: the change line drops `pick kept`: it reads `1 downloading, unchanged`.
 #[tokio::test(start_paused = true)]
 async fn a_profile_change_keeps_a_running_pick() {
     let h = Harness::new(Mode::default());
@@ -917,8 +883,6 @@ async fn a_profile_change_keeps_a_running_pick() {
 }
 
 /// #2777, BEHAVIORS.md 2.13: an edit to the Profile's Levels judges no running pick again.
-/// Mutation: the Fetch poll judging a picked Download as an unpicked one: the 720p pick, out of
-/// `hd`, is replaced by the 1080p.
 #[tokio::test(start_paused = true)]
 async fn a_profile_edit_keeps_a_running_pick() {
     let (save, read) = tokio::sync::watch::channel(Arc::new(
@@ -951,7 +915,6 @@ async fn a_profile_edit_keeps_a_running_pick() {
 }
 
 /// #1904, BEHAVIORS.md 4.9: Search now keeps a running pick's mark.
-/// Mutation: `job::forget_picks` keeps nothing: the Want reads no pick while it downloads.
 #[tokio::test(start_paused = true)]
 async fn search_now_keeps_a_running_pick() {
     let h = Harness::new(Mode::default());
@@ -1087,9 +1050,6 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
 
 /// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
 /// `storage.allow_unchecked_files` is off, so Decide never fetches one, whatever its resolution.
-/// Mutation: `reject_disc` accepts every Release: the Odyssey disc is fetched.
-/// Mutation: Decide reads the Level before `rejects_at_any_size`: the 1080p discs read
-/// "unknown resolution".
 #[tokio::test(start_paused = true)]
 async fn a_disc_image_is_never_chosen_while_allow_unchecked_files_is_off() {
     let odyssey = [
@@ -1120,7 +1080,6 @@ async fn a_disc_image_is_never_chosen_while_allow_unchecked_files_is_off() {
 
 /// #2887: with `storage.allow_unchecked_files` on, a disc image is judged by its size like any
 /// Release, and the nearer target wins.
-/// Mutation: `reject_disc` ignores the setting: the disc is ruled out.
 #[tokio::test(start_paused = true)]
 async fn a_disc_image_is_judged_by_size_once_allow_unchecked_files_is_on() {
     let odyssey = [(ODYSSEY_DISC, 33.8), (ODYSSEY_REMUX, 30.8)];
@@ -1133,7 +1092,6 @@ async fn a_disc_image_is_judged_by_size_once_allow_unchecked_files_is_on() {
 
 /// #2887: a pick of a disc image is refused before any fetch while placement would refuse
 /// it, with the search's words.
-/// Mutation: `not_pickable` allows `reject_disc`: the disc is fetched.
 #[tokio::test(start_paused = true)]
 async fn a_picked_disc_image_is_refused_before_fetch_while_allow_unchecked_files_is_off() {
     let discs = Discs::new(false, ("Obsession", 2025), &[(OBSESSION_DISC, 36.5)]).await;

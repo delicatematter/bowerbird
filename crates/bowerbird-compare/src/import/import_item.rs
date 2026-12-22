@@ -2077,7 +2077,6 @@ mod tests {
 
     /// #1780: a held film whose source has upgrades off gets its Want under the mapped
     /// Profile, set Locked. A second run changes nothing.
-    /// Mutation: `follow_upgrades` returning at once: the film is upgraded.
     #[tokio::test]
     async fn a_film_its_source_does_not_upgrade_is_locked_under_its_profile() {
         with_store(|connection| {
@@ -2099,7 +2098,6 @@ mod tests {
 
     /// A film imported while its source upgraded follows the switch at each later run: off,
     /// Locked beside its Profile; on again, upgraded.
-    /// Mutation: the arm that turns it back on dropped: the film stays Locked.
     #[tokio::test]
     async fn an_imported_film_follows_its_sources_upgrades_switch() {
         with_store(|connection| {
@@ -2125,7 +2123,6 @@ mod tests {
     }
 
     /// A Profile other than the mapped one is someone's choice: it stays upgraded.
-    /// Mutation: `follow_upgrades` without its Profile check: the film is set Locked.
     #[tokio::test]
     async fn a_profile_other_than_the_mapped_one_stays_upgraded() {
         with_store(|connection| {
@@ -2146,7 +2143,6 @@ mod tests {
 
     /// #1802: Locked a person set, on or off, stands against the source's switch,
     /// under the mapped Profile too.
-    /// Mutation: `follow_upgrades` without its `locked_chosen` check: both flip.
     #[tokio::test]
     async fn a_persons_locked_stands_against_the_sources_switch() {
         with_store(|connection| {
@@ -2170,7 +2166,6 @@ mod tests {
 
     /// #1802: an unmonitored held film the import set Locked; the person turns it
     /// off, and the next import leaves it off.
-    /// Mutation: the no-Scope arm without its `locked_chosen` check: it turns back on.
     #[tokio::test]
     async fn a_persons_off_stands_for_an_unmonitored_held_film() {
         with_store(|connection| {

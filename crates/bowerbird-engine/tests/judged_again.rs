@@ -177,8 +177,6 @@ fn uhd(first: &str, second: &str) -> Value {
 /// A 2160p upgrade of a held 1080p film waits; the Profile is saved with 1080p first. Judged
 /// again, the held file is better: the choice ends with no Tracker asked, and the film reads
 /// held, not Shadowed.
-///
-/// Mutation: `shadow_waits`'s `stale` always false: the choice stands.
 #[tokio::test(start_paused = true)]
 async fn a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice() {
     let h = Harness::shadow(uhd("2160p", "1080p"));
@@ -224,8 +222,6 @@ const HDR: &str = "Lark.Meadow.2021.2160p.WEB-DL.HDR10.x265-GRP";
 /// A held 2160p file of 30 GB, its HDR not known: scored from its name, 933, an HDR copy on
 /// target, 1300, is chosen. A scan then reads HDR10 from its headers: judged again, the held
 /// side scores 1133 and the choice stands.
-///
-/// Mutation: the held files left out of `JudgedFrom`: the step still reads 933.
 #[tokio::test(start_paused = true)]
 async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     let h = Harness::shadow(hdr());
@@ -272,9 +268,6 @@ async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
 
 /// A choice whose step an earlier build stored without a Comparison is judged again at the
 /// next start, which writes it with one. A start after that writes nothing.
-///
-/// Mutations: `shadow_waits`'s `same` always true: the step keeps no Comparison; always
-/// false: the third start writes another step.
 #[tokio::test(start_paused = true)]
 async fn a_step_stored_without_a_comparison_is_judged_again_at_start() {
     let mut h = Harness::shadow(uhd("2160p", "1080p"));

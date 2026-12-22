@@ -254,8 +254,7 @@ mod tests {
 
     /// A save that changes one Profile's Levels searches for nothing: it offers each unlocked
     /// Title under it once, and names the Profile. Another Profile's Title and a Locked one are
-    /// not offered. Mutations: `reaches` taking every Profile's Titles: Other Film is offered;
-    /// queueing them in `then`: a Task waits.
+    /// not offered.
     #[tokio::test]
     async fn a_profile_save_searches_nothing_and_offers_each_unlocked_title_under_it_once() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -351,10 +350,7 @@ mod tests {
     }
 
     /// A number offers only the films whose file a Release could not replace before and may
-    /// now, and none that holds nothing. The plan counts what the save then offers. Mutations:
-    /// `opens_a_file` always true: the raised threshold searches both, and the raised Tracker
-    /// points Elm Road; `most_gained` without the Tracker, or without the threshold: that
-    /// line searches none.
+    /// now, and none that holds nothing. The plan counts what the save then offers.
     #[tokio::test]
     async fn a_number_offers_only_the_films_whose_file_it_lets_be_replaced() {
         let value = |key: &str, to: i64| json!({"values": {key: to}, "config": []});
@@ -415,8 +411,7 @@ mod tests {
     }
 
     /// A language with more points than the one a file is in makes the file want better, so
-    /// its film is offered; one it is not behind does not. Mutation: `opens_a_file` without
-    /// its wants-better check: none is.
+    /// its film is offered; one it is not behind does not.
     #[tokio::test]
     async fn a_language_offers_the_films_whose_file_now_wants_better() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -434,8 +429,7 @@ mod tests {
     }
 
     /// A plan lists the held files a Release of their last search, however old, now replaces,
-    /// each with that search's date; a film never searched is counted apart. Mutations:
-    /// `estimated` judging by `before`: the first plan lists none; without its `unknown`: 0.
+    /// each with that search's date; a film never searched is counted apart.
     #[tokio::test]
     async fn a_plan_lists_the_replacements_the_last_searches_hold() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -510,7 +504,6 @@ mod tests {
     }
 
     /// While the Library is searched no value it judges by is saved, and every other one is.
-    /// Mutation: `joint_check` without `library_search_lets_tune`: the Profile is saved.
     #[tokio::test]
     async fn no_tuning_value_is_saved_while_the_library_is_searched() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -545,8 +538,7 @@ mod tests {
     }
 
     /// Adding a Media path to a Library scanned before says one scan; before the first scan it
-    /// says none, as none is queued. Mutation: `scans_of` without `scanned_before`: the first
-    /// plan says 1.
+    /// says none, as none is queued.
     #[tokio::test]
     async fn an_added_media_path_says_its_scan() {
         let dir = tempfile::tempdir().expect("temp dir");

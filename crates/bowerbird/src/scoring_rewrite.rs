@@ -72,7 +72,6 @@ mod tests {
 
     use super::*;
 
-    /// Mutation: `move_scoring` not called: the load refuses `engine.points`.
     #[test]
     fn a_start_carries_the_older_points_and_languages_to_their_new_keys() {
         let dir = tempfile::tempdir().unwrap();

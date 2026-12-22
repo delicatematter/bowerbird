@@ -174,7 +174,6 @@ fn dune(tracker: &str) -> Release {
 /// Five queued searches, their one Tracker paused or out of its quota: every Task stays
 /// queued with why and until when, no Job starts, and a restart keeps them. Once the Tracker
 /// takes a search again, each Title is searched once.
-/// Mutation: `search_queued` without its wait: each Task ends done, nothing searched.
 #[tokio::test(start_paused = true)]
 async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
     for limit in [Limit::Pause, Limit::Quota] {
@@ -213,7 +212,6 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
 
 /// A Job already started when the Tracker asked for a pause: it ends canceled, no search and
 /// no attempt, and its Parts are searched after the pause, over a restart.
-/// Mutation: the Job's end writing no `task::owe`: nothing is queued.
 #[tokio::test(start_paused = true)]
 async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     let mut h = Harness::new(1);
@@ -252,7 +250,6 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
 /// One Tracker answers, one is held: the answers are judged now, and only the held one is
 /// asked later. Nothing there: its name leaves the Want's miss. A Release there: it is
 /// downloaded.
-/// Mutation: `Asker::Owed` asking every Tracker: the one that answered is asked twice.
 #[tokio::test(start_paused = true)]
 async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
     for finds in [false, true] {
@@ -345,7 +342,6 @@ async fn a_persons_search_waits_for_a_held_tracker() {
 
 /// A Schedule searched the Title at the same reset: the waiting Task searches it no second
 /// time.
-/// Mutation: `OwedSearch::left` answering itself: two searches.
 #[tokio::test(start_paused = true)]
 async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     let h = Harness::new(1);

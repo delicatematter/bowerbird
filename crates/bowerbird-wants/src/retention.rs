@@ -746,8 +746,7 @@ mod tests {
         id.to_string()
     }
 
-    /// #2150. Mutations: `forget_described` not run: the old Event keeps its poster; run only
-    /// when `pruning.keep_activity` is set: the same.
+    /// #2150.
     #[tokio::test]
     async fn an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place() {
         let dir = tempfile::tempdir().unwrap();
@@ -807,8 +806,7 @@ mod tests {
         assert_eq!(after[1], before[1], "{recent} is younger than five months");
     }
 
-    /// #2149. Mutations: `forget_removed` not run: the poster stays; `metadata_at` cleared:
-    /// the Title asked for again is never due.
+    /// #2149.
     #[tokio::test]
     async fn a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed() {
         use crate::want::{self, NewWant};

@@ -197,8 +197,6 @@ async fn listing_an_episode_a_running_job_holds_lists_it_running() {
 
 /// BEHAVIORS.md 1.24: a pick of one episode out of a running season pack takes that episode
 /// alone. The pack goes on for the other.
-/// Mutation: `give_to_pick` taking nothing: the pick's start finds the pack holding the
-/// episode and fails.
 #[tokio::test(start_paused = true)]
 async fn a_pick_of_one_episode_out_of_a_running_pack_leaves_it_the_rest() {
     let h = Harness::new();
@@ -244,8 +242,6 @@ async fn a_pick_of_one_episode_out_of_a_running_pack_leaves_it_the_rest() {
 /// #1998: a season pack Decide chose, shrunk by a pick to one episode, is not judged again
 /// after a restart: its Profile never changed, so it keeps downloading even once a single
 /// for its last episode turns up.
-/// Mutation: `Engine::ruled_out` judging a Job first seen after a start whatever its
-/// `judged_under`: the pack, now one episode, is ruled out and replaced by the single.
 #[tokio::test(start_paused = true)]
 async fn a_restart_leaves_a_pack_a_pick_shrank_downloading() {
     let mut h = Harness::new();

@@ -64,9 +64,6 @@ fn decided_by(steps: &Value) -> Vec<&Value> {
 
 /// A new decision on the fixture's store is written and read, and the old Job's retired words
 /// still read beside it.
-///
-/// Mutation: `Word`'s Deserialize refusing a word `T` does not know: the old Job's steps with
-/// one are left out.
 #[tokio::test]
 async fn a_new_decision_is_written_and_read_on_a_store_with_retired_words() {
     let world = World::new();
@@ -124,8 +121,6 @@ async fn a_new_decision_is_written_and_read_on_a_store_with_retired_words() {
 }
 
 /// One step that cannot be read leaves the Job's other steps served.
-///
-/// Mutation: `decode_step` decoding with `record::decode` and `?`: `job_get` fails.
 #[tokio::test]
 async fn one_unreadable_step_leaves_the_others_served() {
     let world = World::new();

@@ -576,8 +576,7 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
 }
 
 /// #2048: a done Want's running upgrade reads its Download's own word, as a Part's does,
-/// and the Want stays done. Mutation: `running_upgrades` reading every sent upgrade as
-/// downloading: the queued one reads Downloading.
+/// and the Want stays done.
 #[tokio::test(start_paused = true)]
 async fn a_done_wants_upgrade_reads_its_downloads_own_word() {
     let mut life =
@@ -642,7 +641,6 @@ async fn a_film_with_only_a_premiere_is_searched_once_out() {
 /// BEHAVIORS.md 6.1, 3.2 (#2516): a film in cinemas since yesterday, with only a cam on the
 /// Tracker, is searched once as it comes out, then only after the backlog search's minimum
 /// interval, a day by default.
-/// Mutation: the backlog rest set to an hour: the second search comes within the day.
 #[tokio::test(start_paused = true)]
 async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once_a_day() {
     let yesterday = date::date(date::days(&date::today()).unwrap() - 1);
@@ -667,7 +665,6 @@ async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once_a_d
 }
 
 /// BEHAVIORS.md 6.1 (#2360): a film with no date at all and a past year is out and searched.
-/// Mutation: the year ignored (the bug): it reads unreleased.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_no_dates_and_a_past_year_reads_out_and_is_searched() {
     let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});

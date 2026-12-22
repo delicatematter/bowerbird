@@ -148,7 +148,6 @@ mod tests {
     /// Three searches of one Title wait behind a running one, then a second Title's: the
     /// second Title goes next, not after the three. A search dropped while it waits does not
     /// stall the line.
-    /// Mutation: `pass` without its rotation: A goes again before B.
     #[tokio::test]
     async fn the_turn_goes_round_the_titles_and_a_dropped_search_passes_it_on() {
         let lines = Arc::new(TrackerLines::default());

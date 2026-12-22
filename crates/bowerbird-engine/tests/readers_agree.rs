@@ -102,14 +102,6 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 
 /// An English film under the default `engine.languages`. The Check and `release_explain`
 /// add no Tracker or metadata call.
-///
-/// Mutations: `profile_check` judging no Rule fails on the `ITA` name. Its language judged
-/// without `own_languages` fails on the `ENG` name, the film's own. Judged only with them
-/// fails on the plain name. The pick list's pill not naming the language, or without
-/// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
-/// first language held fails on `ITA.GER`. The Check judging untold only an empty
-/// `languages` fails on `MULTi`. `release_explain` reading `storage.allow_unchecked_files` the other way
-/// fails on the disc name.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
     let mut world = World::new();
@@ -292,12 +284,6 @@ async fn search_outcomes(trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> [Va
 
 /// BEHAVIORS.md 7.14 and 7.15 (#2104). The stored state stays `failed`; the outcome tells
 /// the cases apart.
-///
-/// Mutations: `Missed::outcome` reading `releases` 0 as failed fails the empty and the
-/// mixed rows; reading `asked` 0 as nothing found fails the error row; failing on any
-/// `unsearched` fails the mixed row; never reading none fit fails the last row.
-/// `ended_outcome` reading the oldest step, or `job_outcome` ignoring `ended`, fails every
-/// row but the error one.
 #[tokio::test]
 async fn every_reader_gives_one_search_outcome() {
     let seen = ["Lantern.Field.2019.720p.WEB-DL-GRP"];
@@ -337,9 +323,6 @@ async fn every_reader_gives_one_search_outcome() {
 
 /// BEHAVIORS.md 5.34 (#2147): a Job ended by a person's Cancel and remove reads
 /// canceled on History (`job_list`), `job_get` and the Want's last search, never failed.
-///
-/// Mutation: `ended_outcome` ignoring the cancel's detail: every outcome reads failed and
-/// `canceled` is null.
 #[tokio::test]
 async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
     let world = World::new();
@@ -415,8 +398,6 @@ const GB: u64 = 1_000_000_000;
 /// BEHAVIORS.md 2.3 (#2106, #2488): the search, the pick list and `release_explain` give one
 /// verdict and one reason constant for a Release nearer the target, and the Check places it at the same Level
 /// and on or off target.
-///
-/// Mutations: `nearer_by_a_band` always false fails on `-B`; always true fails on `-A`.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     let world = World::new();
@@ -551,8 +532,6 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
 /// higher Level or, off target, one nearer it (BEHAVIORS 2.3, 3.3), by every reader. Of three
 /// two-hour episodes, one is a Level below the top, one at the top above its band (10 GB/h
 /// against 9 ± 10%), one on target.
-///
-/// Mutation: `judged_of` judging by the open rule: the Want reads `available`.
 #[tokio::test]
 async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
     let world = World::new();
@@ -620,8 +599,6 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
 
 /// #2365: Decide takes a film's Release through the Title's alternative title, and
 /// `release_explain` given the Title takes it too, with the same `title_match` reason.
-///
-/// Mutation: `want::title_of` clearing the aliases fails on the reason.
 #[tokio::test]
 async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does() {
     const NAME: &str = "Rock.and.Roll.Harbor.2019.1080p.WEB-DL-GRP";
@@ -699,9 +676,6 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
 /// `title_id`, the Check judges a name's language as Pick Release and `release_explain`
 /// do: one stating Hungarian is turned down for it with the same reason; one stating
 /// English, the film's own, or nothing is taken.
-///
-/// Mutation: `profile_check` ignoring `title_id` fails on the `HuN` name: Level 1, its
-/// language unjudged.
 #[tokio::test]
 async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() {
     const NAMES: [(&str, bool); 3] = [
@@ -794,8 +768,6 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
 /// A Tracker that marks Hungarian as an added dub lists an English film's Release stating
 /// only Hungarian. The search takes it, and the Check given that `added_dub` agrees; without
 /// it, as on another Tracker, the Check turns the name down.
-///
-/// Mutation: `profile_check` passing no `added_dub` to `judge` fails on the first Check.
 #[tokio::test]
 async fn profile_check_given_an_added_dub_judges_its_language_as_pick_release_does() {
     const NAME: &str = "Glass.Orchard.2019.1080p.BluRay.x264.HUN-GRP";
@@ -859,10 +831,6 @@ async fn profile_check_given_an_added_dub_judges_its_language_as_pick_release_do
 /// search, and `release_explain` given that id gives the same Title match. Without the id,
 /// or with another film's, it is another Title. The foreign title holds the Title's name,
 /// as an agreeing id needs since #2916.
-///
-/// Mutations: `release_of` dropping `ids` fails on the id case; `ids` read as an empty
-/// default in the input fails the same; the id compared by name only fails on the other
-/// film's id.
 #[tokio::test]
 async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_search_does() {
     const NAME: &str = "Uveg.Gyumolcsos.Glass.Orchard.2019.1080p.WEB-DL-GRP";

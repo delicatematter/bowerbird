@@ -153,9 +153,6 @@ impl Harness {
 
 /// The case of #2791: a 2160p film at 32 GB/h against a target of 10. Its state stays
 /// `off_target`, which the page words In Library.
-///
-/// Mutation: `judged` testing `off_target` after the language: the reason reads
-/// language_standing.
 #[tokio::test(start_paused = true)]
 async fn a_held_file_off_target_says_off_target_and_is_under_wants_better() {
     let h = Harness::new(Held {
@@ -169,14 +166,12 @@ async fn a_held_file_off_target_says_off_target_and_is_under_wants_better() {
     );
 }
 
-/// Mutation: `wanting_better_titles` keeping every Title it judges: Wants better lists it.
 #[tokio::test(start_paused = true)]
 async fn a_held_file_at_the_top_level_on_target_has_no_reason_and_is_not_under_wants_better() {
     let h = Harness::new(ON_TARGET).await;
     assert_eq!(h.reads().await, (json!("available"), Value::Null, false));
 }
 
-/// Mutation: `judged_of` judging a kept-as-is Part as the others: off_target shows.
 #[tokio::test(start_paused = true)]
 async fn a_locked_titles_want_has_no_reason() {
     let h = Harness::new(Held {
@@ -189,10 +184,6 @@ async fn a_locked_titles_want_has_no_reason() {
 }
 
 /// Each cause shows its constant on the Wants page and lists its Title under Wants better.
-///
-/// Mutation: `wanting_better_titles` keeping only `Judged::OffTarget`: the 1080p and the
-/// Hungarian films are not listed. `judged` testing the Level last: the 1080p film reads
-/// language_standing.
 #[tokio::test(start_paused = true)]
 async fn the_wants_page_and_wants_better_agree_for_each_cause() {
     let cases = [
@@ -230,8 +221,6 @@ async fn the_wants_page_and_wants_better_agree_for_each_cause() {
 
 /// A Part the source dropped still counts while it holds a file (`counts_toward_done`), so
 /// its file's reason shows on the card and lists the Title under Wants better alike.
-///
-/// Mutation: `wanting_better_titles` keeping no Title: the Library does not list the film.
 #[tokio::test(start_paused = true)]
 async fn a_dropped_parts_file_reads_the_same_on_the_card_and_under_wants_better() {
     let h = Harness::new(Held {

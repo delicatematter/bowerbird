@@ -218,8 +218,7 @@ async fn a_running_episode_reads_running_on_its_season_list() {
 }
 
 /// Taking a season pack for a one-episode Want answers the episodes it widened the Want by;
-/// taking that episode alone answers none (#2220). Mutation: `ask_pick` answering no
-/// episodes fails the pack.
+/// taking that episode alone answers none (#2220).
 #[tokio::test(start_paused = true)]
 async fn a_pack_taken_for_one_episode_answers_the_episodes_it_widened_by() {
     const PACK: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";

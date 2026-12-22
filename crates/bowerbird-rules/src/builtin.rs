@@ -571,7 +571,6 @@ mod tests {
 
     /// #2887: a disc image is refused while `storage.allow_unchecked_files` is off, and passes
     /// once it is on. A codec word reads as an encode.
-    /// Mutation: `reject_disc` reads no setting: every disc is refused with it on.
     #[test]
     fn a_disc_image_is_refused_while_allow_unchecked_files_is_off() {
         let film = title(Kind::Film, "Obsession", 2025, &[], ExternalIds::default());
@@ -823,7 +822,6 @@ mod tests {
     /// #2916: a Tracker tagged "Quill and Lantern" with the id of "Nora Quill: Paper Harbor",
     /// so Radarr could replace the special with the film. An agreeing id no longer takes a
     /// Release whose name is none of the Title's; the name may still be loose.
-    /// Mutation: `names_the_title` returns true: the film is taken.
     #[test]
     fn nora_quill_paper_harbor_is_not_quill_and_lantern_with_its_id() {
         use Verdict::{Accept, Reject};
@@ -862,7 +860,6 @@ mod tests {
 
     /// #2916: a part of the name split at its colon is enough beside an agreeing id; a name
     /// of another film is not. With no id the whole name is needed.
-    /// Mutation: `names_the_title` reads no `parts`: "Infinity War" is refused.
     #[test]
     fn avengers_infinity_war_a_part_of_its_name_is_enough_with_its_id() {
         use Verdict::{Accept, Reject};
@@ -923,7 +920,6 @@ mod tests {
 
     /// #2916, #2760: a translated title counts in a language on `engine.languages`, not in
     /// another one. With the key off, every one counts as before.
-    /// Mutation: `counts_name` takes every language: the Spanish title is taken.
     #[test]
     fn attack_of_the_clones_a_translation_counts_in_a_listed_language_only() {
         use Verdict::{Accept, Reject};
@@ -972,8 +968,6 @@ mod tests {
     /// #2916: TMDB's Mexican Spanish title of Paper Harbor is "Quill and Lantern". With no
     /// id, an English film is not named by a Spanish title; a Spanish film is, with its
     /// year. With the key off, both count as before.
-    /// Mutation: `fits` needs no year for an alternative title: the Labyrinth without
-    /// one is taken.
     #[test]
     fn with_no_id_an_alternative_title_counts_by_language_and_needs_the_year() {
         use Verdict::{Accept, Reject};

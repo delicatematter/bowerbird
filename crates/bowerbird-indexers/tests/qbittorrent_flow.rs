@@ -593,7 +593,6 @@ async fn the_list_reads_the_category() {
 
 /// The Tracker's own message, in one `torrents/trackers` call; the passkey in its URL stays
 /// in the client.
-// Mutation: `why_stuck` answering `None` for a Tracker not working fails the first assert.
 #[tokio::test]
 async fn a_stuck_download_says_its_trackers_error() {
     let (fake, client, _secrets) = start(Answers::Text).await;

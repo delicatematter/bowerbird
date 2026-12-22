@@ -617,8 +617,6 @@ mod tests {
 
     /// A bonus video numbered past every order, the aired one included, is no sign of any
     /// order: a disc order that swaps two episodes reads the pack by its aired numbers.
-    ///
-    /// Mutation: the filter on numbers no order has removed: the pack reads Unsure.
     #[test]
     fn a_file_no_order_numbers_says_nothing() {
         let parts: Vec<Part> = (1..=6).map(part).collect();

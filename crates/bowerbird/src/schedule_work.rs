@@ -497,8 +497,7 @@ mod tests {
     }
 
     /// #2690: the library scan Schedule queues a scan Task per Media path, as `library_scan`
-    /// does. Fired again while they wait, it queues none twice. Mutation: `queue` without
-    /// `kind_has_task`: the second run queues 1 more.
+    /// does. Fired again while they wait, it queues none twice.
     #[tokio::test]
     async fn a_scan_schedule_fired_while_its_tasks_wait_queues_nothing_twice() {
         let dir = tempfile::tempdir().unwrap();
@@ -521,15 +520,13 @@ mod tests {
     }
 
     /// #2759: turning a Jellyfin's `sync_watch_data` on runs `watch_sync` at once, saved
-    /// off it runs nothing. The Jellyfin is on a closed port, so the run fails. Mutation:
-    /// `watch_sync_switched`'s check made `false`: no run comes.
+    /// off it runs nothing. The Jellyfin is on a closed port, so the run fails.
     #[tokio::test]
     async fn turning_watch_sync_on_runs_the_watch_sync_at_once() {
         turning_on_runs_watch_sync("jellyfin_sink", "api_key").await;
     }
 
-    /// #2769: the same for a Plex. Mutation: `watch_sync_switched` not spawned for Plex in `app`:
-    /// no run comes.
+    /// #2769: the same for a Plex.
     #[tokio::test]
     async fn turning_a_plexs_watch_sync_on_runs_the_watch_sync_at_once() {
         turning_on_runs_watch_sync("plex_server", "token").await;

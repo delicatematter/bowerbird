@@ -872,8 +872,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
 
 /// #2814: in Shadow, a film whose held 1080p file runs 20 of 120 minutes takes a Release at
 /// the same Level, as before. Its judged step and `release_explain` hold that file against
-/// the Release as `held_incomplete`, marked Incomplete, with its Level. Mutation: `upgrade`
-/// answering `Ok(None)` for an incomplete file: no comparison is served.
+/// the Release as `held_incomplete`, marked Incomplete, with its Level.
 #[tokio::test(start_paused = true)]
 async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
     let mut world = World::new();

@@ -362,8 +362,6 @@ mod tests {
 
     /// #2049: of every language a name states, the listed one with the most points, wherever
     /// it stands in the list or the name; the first stated at a tie, and with none listed.
-    ///
-    /// Mutation: `.rev()` left out of `of`: the tie goes to the last stated.
     #[test]
     fn a_release_is_in_the_listed_language_with_the_most_points_the_first_at_a_tie() {
         use Language::{English, German, Hungarian, Italian, Korean, Original};

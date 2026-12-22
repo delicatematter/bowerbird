@@ -301,7 +301,7 @@ mod tests {
         }
     }
 
-    /// 6.1 (#2516). Mutation: the 90-day wait put back: it is not out.
+    /// 6.1 (#2516).
     #[test]
     fn a_film_whose_only_date_is_a_cinema_date_of_yesterday_is_out() {
         let yesterday = released(Some("2026-05-09"), None);
@@ -310,14 +310,14 @@ mod tests {
         assert!(is_out(film(&today), none(), None, None, TODAY), "today");
     }
 
-    /// 6.1 (#2516). Mutation: the cinema day read a day early: it is out.
+    /// 6.1 (#2516).
     #[test]
     fn a_film_whose_cinema_date_is_tomorrow_is_not_out() {
         let tomorrow = released(Some("2026-05-11"), None);
         assert!(!is_out(film(&tomorrow), none(), None, None, TODAY));
     }
 
-    /// 6.1 (#2516). Mutation: the cinema date read before the others: it is not out.
+    /// 6.1 (#2516).
     #[test]
     fn a_digital_date_earlier_than_the_cinema_date_decides() {
         let streamed_first = released(Some("2026-06-01"), Some("2026-05-09"));

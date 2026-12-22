@@ -1410,8 +1410,6 @@ mod tests {
         }
     }
 
-    // Mutation: `find` taking no file at the destination as the Task's own: the Task fails,
-    // the record stays at `films`.
     #[tokio::test]
     async fn a_start_after_the_rename_records_the_move_and_finishes_it() {
         let crashed = crashed(MoveMethod::Rename).await;
@@ -1433,8 +1431,6 @@ mod tests {
         assert!(!crashed.path(&format!("films/{FOLDER}")).exists());
     }
 
-    // Mutation: the identity check in `find` dropped: the stranger's file is recorded as the
-    // move's, and the film stays unrecorded at `films`.
     #[tokio::test]
     async fn a_start_that_finds_a_strangers_file_ends_the_move_failed() {
         let crashed = crashed(MoveMethod::Rename).await;
@@ -1455,7 +1451,6 @@ mod tests {
         );
     }
 
-    // Mutation: `delete_old` skipped: the old file stays.
     #[tokio::test]
     async fn a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file() {
         let crashed = crashed(MoveMethod::Copy).await;

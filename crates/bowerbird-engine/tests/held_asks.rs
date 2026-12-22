@@ -180,9 +180,6 @@ impl Harness {
     }
 }
 
-/// Mutations: `ask_in` not fitting the Title's Parts to the new Want's Scope (the answer
-/// counts the held episodes); `judged` judging a skipped Part's file (`title_get` says it
-/// wants better).
 #[tokio::test(start_paused = true)]
 async fn asking_one_episode_of_a_held_show_takes_that_episode_alone() {
     let (h, title_id) = Harness::new().await;
@@ -210,8 +207,7 @@ async fn asking_one_episode_of_a_held_show_takes_that_episode_alone() {
 }
 
 /// #1921: a cancel leaves the held episodes `available`; asking again for one episode still
-/// takes that episode alone. Mutation: `set_scope` keeping `Moves::Unskip` on a canceled
-/// Want (the Want counts four Parts).
+/// takes that episode alone.
 #[tokio::test(start_paused = true)]
 async fn asking_one_episode_after_a_cancel_takes_that_episode_alone() {
     let (h, _) = Harness::new().await;
@@ -234,8 +230,7 @@ async fn asking_one_episode_after_a_cancel_takes_that_episode_alone() {
 }
 
 /// A pick is an ask: on a show with no Want, picking a Release for one held episode makes a
-/// Want of that episode alone. Mutation: `ask_pick` fitting a new Want with
-/// `Moves::Unskip` (the Want counts three Parts).
+/// Want of that episode alone.
 #[tokio::test(start_paused = true)]
 async fn picking_one_held_episode_asks_for_that_episode_alone() {
     let (h, title_id) = Harness::new().await;
@@ -256,7 +251,6 @@ async fn picking_one_held_episode_asks_for_that_episode_alone() {
     assert_eq!(h.job_episodes().await, [2], "{title:#}");
 }
 
-/// Mutation: `ask_in` clearing `locked` again.
 #[tokio::test(start_paused = true)]
 async fn asking_one_episode_keeps_locked() {
     let (h, title_id) = Harness::new().await;
@@ -270,8 +264,6 @@ async fn asking_one_episode_keeps_locked() {
     assert_eq!(title["title"]["profile_id"], "two", "{title:#}");
 }
 
-/// Mutations: `ask_in` not setting the Profile asked (the first check); `want_add` on a Title
-/// with a Want never changing its Profile (the last).
 #[tokio::test(start_paused = true)]
 async fn an_ask_naming_the_titles_own_profile_leaves_it_and_another_changes_it() {
     let (h, title_id) = Harness::new().await;
@@ -320,8 +312,7 @@ impl Harness {
 
 /// #2014: asking one more episode of a held show leaves its held episodes in the Library:
 /// on `title_get`, in their season's count and on the `title_list` row, once asked, matched,
-/// scanned and canceled. The ask searches the asked episode alone. Mutation: `held_state`
-/// keeping a `skipped` Part's state (the held episodes read `skipped`, the counts 0).
+/// scanned and canceled. The ask searches the asked episode alone.
 #[tokio::test(start_paused = true)]
 async fn asking_one_episode_leaves_the_held_ones_in_the_library() {
     let (h, title_id) = Harness::new().await;
@@ -352,8 +343,7 @@ async fn asking_one_episode_leaves_the_held_ones_in_the_library() {
 }
 
 /// #1903: a held show whose Want is canceled serves no `want_state` on `title_get`,
-/// `title_list` and the Title search; its Want still reads canceled. Mutation:
-/// `WantState::of_title` keeping a canceled state.
+/// `title_list` and the Title search; its Want still reads canceled.
 #[tokio::test(start_paused = true)]
 async fn a_held_show_whose_want_is_canceled_serves_no_want_state() {
     let (h, title_id) = Harness::new().await;
@@ -394,7 +384,6 @@ async fn a_held_show_whose_want_is_canceled_serves_no_want_state() {
 
 /// #2014: an Import whose source holds the first three episodes but monitors only the
 /// fourth asks for the fourth alone, and the held three still read in the Library.
-/// Mutation: `held_state` keeping a `skipped` Part's state.
 #[tokio::test(start_paused = true)]
 async fn an_import_asking_one_episode_leaves_the_held_ones_in_the_library() {
     let (h, title_id) = Harness::new().await;

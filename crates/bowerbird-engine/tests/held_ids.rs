@@ -639,8 +639,6 @@ async fn an_adopted_title_kept_apart_gets_one_not_merged() {
 
 /// #3117: a `not_merged` serves its reason as a constant beside the words. A row an older
 /// build stored, with only the words, serves `kept_apart`.
-///
-/// Mutation: `get` leaving out the fallback: the older row serves none.
 #[tokio::test(start_paused = true)]
 async fn a_not_merged_serves_its_reason_constant_and_an_older_row_kept_apart() {
     let world = World::new();

@@ -376,7 +376,7 @@ mod tests {
         }
     }
 
-    /// 6.1 (#2516). Mutation: cinema left out of the earliest: the digital day decides.
+    /// 6.1 (#2516).
     #[test]
     fn a_film_is_out_at_its_earliest_date() {
         let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
@@ -409,7 +409,7 @@ mod tests {
         );
     }
 
-    /// 6.1 (#2360). Mutation: the year read as its own 1 January: 2004 is out a year early.
+    /// 6.1 (#2360).
     #[test]
     fn a_film_with_no_dates_is_out_once_its_year_ends() {
         let none = ReleaseDates::default();

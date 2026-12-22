@@ -70,7 +70,6 @@ test("a Library with no sort in the address is sorted Recently added", () => {
   assert.deepEqual(shown(rows, "/"), ["new", "old", "never"]);
 });
 
-// Mutation: `sortName` keeping a leading The: The Zebra sorts last by name.
 test("each sort orders the rows as title_list orders them", () => {
   const rows = [
     row("b", { title: { name: "The Zebra", year: 1990 }, bytes: 5 }),
@@ -89,7 +88,6 @@ test("each sort orders the rows as title_list orders them", () => {
   assert.deepEqual(shown(watched, "/?sort=watched"), shown(watched, "/"), "no Watched sort without the column");
 });
 
-// Mutations: `kept` dropping the Locked line, the Warning line or the name line: each case fails.
 test("each filter keeps the rows title_list's filter of that name keeps, all together", () => {
   const rows = [
     row("dune", { title: { name: "Dune: Part Two", kind: "film", year: 2024, tags: ["sci-fi"] }, resolution: "2160p" }),

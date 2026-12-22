@@ -1805,9 +1805,6 @@ const GB: u64 = 1_000_000_000;
 
 /// #2542: a choice judged again reads its latest step, its Level and Comparison both. One that,
 /// judged again, is no longer taken is gone.
-///
-/// Mutations: `withdrawn` answering none: the second film's row stays; `level` read from the
-/// `release_shadowed`: the first reads `Level 1, 1080p`.
 #[tokio::test]
 async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone() {
     let world = World::new(true);
@@ -2635,9 +2632,6 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
 /// #2760: a Feed reject under a foreign title carries its Tracker's ids, so a re-judging
 /// reads the Title match as the search did. The foreign title holds the Title's name, as an
 /// agreeing id needs since #2916.
-///
-/// Mutations: `Group::row` giving the explain input no `ids` fails on the first row; `release_of`
-/// dropping them fails the same.
 #[tokio::test]
 async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
     let world = World::new(true);
@@ -2718,11 +2712,6 @@ async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
 
 /// #2762: both sides kept one file when Bowerbird's Job judged their grab's name as no
 /// better than the file held. A Job that judged another name says nothing of it.
-///
-/// Mutations: `Judged::why` never returning `SameAsTheirFile` fails on the Matched row;
-/// the SQL reading every judged name as `not_upgrade` fails in
-/// `bowerbird_nothing_says_why_and_each_cause_is_counted`; the row left Differed fails on
-/// the first row's outcome.
 #[tokio::test]
 async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_does_not() {
     let world = World::new(true);
@@ -2765,8 +2754,7 @@ async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_doe
 
 /// #2814: a held file that runs far short is named on the row, marked Incomplete
 /// with its Level, and their Release is held against it as `held_incomplete`. A choice
-/// whose comparison is `held_incomplete` fills the film: it reads Missing. Mutation:
-/// `held_facts` leaving `incomplete` unset: the held side reads no mark.
+/// whose comparison is `held_incomplete` fills the film: it reads Missing.
 #[tokio::test]
 async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing() {
     let mut world = World::new(true);

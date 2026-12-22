@@ -1093,7 +1093,7 @@ mod tests {
     }
 
     /// #2791: a show whose files want better for several reasons reads the first, Level
-    /// before target before language. Mutation: keeping the last reason seen fails it.
+    /// before target before language.
     #[test]
     fn a_want_reads_the_first_reason_among_its_held_files() {
         use WantsBetterReason::{BelowTopLevel, LanguageStanding, OffTarget};
@@ -1222,7 +1222,7 @@ mod tests {
     }
 
     /// A refresh's `not_merged` about a matched Title leaves its state alone; only an
-    /// unmatched one waits on a person. Mutation: `not_merged` read without `!matched`.
+    /// unmatched one waits on a person.
     #[test]
     fn not_merged_reads_only_while_unmatched() {
         let progress = WantProgress::default();

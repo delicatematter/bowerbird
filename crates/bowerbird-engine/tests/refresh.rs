@@ -219,8 +219,7 @@ fn refreshing(world: &World, source: Arc<dyn MetadataSource>, engine: &Engine) -
 
 /// #1537, #2690: `title_refresh` with no `title_id` queues a `title.refresh` Task per show
 /// and answers before any runs. A second call while they wait queues none twice. Each Task
-/// ends Done, or Failed with why. Mutation: `queue` without `kind_has_task`: the second call
-/// queues 2 more.
+/// ends Done, or Failed with why.
 #[tokio::test(start_paused = true)]
 async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went() {
     let world = World::new();

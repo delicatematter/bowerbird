@@ -451,9 +451,6 @@ mod tests {
 
     /// Replacement cases, `(case, held, new, listed, refused)`
     /// in seconds. The edition swaps are public runtimes, not measured.
-    ///
-    /// Mutation: the listed-time condition dropped, `OTHER_LENGTH_PERCENT` at 30, or
-    /// `other_length` answering `None`: each fails.
     #[test]
     fn the_replacement_cases() {
         let cases = [
@@ -550,7 +547,6 @@ mod tests {
         );
     }
 
-    /// Mutation: the commentary test on any track, not every, or no track read as sound: fails.
     #[test]
     fn no_audio_refuses_silence_and_commentary_alone() {
         use bowerbird_core::plugin::VideoTrack;

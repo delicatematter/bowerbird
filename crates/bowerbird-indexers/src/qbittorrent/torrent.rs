@@ -345,7 +345,6 @@ mod tests {
         serde_json::from_value(serde_json::Value::Array(json)).unwrap()
     }
 
-    // Mutation: `why_stuck` skipping the failing Tracker's message reads "Tracker: not working".
     #[test]
     fn a_failing_tracker_says_why() {
         let one = "https://tracker.example.invalid/a1b2c3/announce";
@@ -360,7 +359,6 @@ mod tests {
         assert_eq!(why_stuck(&quoting).as_deref(), Some("Tracker: error"));
     }
 
-    // Mutation: answering Trackers ignored, so a backup's failure is served.
     #[test]
     fn a_working_tracker_says_only_that_no_one_seeds() {
         let one = "https://one.example.invalid/announce";

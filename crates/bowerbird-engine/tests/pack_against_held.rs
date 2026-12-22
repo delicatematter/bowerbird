@@ -410,8 +410,6 @@ async fn comparisons_within_their_jobs(h: &Harness) {
 
 /// Every held file reads HDR10+ and nothing is missing: the SDR pack betters none, so no
 /// Job chooses it.
-///
-/// Mutation: `PackParts::judge` taking a refused Part: the pack is chosen.
 #[tokio::test(start_paused = true)]
 async fn a_pack_worse_than_every_held_file_is_not_chosen() {
     let h = Harness::new(true, [File::Hdr; 6]).await;
@@ -430,8 +428,6 @@ async fn a_pack_worse_than_every_held_file_is_not_chosen() {
 
 /// Under a Profile that does not prefer HDR, the pack on target is chosen over the HDR10+
 /// files. The Profile is saved preferring HDR: judged again, the choice ends.
-///
-/// Mutation: `shadow_waits`'s `stale` always false: the choice stands.
 #[tokio::test(start_paused = true)]
 async fn a_pack_judged_again_worse_than_every_held_file_ends() {
     let h = Harness::new(false, [File::Hdr; 6]).await;
@@ -454,8 +450,6 @@ async fn a_pack_judged_again_worse_than_every_held_file_ends() {
 
 /// Four held HDR10+ files and two missing episodes: the pack is taken for the two, keeps the
 /// four, and its step serves only the two, at a first choice and judged again.
-///
-/// Mutation: `PackParts::judge` taking a refused Part: the Job holds all six.
 #[tokio::test(start_paused = true)]
 async fn a_pack_taken_for_missing_parts_keeps_the_better_held_files() {
     let (hdr, missing) = (File::Hdr, File::Missing);
@@ -482,9 +476,6 @@ async fn a_pack_taken_for_missing_parts_keeps_the_better_held_files() {
 /// Two held HDR10+ files the pack does not better, two held SDR files it does, two missing.
 /// The Job that takes it holds the four it brings; its Comparisons name those, never the
 /// HDR10+ two. No Job's pack step names a Part outside it.
-///
-/// Mutation: `PackParts::judge` showing every Comparison: `S01E01–E02` reads `score_short` on
-/// the Job holding S01E03 to S01E06.
 #[tokio::test(start_paused = true)]
 async fn a_comparisons_parts_are_its_jobs_parts() {
     let (hdr, sdr, missing) = (File::Hdr, File::Sdr, File::Missing);
@@ -507,9 +498,6 @@ async fn a_comparisons_parts_are_its_jobs_parts() {
 
 /// #2570: one episode missing, and one whose held file is cut short, which holds no copy to
 /// better. The pack fills both and keeps the four HDR10+ files it does not better.
-///
-/// Mutation: `PackParts::of` reading every `available` Part as one with a file: the pack
-/// would bring S01E06 alone and waits for its own Release.
 #[tokio::test(start_paused = true)]
 async fn a_pack_beside_a_missing_episode_and_a_file_cut_short_takes_both() {
     let (hdr, short, missing) = (File::Hdr, File::CutShort, File::Missing);
@@ -566,9 +554,6 @@ async fn alternate_pack_read(h: &Harness, title_id: &Value) -> (Value, Value, Va
 /// #2571: a pack read under another order's season betters the held files of that season, as
 /// one read in the aired order does (4.5), though they are not its Job's. It is taken for the
 /// four SDR files and the two missing episodes.
-///
-/// Mutation: `reads` reading a Job's pack under another order for the Job's Parts alone: the
-/// Job takes S01E05 and S01E06 and compares with no held file.
 #[tokio::test(start_paused = true)]
 async fn a_pack_under_another_order_betters_the_held_files_of_its_season() {
     let (sdr, missing) = (File::Sdr, File::Missing);
@@ -589,9 +574,6 @@ async fn a_pack_under_another_order_betters_the_held_files_of_its_season() {
 
 /// #2571: the Job step, the season's Pick Release list and `release_explain` compare a pack
 /// under another order with the same held files.
-///
-/// Mutation: as `a_pack_under_another_order_betters_the_held_files_of_its_season`: the step
-/// compares with none, the list and `release_explain` with S01E01 to S01E04.
 #[tokio::test(start_paused = true)]
 async fn every_reader_compares_a_pack_under_another_order_with_the_same_held_files() {
     let (sdr, missing) = (File::Sdr, File::Missing);
@@ -648,9 +630,6 @@ impl Harness {
 /// #2871, the Silo case: chosen for all six while HDR counted for nothing, the pack is judged
 /// again under a Profile preferring HDR. Still taken for E03 and E05, its Job lets go of the
 /// four HDR10+ episodes, which read available with their files.
-///
-/// Mutation: `shadow_waits` leaving `parts` `None` on a narrower judgment: the Job holds all
-/// six.
 #[tokio::test(start_paused = true)]
 async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
     let h = Harness::new(false, SILO).await;
@@ -682,9 +661,6 @@ async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
 
 /// #2871 in Active: the same pack, fetched and complete with all six episodes, places E03 and
 /// E05 and leaves the HDR10+ files of the other four in place.
-///
-/// Mutation: Decide taking every Part the pack names (`parts: Some(job.part_ids)`): the Job
-/// holds all six and the pack is refused at Place, placing none.
 #[tokio::test(start_paused = true)]
 async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {
     let h = Harness::active(true, SILO).await;

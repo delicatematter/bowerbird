@@ -882,7 +882,6 @@ mod tests {
     }
 
     /// #2358: under a Profile with no size range, only the Rule refuses a pack of extras.
-    /// Mutation: `reject_extras` accepting every Release: the pack ranks best.
     #[test]
     fn a_pack_of_extras_is_turned_down_with_its_reason() {
         let id = ProfileId::new("any");
@@ -926,8 +925,6 @@ mod tests {
 
     /// #2252: 4k-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
     /// its score, and an SDR copy is not better than an HDR file off target.
-    ///
-    /// Mutation: `DecidedBy::Score` worded as nothing: the first `why` lacks the score.
     #[test]
     fn says_when_hdr_decided() {
         let hdr = "Alien.1979.2160p.WEB-DL.HDR10.x265-A";

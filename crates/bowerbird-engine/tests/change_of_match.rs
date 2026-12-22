@@ -146,10 +146,6 @@ impl Harness {
     }
 }
 
-/// Mutation: `rematch` keeps `searched_at`: the time stays. `missed` reads Parts not
-/// searched since: the old miss stays. `ListOf::is` by title id alone: the list after the
-/// change asks no Tracker. `rematch` sets no `asked`: no search after the change. `fold`
-/// ignores `matched_at`: the new search folds into the old one's Job.
 #[tokio::test(start_paused = true)]
 async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
     let h = Harness::new(|settings| settings);
@@ -203,7 +199,6 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
 
 /// The poll is an hour, so only a wake searches before the next one. No Tracker until the
 /// change, so the first round spends no search the pacer would count.
-/// Mutation: `wakes_worker` leaves out `TitleChanged`: no search in time.
 #[tokio::test]
 async fn a_change_of_match_wakes_the_worker() {
     let h = Harness::new(|settings| EngineSettings {

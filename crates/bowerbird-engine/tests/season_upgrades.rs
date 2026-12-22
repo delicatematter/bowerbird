@@ -289,8 +289,6 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
 /// #3115: while the backlog search hurries after a gap in a Feed, a search every two
 /// minutes, the ten episodes a season search left are still asked one per usual spacing.
 /// The season holds only a 720p pack, which fits no Level.
-///
-/// Mutation: `alone_spacing` always None: they are asked two minutes apart.
 #[tokio::test(start_paused = true)]
 async fn while_hurrying_after_a_gap_the_episodes_a_season_left_keep_the_usual_pace() {
     let h = Harness::followed("Quiet.Harbor.S01.720p.WEB-DL-X").await;

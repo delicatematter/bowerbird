@@ -120,7 +120,7 @@ async fn a_category_language_beside_a_named_one_holds_both() {
 }
 
 /// #2814: the Tracker category a Release was listed under reads beside its languages; one
-/// given none reads none. Mutation: `release_of` dropping `category`: the category is absent.
+/// given none reads none.
 #[tokio::test]
 async fn a_release_listed_under_a_category_shows_that_category() {
     let bare = "Quiet.Meadow.2021.1080p.WEB-DL.H.264-GRP";

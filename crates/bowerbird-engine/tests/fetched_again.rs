@@ -329,16 +329,11 @@ async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
     );
 }
 
-/// Mutations: `FileIncomplete` given no answer in `WarningKind::answers` (refused);
-/// `job::settle` reading an incomplete file as held (the Job stops: Locked); the
-/// answer turning locked off; the Parts made missing after the Want (`want_fulfilled`).
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile() {
     a_broken_film_is_fetched_again(Some("hd")).await;
 }
 
-/// Mutation: the default Profile in place of the asker's New Want Profile (the Title reads
-/// `4k-web`).
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_with_no_profile_is_fetched_again_under_the_askers_default() {
     a_broken_film_is_fetched_again(None).await;
@@ -372,8 +367,6 @@ const SHOW: &str = "Copper Kettle (2024)/Season 01";
 /// A Locked show whose second episode never finished: only that episode is fetched
 /// again. The first, held at 1080p where the Profile would take 2160p, is not searched or
 /// replaced.
-///
-/// Mutation: `job::settle` reading an incomplete file as held: nothing is placed.
 #[tokio::test(start_paused = true)]
 async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
     let first = format!("{SHOW}/Copper Kettle - S01E01 WEB-DL 1080p.mkv");
@@ -426,9 +419,6 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
 
 /// #2273: a canceled Want leaves its broken file's Warning open, offering `want` again at
 /// once; wanting it again fetches the file, and the placement closes the Warning.
-///
-/// Mutations: `close_of_want` closing every Warning of the Want (no Warning is open), or
-/// keeping its `want_id` (the Warning still names the canceled Want).
 #[tokio::test(start_paused = true)]
 async fn a_canceled_want_leaves_the_broken_files_warning_to_want_again() {
     let library = Library::new(
@@ -474,9 +464,6 @@ async fn a_canceled_want_leaves_the_broken_files_warning_to_want_again() {
 
 /// #2273: after a canceled Want, the Warning closes at the next scan once its file is gone
 /// or reads whole.
-///
-/// Mutation: `close_of_want` closing every Warning of the Want (none is open after the
-/// cancel).
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_whole() {
     for gone in [true, false] {
@@ -511,7 +498,6 @@ async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_wh
 
 /// #2619: a broken file on a Title no metadata source matched offers no `want`: with no id
 /// there is nothing to search for, and `warning_answer` refuses it.
-/// Mutation: `get` without its `unmatched` check: the Warning offers `want`.
 #[tokio::test]
 async fn a_broken_file_on_a_title_with_no_match_offers_no_want_it_again() {
     let library = Library::new(

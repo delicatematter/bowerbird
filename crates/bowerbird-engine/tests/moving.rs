@@ -550,8 +550,7 @@ async fn a_file_in_no_folder_refuses_a_move() {
     lib.untouched();
 }
 
-/// A symlinked Title folder: a rename would move only the link. Mutation: the symlink check
-/// dropped: the plan shows no refusal.
+/// A symlinked Title folder: a rename would move only the link.
 #[tokio::test]
 async fn a_title_folder_outside_its_media_path_refuses_a_move() {
     let lib = lib(Arc::new(FilePlacer)).await;
@@ -630,7 +629,7 @@ async fn kinds_lib() -> Lib {
 }
 
 /// #2155: a Media path that takes only shows, by a rule or as their default, refuses a film in
-/// the plan and the move. Mutation: the Kind check dropped: both plans show no refusal.
+/// the plan and the move.
 #[tokio::test]
 async fn a_media_path_for_shows_only_refuses_a_film() {
     let lib = kinds_lib().await;
@@ -650,7 +649,6 @@ async fn a_media_path_for_shows_only_refuses_a_film() {
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
 }
 
-/// Mutation: refusing on any rule of the other Kind instead of only that Kind: this fails.
 #[tokio::test]
 async fn a_media_path_for_both_kinds_takes_a_film() {
     let lib = kinds_lib().await;

@@ -2510,7 +2510,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
         );
         assert_eq!(cause.as_deref(), Some("sample"), "{name}");
         assert!(placed.is_empty(), "{name} was placed");
-        // #2923: its table marks the running time. Mutation: `Sample` deciding another row.
+        // #2923: its table marks the running time.
         let refuse = steps.iter().find(|step| step.step == "refuse").unwrap();
         let detail = serde_json::to_value(&refuse.detail).unwrap();
         assert_eq!(detail["compared"]["decided"], "running", "{detail}");

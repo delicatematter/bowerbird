@@ -263,8 +263,6 @@ mod tests {
     }
 
     /// #2494: an Xvid stream carries 8 bits, which no HDR is; an H.264 one may carry more.
-    ///
-    /// Mutation: the FourCC read at 12 of `strf`: the Xvid film reads not known.
     #[test]
     fn an_mpeg4_part_2_avi_reads_not_hdr() {
         use bowerbird_core::plugin::Color;

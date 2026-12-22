@@ -260,8 +260,6 @@ fn seasons(of: &[u32]) -> Vec<String> {
 
 /// Season 2 is out only inside `S01-S02`. Season 1's search passes over the pack for its own
 /// pack and waits for season 2's search, which takes `S01-S02` for both: one download.
-///
-/// Mutation: `waits` never set: season 1 takes `S01` and season 2 takes `S01-S02` too.
 #[tokio::test(start_paused = true)]
 async fn season_2_out_only_in_a_pack_with_season_1_is_one_download_for_both() {
     let h = Harness::new(&[S01, S01_S02]);

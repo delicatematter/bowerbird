@@ -1760,7 +1760,7 @@ mod tests {
         assert_eq!(changes[0].id.as_str(), "films");
     }
 
-    /// #1869. Mutation: `check` leaves `changed` empty: the update names no field.
+    /// #1869.
     #[tokio::test]
     async fn an_update_names_the_fields_it_changed() {
         let dir = TempDir::new().unwrap();
@@ -1795,8 +1795,7 @@ mod tests {
         );
     }
 
-    /// #2196. Mutation: `check` passes no `secrets` to `changed_values`: `key` tells the
-    /// Secret's name.
+    /// #2196.
     #[tokio::test]
     async fn an_update_tells_each_value_but_a_secrets() {
         let dir = TempDir::new().unwrap();

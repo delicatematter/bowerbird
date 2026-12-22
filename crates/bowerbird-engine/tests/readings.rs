@@ -530,8 +530,6 @@ async fn an_old_single_with_no_evidence_is_read_by_its_aired_numbers() {
     assert_eq!(lib.placed().await, [format!("S01E03 <- {name}")]);
 }
 
-/// Mutation: `read_as` left empty at Place: the S01E03 video is looked for under aired
-/// S03E03's own numbers, finds none, and the Release is refused.
 #[tokio::test]
 async fn a_fresh_double_episode_places_each_file_by_its_reading() {
     let mut lib = Lib::new(estate_kings(), Vec::new()).await;
@@ -547,8 +545,6 @@ async fn a_fresh_double_episode_places_each_file_by_its_reading() {
 /// does. With aired S01E03 held, a single published on the drop day is aired S03E03, which
 /// holds nothing to compare; without the date it reads aired S01E03 and is held against its
 /// file. Decide then places it at S03E03.
-///
-/// Mutation: `release_of` dropping `published_at`: the dated one is compared with S01E03.
 #[tokio::test]
 async fn release_explain_reads_a_name_by_its_published_date_as_decide_does() {
     let mut lib = Lib::new(estate_kings(), Vec::new()).await;
@@ -590,8 +586,6 @@ async fn a_lone_number_is_taken_as_the_one_episode_it_reads_as() {
 
 /// Published 8 days before aired S3E01 aired, a day after the special aired: the time rule
 /// rules out aired S3E01, and the special is the one reading out by then.
-///
-/// Mutation: the time rule off (`ruled_out` false) places it as S03E01.
 #[tokio::test]
 async fn a_single_published_before_its_aired_episode_aired_is_not_that_episode() {
     let mut lib = Lib::new(room_nine(), Vec::new()).await;
@@ -628,9 +622,6 @@ async fn a_title_in_the_name_takes_its_reading() {
 /// No aired S4; `dvd`'s S4E1 is the special S0E2 alone. A special is never taken on a Lone
 /// reading: Unsure, in the Job's steps and the episode's list. A hand pick from the
 /// special's list settles it, and the file is placed as S00E02.
-///
-/// Mutation: the special check in the Lone branch removed: the search takes it and
-/// `added` is not empty.
 #[tokio::test]
 async fn a_lone_special_is_unsure_until_a_hand_pick_settles_it() {
     let name = "Room.Nine.S04E01.720p.WEB-DL-GRP";
@@ -698,8 +689,6 @@ async fn a_disc_order_that_differs_takes_every_release_as_before() {
 
 /// A late copy of last week's episode, out the day after this week's aired: Fresh points at
 /// the disc reading, but the aired episode aired too lately for that to mean anything.
-///
-/// Mutation: `AIRED_LONG_AGO_DAYS` set to 0 places it as S01E04.
 #[tokio::test]
 async fn a_late_copy_of_last_weeks_episode_keeps_its_aired_numbers() {
     let mut lib = Lib::new(harbor_lights(), Vec::new()).await;
@@ -711,9 +700,6 @@ async fn a_late_copy_of_last_weeks_episode_keeps_its_aired_numbers() {
 /// Out ten days before its aired episode, and before the disc reading's aired too: no
 /// reading had aired, so nothing is taken. Both readings stay Unsure, so the aired
 /// episode's list offers it to pick by hand. With no orders it would be taken as S01E04.
-///
-/// Mutation: the aired reading dropped from the Unsure readings: the reason names S01E03
-/// alone.
 #[tokio::test]
 async fn an_early_copy_no_reading_had_aired_for_is_unsure() {
     let name = "Harbor.Lights.S01E04.720p.WEB-DL-GRP";
@@ -889,8 +875,6 @@ async fn a_season_its_orders_keep_whole_is_asked_once() {
 
 /// Three orders, three numbers for one episode: with nothing on offer, each is asked, aired
 /// first. Found by the aired query, asked once.
-///
-/// Mutation: `queries_after` returning only the anime query asks once, not three times.
 #[tokio::test]
 async fn an_episode_three_orders_number_apart_is_asked_three_times_at_most() {
     let lib = searched(lantern_row(), episode(1, 1), &[]).await;
@@ -916,9 +900,6 @@ async fn a_season_is_asked_by_each_season_another_order_gives_it() {
 
 /// #2763: one episode of a season numbered by year is asked as its season, then by each
 /// other order's number. `dvd` keeps the year season, so it adds no `S1933E02`.
-///
-/// Mutations: `queries_after` asking `dvd`'s year season by number asks `S1933E02`; its
-/// `single` read only from the query asks `alternate`'s `S05`, not `S05E01`.
 #[tokio::test]
 async fn an_episode_of_a_year_season_is_asked_as_the_season_then_by_other_orders() {
     let episodes: Vec<Episode> = (1..=2)
@@ -966,8 +947,6 @@ async fn another_orders_answer_that_reads_as_the_aired_episode_is_not_taken() {
 }
 
 /// The aired query's answer already reads as the Part under another order: no further query.
-///
-/// Mutation: `any_held` reading with no orders asks `S01E07` too.
 #[tokio::test]
 async fn an_aired_answer_read_as_the_part_asks_no_more() {
     let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
@@ -980,8 +959,6 @@ async fn an_aired_answer_read_as_the_part_asks_no_more() {
 /// The early copy of [`an_early_copy_no_reading_had_aired_for_is_unsure`] reads as aired
 /// S1E03 or S1E04: those two read Unsure beside Missing on the Title page, and no other.
 /// Its judged step counts no Parts and its whole size: it holds one file, not two.
-///
-/// Mutation: `unsure` in `decide::missed` taking every Job Part marks all six.
 #[tokio::test]
 async fn a_part_with_only_unsure_releases_reads_unsure() {
     let name = "Harbor.Lights.S01E04.720p.WEB-DL-GRP";
@@ -1048,8 +1025,6 @@ async fn searched_packs(
 /// finds the pack. Its aired S1 holds none of the Job's episodes, and `alternate`'s S1 holds
 /// them all, so Decide lets it through. Its torrent file lists ten files, which aired S1
 /// lacks: they are placed under aired S3's numbers.
-///
-/// Mutation: `held` reading a pack by its aired season alone: nothing is added.
 #[tokio::test]
 async fn a_season_is_asked_by_another_orders_season_after_the_aired_one() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1067,9 +1042,6 @@ async fn a_season_is_asked_by_another_orders_season_after_the_aired_one() {
 /// The same name, but its four files are aired S1's own: the list does not rule the aired
 /// reading out, so nothing is placed on the name's numbers. One torrent file is fetched and
 /// nothing is added. The Refusal keeps a later search from fetching it again.
-///
-/// Mutation: `file_list` reading `Aired` as the Job's for such a pack: the four files are
-/// placed, or refused at Place, after an add.
 #[tokio::test]
 async fn a_pack_let_through_whose_files_are_its_aired_season_is_refused_once() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1090,8 +1062,6 @@ async fn a_pack_let_through_whose_files_are_its_aired_season_is_refused_once() {
 }
 
 /// Files that carry no episode numbers place nothing: the pack is refused.
-///
-/// Mutation: `file_list` reading `Aired` as the Job's for such a pack: it is added.
 #[tokio::test]
 async fn a_pack_let_through_whose_files_name_no_episode_is_refused() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1110,8 +1080,6 @@ async fn a_pack_let_through_whose_files_name_no_episode_is_refused() {
 /// A magnet's list is known only once it downloads: the pack is Unsure, nothing is added,
 /// and the episode's list offers it to pick. A pick downloads it, and its files are placed
 /// under aired S3's numbers.
-///
-/// Mutation: the magnet check at Fetch removed: the pack is added without a pick.
 #[tokio::test]
 async fn a_magnet_let_through_waits_for_a_pick() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1155,9 +1123,6 @@ async fn states(lib: &Lib, season: u32) -> Vec<String> {
 /// A pick by name of an `S01` pack when the Want leaves out aired S1 and covers aired S3,
 /// `alternate`'s S1: the pick asks for aired S3, searched as `S01`, and aired S1 stays
 /// skipped. Its ten files are placed under aired S3's numbers.
-///
-/// Mutations: `pick::named` reading a pack by its aired season alone: aired S1 reads
-/// missing. Searching by the Parts asked: `S03` is asked before `S01` again.
 #[tokio::test]
 async fn a_pick_by_name_reads_a_pack_as_decide_does() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1192,8 +1157,6 @@ fn estate_kings_with_s5() -> TitleMetadata {
 
 /// A pick by name, with no list, of an `S05` pack of [`estate_kings_with_s5`]: no aired
 /// season has S5, so the pick is refused before any search. Nothing is fetched or added.
-///
-/// Mutation: `pick::named` reading such a pack through `pack_parts`: the pick is taken.
 #[tokio::test]
 async fn a_pick_by_name_of_a_pack_no_aired_season_has_is_refused() {
     let name = "Estate.Kings.S05.720p.WEB-DL-GRP";
@@ -1227,8 +1190,6 @@ async fn a_pick_by_name_of_a_covered_aired_season_is_taken_as_before() {
 /// Estate Kings with a `dvd` order whose S1 is aired S1, S2 and S3E01 to E02: an aired S2
 /// Want lets the aired S1 pack through, as `dvd`'s S1. Its four files are aired S1's: the
 /// Release is refused, and aired S2's own pack is taken.
-///
-/// Mutation: `file_list` taking an aired list as the Job's for such a pack: aired S1 is added.
 #[tokio::test]
 async fn a_disc_season_spanning_aired_seasons_costs_one_torrent_file() {
     let aired_one = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1316,9 +1277,6 @@ fn calls(lib: &Lib) -> [usize; 6] {
 /// `alternate`'s S1, aired S3, holds every file. The Job moves to aired S3's Parts, and
 /// each file is placed under its aired numbers. Aired S1 goes back to missing, and the
 /// pack is never added for it again.
-///
-/// Mutation: `read_pack` keeping the aired reading when a number lacks it: aired S1 is
-/// placed from E01 to E04.
 #[tokio::test]
 async fn a_pack_whose_files_its_aired_season_lacks_is_the_season_another_order_names() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1347,8 +1305,6 @@ async fn a_magnets_pack_is_read_once_its_files_are_known() {
 /// Both `alternate` and `dvd` have a S1 of 10: Unsure, nothing added, and the aired
 /// episode's list offers it to pick. A hand pick from aired S1E01's list settles it as
 /// the one reading that holds S1E01, `dvd`'s.
-///
-/// Mutation: `read_pack` taking the first fitting order: it is added at once.
 #[tokio::test]
 async fn a_pack_that_fits_two_other_orders_is_unsure_until_a_pick() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
@@ -1373,8 +1329,6 @@ async fn a_pack_that_fits_two_other_orders_is_unsure_until_a_pick() {
 
 /// 16 files, a whole `alternate` S6 of cut films, and only part of an aired S6 of 26 that
 /// finished airing: Unsure, nothing added.
-///
-/// Mutation: `part_of_finished` always false: aired S6E01 to E16 are placed.
 #[tokio::test]
 async fn a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure() {
     s06_pack_is_unsure(parcel_planet(false)).await;
@@ -1393,8 +1347,6 @@ async fn s06_pack_is_unsure(metadata: TitleMetadata) {
 
 /// The same 16 files while aired S6 may still be airing: the last season of a running show.
 /// Taken as a show with no orders takes it, with the same Tracker and download client calls.
-///
-/// Mutation: `part_of_finished` not asking for a later season: nothing is placed with orders.
 #[tokio::test]
 async fn a_half_pack_of_a_season_still_airing_is_taken_as_today() {
     let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
@@ -1414,8 +1366,6 @@ async fn a_half_pack_of_a_season_still_airing_is_taken_as_today() {
 
 /// [`parcel_planet`]'s finished S6 with S6E20 undated (#1842): between aired ones, it is out
 /// by 6.10, so S6 is finished and the 16 files are Unsure.
-///
-/// Mutation: `part_of_finished` reading the bare air date: S6E01 to E16 are placed.
 #[tokio::test]
 async fn an_undated_episode_between_aired_ones_leaves_its_season_finished() {
     let mut metadata = parcel_planet(false);
@@ -1427,8 +1377,6 @@ async fn an_undated_episode_between_aired_ones_leaves_its_season_finished() {
 
 /// Aired S3 has 5, `dvd`'s S3 has 6 and starts with the special: the fit would place the
 /// special inside a season, so the pack is held whole.
-///
-/// Mutation: `places_a_special` always false: the pack is added.
 #[tokio::test]
 async fn a_pack_whose_fit_would_place_a_special_is_held() {
     let name = "Room.Nine.S03.720p.WEB-DL-GRP";
@@ -1501,9 +1449,6 @@ async fn parcel_pack_ending_during_download(torrent: bool) -> Lib {
 /// Read at Fetch while aired S6 may still be airing, the torrent file's pack is taken by its
 /// aired numbers. The show ends during the Download: the reading at Fetch stands at
 /// completion, and the pack is placed (#1749).
-///
-/// Mutation: `watch` reading a torrent file's list again: the pack is refused Unsure once
-/// it downloaded, and nothing is placed.
 #[tokio::test]
 async fn a_torrent_packs_reading_at_fetch_stands_once_its_season_closes() {
     let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
@@ -1514,8 +1459,6 @@ async fn a_torrent_packs_reading_at_fetch_stands_once_its_season_closes() {
 
 /// The same pack behind a magnet: its list is first known at completion, read with the
 /// season closed, and the pack is Unsure. Nothing is placed.
-///
-/// Mutation: `watch` reading no list at completion: the pack is placed.
 #[tokio::test]
 async fn a_magnets_pack_is_read_at_completion_with_the_season_as_it_is_then() {
     let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
@@ -1566,8 +1509,6 @@ async fn an_episodes_list_asks_another_orders_number_after_the_aired_one() {
 }
 
 /// A show not added yet has no orders stored: its list asks by the orders its source gives.
-///
-/// Mutation: `ask_trackers` passing `gather` no orders asks `S03E07` alone.
 #[tokio::test]
 async fn a_list_before_the_show_is_added_asks_another_orders_number() {
     let lib = searched(copper_street(false, false), season(1), &[]).await;
@@ -1625,9 +1566,6 @@ async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
 /// A Want of aired S2 and S3. Aired S2's list, on a search that drops the tag, finds the `S01`
 /// pack. Neither aired S1 nor `alternate`'s S1, aired S3, holds an aired S2 episode: the row is
 /// not pickable, the pick is refused, and missing aired S3 is not picked.
-///
-/// Mutation: `pick::judge` and `pick_parts` both reading the pack against every missing Part:
-/// the row is pickable and the pick takes aired S3. Either one alone is caught by the other.
 #[tokio::test]
 async fn a_pack_whose_other_season_holds_none_of_a_lists_episodes_cannot_be_picked_there() {
     let selection = Selection::Chosen {
@@ -1672,9 +1610,6 @@ async fn listed_then_picked(
 /// A Want of aired S3 and of aired S1 but its E04, which reads skipped. Aired S3's list finds
 /// the `S01` pack as `alternate`'s S1. The row is judged for aired S3, as the pick reads it:
 /// pickable and not ruled out. The pick places it under aired S3, and aired S1 is untouched.
-///
-/// Mutation: `pick::judge` reading a pack against every missing Part: the row reads `Other
-/// episodes`, for skipped aired S1E04.
 #[tokio::test]
 async fn a_seasons_list_judges_a_pack_for_that_season() {
     let selection = Selection::Chosen {
@@ -1716,8 +1651,6 @@ async fn a_seasons_list_judges_an_aired_pack_as_before() {
 
 /// Estate Kings whose `alternate` calls aired S3 its S5, a number no aired season has. Aired
 /// S3's list finds the `S05` pack, and the row and the pick read it as Decide does.
-///
-/// Mutation: `pick_parts` reading such a pack as `NoPart`: the pick fails.
 #[tokio::test]
 async fn a_seasons_list_reads_a_pack_no_aired_season_has_as_decide_does() {
     let name = "Estate.Kings.S05.720p.WEB-DL-GRP";

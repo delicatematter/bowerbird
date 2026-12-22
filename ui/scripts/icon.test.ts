@@ -1,7 +1,6 @@
 // pnpm check
 // #2971: the tab icon is the film B. Every icon link in the page head names a file that is built into the served
 // files.
-// Mutations: pointing the SVG link at a missing name fails the link test; deleting ui/public/favicon.ico fails it too.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";

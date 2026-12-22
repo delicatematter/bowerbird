@@ -10,7 +10,6 @@ fn hdr(name: &str) -> (Option<Hdr>, Option<HdrFrom>) {
     (quality.hdr, quality.hdr_from)
 }
 
-/// Mutation: the source reading removed: each name reads no HDR.
 #[test]
 fn a_2160p_blu_ray_name_silent_on_hdr_reads_hdr10_from_its_source() {
     let from_source = (Some(Hdr::Hdr10), Some(HdrFrom::Source));
@@ -40,7 +39,6 @@ fn the_same_name_with_dv_reads_dolby_vision_from_its_name() {
     );
 }
 
-/// Mutation: the source reading taking any 2160p: this fails.
 #[test]
 fn a_2160p_web_dl_name_silent_on_hdr_reads_sdr() {
     assert_eq!(
@@ -49,7 +47,6 @@ fn a_2160p_web_dl_name_silent_on_hdr_reads_sdr() {
     );
 }
 
-/// Mutation: the source reading taking any Blu-ray: this fails.
 #[test]
 fn a_1080p_blu_ray_name_silent_on_hdr_reads_sdr() {
     assert_eq!(
@@ -58,7 +55,6 @@ fn a_1080p_blu_ray_name_silent_on_hdr_reads_sdr() {
     );
 }
 
-/// Mutation: `SDR` not read: this reads HDR10.
 #[test]
 fn a_2160p_blu_ray_name_stating_sdr_reads_sdr() {
     assert_eq!(
@@ -68,8 +64,6 @@ fn a_2160p_blu_ray_name_stating_sdr_reads_sdr() {
 }
 
 /// BEHAVIORS 8.1: a file's name proves only the HDR it states.
-///
-/// Mutation: `Quality::as_file` keeping a source reading: the first file reads HDR10.
 #[test]
 fn a_file_named_as_a_2160p_blu_ray_silent_on_hdr_reads_none() {
     let silent = FilmParser
@@ -84,8 +78,6 @@ fn a_file_named_as_a_2160p_blu_ray_silent_on_hdr_reads_none() {
 
 /// #2583: a disc image's headers are never read, so its name's source reading stands, as
 /// for the Release.
-///
-/// Mutation: `Quality::as_file` dropping a disc image's source reading: both read none.
 #[test]
 fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_source() {
     for path in [
@@ -101,8 +93,6 @@ fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_sour
     }
 }
 
-/// Mutation: `HDR10P` dropped from the HDR10+ pattern: the Dolby Vision rows read
-/// `dolby_vision`, the web row reads no HDR.
 #[test]
 fn an_hdr10p_name_reads_hdr10_plus() {
     let dv_plus = (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name));
@@ -123,7 +113,6 @@ fn an_hdr10p_name_reads_hdr10_plus() {
     );
 }
 
-/// Mutation: `first` alone picks the base: HDR10 named first wins.
 #[test]
 fn hdr10_plus_named_after_hdr10_still_reads_hdr10_plus() {
     assert_eq!(
@@ -136,8 +125,7 @@ fn hdr10_plus_named_after_hdr10_still_reads_hdr10_plus() {
     );
 }
 
-/// #2935: an upscale reads HDR only from its name. Mutation: `mark_upscaled` keeping the
-/// source reading: the first name reads HDR10.
+/// #2935: an upscale reads HDR only from its name.
 #[test]
 fn an_upscaled_2160p_blu_ray_silent_on_hdr_reads_no_hdr() {
     assert_eq!(

@@ -961,7 +961,6 @@ mod tests {
     /// #3179: a site that refuses again once its pause ended is left alone twice as long each
     /// time, to an hour; calls it refused together count once; a good answer starts it short
     /// again. A search is held until then, and by a turn too far away.
-    /// Mutation: `pause` without its count: the second pause is a minute again.
     #[tokio::test(start_paused = true)]
     async fn a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it() {
         let limiter = limiter(RateLimit::INDEXER);

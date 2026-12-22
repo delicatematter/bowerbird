@@ -104,8 +104,6 @@ async fn live(world: &World, part_id: PartId) -> MediaFile {
         .unwrap()
 }
 
-/// Mutation: `keep_file_list` not called: the torrent is fetched at each search; `recognize`
-/// not called: the file names no Release.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_read() {
     let (file, fetched, added) = searched(HELD, false).await;
@@ -130,7 +128,6 @@ async fn an_adopted_file_a_byte_shorter_than_the_torrents_film_stays_unknown() {
     assert_eq!(file.recognized, None);
 }
 
-/// Mutation: `accepted` not reading the list: the torrent is never fetched, as no Job starts.
 #[tokio::test(start_paused = true)]
 async fn a_release_only_a_feed_brings_has_its_list_read_too() {
     let (file, fetched, added) = searched(HELD, true).await;
@@ -141,7 +138,6 @@ async fn a_release_only_a_feed_brings_has_its_list_read_too() {
     );
 }
 
-/// Mutation: `recognize` writing the Parts the Job would take: a refused pack takes none.
 #[tokio::test(start_paused = true)]
 async fn a_season_pack_names_each_adopted_episode_it_holds() {
     const PACK: &str = "Glass.Orchard.S01.1080p.BluRay.x264-OFT";
@@ -195,8 +191,7 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
     assert_eq!(tracker.fetched.lock().unwrap().len(), 1);
 }
 
-/// #3199. Mutation: `found` naming the Release by [`ReleaseId::of`]: its list is not found, so
-/// the row reads Same file?.
+/// #3199.
 #[tokio::test]
 async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() {
     let world = World::new();

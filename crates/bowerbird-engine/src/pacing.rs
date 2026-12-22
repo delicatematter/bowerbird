@@ -655,8 +655,6 @@ mod tests {
 
     /// #3115: while hurrying, what a season search left is foreseen at the usual spacing
     /// after it, while the queue keeps the hurried one.
-    ///
-    /// Mutation: `usual` ignored in `starts`: "a" at 1000, "b" at 1120.
     #[test]
     fn while_hurrying_the_backlog_search_foresees_what_a_season_left_at_the_usual_pace() {
         let mut backlog = BacklogSearch::default();
@@ -678,8 +676,6 @@ mod tests {
 
     /// #2142: a done Want's off-target Part, never searched, still waits behind a Part
     /// searched yesterday.
-    ///
-    /// Mutation: `last` sorted as the others: "off" starts at 1000.
     #[test]
     fn the_backlog_search_foresees_the_last_parts_after_every_other() {
         let parts = [("a", part_id(1), Searched::At(0))];

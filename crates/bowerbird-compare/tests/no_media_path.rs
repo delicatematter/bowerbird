@@ -9,8 +9,6 @@ use bowerbird_core::{ErrorKind, EventBus};
 use bowerbird_http::HttpClient;
 use bowerbird_library::LibraryConfig;
 
-// Mutation: `refuse_with_no_media_path` dropped runs the import (its error is the
-// unreachable address), so `unwrap_err` panics.
 #[tokio::test]
 async fn an_import_is_refused_while_no_media_path_exists() {
     let dir = tempfile::tempdir().unwrap();

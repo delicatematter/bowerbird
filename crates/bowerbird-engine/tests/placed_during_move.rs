@@ -34,8 +34,6 @@ use serde_json::json;
 const HELD: &str = "Glass Harbour (2020)/Season 01/Glass Harbour - S01E01.mkv";
 const FOUND: &str = "Glass.Harbour.S01E02.1080p.WEB-DL-GROUP";
 
-// Mutation: `start_file_work` not waiting on a queued move: S01E02 is placed in `films` and
-// stays there.
 #[tokio::test]
 async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_moved() {
     let world = World::with_media_paths(|dir| {
@@ -274,8 +272,6 @@ impl Gap {
     }
 }
 
-// Mutations: `move_title` not marking the Title `queuing`, or `start_file_work` not reading the
-// mark: S01E02 is placed in `films` after the walk listed the folder, and stays there.
 #[tokio::test]
 async fn a_download_finished_while_title_move_plans_waits_and_lands_with_the_rest() {
     let gap = gap().await;
@@ -309,8 +305,6 @@ async fn a_download_finished_while_title_move_plans_waits_and_lands_with_the_res
     gap.placed_with_the_rest().await;
 }
 
-// Mutation: `add_tasks` not marking the Titles `queuing`: S01E02 is placed in `films` after the
-// walk listed the folder, and stays there.
 #[tokio::test]
 async fn a_download_finished_while_task_add_plans_a_move_waits_and_lands_with_the_rest() {
     let gap = gap().await;

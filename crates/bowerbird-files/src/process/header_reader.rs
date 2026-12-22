@@ -608,9 +608,6 @@ mod tests {
     /// #2625: a 10-bit stream whose container, sequence header and first frame state no
     /// transfer (or an unspecified one), no record, no RPU and no HDR10+ is not HDR. The
     /// same MP4 with its first sample not found stays not known.
-    ///
-    /// Mutation: `color` without the silence rule: every read case reads not known. The
-    /// rule not asking for the frame: the MP4 without its sample table reads not HDR.
     #[tokio::test]
     async fn ten_bits_with_nothing_stated_in_a_read_first_frame_reads_not_hdr() {
         use crate::process::sequence_header::build::Hevc;
@@ -864,7 +861,6 @@ mod tests {
         ]
     }
 
-    /// Mutation: the frame's SPS walked over as before: reads not known.
     #[tokio::test]
     async fn an_hevc_record_with_no_parameter_sets_and_a_pq_first_frame_reads_hdr10() {
         for (name, bytes) in sets_in_the_frame(16) {
@@ -872,7 +868,6 @@ mod tests {
         }
     }
 
-    /// Mutation: the SPS's transfer ignored (only its bits kept): reads not known.
     #[tokio::test]
     async fn an_hevc_record_with_no_parameter_sets_and_a_bt709_first_frame_reads_not_hdr() {
         for (name, bytes) in sets_in_the_frame(1) {
@@ -882,8 +877,6 @@ mod tests {
 
     /// #2494: H.264 stating BT.709, from its record or, with a 7-byte record of no sets, from
     /// its first frame; in Matroska and MP4.
-    ///
-    /// Mutation: H.264's SPS type read as 8: the frame cases read not known.
     #[tokio::test]
     async fn an_h264_stream_stating_bt709_reads_not_hdr_from_its_record_or_first_frame() {
         use crate::process::sequence_header::build;
@@ -911,8 +904,6 @@ mod tests {
     /// #2494: a codec that carries 8 bits proves no HDR by its name alone: MPEG-2, MPEG-4 part
     /// 2 and VC-1, by Matroska codec id, FourCC or MP4 entry; VP9 by its frame's profile 0;
     /// H.264 by its SPS's 8 bits. VP9 profile 2 and an H.264 FourCC prove nothing.
-    ///
-    /// Mutation: `EIGHT_BITS` stating no bits: the cases but H.264 read not known.
     #[tokio::test]
     async fn a_codec_or_stated_bit_depth_of_8_bits_reads_not_hdr() {
         use crate::process::sequence_header::build;
@@ -985,8 +976,6 @@ mod tests {
 
     /// #2494: a download that stopped part way still states its Dolby Vision record (no
     /// compatible base, as profile 5 writes) and the color its headers give.
-    ///
-    /// Mutation: the cut-short failure built without the read's color: reads none.
     #[tokio::test]
     async fn a_cut_short_mkv_keeps_the_dolby_vision_its_record_states() {
         use bowerbird_core::plugin::Color;
@@ -1013,9 +1002,6 @@ mod tests {
 
     /// #2415: an AV1 stream's first frame: its HDR10+ metadata OBU, and a sequence header
     /// carried only there. In Matroska and MP4.
-    ///
-    /// Mutation: the metadata OBU's type read as 4: the HDR10+ case reads hdr10. The frame's
-    /// sequence header skipped: the BT.709 case reads not known.
     #[tokio::test]
     async fn an_av1_first_frame_states_hdr10_plus_and_its_own_sequence_header() {
         use bowerbird_core::Hdr;
@@ -1061,8 +1047,6 @@ mod tests {
 
     /// #2415: an H.264 stream's first frame: its alternative transfer of HLG over a stated
     /// BT.2020, in Matroska, MP4 and MPEG-TS.
-    ///
-    /// Mutation: H.264's SEI type read as 5: every case reads not HDR.
     #[tokio::test]
     async fn an_h264_first_frame_with_an_hlg_alternative_transfer_reads_hlg() {
         use crate::process::sequence_header::build;

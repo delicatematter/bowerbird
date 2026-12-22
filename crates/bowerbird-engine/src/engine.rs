@@ -10934,7 +10934,6 @@ mod tests {
 
     use super::*;
 
-    // Mutation: `wakes_worker` without `SettingsSaved` fails the first assert.
     #[test]
     fn a_saved_client_setting_wakes_the_worker() {
         let saved = |key: &str| Event::SettingsSaved {
@@ -10950,7 +10949,6 @@ mod tests {
         }));
     }
 
-    // Mutation: `wakes_worker` without `OnboardingSkipped` fails it.
     #[test]
     fn a_skipped_onboarding_wakes_the_worker() {
         assert!(wakes_worker(&Event::OnboardingSkipped {

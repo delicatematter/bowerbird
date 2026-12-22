@@ -242,8 +242,6 @@ async fn a_higher_level_beats_a_preferred_tracker() {
 
 /// #2657: a Tracker's show number adds nothing to a film's Release; its film number does.
 /// Without it the larger wins.
-///
-/// Mutation: `FakeFeed::points` answering `show_points` for a film: A is taken under SHOWS.
 #[tokio::test]
 async fn a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films() {
     for (points, expected) in [(SHOWS, "B"), (FILMS, "A")] {

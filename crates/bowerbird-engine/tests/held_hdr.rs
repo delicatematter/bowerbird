@@ -433,8 +433,6 @@ async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
 
 /// #2494: a held file that never finished still states the Dolby Vision record at its start
 /// (no compatible base, as profile 5 writes): it reads Dolby Vision, and cut short.
-///
-/// Mutation: `fill_read` taking no color from a cut-short read: reads not known.
 #[tokio::test(start_paused = true)]
 async fn a_cut_short_file_reads_the_dolby_vision_its_record_states() {
     let video = Video {
@@ -451,8 +449,6 @@ async fn a_cut_short_file_reads_the_dolby_vision_its_record_states() {
 
 /// #2408: headers read that state no color fact prove nothing; with no HDR word in the name
 /// the file's HDR is not known, never SDR.
-///
-/// Mutation: `fill_read` setting `color_stated` on every read that works: reads SDR.
 #[tokio::test(start_paused = true)]
 async fn headers_stating_no_color_and_a_name_with_no_hdr_word_read_not_known() {
     let reading = scanned_reading("WEBDL-2160p", None, false).await;
@@ -460,8 +456,6 @@ async fn headers_stating_no_color_and_a_name_with_no_hdr_word_read_not_known() {
 }
 
 /// #2408: the same headers leave the name's HDR word standing.
-///
-/// Mutation: `fill_read` reading no stated color as not HDR: reads null, not hdr10.
 #[tokio::test(start_paused = true)]
 async fn headers_stating_no_color_leave_the_names_hdr_word() {
     let reading = scanned_reading("WEBDL-2160p HDR10", None, false).await;
@@ -469,8 +463,6 @@ async fn headers_stating_no_color_leave_the_names_hdr_word() {
 }
 
 /// #2408: a stated transfer that is not an HDR one (BT.709) proves the file is not HDR.
-///
-/// Mutation: `fill_read` never setting `color_stated`: reads not known.
 #[tokio::test(start_paused = true)]
 async fn a_stated_transfer_that_is_not_hdr_reads_not_hdr() {
     let reading = scanned_reading("WEBDL-2160p", Some(1), false).await;
@@ -480,8 +472,6 @@ async fn a_stated_transfer_that_is_not_hdr_reads_not_hdr() {
 /// #2625: a 10-bit HEVC Matroska file whose container, sequence header and first frame
 /// state no color is not HDR.
 /// builder's caution); a player shows it as SDR.
-///
-/// Mutation: `color` without the silence rule: reads not known.
 #[tokio::test(start_paused = true)]
 async fn a_fully_read_10_bit_file_stating_no_color_reads_not_hdr() {
     let file = scanned("WEBDL-2160p", testing::matroska(silent_10_bit()), false).await;
@@ -491,8 +481,6 @@ async fn a_fully_read_10_bit_file_stating_no_color_reads_not_hdr() {
 
 /// #2625: the same file named with `HDR10` keeps HDR10: a name's HDR word stands over
 /// silent headers (8.1).
-///
-/// Mutation: `Color::over` taking a silent read as a stated one: reads null.
 #[tokio::test(start_paused = true)]
 async fn a_fully_read_10_bit_file_stating_no_color_keeps_its_names_hdr10() {
     let file = scanned(
@@ -519,8 +507,6 @@ fn silent_10_bit() -> Video {
 
 /// #2408: a file this version read before `color_stated` was stored is read again at the
 /// next scan, so its stated BT.709 proves it is not HDR.
-///
-/// Mutation: `to_read` taking a read with no `color_stated` as read: reads not known.
 #[tokio::test(start_paused = true)]
 async fn a_file_read_before_color_was_stated_is_read_again_and_reads_not_hdr() {
     let reading = scanned_reading("WEBDL-2160p", Some(1), true).await;
@@ -537,9 +523,6 @@ async fn tick(engine: &Engine) {
 /// from its source until a scan reads its headers. Headers stating BT.709 then make it SDR:
 /// a read Verify never made does not leave the Release's reading standing. A Matroska head
 /// stands in for the stream.
-///
-/// Mutation: `fill_read` skipping every placed file, as before #2583: it still reads HDR10
-/// after the scan.
 #[tokio::test(start_paused = true)]
 async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads_them() {
     let world = World::new();

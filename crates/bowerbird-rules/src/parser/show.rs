@@ -992,8 +992,7 @@ mod tests {
         assert_eq!(film.title(), Some("Some Film"));
     }
 
-    /// #2358. Mutation: `names_extras` matching anywhere in the episode name: `+ Extras`
-    /// reads as extras.
+    /// #2358.
     #[test]
     fn a_pack_of_extras_is_not_a_season_pack() {
         for name in [

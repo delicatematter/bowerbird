@@ -40,8 +40,6 @@ fn subtitle(format: SubtitleFormat, code: Option<&str>) -> SubtitleTrack {
     }
 }
 
-/// Mutation: `audio_and_subtitles` reading `FlagForced` as `FlagDefault` fails the forced
-/// subtitle; dropping the `LanguageBCP47`-less path's two-letter mapping reads `hun`.
 #[tokio::test]
 async fn a_matroska_file_reads_back_two_audio_and_two_subtitle_tracks() {
     let video = Video {
@@ -119,8 +117,6 @@ async fn a_matroska_file_reads_back_two_audio_and_two_subtitle_tracks() {
     );
 }
 
-/// Mutation: `dec3` reading the JOC flag from the byte before the extension reads no Atmos;
-/// the ASC channel configuration ignored reads the entry's 6.
 #[tokio::test]
 async fn an_mp4_file_reads_back_two_audio_and_two_subtitle_tracks() {
     // One independent substream: 3/2 with LFE, no dependents; then the JOC extension.
@@ -243,8 +239,6 @@ fn wave(tag: u16, channels: u16) -> Vec<u8> {
 }
 
 /// AVI states no language, default or forced flag, nor a subtitle stream's format.
-///
-/// Mutation: `other_stream` reading nChannels at 4 fails both channel counts.
 #[tokio::test]
 async fn an_avi_file_reads_back_two_audio_and_two_subtitle_tracks() {
     let mut avih = vec![0; 56];
@@ -294,9 +288,6 @@ async fn an_avi_file_reads_back_two_audio_and_two_subtitle_tracks() {
 
 /// A transport stream states no flags or names; with no audio frames in its head, no
 /// channels either.
-///
-/// Mutation: `other_stream` taking a teletext page of type 1 (the index) as subtitles reads
-/// the index's language.
 #[tokio::test]
 async fn a_transport_stream_reads_back_two_audio_and_two_subtitle_tracks() {
     let others: [(u8, &[u8]); 4] = [
@@ -345,8 +336,6 @@ async fn a_transport_stream_reads_back_two_audio_and_two_subtitle_tracks() {
 }
 
 /// `und` in every container that states a language, and none at all in a transport stream.
-///
-/// Mutation: `language_tag` keeping `und` fails each.
 #[tokio::test]
 async fn a_track_whose_headers_state_no_language_reads_not_known() {
     let undetermined = |subtitles, codec| Track {
@@ -388,8 +377,6 @@ async fn a_track_whose_headers_state_no_language_reads_not_known() {
 
 /// Matroska's schema makes an absent `Language` English: mkvmerge leaves it out of an
 /// English track.
-///
-/// Mutation: reading an absent `Language` as not known.
 #[tokio::test]
 async fn a_matroska_track_without_a_language_element_is_english() {
     let track = Track {
@@ -404,8 +391,6 @@ async fn a_matroska_track_without_a_language_element_is_english() {
 
 /// A header listing thousands of tracks keeps the first [`TRACKS_KEPT`] of each kind, and a
 /// cut anywhere in the track headers ends in a value.
-///
-/// Mutation: `keep` with no cap keeps 1000 of each.
 #[tokio::test]
 async fn thousands_of_tracks_keep_64_and_cut_headers_end_in_a_value() {
     let many: Vec<Track> = (0..2000)
@@ -453,9 +438,6 @@ fn remux() -> Video {
 /// Blu-ray E-AC-3 of an AC-3 core and a dependent substream, TrueHD with Atmos, DTS:X,
 /// LPCM), a language only where the program map states one, the video's frame rate from
 /// its sequence header's timing, and the PGS subtitle stream.
-///
-/// Mutation: the audio streams' first frames not read: no channels and no Atmos. The X
-/// sync word not looked for: DTS:X reads DTS-HD MA.
 #[tokio::test]
 async fn a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_frame() {
     let english = [0x0A, 4, b'e', b'n', b'g', 0];
@@ -511,8 +493,6 @@ async fn a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_
 }
 
 /// #2625: an H.264 transport stream's frame rate from its VUI, whose tick is a field's.
-///
-/// Mutation: H.264's ticks not doubled: reads 47952.
 #[tokio::test]
 async fn an_h264_transport_stream_reads_its_frame_rate_from_its_sequence_header() {
     use crate::process::sequence_header::build::h264_nal_timed;
@@ -525,8 +505,6 @@ async fn an_h264_transport_stream_reads_its_frame_rate_from_its_sequence_header(
 
 /// #2625: in Matroska, whose `A_DTS` names every kind, a DTS track's first frame tells DTS,
 /// DTS-HD MA, DTS-HD HRA and DTS:X apart and states the extension's channels.
-///
-/// Mutation: `dts` ignoring the extension substream: every track reads DTS with 6.
 #[tokio::test]
 async fn a_matroska_dts_track_reads_its_kind_from_its_first_frame() {
     let (xll, x, xbr) = (frame::xll(false), frame::xll(true), frame::xbr());
@@ -560,8 +538,6 @@ async fn a_matroska_dts_track_reads_its_kind_from_its_first_frame() {
 
 /// #2625: a Matroska TrueHD track reads Atmos from its major sync, and an E-AC-3 track from
 /// its JOC flag, as MP4 states it in `dec3`.
-///
-/// Mutation: `truehd` reading Atmos from `substream_info`'s low bit: reads false.
 #[tokio::test]
 async fn a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame() {
     let tracks = [
@@ -601,9 +577,6 @@ async fn a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame() {
 /// #2630: an E-AC-3 7.1 access unit is read to its end, a 5.1 independent substream and
 /// a dependent one adding Lrs/Rrs. Atmos comes from whichever substream's JOC flag states
 /// it; a unit cut inside its dependent substream states none.
-///
-/// Mutation: the dependent substream's JOC flag dropped: the second track reads false.
-/// `whole` ignored: the cut track reads true.
 #[tokio::test]
 async fn an_eac3_seven_one_track_reads_eight_channels_and_atmos_from_either_substream() {
     let rears = Some(1 << (15 - 6));
@@ -645,8 +618,6 @@ async fn an_eac3_seven_one_track_reads_eight_channels_and_atmos_from_either_subs
 
 /// #2625: MP4's first audio sample reads as Matroska's first block: a `dtsh` track's DTS-HD
 /// MA, an `mlpa` track's Atmos.
-///
-/// Mutation: `other_track` reading no first sample: reads DTS and no Atmos.
 #[tokio::test]
 async fn an_mp4_dts_and_truehd_track_read_their_first_sample() {
     let tracks = [
@@ -678,8 +649,6 @@ async fn an_mp4_dts_and_truehd_track_read_their_first_sample() {
 }
 
 /// #2625: a track's kinds from Matroska's flags, else from the whole word in its name.
-///
-/// Mutation: `kinds_from_names` matching inside a word: "Unforced" reads forced.
 #[tokio::test]
 async fn subtitle_and_audio_kinds_come_from_flags_else_from_the_whole_word_in_the_name() {
     let subtitle_named = |name, hearing_impaired| Track {

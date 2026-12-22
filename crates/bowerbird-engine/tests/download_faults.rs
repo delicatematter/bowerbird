@@ -803,7 +803,6 @@ async fn a_paused_or_failed_downloads_want_reads_its_word() {
 
 /// #2047: one Download in error opens the client's Warning, yet only its own Want reads
 /// Error. The client answers, so another Want downloading reads Downloading, not Client down.
-/// Mutation: `want::client_down` true for any open `client_unavailable`: Client down.
 #[tokio::test]
 async fn one_download_in_error_leaves_every_other_want_its_own_word() {
     let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
@@ -857,8 +856,6 @@ async fn one_download_in_error_leaves_every_other_want_its_own_word() {
 /// #2025: the client's why of a Stuck Download, such as its Tracker's error, is served with
 /// its `stuck`. The client is asked once a poll, only while it is shown Stuck; a page read
 /// asks nothing.
-// Mutation: `why_stuck` asking every Download in the poll fails the first count; `keep_progress`
-// dropping `why` fails the served reason.
 #[tokio::test]
 async fn a_stuck_download_serves_the_clients_why_asked_once_a_poll() {
     let offered = offered(Of::Film, World::new(), None).await;
@@ -1591,7 +1588,6 @@ impl Offered {
 
 /// #1879, #1899: a person's Cancel and remove ends the Job, which reads Canceled, naming who
 /// canceled, after a Forget too.
-/// Mutation: the cancel's refuse step names no one: null once forgotten.
 #[tokio::test]
 async fn a_job_canceled_and_removed_names_who_canceled() {
     for of in BOTH {
@@ -1640,7 +1636,6 @@ impl Offered {
 /// BEHAVIORS.md 5.15: a canceled Download is removed with its files and its Release is
 /// blocked. Nothing takes its place until the person asks: their search takes the next best,
 /// and never the blocked one.
-/// Mutation: `cancel_download` writes no Refusal: the search adds the first again.
 #[tokio::test]
 async fn a_canceled_download_is_removed_and_the_next_best_waits_for_an_ask() {
     for of in BOTH {
@@ -1690,7 +1685,6 @@ async fn a_canceled_download_is_removed_and_the_next_best_waits_for_an_ask() {
 
 /// #1867: a person cancels the first and forgets its Refusal; their search takes the first
 /// again and places it. The canceled Job reads the first forgotten, not refused.
-/// Mutation: `job::refusals` reads every refusal as kept: the first reads refused.
 #[tokio::test]
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let offered = offered(Of::Film, World::new(), None).await;
@@ -1752,7 +1746,6 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
 
 /// A complete Download is removed at once too: the cancel does not wait out its Tracker's
 /// rule, as a refused one does.
-/// Mutation: `cancel_download` lets go of it as complete: it stays to seed.
 #[tokio::test]
 async fn a_canceled_complete_download_is_removed_at_once() {
     for of in BOTH {
@@ -1773,7 +1766,6 @@ async fn a_canceled_complete_download_is_removed_at_once() {
 
 /// A stuck Download is replaced while the client does not answer its removal. Once the
 /// client answers again, the stuck Download is still removed: no Job holds it (#1681).
-/// Mutation: `end_seeding` follows the Tracker's rule for an unanswered removal too.
 #[tokio::test]
 async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
     let mut offered = replaced_while_down().await;
@@ -1789,7 +1781,6 @@ async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
 }
 
 /// The hold is stored: a restart before the client answers still removes it.
-/// Mutation: `left_in_client` keeps no hold.
 #[tokio::test]
 async fn a_download_let_go_unanswered_is_removed_after_a_restart() {
     let mut offered = replaced_while_down().await;
@@ -1888,7 +1879,6 @@ impl Offered {
 
 /// BEHAVIORS.md 2.13: a Profile change judges a running Download again. One the new Profile
 /// rules out is replaced at once by one known that fits it.
-/// Mutation: `ruled_out` always `None`: the 1080p Download keeps running.
 #[tokio::test]
 async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known() {
     for of in BOTH {
@@ -1923,7 +1913,6 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
 }
 
 /// A Download the new Profile still takes keeps running.
-/// Mutation: `ruled_out` judging every Release out: the 1080p Download is replaced.
 #[tokio::test]
 async fn a_profile_change_that_still_takes_a_running_download_keeps_it() {
     let mut offered = offered(Of::Film, World::new(), None).await;
@@ -1941,7 +1930,6 @@ async fn a_profile_change_that_still_takes_a_running_download_keeps_it() {
 
 /// With nothing else that fits, the ruled-out Download keeps running: the change searches
 /// once at once, then the daily search looks. Once one fits, it is replaced.
-/// Mutation: `search_now` always false: the change searches nothing that day.
 #[tokio::test]
 async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one() {
     for of in BOTH {
@@ -1978,8 +1966,6 @@ async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one()
 
 /// #1998: a restart forgets the verdict but not the Profile the Download last fit, so a
 /// ruled-out Download is still ruled out.
-/// Mutation: `Engine::ruled_out` keeping the Profile whatever the verdict: the ruled-out
-/// Download reads as fitting after the restart and is never replaced.
 #[tokio::test]
 async fn a_restart_keeps_a_download_ruled_out_by_a_profile_change() {
     for of in BOTH {
@@ -2009,9 +1995,6 @@ async fn a_restart_keeps_a_download_ruled_out_by_a_profile_change() {
 /// #2777, BEHAVIORS.md 2.13: a saved edit to the Title's Profile's Levels is a Profile change.
 /// The 1080p Level's maximum cut below the running Download rules it out: it is replaced by
 /// one known and refused as a switch does. The save says it rules out one.
-/// Mutation: `ruled_out_by_edit` counting none: the save says 0.
-/// Mutation: `ruled_out` matching a kept judgment on the Profile id alone: the 1080p Download
-/// keeps running.
 #[tokio::test]
 async fn a_profile_edit_ruling_out_a_running_download_replaces_it() {
     for of in BOTH {
@@ -2044,8 +2027,6 @@ async fn a_profile_edit_ruling_out_a_running_download_replaces_it() {
 
 /// An edit to the Levels the running Download still fits, or to the description alone, keeps
 /// it running, searches nothing and logs nothing; the save says it rules out none.
-/// Mutation: `ruled_out` judging every Release out once its Levels changed: the 1080p
-/// Download is replaced.
 #[tokio::test]
 async fn a_profile_edit_that_still_takes_a_running_download_keeps_it() {
     let mut offered = offered(Of::Film, World::new(), None).await;
@@ -2074,7 +2055,6 @@ async fn a_profile_edit_that_still_takes_a_running_download_keeps_it() {
 
 /// An edit with invalid Levels counts nothing and fails nothing, so the save refuses it at
 /// the field by the item's own check.
-/// Mutation: `ruled_out_by_edit` passing the compile error on: the call is an Err.
 #[tokio::test]
 async fn an_invalid_levels_edit_over_a_running_download_rules_out_none() {
     let offered = offered(Of::Film, World::new(), None).await;
@@ -2090,8 +2070,6 @@ async fn an_invalid_levels_edit_over_a_running_download_rules_out_none() {
 
 /// An edit to the points changes ranking, not what the Profile takes: no running Download is
 /// judged again or refused.
-/// Mutation: `ruled_out` judging every Release out on each poll: the 1080p Download is
-/// replaced.
 #[tokio::test]
 async fn a_points_edit_refuses_no_running_download() {
     let mut offered = offered(Of::Film, World::new(), None).await;
@@ -2113,9 +2091,6 @@ async fn a_points_edit_refuses_no_running_download() {
 
 /// With nothing else known, the edit searches at once, as a switch does. The ruled-out verdict
 /// outlasts a restart: the Levels the Download last fit are stored beside the Profile.
-/// Mutation: `search_now` false for an edit: the edit searches nothing.
-/// Mutation: `job::keep_judged_under` storing no Levels: after the restart the Download reads
-/// as fitting and is never replaced.
 #[tokio::test]
 async fn a_restart_keeps_a_download_ruled_out_by_a_profile_edit() {
     let only = vec![release(names(Of::Film)[0], None)];
@@ -2151,8 +2126,6 @@ async fn a_restart_keeps_a_download_ruled_out_by_a_profile_edit() {
 
 /// The Download put in place of a ruled-out one is judged afresh, not by the verdict on the
 /// one it replaced.
-/// Mutation: `Engine::replaced` keeping the Job's judgment: the 720p replacement reads as
-/// ruled out under `low`, and the daily search replaces it with another 720p.
 #[tokio::test]
 async fn a_replacement_for_a_ruled_out_download_keeps_downloading() {
     for of in BOTH {
@@ -2178,8 +2151,6 @@ async fn a_replacement_for_a_ruled_out_download_keeps_downloading() {
 /// A Profile kept for one Release never passes the next unjudged: back on that Profile, a
 /// restart before the replacement was judged judges it, and replaces it once a search finds
 /// one that fits.
-/// Mutation: `job::apply` keeping `judged_under` on a new Release: the 720p replacement
-/// passes under `high` unjudged and is never replaced.
 #[tokio::test]
 async fn a_restart_judges_a_replacement_under_the_profile_its_release_never_fit() {
     for of in BOTH {

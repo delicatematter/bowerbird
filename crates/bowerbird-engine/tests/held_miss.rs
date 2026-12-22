@@ -91,8 +91,6 @@ async fn closest(from: Option<&str>) -> Value {
     missed["detail"]["missed"]["best"].clone()
 }
 
-/// Mutation: `held` always false in `decide::missed`, or `held_from` left empty in
-/// `decide_inputs_at`: the Release the file came from reads not held.
 #[tokio::test(start_paused = true)]
 async fn the_closest_release_a_held_file_came_from_is_held() {
     let best = closest(Some(CLOSEST)).await;
@@ -100,7 +98,6 @@ async fn the_closest_release_a_held_file_came_from_is_held() {
     assert_eq!(best["held"], true, "{best}");
 }
 
-/// Mutation: `held` always true: a file from another Release, or from none, reads held.
 #[tokio::test(start_paused = true)]
 async fn the_closest_release_no_held_file_came_from_is_not() {
     for from in [Some(OTHER), None] {

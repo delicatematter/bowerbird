@@ -250,8 +250,6 @@ const HARBOR: &str = "Harbor of Glass (2019)/Harbor of Glass (2019).mkv";
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
 /// A file of Harbor of Glass holds 20 of its 120 minutes.
-///
-/// Mutation: `findings`' `UnderHalf` arm guarded `if false`: nothing is found.
 #[tokio::test(start_paused = true)]
 async fn harbor_of_glass_20_of_120_minutes_reads_short() {
     let library = Library::new(Vec::new());
@@ -277,8 +275,6 @@ async fn kingdom_of_heaven_at_a_third_over_its_listed_time_reads_nothing() {
 }
 
 /// a special holding another film: 95 minutes against 60 listed.
-///
-/// Mutation: `findings` reading no `longer` file: nothing is found.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_holding_95_of_60_minutes_reads_long() {
     let library = Library::new(Vec::new());
@@ -300,8 +296,6 @@ async fn paper_harbor_holding_95_of_60_minutes_reads_long() {
 
 /// shorts that are not valid video: its headers do not parse at two
 /// scans in a row (8.1).
-///
-/// Mutation: `findings`' last `Incomplete` arm made `_ => {}`: nothing is found.
 #[tokio::test(start_paused = true)]
 async fn a_file_that_is_not_valid_video_reads_unreadable() {
     let library = Library::new(Vec::new());
@@ -326,9 +320,6 @@ async fn a_file_that_is_not_valid_video_reads_unreadable() {
 /// An episode listed at 60 minutes, and a file that holds 25. A source lists
 /// a show's usual time for an episode it has no time for, and the store cannot tell which, so
 /// no episode is judged short or long (8.1).
-///
-/// Mutation: `Incomplete::of_running` judging shows (`!kind.is_show()` dropped): the episode
-/// reads `short`.
 #[tokio::test(start_paused = true)]
 async fn the_long_night_25_of_60_minutes_reads_nothing_as_no_episode_time_is_its_own() {
     let library = Library::new(Vec::new());
@@ -346,9 +337,6 @@ async fn the_long_night_25_of_60_minutes_reads_nothing_as_no_episode_time_is_its
 
 /// Two Titles for one stand-up special, kept apart by a `not_merged`: each reads `duplicate`
 /// naming the other.
-///
-/// Mutation: `findings` reading only the side the `not_merged` is about: the second Title
-/// reads nothing.
 #[tokio::test(start_paused = true)]
 async fn two_titles_for_evergreen_nora_quill_read_duplicate() {
     let library = Library::new(Vec::new());
@@ -411,8 +399,6 @@ async fn two_titles_for_evergreen_nora_quill_read_duplicate() {
 }
 
 /// Ignore is stored: the finding stays ignored after the next scan, and returns after Unignore.
-///
-/// Mutation: `set_ignored(.., true)` writing nothing: the finding reads not ignored.
 #[tokio::test(start_paused = true)]
 async fn an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore() {
     let library = Library::new(Vec::new());
@@ -439,9 +425,6 @@ async fn an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_
 /// the Profile's Level. A new file 30 minutes long, far from both the held 95 and the listed
 /// 60, is refused (5.42) and the held file stays; the next Release's 60 minutes replaces it.
 /// The Title stays Locked.
-///
-/// Mutations: `part_incomplete` not reading `replace_asked`: nothing is searched; the Placer
-/// check (`verify::other_length` answering None) skipped: the 30-minute file replaces the held one.
 #[tokio::test(start_paused = true)]
 async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     let library = Library::new(vec![
@@ -528,9 +511,6 @@ fn keep(kept: &str, dropped: &str) -> Value {
 
 /// #3078: Keep this on the held file of a film with a second video. With deleting on, the
 /// second is deleted; with it off, it stays on disk, ignored, and no scan lists it again.
-///
-/// Mutation: `keep`'s `guard::clear_unrecorded` arm keeping the file: it stays on disk with
-/// deleting on.
 #[tokio::test(start_paused = true)]
 async fn keeping_the_held_film_drops_the_second_video() {
     for deleting in [true, false] {
@@ -559,9 +539,6 @@ async fn keeping_the_held_film_drops_the_second_video() {
 
 /// #3078: Keep this on the second video makes it the film's file. The held file is deleted
 /// with deleting on; with it off, it stays on disk and no scan takes it in again.
-///
-/// Mutation: `keep` recording nothing for a kept video the Library did not hold: the film
-/// holds no file.
 #[tokio::test(start_paused = true)]
 async fn keeping_the_second_video_makes_it_the_films_file() {
     for deleting in [true, false] {
@@ -591,9 +568,6 @@ async fn keeping_the_second_video_makes_it_the_films_file() {
 /// #3078: a duplicate kept apart by a `not_merged` lists both files. Keep this on one side
 /// takes the other Title's file out, deleted or ignored as the setting says; that Title,
 /// left with no file, is removed, and the Warning closes.
-///
-/// Mutation: `keep` skipping the removal of a Title left with no file: the other Title is
-/// still listed.
 #[tokio::test(start_paused = true)]
 async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
     const ONE: &str = "Evergreen Nora Quill (2017)/Evergreen Nora Quill (2017).mkv";

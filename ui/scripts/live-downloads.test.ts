@@ -129,7 +129,7 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: true }, page), false, "a scan started");
 });
 
-// #1878, mutation: `wordChanged` compares `state` alone: a Download turning stuck leaves the Want's State stale.
+// #1878.
 test("a Title page re-reads once a stored Download of its Part turns stuck, so its State reads the same word", () => {
   const page = {
     title: { id: "title_1" },

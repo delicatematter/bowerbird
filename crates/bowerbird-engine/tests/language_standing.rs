@@ -198,8 +198,6 @@ impl Harness {
 /// Switched on, a done film in Hungarian takes the original from a Feed, alone or beside
 /// another language, and no search runs. Switched off, it takes nothing and wants nothing
 /// better.
-///
-/// Mutation: `wants_better_when_done` ignoring `when_done`: the off case wants better.
 #[tokio::test(start_paused = true)]
 async fn the_switch_says_whether_a_done_film_swaps_for_a_language_with_more_points() {
     for offered in [ORIGINAL, BESIDE, MULTI] {
@@ -216,8 +214,6 @@ async fn the_switch_says_whether_a_done_film_swaps_for_a_language_with_more_poin
 }
 
 /// A film held beside another language is in its own: nothing swaps it for its own alone.
-///
-/// Mutation: `Languages::of` taking the first language stated: the file wants better.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_held_beside_another_language_is_never_swapped() {
     for held in [BESIDE, MULTI] {
@@ -231,8 +227,6 @@ async fn a_done_film_held_beside_another_language_is_never_swapped() {
 }
 
 /// Locked wins over the switch.
-///
-/// Mutation: `judge_held` skipping `is_kept_as_is`: the file wants better.
 #[tokio::test(start_paused = true)]
 async fn a_locked_film_is_never_swapped_for_a_language() {
     let h = Harness::new(true, FakeFeed::new(true));

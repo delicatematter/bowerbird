@@ -147,7 +147,7 @@ async fn a_done_film_whose_file_meets_no_level_reads_done_and_wants_better() {
 }
 
 /// #2794: the Library filters in the page, so the plain list's row says what the Wants better
-/// filter keeps. Mutation: `wants_better: false` in `title_list`: the row reads false.
+/// filter keeps.
 #[tokio::test(start_paused = true)]
 async fn the_plain_list_says_the_film_wants_better() {
     let h = Harness::done_at_480p().await;

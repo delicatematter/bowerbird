@@ -190,7 +190,7 @@ async fn seeders_rank_by_order_of_magnitude() {
 }
 
 /// #2755: the `release_chosen` event carries the Chosen step's constant and count, so a page
-/// reads them without the Job. Mutation: `why` left None in the Decide path: no `why`.
+/// reads them without the Job.
 #[tokio::test]
 async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
     let (a, b) = ("Dune.2021.1080p.WEB-DL-AAA", "Dune.2021.1080p.WEB-DL-BBB");
@@ -350,7 +350,7 @@ async fn a_category_language_counts_beside_the_name() {
 
 /// #2814: a judged Release keeps the Tracker category it was listed under, beside its
 /// languages verdict; one listed under none, and a step stored before categories were kept,
-/// read with none. Mutation: `judged_step` storing no category: the category is absent.
+/// read with none.
 #[tokio::test]
 async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_without() {
     let bare = "Dune.2021.1080p.WEB-DL-DUB";

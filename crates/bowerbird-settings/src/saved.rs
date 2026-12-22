@@ -731,8 +731,7 @@ mod tests {
         errors.into_iter().map(|error| error.field).collect()
     }
 
-    /// #2196. Mutation: `prepare` drops the from-equals-to entry: the `workers` save tells
-    /// nothing.
+    /// #2196.
     #[test]
     fn a_save_tells_each_keys_value_before_and_after() {
         let (_dir, saved) = started(FILE);
@@ -1046,11 +1045,6 @@ mod tests {
     /// #2700: the environment sets no Secret field, one by one or inside a group it sets
     /// whole. Each is left out, by its key, the start goes on, a required one names
     /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
-    ///
-    /// Mutations: `build` keeping an environment value for a Secret field fails the unknown
-    /// keys; `mark` without its Secret rule fails `is_pinned`; `prepare` checking a Secret field
-    /// against a pinned group fails the save; a required one naming its place only while set
-    /// fails the start.
     #[test]
     fn the_environment_sets_no_secret_field_and_a_save_still_can() {
         let one_by_one = [

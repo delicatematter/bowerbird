@@ -661,9 +661,6 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
 
 /// #2658: `released` sorts newest first by the day a Title first came out, a show by its first
 /// episode however new its latest, a special aside; a Title with no date last.
-///
-/// Mutation: the latest day in place of the earliest: the show, its newest episode this year,
-/// sorts first.
 #[tokio::test]
 async fn released_sorts_by_the_first_day_out() {
     let world = World::new();

@@ -1737,8 +1737,7 @@ mod tests {
     }
 
     /// #2685: a run of 20,000 Tasks takes each next one, ends it and counts the run in a
-    /// number of steps that does not grow with the run. Mutation: index `task_state` dropped:
-    /// taking the next Task walks past every one that ended, and the bound fails.
+    /// number of steps that does not grow with the run.
     #[tokio::test]
     async fn a_run_of_20000_tasks_takes_each_next_task_without_reading_the_whole_run() {
         const RUN: usize = 20_000;
@@ -1796,8 +1795,7 @@ mod tests {
 
     /// #2933, #2940: with three searches running, 20,000 queued searching Tasks are not read
     /// one by one: the one planned with no search behind them starts in steps that do not
-    /// grow with the run. Mutations: index `task_searches` dropped (120,339 steps);
-    /// `SEARCHING_PLACES` 4: a fourth search starts.
+    /// grow with the run.
     #[tokio::test]
     async fn three_searches_running_take_a_task_planned_with_none_past_20000_that_search() {
         const RUN: usize = 20_000;
@@ -2068,8 +2066,7 @@ mod tests {
     }
 
     /// #2697: a kind with its handler, added for this test only, is planned, run and listed
-    /// with no change to the queue. Mutation: `Engine::handler` looking in `HANDLERS` instead
-    /// of the engine's list: `task_add` refuses the kind.
+    /// with no change to the queue.
     #[tokio::test]
     async fn a_kind_made_for_the_test_is_planned_run_and_listed_through_its_handler() {
         let probed = probed().await;
@@ -2086,7 +2083,7 @@ mod tests {
     }
 
     /// #2697: while a handler works, moving no byte, its Task's alive mark is stored once a
-    /// minute. Mutation: `alive_while` only awaiting the work: the mark stays at the start.
+    /// minute.
     #[tokio::test(start_paused = true)]
     async fn the_alive_mark_is_stored_once_a_minute_while_a_handler_works() {
         let probed = probed().await;
@@ -2112,8 +2109,7 @@ mod tests {
     }
 
     /// #2697, #2933: the worker starts no second Task of a Title while a handler of it works,
-    /// for five hours. Mutation: the queue giving a handler 30 minutes
-    /// (`tokio::time::timeout` around its run): the first Task fails and the second starts.
+    /// for five hours.
     #[tokio::test(start_paused = true)]
     async fn the_queue_starts_no_second_task_of_a_title_while_a_handler_works_however_long() {
         let probed = probed().await;
@@ -2158,8 +2154,7 @@ mod tests {
 
     /// #2697: Tasks whose kind has no handler, an old kind word's in a run of its own and two
     /// another build wrote among this build's (one without a Title), are not run, listed,
-    /// counted or changed, and the Tasks after them run. Mutation: the list's page without
-    /// [`handled`]: listing fails on the row without a Title.
+    /// counted or changed, and the Tasks after them run.
     #[tokio::test]
     async fn tasks_whose_kind_has_no_handler_are_not_run_listed_counted_or_changed() {
         let probed = probed().await;
@@ -2218,8 +2213,7 @@ mod tests {
     }
 
     /// #2697: a Task stored running before the alive mark existed reads, is queued again at
-    /// start and runs. Mutation: `requeue_cut_short_tasks` taking only Tasks with an alive
-    /// mark: it stays running.
+    /// start and runs.
     #[tokio::test]
     async fn a_task_stored_before_the_alive_mark_reads_and_runs() {
         let probed = probed().await;
@@ -2250,7 +2244,7 @@ mod tests {
     }
 
     /// #2933: six Tasks for six Titles: four run at once, and the other two start as places
-    /// free. Mutation: `PLACES` 5: five run.
+    /// free.
     #[tokio::test(start_paused = true)]
     async fn at_most_four_tasks_run_at_once() {
         let probed = probed().await;
@@ -2282,8 +2276,7 @@ mod tests {
     }
 
     /// #2933: three Tasks on files for three Titles run one at a time, while a Task of
-    /// another kind runs beside the first. Mutation: `next_queued` walking file kinds while a
-    /// Task on files runs: three run on files at once.
+    /// another kind runs beside the first.
     #[tokio::test(start_paused = true)]
     async fn two_tasks_on_files_never_run_together() {
         let probed = probed().await;
@@ -2319,9 +2312,7 @@ mod tests {
     }
 
     /// #2933: a Title's second Task waits for its first, and a Title whose Task waits on the
-    /// file lane keeps its later Task of another kind waiting behind it. Mutation: `next_queued`
-    /// not holding the Title of a Task it passes over: Birch's second Task runs before its
-    /// first.
+    /// file lane keeps its later Task of another kind waiting behind it.
     #[tokio::test(start_paused = true)]
     async fn two_tasks_for_one_title_run_in_the_order_queued() {
         let probed = probed().await;
@@ -2365,7 +2356,7 @@ mod tests {
     }
 
     /// #2933: a restart while three Tasks run queues all three again, and each then ends
-    /// done. Mutation: `requeue_cut_short_tasks` reading one running Task: two stay running.
+    /// done.
     #[tokio::test(start_paused = true)]
     async fn a_restart_resumes_every_running_task() {
         let probed = probed().await;
@@ -2397,8 +2388,7 @@ mod tests {
 
     /// #2933: four running Tasks whose handler stopped storing its alive mark hold every
     /// place until the marks are 30 minutes old; then they fail as silent, and the Task
-    /// queued behind them runs. Mutation: `take_next` not failing silent Tasks: the queued one
-    /// never starts.
+    /// queued behind them runs.
     #[tokio::test(start_paused = true)]
     async fn a_task_silent_for_30_minutes_fails_and_frees_its_place() {
         let probed = probed().await;

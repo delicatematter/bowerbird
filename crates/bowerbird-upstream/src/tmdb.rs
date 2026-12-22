@@ -631,7 +631,6 @@ mod tests {
     /// #2916: TMDB's Mexican Spanish title of "Nora Quill: Paper Harbor" is "Holmes &
     /// Watson", another film. It is kept tagged Spanish, so it never names an English film;
     /// each title carries its country's languages, a translation its own.
-    /// Mutation: `tagged` reads no country: every title is tagged with no language.
     #[test]
     fn paper_harbor_its_mexican_title_is_tagged_spanish() {
         let movie: Movie = serde_json::from_value(serde_json::json!({

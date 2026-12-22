@@ -600,8 +600,6 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
 /// #1666: a season pack picked over two held episodes and one missing. One episode fails
 /// Verify, so the pack places nothing (5.4). The held files stay Bowerbird's choice; the
 /// missing episode waits at needs help for the person (4.9).
-/// Mutation: `start_picked` marks every Part: S01E01 and S01E02 read picked.
-/// Mutation: `start_picked` marks no Part: S01E03 does not read picked.
 #[tokio::test]
 async fn a_failed_pack_pick_marks_only_the_missing_episode() {
     let mut show = Show::new(3, false).await;

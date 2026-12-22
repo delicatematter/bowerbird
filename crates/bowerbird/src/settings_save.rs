@@ -2089,8 +2089,7 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
 }
 
 /// A renamed Profile keeps its Titles and stays the caller's default, through a restart. A
-/// built-in stays under its own id beside the new one. Mutations: `rename_profile` moving
-/// nothing: the Title is left on `kept`; the old file not deleted: `kept` is still listed.
+/// built-in stays under its own id beside the new one.
 #[tokio::test]
 async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     let dir = tempfile::tempdir().expect("temp dir");

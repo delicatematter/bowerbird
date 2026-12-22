@@ -2044,8 +2044,6 @@ mod tests {
 
     /// #2700: OIDC whose client secret is unset offers no button and cannot start.
     /// Once the page seals it, with no restart, the next sign-on sends it.
-    ///
-    /// Mutation: `Auth::oidc` without its `ready` filter fails the first assertion.
     #[tokio::test]
     async fn single_sign_on_waits_for_its_client_secret_and_the_next_sign_on_sends_it() {
         use base64::Engine as _;
@@ -2072,8 +2070,6 @@ mod tests {
 
     /// #2700: every address MCP login states starts with `server.public_url`, whatever host
     /// the request came in under.
-    ///
-    /// Mutation: `McpLogin::new` taking `http://127.0.0.1:7979` for its issuer fails it.
     #[tokio::test]
     async fn every_address_mcp_login_states_starts_with_the_dns_name_whatever_the_host() {
         let dir = tempfile::tempdir().unwrap();

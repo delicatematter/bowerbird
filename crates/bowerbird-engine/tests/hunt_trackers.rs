@@ -204,7 +204,6 @@ async fn refusals(world: &World) -> Vec<String> {
 
 /// A stuck Download's kept alternative from a Tracker switched off since does not replace
 /// it and is not refused: switched on again, it does.
-/// Mutation: `decide::decide` judges every Release: the alternative replaces it while off.
 #[tokio::test]
 async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_on() {
     let world = World::new();
@@ -254,7 +253,6 @@ async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_
 /// A pick from the kept list whose Tracker was switched off since finds no copy, and
 /// nothing is refused: switched on again, the same pick is taken from the kept list. The
 /// other Tracker stays on, so the ask reaches the pick.
-/// Mutation: `chosen` skips its empty check after judging: the pick answers a Conflict.
 #[tokio::test(start_paused = true)]
 async fn a_pick_from_the_kept_list_waits_for_its_tracker_to_be_on() {
     let world = World::new();
@@ -302,7 +300,6 @@ async fn a_pick_from_the_kept_list_waits_for_its_tracker_to_be_on() {
 
 /// A Job whose add the down client holds back, its Tracker switched off before the add runs
 /// again: the Job ends with nothing refused, and switched on again the Release is taken.
-/// Mutation: `fetch` refuses the Release when its Tracker is off: the refusal table fills.
 #[tokio::test]
 async fn a_tracker_switched_off_while_an_add_is_held_back_refuses_nothing() {
     let world = World::new();

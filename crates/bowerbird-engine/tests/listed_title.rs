@@ -98,8 +98,6 @@ async fn a_held_film_lists_its_media_path_added_time_hdr_and_rate_against_target
 
 /// #2794: the Library lists from the store alone. With the Media path's folder gone, as a disk
 /// not mounted, a held film is still listed under it, and its row says the Warning filter keeps it.
-/// Mutations: a `read_dir` of each Media path in `title_list`: the call fails; `warned: false`: the
-/// first row reads false.
 #[tokio::test(start_paused = true)]
 async fn the_list_reads_no_disk_and_says_which_filters_keep_a_row() {
     let world = World::new();

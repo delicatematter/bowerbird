@@ -355,8 +355,6 @@ impl Harness {
 
 /// #1847: held files under a Profile that wants better count as wanting better only while
 /// the Title may be upgraded.
-/// Mutation: `judged_of` reads only picks: `want_list` counts 3; `judge_held` reads only a
-/// pick: `title_get` says `true`.
 #[tokio::test(start_paused = true)]
 async fn a_locked_shows_held_files_do_not_want_better() {
     let h = Harness::new(&[1, 2, 3], &[]);
@@ -371,7 +369,6 @@ async fn a_locked_shows_held_files_do_not_want_better() {
 
 /// #1847: an upgrade Job started before the Import sets Locked, still waiting for its
 /// search, ends without one.
-/// Mutation: `stop_reason` without its Locked arm: the Tracker is searched.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
@@ -391,7 +388,6 @@ async fn an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches
 
 /// #1847: an Import that sets Locked while the upgrade Job searches ends the Job as
 /// above, not as a failed search judged against the Title it read before.
-/// Mutation: `advance` applies a Decide without `stop_reason` read again: the Job fails.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_searching_when_the_import_sets_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[]);
@@ -407,7 +403,6 @@ async fn an_upgrade_searching_when_the_import_sets_locked_ends() {
     assert_eq!(h.jobs().await, [ended]);
 }
 
-/// Mutation: Decide's Locked refusal dropped: the pack holds episode 1 too.
 #[tokio::test(start_paused = true)]
 async fn a_show_its_source_does_not_upgrade_takes_a_pack_only_for_what_is_missing() {
     let h = Harness::new(&[1], &[PACK]);
@@ -426,8 +421,6 @@ async fn the_same_show_its_source_upgrades_takes_the_pack_for_every_episode() {
     assert_eq!(h.held_by(PACK).await, [1, 2, 3]);
 }
 
-/// Mutation: `want::available` without its Locked filter: the backlog search starts a Job;
-/// `looks_for_better` without it: `want_search` does.
 #[tokio::test(start_paused = true)]
 async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
@@ -440,7 +433,6 @@ async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
 
 /// An upgrade running when the next Import finds upgrades off ends as any Job whose Parts are
 /// no longer wanted, and lets go of its Download.
-/// Mutation: `stop_reason` without its Locked arm: the Job keeps running.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
@@ -464,8 +456,6 @@ async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
 /// #1790: turning upgrades back on under the same Profile is an ask, as a new Profile is. The
 /// season is searched at once; each episode it left wanting goes at the backlog search's
 /// spacing. A call that changes nothing searches nothing.
-/// Mutation: `upgrades_on` false: no Job, no search. `upgrades_on` without `before.locked`:
-/// the second call starts a Job.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_back_on_search_at_once() {
     let h = Harness::new(&[1, 2, 3], &[]);
@@ -498,9 +488,6 @@ async fn upgrades_turned_back_on_search_at_once() {
 /// #2163: one `title_set` with a Profile and locked off searches a held show at once
 /// with one season search, whether it had that Profile and a Want or neither. `want_get` and
 /// Activity say so alike. Called again it searches nothing: one search per season per change.
-/// Mutation: the adopted arm of `set_title` starting no Jobs: the show with none answers
-/// `profile none → uhd · locked off` and no Job; that arm logging no `want_changed`:
-/// Activity says nothing.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
     for monitored in [true, false] {
@@ -557,8 +544,7 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
 }
 
 /// #2220: `title_set` answers that it started a search, and names the Want a Profile gave a
-/// Title with none, so a page can say both. Mutation: `searching: false` in either arm of
-/// `set_title`, or `want_added: None` in the adopted one, fails a case.
+/// Title with none, so a page can say both.
 #[tokio::test(start_paused = true)]
 async fn a_new_profile_answers_its_search_and_the_want_it_gave() {
     for monitored in [true, false] {

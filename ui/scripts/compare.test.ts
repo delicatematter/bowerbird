@@ -264,7 +264,7 @@ test("#1778: their why is what found the grab, and a score when not 0", () => {
   assert.deepEqual(theirWhy(line), []);
 });
 
-// #2906. Mutation: `read to` written through `momentLabel`: the words read "4 hrs ago".
+// #2906.
 test("a read line writes how far the history is read as a clock time", () => {
   const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
   const now = new Date(2026, 11, 15, 10, 34).getTime();
@@ -274,7 +274,7 @@ test("a read line writes how far the history is read as a clock time", () => {
   assert.equal(readLines({ sonarr: earlier, radarr: null }, now)[0].words, "read to 12 Dec 2026, 06:30, 4 mins ago");
 });
 
-// #3080. Mutation: `storageChange` leaving out the replaced bytes: the change reads +36GB.
+// #3080.
 test("Go Active groups each kind with its count and sizes, and the storage change nets out what is replaced", () => {
   const GB = 1_000_000_000;
   const choice = (kind: "missing" | "higher_level" | "same_level", name: string) => ({

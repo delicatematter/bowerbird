@@ -1125,7 +1125,7 @@ mod tests {
 
     /// #2690, #2736: a Profile change still running after an hour quits and says so. A stuck
     /// store call cannot stand in for it here: a paused clock does not move while a blocking
-    /// thread runs. Mutation: `within` awaiting the work alone: the test's limit fails it.
+    /// thread runs.
     #[tokio::test(start_paused = true)]
     async fn a_profile_change_that_has_not_ended_in_an_hour_quits() {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
@@ -1134,7 +1134,7 @@ mod tests {
     }
 
     /// #3179: two hours in a Tracker's line are not counted, so the search quits an hour after
-    /// them. Mutation: `within_paced` counting every minute: it quits at one hour.
+    /// them.
     #[tokio::test(start_paused = true)]
     async fn an_hour_waiting_for_a_trackers_turn_is_not_stuck() {
         let start = Instant::now();
@@ -1145,7 +1145,7 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::from_secs(3 * 60 * 60));
     }
 
-    /// #2690: a removal still running after 10 minutes quits and says so. Mutation: as above.
+    /// #2690: a removal still running after 10 minutes quits and says so.
     #[tokio::test(start_paused = true)]
     async fn a_removal_that_has_not_ended_in_10_minutes_quits() {
         let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;

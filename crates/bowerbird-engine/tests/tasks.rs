@@ -401,8 +401,7 @@ impl Lib {
 }
 
 /// #2685: a move of a Title with five files queues five Tasks, one per file, and they run in
-/// the order of the plan's files. Mutation: `walk` sorting the files in reverse: the order
-/// fails.
+/// the order of the plan's files.
 #[tokio::test]
 async fn a_move_of_five_files_queues_five_tasks_that_run_in_order() {
     let across = Arc::new(Across::default());
@@ -432,8 +431,7 @@ async fn a_move_of_five_files_queues_five_tasks_that_run_in_order() {
 
 /// #2685: of [`FIVES`] only the film is a file of the Title's in the store; the rest ride
 /// along. Its Task goes last, so with it canceled the other four move and the Title is still
-/// listed under `films`. Mutation: the recorded files not put last: the film moves third and
-/// the Title is listed under `archive`.
+/// listed under `films`.
 #[tokio::test]
 async fn a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_then() {
     let lib = lib(Arc::new(Across::default())).await;
@@ -467,8 +465,7 @@ async fn a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_th
 }
 
 /// #2685: a move queued while Active and run after a restart in Shadow moves nothing: each
-/// file's Task fails and every file stays whole where it was. Mutation: `move_file` without
-/// its Shadow check: the files move.
+/// file's Task fails and every file stays whole where it was.
 #[tokio::test]
 async fn a_move_queued_before_a_restart_in_shadow_moves_nothing() {
     let mut lib = lib(Arc::new(Across::default())).await;
@@ -500,8 +497,6 @@ async fn third_failed() -> (Lib, TitleId) {
 /// #2685: the third file's Task fails, here on a file already at its destination. The other
 /// files go on; the third is whole in its old place, the stranger's file is untouched, and
 /// the Title is still listed under its old Media path while each file reads where it is.
-/// Mutation: `NEWEST_FILE_MEDIA_PATH` ordered by id alone: the Title is listed under
-/// `archive`, where its newest file is.
 #[tokio::test]
 async fn the_third_files_task_failing_leaves_it_whole_and_the_rest_move() {
     let (lib, title) = third_failed().await;
@@ -526,8 +521,7 @@ async fn the_third_files_task_failing_leaves_it_whole_and_the_rest_move() {
 
 /// #2685: queuing that move again, once the stranger's file is gone, makes one Task, for the
 /// file still in its old place; after it the Title is listed under the new Media path and the
-/// old folder is gone. Mutation: the plan's `taken` refusing the move's own folder at the
-/// destination: the second move is refused.
+/// old folder is gone.
 #[tokio::test]
 async fn queuing_the_move_again_makes_one_task_and_lands_the_title() {
     let (mut lib, title) = third_failed().await;
@@ -549,8 +543,7 @@ async fn queuing_the_move_again_makes_one_task_and_lands_the_title() {
 
 /// #2685: a restart during the third file's copy leaves that file whole in its old place,
 /// with no partial copy; the first two are in their new place and the last two in their old.
-/// After the start the move finishes. Mutation: `requeue_cut_short_tasks` leaving running
-/// Tasks: the third never runs again.
+/// After the start the move finishes.
 #[tokio::test]
 async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_move_finishes() {
     let across = Arc::new(Across {
@@ -588,7 +581,6 @@ async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_move_fini
 }
 
 /// #2673: a run of 600 Tasks (a move of 600 files) lists in pages of at most 500.
-/// Mutation: the page read without its OFFSET: the second page repeats the first.
 #[tokio::test]
 async fn the_task_list_pages_past_500() {
     let lib = lib(Arc::new(FilePlacer)).await;
@@ -619,8 +611,6 @@ async fn the_task_list_pages_past_500() {
 }
 
 /// #2673: a run that ended more than 30 days ago is deleted with its Tasks; one younger stays.
-/// Mutation: `prune` comparing with `now` instead of 30 days before it: the first prune
-/// deletes the run.
 #[tokio::test]
 async fn tasks_of_a_run_ended_30_days_ago_are_deleted() {
     let lib = lib(Arc::new(FilePlacer)).await;
@@ -638,8 +628,7 @@ async fn tasks_of_a_run_ended_30_days_ago_are_deleted() {
 }
 
 /// The Organizer's count of a Title's Tasks: one move of five files, the third failed, reads
-/// four done of five, failed, with why. Mutation: `counted` not counting a failure: `failed`
-/// reads 0.
+/// four done of five, failed, with why.
 #[tokio::test]
 async fn a_titles_tasks_count_as_one_done_of_all_and_failed() {
     let (lib, title) = third_failed().await;
@@ -697,8 +686,7 @@ impl Placer for Stuck {
 
 /// #2697: a move whose copy moves no byte for 10 minutes quits on its own: its Task fails
 /// with its reason, the half-written copy is gone and the film is whole where it was. Another
-/// Title's Profile change runs beside it (#2933). Mutation: `unless_stalled` awaiting the copy alone: the hour's
-/// limit ends the wait and the Task is still running.
+/// Title's Profile change runs beside it (#2933).
 #[tokio::test(start_paused = true)]
 async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
     let stuck = Arc::new(Stuck::default());
@@ -757,7 +745,6 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
 
 /// #2697: a file with a queued or running Task gets no second one: not from a second move in
 /// the same list, nor from a later list. Once it ended, a move of it queues again.
-/// Mutation: `queue` without `file_has_task`: the second move in the list makes a second Task.
 #[tokio::test]
 async fn a_second_move_of_a_file_with_a_waiting_task_makes_no_second_task() {
     let lib = lib(Arc::new(FilePlacer)).await;
@@ -784,7 +771,6 @@ async fn a_second_move_of_a_file_with_a_waiting_task_makes_no_second_task() {
 }
 
 /// #2697: `task_add` takes only a kind with a handler: an old word is never read as a new one.
-/// Mutation: `add_tasks` skipping a change of no kind: the call answers, queuing nothing.
 #[tokio::test]
 async fn task_add_refuses_a_kind_with_no_handler() {
     let lib = lib(Arc::new(FilePlacer)).await;

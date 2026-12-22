@@ -67,7 +67,7 @@ async fn held_dune(world: &World) -> (bowerbird_core::Want, std::path::PathBuf) 
     (want, video)
 }
 
-/// #2793. Mutation: the default `delete_files_of_removed_titles: false`: the video stays.
+/// #2793.
 #[tokio::test]
 async fn a_fresh_instance_deletes_a_removed_titles_files() {
     let world = World::new();
@@ -82,7 +82,7 @@ async fn a_fresh_instance_deletes_a_removed_titles_files() {
     assert!(!video.exists());
 }
 
-/// #2793. Mutation: a saved `false` ignored for the default: the video is deleted.
+/// #2793.
 #[tokio::test]
 async fn a_saved_off_keeps_a_removed_titles_files() {
     let world = World::new();

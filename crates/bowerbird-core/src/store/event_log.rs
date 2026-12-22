@@ -414,7 +414,7 @@ mod tests {
         );
     }
 
-    /// #1869. Mutation: the filter reads only the first name: the `history_pruned` is left out.
+    /// #1869.
     #[test]
     fn names_read_the_events_of_each_name_given() {
         let connection = Connection::open_in_memory().unwrap();
@@ -528,8 +528,7 @@ mod tests {
         titles
     }
 
-    /// #2150. Mutations: `append` not calling `forget_described`: each Event read holds the
-    /// poster; `warning.titles` left out: the Warning's other Title keeps it.
+    /// #2150.
     #[test]
     fn an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it() {
         let connection = Connection::open_in_memory().unwrap();

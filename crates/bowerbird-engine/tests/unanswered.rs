@@ -161,8 +161,6 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
 /// A Tracker with no Feed that asks every search to wait: twenty-three hours raise nothing, a
 /// day raises one Warning and reads unanswered, a later refusal no second, and the first answer
 /// closes it. A daily quota spent as long raises none.
-/// Mutations: `search_on` not recording a refusal; the day read as an hour; a spent quota
-/// recorded too; `feed::answered` leaving `refused_since`.
 #[tokio::test]
 async fn a_tracker_that_refuses_every_search_for_a_day_raises_one_warning() {
     let mut h = Harness::down(false);
@@ -208,7 +206,6 @@ async fn a_tracker_that_refuses_every_search_for_a_day_raises_one_warning() {
 
 /// A Feed poll that meets a pause waits: no error, not failed, until when. A day of them
 /// raises the Warning. Read after it, the Feed waits no more.
-/// Mutations: `poll_feed` keeping the pause's error; not recording the refusal.
 #[tokio::test]
 async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
     let mut h = Harness::down(true);

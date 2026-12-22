@@ -8046,8 +8046,7 @@ mod tests {
         .await;
     }
 
-    /// #1903: a canceled Want on a Title holding nothing still lists canceled. Mutation:
-    /// `summaries` dropping every canceled `want_state`.
+    /// #1903: a canceled Want on a Title holding nothing still lists canceled.
     #[tokio::test]
     async fn a_canceled_want_holding_nothing_lists_canceled() {
         with_store(|connection| {
@@ -10149,7 +10148,7 @@ mod tests {
         .await
     }
 
-    /// 6.1 (#2360). Mutation: the year read as its own 1 January: Missing at the match.
+    /// 6.1 (#2360).
     #[tokio::test]
     async fn a_film_with_no_dates_and_this_years_year_reads_not_out_yet() {
         assert_eq!(
@@ -10163,7 +10162,7 @@ mod tests {
         );
     }
 
-    /// 6.1 (#2360). Mutation: no year read as a past one: Missing.
+    /// 6.1 (#2360).
     #[tokio::test]
     async fn a_film_with_no_dates_and_no_year_reads_not_out_yet() {
         assert_eq!(
@@ -10209,7 +10208,7 @@ mod tests {
         assert!(states.contains(&PartState::Available), "{states:?}");
     }
 
-    /// 6.10. Mutation: `out_day` ignoring later episodes leaves E2 unreleased.
+    /// 6.10.
     #[tokio::test]
     async fn an_undated_episode_goes_missing_once_a_later_one_is_out() {
         let states = with_store(|connection| {
@@ -10265,8 +10264,7 @@ mod tests {
         );
     }
 
-    /// 6.10 when the Part is added, so the search on add asks for it. Mutation: `add_part`
-    /// passing no `listed` adds E2 unreleased.
+    /// 6.10 when the Part is added, so the search on add asks for it.
     #[tokio::test]
     async fn an_undated_episode_before_an_aired_one_is_added_missing() {
         let states = with_store(|connection| {
@@ -10305,7 +10303,6 @@ mod tests {
         assert_eq!(states, [PartState::Missing; 3]);
     }
 
-    // Mutation: order by client_download_id alone: "a" (S03) comes first and this fails.
     #[tokio::test]
     async fn a_titles_downloads_come_in_episode_order_not_the_clients() {
         let order = with_store(|connection| {
@@ -10362,8 +10359,6 @@ mod tests {
 
     /// #1933: a held episode's upgrade reads stopping from the cancel on, through the client's
     /// next figures, until the Want is asked again.
-    // Mutation: `set_download` taking the client's `stopping` reads it running again.
-    // Mutation: `set_scope` not clearing the mark keeps it stopping once asked again.
     #[tokio::test]
     async fn a_canceled_wants_upgrade_reads_stopping_until_asked_again() {
         with_store(|connection| {
@@ -10426,7 +10421,6 @@ mod tests {
 
     /// #1954: progress whose Job ended without settling its Part goes at a cancel. Marked
     /// stopping, nothing would ever clear it.
-    // Mutation: `set_stopping` marking without asking for a running Job: it reads stopping.
     #[tokio::test]
     async fn a_cancel_drops_progress_no_running_job_holds() {
         let served = with_store(|connection| {
@@ -10476,7 +10470,6 @@ mod tests {
         assert_eq!(served, []);
     }
 
-    // Mutation: `known.stopping &= progress.stopping` alone keeps E1's frozen 0.25.
     #[tokio::test]
     async fn a_pack_with_its_first_episode_skipped_serves_the_held_ones_figures() {
         let served = with_store(|connection| {
@@ -10809,7 +10802,6 @@ mod tests {
 
     /// #2757: a Title an older build stored reads Locked, is served as
     /// `locked`, and is stored again under the key it was read from; so is an Event's Title.
-    /// Mutation: the record's `rename` dropped: the stored row fails to read.
     #[test]
     fn an_old_stored_title_reads_locked() {
         let stored = r#"{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"hd","never_upgrade":true,"never_upgrade_chosen":true,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{}}"#;
@@ -10826,7 +10818,7 @@ mod tests {
             (again["never_upgrade"].clone(), again.get("locked")),
             (serde_json::json!(true), None)
         );
-        // An Event holds the served Title. Mutation: its `alias` dropped: the old one fails to read.
+        // An Event holds the served Title.
         let mut old = served.clone();
         old.as_object_mut().unwrap().remove("locked");
         old["never_upgrade"] = serde_json::json!(true);

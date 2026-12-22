@@ -113,8 +113,6 @@ fn languages_rule(steps: &[Value], name: &str) -> (String, String) {
 
 /// Done when: under the default `[original]`, `ITA.ENG` for an English film is taken, and
 /// `ITA` alone is still refused.
-///
-/// Mutation: `Languages::of` taking the first language held fails on `DUAL`.
 #[tokio::test]
 async fn a_release_holding_the_original_beside_another_language_is_taken() {
     let film = english_film(vec![listed(DUAL, 5)]).await;

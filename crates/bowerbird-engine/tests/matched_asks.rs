@@ -151,8 +151,6 @@ impl Harness {
     }
 }
 
-/// Mutation: `ask_in` writing the new Want unmatched: the worker matches it again, calling
-/// the source and taking its new poster, genre and Tags.
 #[tokio::test(start_paused = true)]
 async fn asking_one_more_episode_of_a_matched_show_keeps_its_match() {
     let h = Harness::new();
@@ -175,8 +173,6 @@ async fn asking_one_more_episode_of_a_matched_show_keeps_its_match() {
     assert_eq!(h.calls(), calls, "no metadata call for the ask");
 }
 
-/// Mutation: `add_in` not fulfilling a new Want that took the Title's match: no
-/// `want_fulfilled` until the worker's round.
 #[tokio::test(start_paused = true)]
 async fn asking_for_a_held_episode_of_a_matched_show_is_done_at_once() {
     let h = Harness::new();
@@ -195,8 +191,7 @@ async fn asking_for_a_held_episode_of_a_matched_show_is_done_at_once() {
 }
 
 /// An episode aired since the scan's match is not in the stored list: the worker matches
-/// the Want, which lists and searches it. Mutation: `ask_in` without `scope_listed`: the
-/// Want reads done with no Part and nothing ever fetches the episode.
+/// the Want, which lists and searches it.
 #[tokio::test(start_paused = true)]
 async fn asking_for_an_episode_the_stored_list_lacks_matches_it() {
     let h = Harness::new();
@@ -219,8 +214,6 @@ async fn asking_for_an_episode_the_stored_list_lacks_matches_it() {
     assert_eq!(fifth["state"], "missing", "{title:#}");
 }
 
-/// Mutation: `ask_in` taking every Title as matched: the Want never matches and the Title
-/// keeps the asked name with no poster.
 #[tokio::test(start_paused = true)]
 async fn asking_for_an_unmatched_show_still_matches_it() {
     let h = Harness::new();
@@ -239,7 +232,6 @@ async fn asking_for_an_unmatched_show_still_matches_it() {
 }
 
 /// A Title stored before Titles kept a genre gains one at its next refresh.
-/// Mutation: `fill_in` not setting `genre`.
 #[tokio::test(start_paused = true)]
 async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
     let h = Harness::new();

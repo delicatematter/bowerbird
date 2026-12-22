@@ -238,8 +238,6 @@ fn work(engine: &Engine) -> JoinHandle<()> {
 /// two unpaced Trackers answer at once. Its one search at the paced Tracker goes after at
 /// most the Tinker Comet search holding the turn, not after all ten, and it is chosen as
 /// soon as that search answers.
-/// Mutations, each failing it: the round awaiting each search; `gather` asking its Trackers
-/// in turn; no line, every search straight to the limiter.
 #[tokio::test(start_paused = true)]
 async fn tinker_comets_ten_seasons_at_a_paced_tracker_hold_no_other_titles_choice() {
     let lib = Lib::new();
@@ -270,7 +268,6 @@ async fn tinker_comets_ten_seasons_at_a_paced_tracker_hold_no_other_titles_choic
 /// #2940: every search of 10 Tinker Comet seasons and 3 films, all asked at once, goes to
 /// the paced Tracker one a minute: never two within a minute, and none refused for a queue
 /// past the limiter's bound.
-/// Mutation: no line, every search straight to the limiter: those past 5 minutes are refused.
 #[tokio::test(start_paused = true)]
 async fn the_paced_tracker_gets_one_search_a_minute_across_all_jobs() {
     let lib = Lib::new();
@@ -300,8 +297,6 @@ async fn the_paced_tracker_gets_one_search_a_minute_across_all_jobs() {
 
 /// #2940: while Tinker Comet's second season waits its minute at the paced Tracker, a
 /// Feed poll brings Birch Lane, and the round chooses it at once.
-/// Mutations, each failing it: the round awaiting each search; `gather` asking its Trackers
-/// in turn.
 #[tokio::test(start_paused = true)]
 async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {
     let lib = Lib::new();

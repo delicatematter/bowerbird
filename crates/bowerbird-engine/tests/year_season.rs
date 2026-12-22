@@ -71,8 +71,6 @@ impl Harness {
     }
 }
 
-/// Mutation: `backlog_pick` leaving a year season's Parts to `next_alone` asks the season
-/// again for each.
 #[tokio::test(start_paused = true)]
 async fn three_missing_episodes_of_a_year_season_are_asked_as_the_season_only() {
     let h = Harness::new(&[(1933, 21), (1933, 22), (1933, 23)], &[]).await;
@@ -80,7 +78,6 @@ async fn three_missing_episodes_of_a_year_season_are_asked_as_the_season_only() 
     assert_eq!(h.asked(), [(Some(1933), None), (Some(1933), None)]);
 }
 
-/// Mutation: `search_query` keeping a year season's number asks `S1933E22`.
 #[tokio::test(start_paused = true)]
 async fn one_missing_episode_of_a_year_season_is_asked_as_the_season() {
     let h = Harness::new(&[(1933, 22)], &[]).await;
@@ -88,7 +85,6 @@ async fn one_missing_episode_of_a_year_season_is_asked_as_the_season() {
     assert_eq!(h.asked(), [(Some(1933), None), (Some(1933), None)]);
 }
 
-/// Mutation: `by_year` true from season 1 asks no episode alone.
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_season_still_asks_its_episodes_alone_after_the_season() {
     let h = Harness::new(&[(12, 1), (12, 2), (12, 3)], &[]).await;
@@ -104,7 +100,6 @@ async fn an_ordinary_season_still_asks_its_episodes_alone_after_the_season() {
     assert_eq!(h.asked(), asked);
 }
 
-/// Mutation: the parser's season read to three digits takes nothing and asks again.
 #[tokio::test(start_paused = true)]
 async fn a_year_season_pack_is_taken() {
     let pack = "Paper.Parade.S1933.1080p.WEB-DL-GRP";

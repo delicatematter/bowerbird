@@ -56,7 +56,6 @@ async fn level(registry: &Registry, profile: &str, name: &str, bytes: u64, runni
 
 const WEB_EPISODE: &str = "Paper.Lanterns.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP";
 
-/// Mutation: 4k-web's 1080p floor back at 1.8GB/h fails the first assert.
 #[tokio::test]
 async fn under_the_default_a_half_hour_web_episode_of_600_mb_is_taken() {
     let registry = registry(json!({}));
@@ -80,7 +79,6 @@ async fn under_the_default_a_half_hour_web_episode_of_600_mb_is_taken() {
     assert_eq!(release["per_hour"], "1.64GB/h");
 }
 
-/// Mutation: the floor at 500MB/h fails on the re-encode.
 #[tokio::test]
 async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     let registry = registry(json!({}));
@@ -95,8 +93,6 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
 }
 
 /// `1080p` aims at web and `1080p-bluray` at an encode: each ranks its own first.
-///
-/// Mutation: 1080p's target back at 5GB/h ranks the encode first under it.
 #[tokio::test]
 async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
     let registry = registry(json!({}));
@@ -135,8 +131,6 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
 }
 
 /// A Profile a person stored under the built-in's id keeps its own numbers.
-///
-/// Mutation: `Profiles::get` reading the built-in first fails the stored assert.
 #[tokio::test]
 async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
     let registry = registry(json!({ "1080p": { "levels": [

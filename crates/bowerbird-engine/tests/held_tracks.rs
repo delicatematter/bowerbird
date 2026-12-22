@@ -85,8 +85,6 @@ async fn tick(engine: &Engine) {
 }
 
 /// A download Bowerbird places records its tracks as it is placed, before any scan.
-///
-/// Mutation: the import's `NewMediaFile` given no tracks: `tracks` is null.
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_serves_its_tracks_through_title_get() {
     let world = World::new();
@@ -128,8 +126,6 @@ async fn an_imported_film_serves_its_tracks_through_title_get() {
 
 /// A record stored before tracks were read, by an earlier build, still reads; the next
 /// scan reads its headers again and it gains them.
-///
-/// Mutation: `fill_read` leaving `tracks` as stored: they stay null after the scan.
 #[tokio::test(start_paused = true)]
 async fn a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan() {
     let world = World::new();
@@ -193,8 +189,6 @@ async fn scanned_tracks(bytes: Vec<u8>) -> Value {
 
 /// #2625: a scanned remux serves what its first frames state: TrueHD Atmos with its 7.1,
 /// and the DTS:X Matroska names only `A_DTS`.
-///
-/// Mutation: `matroska::read` reading no audio block: TrueHD reads no Atmos, DTS:X reads dts.
 #[tokio::test(start_paused = true)]
 async fn a_scanned_remux_serves_truehd_atmos_and_dts_x_from_their_first_frames() {
     use testing::audio_frame as frame;
@@ -230,8 +224,6 @@ async fn a_scanned_remux_serves_truehd_atmos_and_dts_x_from_their_first_frames()
 
 /// #2625: a PGS track named "English (Forced)" whose forced flag is not set reads forced;
 /// one named "English SDH" reads hearing impaired.
-///
-/// Mutation: `kinds_from_names` not called: neither kind is served.
 #[tokio::test(start_paused = true)]
 async fn a_subtitle_named_english_forced_with_no_forced_flag_reads_forced() {
     let named = |name| Track {

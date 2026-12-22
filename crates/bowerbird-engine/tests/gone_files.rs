@@ -391,9 +391,6 @@ async fn profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_fe
 /// #2792: the scan Task whose `profile_for_files_found_on_disk` gives an adopted, matched film its Want
 /// queues one `title.search` for it, which asks the Tracker once; a second scan of the same
 /// file queues none.
-///
-/// Mutation: the scan Task leaving out `wanted`: no `title.search` runs and the Tracker is
-/// never asked.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_queues_none() {
     let h = Harness::new();

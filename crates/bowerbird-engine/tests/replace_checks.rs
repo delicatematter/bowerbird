@@ -277,8 +277,6 @@ fn refused(cause: &str, reason: &str) -> Vec<(String, String)> {
 
 /// The 60-minute special is held, and a 95-minute film comes under its
 /// name. Refused; the held file is untouched; the next Release is taken and placed.
-///
-/// Mutation: `other_length` answering `None`: the 95-minute film replaces the held file.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried() {
     let library = paper_harbor(Some(3_453)).await;
@@ -296,8 +294,6 @@ async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried
 
 /// The right file coming back over the wrong one: far from the held file, near the listed
 /// time.
-///
-/// Mutation: `other_length` refusing on the held file alone: it is refused.
 #[tokio::test(start_paused = true)]
 async fn the_right_paper_harbor_coming_back_over_the_wrong_file_is_placed() {
     let library = paper_harbor(Some(5_434)).await;
@@ -308,8 +304,6 @@ async fn the_right_paper_harbor_coming_back_over_the_wrong_file_is_placed() {
 }
 
 /// A 20-minute disc segment is held under a 120-minute film: the film fixes it.
-///
-/// Mutation: `other_length` refusing on the held file alone: it is refused.
 #[tokio::test(start_paused = true)]
 async fn harbor_of_glass_over_a_20_minute_held_file_is_placed() {
     let library = film(
@@ -330,8 +324,6 @@ async fn harbor_of_glass_over_a_20_minute_held_file_is_placed() {
 }
 
 /// Kingdom of Heaven's Director's Cut runs 35% over the theatrical cut held.
-///
-/// Mutation: `OTHER_LENGTH_PERCENT` at 30: it is refused.
 #[tokio::test(start_paused = true)]
 async fn a_theatrical_cut_replaced_by_an_extended_cut_33_percent_longer_is_placed() {
     let library = film(
@@ -347,8 +339,6 @@ async fn a_theatrical_cut_replaced_by_an_extended_cut_33_percent_longer_is_place
 }
 
 /// With no listed time the held file alone decides.
-///
-/// Mutation: `other_length` answering `None`: it is placed.
 #[tokio::test(start_paused = true)]
 async fn no_listed_time_and_59_percent_apart_is_refused() {
     let library = film(PAPER_HARBOR, None, Some(Some(3_453))).await;
@@ -360,8 +350,6 @@ async fn no_listed_time_and_59_percent_apart_is_refused() {
 }
 
 /// Headers that gave no running time decide nothing.
-///
-/// Mutation: an unread held time read as zero: it is refused.
 #[tokio::test(start_paused = true)]
 async fn a_running_time_not_read_is_placed() {
     let library = paper_harbor(None).await;
@@ -372,8 +360,6 @@ async fn a_running_time_not_read_is_placed() {
 }
 
 /// With `matching.refuse_replacement_of_other_length` off the check does not run.
-///
-/// Mutation: `matching.refuse_replacement_of_other_length` not read: it is refused.
 #[tokio::test(start_paused = true)]
 async fn the_91_minute_film_is_placed_with_refuse_replacement_of_other_length_off() {
     let library = paper_harbor(Some(3_453)).await;
@@ -387,8 +373,6 @@ async fn the_91_minute_film_is_placed_with_refuse_replacement_of_other_length_of
 }
 
 /// A pick is placed anyway (4.8).
-///
-/// Mutation: the check run without a Profile: the pick is refused.
 #[tokio::test(start_paused = true)]
 async fn a_picked_91_minute_film_is_placed() {
     let library = paper_harbor(Some(3_453)).await;
@@ -405,7 +389,6 @@ async fn missing() -> Library {
     film(PAPER_HARBOR, Some(57), None).await
 }
 
-/// Mutation: `no_audio` answering `None` for commentary alone: it is placed.
 #[tokio::test(start_paused = true)]
 async fn a_file_with_only_a_commentary_track_is_refused() {
     let library = missing().await;
@@ -417,7 +400,6 @@ async fn a_file_with_only_a_commentary_track_is_refused() {
     assert_eq!(ran.added, [WRONG, RIGHT]);
 }
 
-/// Mutation: `no_audio` answering `None` for no track: it is placed.
 #[tokio::test(start_paused = true)]
 async fn a_file_with_no_audio_track_is_refused() {
     let library = missing().await;
@@ -430,7 +412,6 @@ async fn a_file_with_no_audio_track_is_refused() {
     assert_eq!(ran.added, [WRONG, RIGHT]);
 }
 
-/// Mutation: `no_audio` refusing on any commentary track: it is refused.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_a_film_track_and_a_commentary_track_is_placed() {
     let library = missing().await;
@@ -443,8 +424,6 @@ async fn a_film_with_a_film_track_and_a_commentary_track_is_placed() {
 }
 
 /// A pick is placed anyway (4.8).
-///
-/// Mutation: the check run without a Profile: the pick is refused.
 #[tokio::test(start_paused = true)]
 async fn a_picked_file_with_only_a_commentary_track_is_placed() {
     let library = missing().await;
@@ -457,8 +436,6 @@ async fn a_picked_file_with_only_a_commentary_track_is_placed() {
 
 /// #2917: a film 25 minutes long, under half the 57 listed, is refused, and placed with
 /// `matching.refuse_film_under_half_length` off.
-///
-/// Mutation: `matching.refuse_film_under_half_length` not read: the second is refused.
 #[tokio::test(start_paused = true)]
 async fn a_film_under_half_its_listed_time_is_placed_with_refuse_film_under_half_length_off() {
     let library = missing().await;
@@ -479,8 +456,6 @@ async fn a_film_under_half_its_listed_time_is_placed_with_refuse_film_under_half
 
 /// #2917: a lone video marked cd1 running 30 of the 57 listed minutes is one disc, and is
 /// placed with `matching.refuse_one_disc_of_a_set` off.
-///
-/// Mutation: `matching.refuse_one_disc_of_a_set` not read: the second is refused.
 #[tokio::test(start_paused = true)]
 async fn one_disc_of_a_film_is_placed_with_refuse_one_disc_of_a_set_off() {
     let library = missing().await;
@@ -523,9 +498,6 @@ impl Library {
 
 /// #2923: the Paper Harbor refusal shows the held 60-minute 720p file beside the 95-minute
 /// film, the running time deciding, on the Refusal and the Job's refuse step alike.
-///
-/// Mutation: `file_compared` answering `None` for `other_length`: no `compared`, and the
-/// refuse step has no detail.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_refused_for_its_length_holds_the_held_file_against_the_new_one() {
     let library = paper_harbor(Some(3_453)).await;
@@ -557,9 +529,6 @@ async fn paper_harbor_refused_for_its_length_holds_the_held_file_against_the_new
 }
 
 /// #2923: with nothing held, a commentary-only file has no held side; its audio decided.
-///
-/// Mutation: `file_compared` serving an empty held side when none is held: `held` is
-/// present.
 #[tokio::test(start_paused = true)]
 async fn a_commentary_only_file_with_nothing_held_has_no_held_side() {
     let library = missing().await;
@@ -573,8 +542,6 @@ async fn a_commentary_only_file_with_nothing_held_has_no_held_side() {
 
 /// #2923: the English film heard only in Hungarian is refused for its language, the audio
 /// row deciding.
-///
-/// Mutation: `file_compared` deciding `wrong_language` on any row but audio.
 #[tokio::test(start_paused = true)]
 async fn a_film_in_another_language_is_decided_by_its_audio() {
     let library = paper_harbor(Some(3_453)).await;

@@ -2215,8 +2215,6 @@ mod tests {
     /// holds, as one read in the aired order is: 40 GB over ten hours, 4 GB/h, meets 1080p.
     /// It takes the season, as the aired reading does (#2571). Before #2376, it was measured
     /// over the Job's two: 20 GB/h, no Level.
-    ///
-    /// Mutation: `held` measuring a pack over `read_for` reads 20 GB/h and no fit.
     #[test]
     fn a_pack_under_another_orders_season_is_measured_over_every_episode_it_holds() {
         let other = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", false);
@@ -2231,8 +2229,6 @@ mod tests {
 
     /// #2376: a pack is one order's season. `dvd`'s S1 is aired S1, none of the Job's, so the
     /// pack is `alternate`'s S1 alone: ten episodes, not twelve.
-    ///
-    /// Mutation: `pack_parts` joining every order's season reads 40 GB over twelve hours.
     #[test]
     fn a_pack_under_another_order_is_measured_over_that_orders_season_alone() {
         let judged = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", true);
@@ -2560,9 +2556,6 @@ mod tests {
     /// #2953: two season 5 episodes want better. Season 1's search finds the
     /// ten-season pack first and passes it over, as it would bring season 5 alone; season
     /// 5's search then takes its own pack.
-    ///
-    /// Mutation: `narrower_first` passing over nothing: season 1's search takes the
-    /// ten-season pack.
     #[test]
     fn tinker_comet_takes_the_season_5_pack_and_not_the_ten_season_pack() {
         let missing = [(5, 1), (5, 2)];
@@ -2581,8 +2574,6 @@ mod tests {
 
     /// #2953: the ten-season pack outranks the season 5 pack on size alone, and is still
     /// passed over while the narrower one holds what it would bring.
-    ///
-    /// Mutation: `narrower_first` passing over nothing: the ten-season pack is taken.
     #[test]
     fn a_larger_pack_of_several_seasons_loses_to_a_narrower_one_at_its_level() {
         let ten = "Tinker.Comet.S01-S10.COMPLETE.1080p.BluRay.x264-GRP";
@@ -2606,9 +2597,6 @@ mod tests {
     }
 
     /// #2953: Level comes first: a 1080p pack of several seasons over a 720p season pack.
-    ///
-    /// Mutation: `narrower_first` reading narrower Releases of any Level: the 720p pack is
-    /// taken.
     #[test]
     fn a_pack_of_several_seasons_a_level_above_every_narrower_one_is_taken() {
         let found = [
@@ -2621,9 +2609,6 @@ mod tests {
 
     /// #2953: one Job for seasons 4 and 5; season 4 has its own pack, season 5 has none. The
     /// pack of several seasons is needed for season 5 and taken alone, for both.
-    ///
-    /// Mutation: `served_by_a_needed_pack` always false: the season 4 pack, 1000 points to
-    /// the other's 500, is taken.
     #[test]
     fn a_pack_of_several_seasons_needed_for_one_season_is_taken_alone_for_both() {
         let missing = [(4, 1), (4, 2), (5, 1), (5, 2)];
@@ -2638,7 +2623,6 @@ mod tests {
 
     /// #2488: three held episodes a pack betters for one reason, from like files, read as one
     /// line, their sizes as one range.
-    /// Mutation: `grouped` keying on every held size: three lines.
     #[test]
     fn three_parts_of_a_pack_with_one_verdict_read_as_one_line() {
         let hdr = profile(json!([{ "resolution": "2160p", "prefer_hdr": true }]));
@@ -3193,7 +3177,6 @@ mod tests {
     }
 
     /// An adopted film file against a Tracker's Release of that same file.
-    /// Mutation: `upgrade` not asking `same.of`.
     #[test]
     fn the_release_that_is_the_held_file_never_replaces_it() {
         let held = held_file("Brasswick 1080p", BRASSWICK);
@@ -3230,7 +3213,6 @@ mod tests {
         );
     }
 
-    /// Mutation: the list compared within a thousandth, or any file of it rather than a video.
     #[test]
     fn a_video_one_byte_longer_than_the_held_file_is_another_file() {
         let held = held_file("Brasswick 1080p", BRASSWICK);
@@ -3241,7 +3223,6 @@ mod tests {
         assert_eq!(same, None, "a magnet or archives: its score decides");
     }
 
-    /// Mutation: `agrees` always true, or `NEAR_PER_MILLE` at 2.
     #[test]
     fn a_release_past_the_size_or_against_the_facts_cannot_be_the_held_file() {
         let mut held = held_file("Brasswick 1080p WEB-DL", BRASSWICK);
@@ -3261,7 +3242,6 @@ mod tests {
         }
     }
 
-    /// Mutation: `same_release` always false: the preferred Tracker's copy is taken.
     #[test]
     fn the_same_release_on_a_preferred_tracker_does_not_replace() {
         let held = placed_file("other", "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GRP", 6 * GB);
@@ -3276,7 +3256,6 @@ mod tests {
     }
 
     /// #2657: a preferred Tracker's points count toward replacing a file.
-    /// Mutation: `same_release` ignoring the group: the other group's copy is not taken.
     #[test]
     fn another_release_on_a_preferred_tracker_still_replaces() {
         let held = placed_file("other", "Dune.2021.1080p.WEB-DL.H.264-GRP", 6 * GB);
@@ -3295,7 +3274,6 @@ mod tests {
     }
 
     /// A file nothing is known about: the points of the Release's Tracker count on neither side.
-    /// Mutation: `provenance` counting the offered Tracker's: the copy is taken.
     #[test]
     fn a_tracker_preference_alone_never_replaces_an_adopted_file() {
         let name = "Dune.2021.1080p.WEB-DL.H.264-GRP";
@@ -3314,7 +3292,6 @@ mod tests {
     }
 
     /// Each episode against the pack's list: the pack is the file only of those in it.
-    /// Mutation: `whole` true with one Part found.
     #[test]
     fn a_pack_is_the_held_files_when_its_list_holds_each_of_them() {
         let file = |bytes: u64| Held {
