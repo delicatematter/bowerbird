@@ -79,11 +79,11 @@ function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
     { key: "kind", width: "64px", min: 64, pinned: true },
     { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
     { key: "profile", values: profiles, ...box(profiles) },
+    { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
     { key: "locked", width: "72px", min: 72 },
     { key: "resolution", width: "120px", min: 120 },
     { key: "target", width: "96px", min: 96 },
     { key: "size", width: "148px", min: 148 },
-    { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
     { key: "remove", width: "72px", min: 72 },
   ];
 }
