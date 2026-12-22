@@ -74,13 +74,19 @@ Claude calls MCP servers from Anthropic's servers, not from your phone or Mac, s
 
 A connector you add once works in Claude on your phone and your Mac.
 
+Claude Code runs on your own machine, so it needs no public address. Run `tailscale serve --bg 7979` in place of Funnel: it prints the same kind of address, open only to your tailnet. Set `public_url` to it as in step 2. Then run this, and sign in with `/mcp`:
+
+```sh
+claude mcp add --transport http bowerbird https://<machine>.<tailnet>.ts.net/mcp
+```
+
 ## Importing your library
 
 Setup asks for the folders that hold your films and shows. Bowerbird scans them, lists what it recognizes and looks up the details. A scan never changes your files.
 
-Coming from Sonarr and Radarr? Give the Import step their addresses and API keys. Bowerbird takes in their films, shows and files where they are, and asks for what they monitor. It changes nothing in either one. To import later, ask your agent.
+Coming from Sonarr and Radarr? Give the Import step their addresses and API keys. Bowerbird takes in their films, shows and files where they are, and asks for what they monitor. It changes nothing in either one. To import later, press Import on the Library page.
 
-To compare before you switch, turn on Start in Shadow in the Import step. Bowerbird then chooses releases but adds nothing to your library, and Compare shows its choices beside theirs.
+A new install runs in Active. To compare before you switch, turn on Start in Shadow in the Import step, before you press Import. It takes effect at once. Bowerbird then chooses releases but adds nothing to your library, the header reads Shadow, and Compare shows its choices beside theirs. Go Active on the Compare page lists what the switch will do, then switches.
 
 ## Adding a tracker
 

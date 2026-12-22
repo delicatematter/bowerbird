@@ -25,6 +25,17 @@ The first start writes the key to `key/key`; without it the Secrets cannot be op
 
 qBittorrent needs no password from Bowerbird; from the host it wants the temporary one in `docker compose -f local/compose.yaml logs qbittorrent`.
 
+## Without Docker
+
+The binary keeps its files at `/state`, `/secrets`, `/cache` and `/key` unless told where:
+
+```sh
+(cd ui && pnpm install && pnpm build)
+D=~/.config/bowerbird-local
+BOWERBIRD_SERVER__LISTEN=127.0.0.1:7979 cargo run --release -p bowerbird -- \
+  --state-folder $D/state --secrets-folder $D/secrets --cache-folder $D/cache --key-folder $D/key
+```
+
 ## Secrets
 
 Type a Secret on its field in Settings, or send one from a file without showing it, with a Session from `/auth/sign-in`:

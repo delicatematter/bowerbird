@@ -1248,6 +1248,11 @@ main {
   color: inherit;
 }
 
+/* Its button keeps its own dark fill, so its own ink. */
+.search-row.on .control-small {
+  color: var(--ink);
+}
+
 /* The mark is painted from `--kind`, not the text color. */
 .search-row.on .kind-mark {
   --kind: currentColor;

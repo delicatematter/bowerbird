@@ -6,6 +6,7 @@ import { Banner } from "./banner";
 import { type BannerLine, invalidItemLine } from "./banner-lines";
 import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
+import { ONBOARDING_PATH } from "./onboarding";
 import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
 import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
@@ -15,7 +16,7 @@ type StateKind = Exclude<HardErrorKind, "config_item">;
 
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string; fix: string }> = {
-  download_client: { broken: "The download client is not available, so nothing can be downloaded", to: "/settings/downloads", fix: DOWNLOAD_CLIENT_NAME },
+  download_client: { broken: "The download client is not available", to: "/settings/downloads", fix: DOWNLOAD_CLIENT_NAME },
   media_paths: {
     broken: "No Media path can be written to, so nothing can be added to the Library",
     unset: "No Media path is set, so nothing can be added to the Library",
@@ -32,10 +33,10 @@ const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string
 
 /** #2208: the client's own state, as its Settings page says it. */
 const CLIENT_BANNER: Record<ClientState, string> = {
-  off: "The download client is not set up, so nothing can be downloaded",
-  down: "The download client is not answering, so nothing can be downloaded",
-  refused: "The download client refused the sign-in, so nothing can be downloaded",
-  error: "The download client answered with an error, so nothing can be downloaded",
+  off: "The download client is not set up",
+  down: "The download client is not answering",
+  refused: "The download client refused the sign-in",
+  error: "The download client answered with an error",
   ready: HARD_ERROR.download_client.broken,
 };
 
@@ -80,8 +81,12 @@ export function useMissing(): string[] {
   return (useHardErrors() ?? []).filter(({ kind }) => kind === "download_client" || kind === "trackers").map(hardErrorWords);
 }
 
-/** A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings. */
+/**
+ * A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings;
+ * setup's step line shows what is not set yet.
+ */
 function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
+  if (path === ONBOARDING_PATH && (error.client === "off" || error.trackers === "none_on")) return true;
   if (path === DOWNLOADS_PATH) return error.kind === "download_client";
   return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0;
 }

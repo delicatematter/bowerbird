@@ -53,15 +53,15 @@ const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qb
 const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked =>
   client === "ready" ? { ok: true } : { ok: false, reason: shownError(error) ?? CLIENT_STATE_WORDS[client] };
 
-type ClientHeadProps = { title: ReactNode; savesFirst?: boolean };
+type ClientHeadProps = { title: ReactNode };
 
-/** The client's state and a Test that answers for the client settings in view (#2427). Needs a DraftProvider. */
+/** The client's state and a Test of the saved client settings, off while one is edited (#2427). Needs a DraftProvider. */
 export function ClientHead(props: ClientHeadProps) {
   return <ClientHeadOf {...props} shown={useClientState()} />;
 }
 
 /** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
-export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
+export function ClientHeadOf({ title, shown }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
@@ -75,9 +75,7 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
     setTested(undefined);
     setFailed(undefined);
   }, [shown]);
-  const test = async (): Promise<Asked | undefined> => {
-    // A refused save shows at its field; the Test then says nothing.
-    if (edited && !(await draft.save(true))) return undefined;
+  const test = async (): Promise<Asked> => {
     const run = ++latest.current;
     setFailed(undefined);
     return call<DownloadListOutput>("download_list", { limit: 1 }).then(
@@ -95,7 +93,7 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
   const client = tested ?? shown;
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>Test</ButtonSecondary>} />
+      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>Test</ButtonSecondary>} />
       {failed && <ErrorBox error={failed} />}
       {client?.error && (
         <ErrorBox>

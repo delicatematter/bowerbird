@@ -171,8 +171,18 @@
   },
   {
     "file": "src/hard-errors.tsx",
-    "text": "The download client is not available, so nothing can be downloaded",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+    "text": "The download client is not available",
+    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "The download client is not set up",
+    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "The download client is not answering",
+    "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
   },
   {
     "file": "src/hard-errors.tsx",
@@ -197,16 +207,6 @@
   {
     "file": "src/hard-errors.tsx",
     "text": "No Media path is the default",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
-  },
-  {
-    "file": "src/hard-errors.tsx",
-    "text": "The download client is not set up, so nothing can be downloaded",
-    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
-  },
-  {
-    "file": "src/hard-errors.tsx",
-    "text": "The download client is not answering, so nothing can be downloaded",
     "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
   },
   {

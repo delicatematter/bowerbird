@@ -4,7 +4,7 @@ import type { OnboardingGetOutput } from "./types";
 /** Media paths, a Tracker, an import from Radarr and Sonarr, the download client, the first scan, then an agent; `onboarding_get` sends a person here until a Media path exists. */
 export const ONBOARDING_PATH = "/start";
 
-/** The import step, reopened from Settings > Storage. */
+/** The import step, reopened from the Library. */
 export const IMPORT_STEP_PATH = `${ONBOARDING_PATH}?step=import`;
 
 export const STEPS = [

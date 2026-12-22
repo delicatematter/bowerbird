@@ -55,6 +55,10 @@ const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 
 const TOKENS_PATH = "/settings/account";
 
+const PUBLIC_URL_PATH = "/settings/advanced?key=server.public_url";
+
+const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
+
 /** Where a step's setting is set later: its Skip's Notice links there. */
 const SET_LATER: Partial<Record<Step, string>> = {
   tracker: "/settings/trackers",
@@ -109,7 +113,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const body = (
     <>
       {step === "client" ? (
-        <ClientHeadOf title={STEPS[at]?.title} savesFirst shown={shown} />
+        <ClientHeadOf title={STEPS[at]?.title} shown={shown} />
       ) : (
         <PageHead title={STEPS[at]?.title} />
       )}
@@ -341,15 +345,23 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
       {tokens.status === "failed" && <ErrorBox error={tokens.error} />}
       {tokens.status === "ready" && (
         <dl className="fields">
-          <dt>MCP</dt>
+          <dt>Public address</dt>
+          <dd>{tokens.value.mcp_url ? tokens.value.mcp_url.replace(/\/mcp$/, "") : <Link to={PUBLIC_URL_PATH}>Set public address</Link>}</dd>
+          <dt>Address for your agent</dt>
           <dd className="copyable">
             <McpAddress address={tokens.value.mcp_url} />
           </dd>
           <dt>
-            Tokens <Help tip="tokens" about="Tokens" />
+            Tokens <Help tip="onboarding.tokens" about="Tokens" />
           </dt>
           <dd>
             <Link to={TOKENS_PATH}>{count === 0 ? "None" : count}</Link>
+          </dd>
+          <dt>Guide</dt>
+          <dd>
+            <a href={AGENTS_GUIDE} target="_blank" rel="noreferrer">
+              Connect an agent
+            </a>
           </dd>
         </dl>
       )}
