@@ -303,5 +303,15 @@
     "file": "src/words.ts",
     "text": "x until x",
     "reason": "The words of the Library search design."
+  },
+  {
+    "file": "src/pages/TrackerPage.tsx",
+    "text": "Only for following tags",
+    "reason": "The project's own words for this switch."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
+    "reason": "The project asked for this explanation beside the switch."
   }
 ]

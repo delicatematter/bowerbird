@@ -1,19 +1,23 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
 import { AskDelete } from "../delete";
 import { BinButton } from "../bin";
-import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft } from "../fields";
+import { type Access, DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft } from "../fields";
 import { RateLimitRows } from "../rate-limit-rows";
 import { same } from "../draft";
 import { DraftPage } from "../form";
 import { SettingsGroup } from "../page-head";
-import { HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
 import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, managed, NEEDS_CONDITION, needsCondition, withChecked, withManaged } from "../seeding-rule";
+import { useRefusal } from "../form-hold";
+import { Help, HintScope } from "../help";
+import { RULE_KINDS, kindsWord, tagSuggestions, tagsOf } from "../placement-rules";
+import { readSearchFor, searchForRefusal, writeSearchFor, type SearchFor } from "../search-for";
+import { Switch } from "../switch";
 import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredAdapters, signInFields, switchedAdapter } from "../tracker-add";
 import SECTIONS from "../tracker-sections.json";
@@ -22,6 +26,7 @@ import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, Place
 import {
   holdWords,
   ADAPTER_ORIGIN_WORDS,
+  capitalized,
   countOf,
   adapterSavedWords,
   trackerOn,
@@ -164,7 +169,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
             <Panel key={section} section={section}>
               {shown[section].map((field) =>
                 field.key === SEARCH_FOR ? (
-                  <RuleRows key={field.key} field={field} access={access} tags={tags} empty={adapter && usedForWords(adapter)} />
+                  <SearchForRow key={field.key} field={field} access={access} tags={tags} adapter={adapter} />
                 ) : (
                   <FieldEditor key={field.key} field={field} access={access} />
                 ),
@@ -256,9 +261,91 @@ function UnreadSignIn(props: InputProps) {
 }
 
 const SEARCH_FOR = "search_for";
+const ONLY_TAGS = "Only for following tags";
 
 /** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
 const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
+
+/** Its Switches; the rule rows where the saved rules say more than the Switches can. */
+function SearchForRow(props: { field: Field; access: Access; tags: string[]; adapter?: ListedAdapter }) {
+  const { field, access, adapter } = props;
+  const read = access.read(field.key);
+  const served = adapter?.used_for ?? RULE_KINDS;
+  const said = readSearchFor(read.original, served) && readSearchFor(read.value, served);
+  if (!said) return <RuleRows field={field} access={access} tags={props.tags} empty={adapter && usedForWords(adapter)} />;
+  return <SearchForSwitches {...props} served={served} said={said} />;
+}
+
+function SearchForSwitches({ field, access, tags, served, said }: { field: Field; access: Access; tags: string[]; served: readonly string[]; said: SearchFor }) {
+  const read = access.read(field.key);
+  const changed = !same(read.value ?? [], read.original ?? []);
+  const [known, leave] = useRefusal(changed ? searchForRefusal(said) : undefined, read.value);
+  const error = known ?? access.errorOf(field.key) ?? access.errorsUnder(field.key)[0]?.message;
+  const name = `${BASE}.${field.key}`;
+  const write = (next: SearchFor) => access.write(field.key, writeSearchFor(next, served));
+  return (
+    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
+      <FieldKey name={name}>
+        <HelpMark field={field} name={name} />
+      </FieldKey>
+      <div className="field-value search-for">
+        {RULE_KINDS.map((kind) => {
+          const word = capitalized(kindsWord(kind));
+          return (
+            <span key={kind} className="search-for-switch">
+              <Switch
+                on={said.on.includes(kind)}
+                label={word}
+                disabled={access.disabled || !served.includes(kind)}
+                onChange={(on) => write({ ...said, on: RULE_KINDS.filter((other) => (other === kind ? on : said.on.includes(other))) })}
+              />
+              {word}
+            </span>
+          );
+        })}
+        <span className="search-for-switch">
+          <Switch on={said.tags !== undefined} label={ONLY_TAGS} disabled={access.disabled} onChange={(on) => write({ on: said.on, ...(on && { tags: [] }) })} />
+          <span>
+            {ONLY_TAGS} <Help tip="tracker.search_for.tags" about={ONLY_TAGS} />
+          </span>
+        </span>
+        {said.tags && <SearchForTags tags={said.tags} known={tags} disabled={access.disabled} onChange={(next) => write({ ...said, tags: next })} />}
+        {error && <FieldError>{error}</FieldError>}
+      </div>
+    </div>
+  );
+}
+
+function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; known: string[]; disabled?: boolean; onChange: (tags: string[]) => void }) {
+  // As typed, so a space between two Tags stays while the rules keep them parsed.
+  const [typed, setTyped] = useState(tags.join(" "));
+  const list = useId();
+  useEffect(() => {
+    if (!same(tagsOf(typed), tags)) setTyped(tags.join(" "));
+  }, [tags.join(" ")]);
+  return (
+    <>
+      <input
+        type="text"
+        aria-label="Tags"
+        placeholder="Tags"
+        autoFocus={tags.length === 0}
+        list={list}
+        value={typed}
+        disabled={disabled}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          onChange(tagsOf(event.target.value));
+        }}
+      />
+      <datalist id={list}>
+        {tagSuggestions(typed, known).map((suggestion) => (
+          <option key={suggestion} value={suggestion} />
+        ))}
+      </datalist>
+    </>
+  );
+}
 
 /** A list of placement rules, edited as a Media path's are. */
 function RuleRows({ field, access, tags, empty }: { field: Field; access: Access; tags: string[]; empty?: string }) {

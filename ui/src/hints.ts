@@ -88,7 +88,7 @@ export const HINTS: Record<string, string> = {
   "tracker.film_points": "Extra points for this site's film Releases.",
   "tracker.pages_per_search": "At most. A search stops sooner when the site has no more.",
   "tracker.show_points": "Extra points for this site's show Releases.",
-  "tracker.search_for": "By Kind and Tags. Its Feed counts only for these too.",
+  "tracker.search_for": "Its Feed counts only for these too.",
   "tracker.seeding": "When to remove this site's finished downloads.",
   "tracker.seeding.managed": "Lets Bowerbird remove this site's downloads once seeded.",
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
@@ -96,7 +96,7 @@ export const HINTS: Record<string, string> = {
   "tracker.seeding.seed_time": "Removes a download once it has seeded this long.",
   "seeding.unmanaged": "qBittorrent's own limits decide when downloads are removed.",
   "tracker.proxy": "Sends every call to this site through this HTTP proxy.",
-  "tracker.search_for.tags": "Searches only for films and shows with all these Tags.",
+  "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
 
   // An Adapter
   "adapter.access": "The names of the keys or passwords the site needs.",
