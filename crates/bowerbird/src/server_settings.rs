@@ -16,14 +16,14 @@ pub struct ServerSettings {
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and
     /// `auth.oidc` cannot be turned on. Its `/sign-in` is the address to allow at the OIDC
-    /// provider.
+    /// provider. Only a signed-in person changes it, never a Token.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
     /// The email of the Let's Encrypt account.
     ///
     /// Set, Bowerbird gets a certificate for the DNS name in `public_url`, serves HTTPS with it on
     /// `listen` and renews it. Let's Encrypt checks the name on port 443, which must reach
-    /// `listen`.
+    /// `listen`. Only a signed-in person changes it, never a Token.
     #[schemars(example = "you@example.com")]
     pub lets_encrypt_email: Option<String>,
     /// The address and port to serve pages, REST and MCP on.

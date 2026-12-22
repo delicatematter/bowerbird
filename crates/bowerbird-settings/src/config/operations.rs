@@ -44,6 +44,8 @@ pub struct JointSave {
     /// And after it.
     pub after: Map<String, Value>,
     pub changes: Vec<Change>,
+    /// The Secrets it sets.
+    pub secrets: BTreeSet<SecretName>,
     pub caller: Caller,
     /// Nothing will be written: `then` is dropped.
     pub plan: bool,
@@ -399,7 +401,9 @@ impl Operation for SettingsSave {
         readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
         Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
         under its section (`qbittorrent.`). An address that moves to another scheme, host or \
-        port needs its Secrets given again in `secrets`. A save that changes nothing answers `change` null.";
+        port needs its Secrets given again in `secrets`. Only a person's Session changes who signs in \
+        or where: a Token is refused the keys and Secrets of `auth`, `server.public_url` and \
+        `server.lets_encrypt_email`. A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -500,12 +504,13 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut unknown, mut scans) = (0_u32, 0_u32, 0_u32);
         let mut replacements = Vec::new();
-        if prepared.is_some() || !input.config.is_empty() {
+        if prepared.is_some() || !input.config.is_empty() || !setting.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
                 before: view.values.clone(),
                 after: after.clone(),
                 changes: input.config.clone(),
+                secrets: setting.clone(),
                 caller: context.caller.clone(),
                 plan: input.plan,
             };

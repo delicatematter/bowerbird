@@ -1792,7 +1792,7 @@ mod tests {
         let by_token = login
             .operation("token_remove", &values[2], json!({"token_id": ids[1]}))
             .await;
-        assert_eq!(by_token.status, StatusCode::OK, "{}", by_token.body);
+        assert_eq!(by_token.status, StatusCode::FORBIDDEN, "{}", by_token.body);
 
         let query = event_log::Recent {
             limit: 10,
@@ -1816,7 +1816,6 @@ mod tests {
                 event("token_added", &ada, &ids[1]),
                 event("token_added", &ada, &ids[0]),
                 event("token_revoked", &ada, &ids[2]),
-                event("token_revoked", &ids[0], &ids[1]),
             ]
         );
         let bodies = serde_json::to_string(&logged).unwrap();

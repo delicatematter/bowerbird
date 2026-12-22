@@ -11,6 +11,8 @@ use crate::user::Email;
 #[schemars(extend("x-order" = ["password", "oidc", "token_lifetime"]))]
 pub struct AuthSettings {
     /// How long an agent stays signed in after MCP login.
+    ///
+    /// Like all of `auth`, only a signed-in person changes it, never a Token.
     pub token_lifetime: Span,
     /// Sign in with an email and password.
     pub password: PasswordSettings,

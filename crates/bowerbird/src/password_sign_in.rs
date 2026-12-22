@@ -30,45 +30,51 @@ fn has_public_url(values: &Map<String, Value>) -> bool {
     (values.get(ServerSettings::KEY)).is_some_and(|server| server["public_url"].is_string())
 }
 
-/// The provider vouches for who signs in, so naming it is managing users (#856).
-const TOKEN_CHANGES: &str = "a Token cannot change who signs in: sign in to the web UI";
+/// Who may sign in, and where they do, is a person's call (#856): an agent could otherwise let
+/// itself or someone else in.
+const TOKEN_CHANGES: &str =
+    "a Token cannot change who signs in or where: a person does, in the web UI";
 
-/// The `auth.password` keys a save changes, but the switch.
-fn changed_limits(before: &AuthSettings, after: &AuthSettings) -> Vec<&'static str> {
-    let (before, after) = (&before.password, &after.password);
-    [
-        ("auth.password.tries", before.tries != after.tries),
-        (
-            "auth.password.hourly_tries",
-            before.hourly_tries != after.hourly_tries,
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(key, changed)| changed.then_some(key))
-    .collect()
-}
+/// Settings a Token never changes: all of `auth`, and the address people open with its
+/// certificate. No save changes `server.listen`.
+const PERSONS: [&str; 3] = [
+    AuthSettings::KEY,
+    "server.public_url",
+    "server.lets_encrypt_email",
+];
 
-/// The `auth.oidc` keys a save changes, or `auth.oidc` when it adds or drops the block.
-fn changed_oidc(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
-    let oidc = |values: &Map<String, Value>| {
-        (values.get(AuthSettings::KEY)).and_then(|section| section["oidc"].as_object().cloned())
-    };
-    match (oidc(before), oidc(after)) {
-        (None, None) => Vec::new(),
-        (Some(before), Some(after)) => {
-            let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-            (keys.into_iter())
-                .filter(|key| before.get(*key) != after.get(*key))
-                .map(|key| format!("auth.oidc.{key}"))
-                .collect()
-        }
-        _ => vec!["auth.oidc".to_owned()],
+/// The keys at or under `key` whose value a save changes; a block added or dropped is one key.
+fn changed(before: &Map<String, Value>, after: &Map<String, Value>, key: &str) -> Vec<String> {
+    fn at<'a>(values: &'a Map<String, Value>, key: &str) -> &'a Value {
+        let mut path = key.split('.');
+        let first = path.next().and_then(|section| values.get(section));
+        path.fold(first.unwrap_or(&Value::Null), |value, key| &value[key])
     }
+    fn walk(before: &Value, after: &Value, key: String, found: &mut Vec<String>) {
+        match (before, after) {
+            (Value::Object(was), Value::Object(is)) => {
+                let keys: BTreeSet<&String> = was.keys().chain(is.keys()).collect();
+                for inner in keys {
+                    walk(
+                        &before[inner],
+                        &after[inner],
+                        format!("{key}.{inner}"),
+                        found,
+                    );
+                }
+            }
+            _ if before != after => found.push(key),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(at(before, key), at(after, key), key.to_owned(), &mut found);
+    found
 }
 
 /// OIDC needs `server.public_url`, and someone its lists let in. A way to sign in is never turned off by a Session made with
 /// it: password sign-in goes off only from an OIDC Session, OIDC only from a password Session.
-/// A Token changes neither, nor how many passwords may be tried.
+/// A Token changes none of [`PERSONS`], nor a Secret under `auth.`.
 pub(crate) fn joint_check() -> JointCheck {
     Arc::new(|save: JointSave| {
         Box::pin(async move {
@@ -88,7 +94,8 @@ pub(crate) fn joint_check() -> JointCheck {
                 refuse("server.public_url", "cannot be empty while auth.oidc is on");
             }
             // An older build's empty lists refuse only a save about signing in.
-            let touched = password_off || !changed_oidc(&save.before, &save.after).is_empty();
+            let touched =
+                password_off || !changed(&save.before, &save.after, "auth.oidc").is_empty();
             if touched
                 && after
                     .oidc
@@ -109,23 +116,14 @@ pub(crate) fn joint_check() -> JointCheck {
                     refuse(KEY, "needs a Session made by OIDC: sign in with OIDC first");
                 }
                 Caller::Token { .. } => {
-                    if password_off {
-                        refuse(KEY, "a Token cannot turn it off: sign in with OIDC");
-                    } else if before.password.enabled != after.password.enabled {
-                        refuse(KEY, TOKEN_CHANGES);
-                    }
-                    for key in changed_limits(&before, &after) {
-                        refuse(key, TOKEN_CHANGES);
-                    }
-                    if oidc_off {
-                        refuse(
-                            OIDC_KEY,
-                            "a Token cannot turn it off: sign in with a password",
-                        );
-                    } else {
-                        for key in changed_oidc(&save.before, &save.after) {
-                            refuse(&key, TOKEN_CHANGES);
-                        }
+                    let keys = PERSONS
+                        .iter()
+                        .flat_map(|key| changed(&save.before, &save.after, key));
+                    let secrets = (save.secrets.iter())
+                        .map(ToString::to_string)
+                        .filter(|name| name.starts_with("auth."));
+                    for key in keys.chain(secrets).collect::<BTreeSet<_>>() {
+                        refuse(&key, TOKEN_CHANGES);
                     }
                 }
                 _ => {}
@@ -547,12 +545,21 @@ mod tests {
             ("auth.oidc.allowed_emails", json!(["eve@example.org"])),
             ("auth.password.tries", json!("1000/m")),
             ("auth.password.hourly_tries", json!("1000/h")),
+            ("auth.token_lifetime", json!("3650d")),
+            ("server.public_url", json!("https://elsewhere.example.org")),
+            ("server.lets_encrypt_email", json!("eve@example.org")),
         ] {
             let input = json!({"values": {key: value}});
             assert_eq!(planned(&app, &token, input.clone()).await, [key]);
             assert_eq!(planned(&app, &person, input).await, [""; 0], "{key}");
         }
-        let other = json!({"values": {"auth.token_lifetime": "30d"}});
+        let secret = json!({"secrets": {"auth.oidc.client_secret": "made-up"}});
+        assert_eq!(
+            planned(&app, &token, secret.clone()).await,
+            ["auth.oidc.client_secret"]
+        );
+        assert_eq!(planned(&app, &person, secret).await, [""; 0]);
+        let other = json!({"values": {"server.log_level": "debug"}, "secrets": {"spare": "x"}});
         assert_eq!(planned(&app, &token, other).await, [""; 0]);
         drop(app);
 
@@ -564,7 +571,10 @@ mod tests {
                 "client_id": "c", "client_secret": "auth.oidc.client_secret",
                 "allowed_emails": ["ada@example.com"]}},
             "secrets": {"auth.oidc.client_secret": "made-up"}});
-        assert_eq!(planned(&app, &token, on.clone()).await, ["auth.oidc"]);
+        assert_eq!(
+            planned(&app, &token, on.clone()).await,
+            ["auth.oidc", "auth.oidc.client_secret"]
+        );
         assert_eq!(planned(&app, &person, on).await, [""; 0]);
     }
 

@@ -420,7 +420,8 @@ pub struct TokenRemove {
 
 impl Operation for TokenRemove {
     const NAME: &'static str = "token_remove";
-    const DESCRIPTION: &'static str = "Revoke a Token. Requests using it fail from now on.";
+    const DESCRIPTION: &'static str = "Revoke a Token. Requests using it fail from now on. \
+        A person's Session only: an agent's Token is refused.";
     type Input = TokenRemoveInput;
     type Output = Token;
 
@@ -429,6 +430,7 @@ impl Operation for TokenRemove {
         context: CallContext,
         input: TokenRemoveInput,
     ) -> Result<Token, OperationError> {
+        by_a_person(&context, "revoke a Token")?;
         let (token, logged) = self
             .auth
             .store()
