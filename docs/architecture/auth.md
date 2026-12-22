@@ -19,9 +19,9 @@
 **Revisit if:** a proxy's identity should become the Caller.
 
 ### A request has 75 seconds to arrive
-**Chose:** `serve` runs hyper itself (`http_server.rs`), with 75 seconds for a request's head, idle time included, and for each part of its body. Answers have no limit.
+**Chose:** `serve` runs hyper itself (`http_server.rs`), with 75 seconds for a request's head, idle time included, and 75 more for its whole body. Answers have no limit until Bowerbird stops: requests then in flight get 30 seconds.
 **Over:** `axum::serve`, which sets no timer; a limit on open connections.
-**Because:** a request sent halfway held its connection until the client left, and anyone may open one. Over a minute, so a client calling each minute keeps its connection.
+**Because:** a request sent halfway held its connection until the client left, and anyone may open one. A limit for each part of a body let a slow sender hold it, and a restart, for hours. Over a minute, so a client calling each minute keeps its connection.
 **Revisit if:** many slow connections at once still exhaust the server.
 
 ### First run is the one anonymous write

@@ -92,7 +92,8 @@ pub async fn serve(
             restart.store(restarting, Ordering::Relaxed);
         }
     };
-    http_server::serve(listener, router, http_server::REQUEST_WAIT, stop).await;
+    let (request, stopping) = (http_server::REQUEST_WAIT, http_server::STOP_WAIT);
+    http_server::serve(listener, router, request, stopping, stop).await;
     drop(holder);
     indexers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {
