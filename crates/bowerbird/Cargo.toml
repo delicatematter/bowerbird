@@ -22,7 +22,6 @@ bowerbird-settings.workspace = true
 bowerbird-wants.workspace = true
 bowerbird-ui.workspace = true
 bytes.workspace = true
-clap.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true

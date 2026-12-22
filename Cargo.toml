@@ -36,7 +36,6 @@ base64 = "0.23"
 bytes = "1"
 # Tests only: CRC of hand-built RAR headers.
 crc32fast = "1"
-clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
 # Tests only: gzip-encoded replay answers.
 flate2 = "1"
 futures = "0.3"

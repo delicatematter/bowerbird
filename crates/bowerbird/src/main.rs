@@ -2,6 +2,7 @@ mod adapter_save;
 #[cfg(test)]
 mod adding_an_adapter;
 mod appearance;
+mod arguments;
 #[cfg(test)]
 mod asking;
 #[cfg(test)]
@@ -68,7 +69,6 @@ mod ui_types;
 #[cfg(test)]
 mod writes;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -87,8 +87,8 @@ use bowerbird_rules::Profiles;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Live, Settings};
 use bowerbird_wants::Retention;
-use clap::{Arg, Command, value_parser};
 
+use crate::arguments::{Arguments, LOG_LEVEL};
 pub(crate) use crate::folders::Folders;
 
 /// A crate with tables adds its `TABLES` here.
@@ -750,34 +750,6 @@ fn plugins(
     }
 }
 
-/// The one setting with a flag (#1348).
-const LOG_LEVEL: &str = "log-level";
-
-fn command() -> Command {
-    let mut command = Command::new("bowerbird")
-        .version(bowerbird_core::build::identity())
-        .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
-        .subcommand(secret_command::command())
-        .arg(
-            Arg::new(LOG_LEVEL)
-                .long(LOG_LEVEL)
-                .value_name("LEVEL")
-                .help("debug, info, warn, error or fatal; wins over BOWERBIRD_SERVER__LOG_LEVEL and settings.yaml"),
-        );
-    for (flag, default, help) in folders::FLAGS {
-        command = command.arg(
-            Arg::new(flag)
-                .long(flag)
-                .global(true)
-                .value_name("FOLDER")
-                .value_parser(value_parser!(PathBuf))
-                .default_value(default)
-                .help(help),
-        );
-    }
-    command
-}
-
 /// Claims the start's own section; `settings` keeps the rest for `app`.
 pub(crate) struct Loaded {
     server: Live<ServerSettings>,
@@ -796,18 +768,13 @@ impl Loaded {
 async fn run() -> anyhow::Result<Exit> {
     let started_at = bowerbird_core::date::now_seconds();
     // Help and version exit here, before any folder is touched.
-    let args = command().get_matches();
-    let [state, secrets, cache, key] = folders::FLAGS
-        .map(|(flag, _, _)| args.get_one::<PathBuf>(flag).cloned().unwrap_or_default());
-    let folders = Folders {
-        state,
-        secrets,
-        cache,
-        key,
-    };
-    if let Some(("secret", args)) = args.subcommand() {
-        let args = args.clone();
-        tokio::task::spawn_blocking(move || secret_command::run(&folders, &args)).await??;
+    let Arguments {
+        folders,
+        log_level,
+        secret,
+    } = arguments::from_command_line();
+    if let Some(secret) = secret {
+        tokio::task::spawn_blocking(move || secret_command::run(&folders, secret)).await??;
         return Ok(Exit::Done);
     }
     // Before any file in the state folder is read or written; held until the process ends.
@@ -828,7 +795,6 @@ async fn run() -> anyhow::Result<Exit> {
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
             .await??;
     let state = folders.state.clone();
-    let log_level = args.get_one::<String>(LOG_LEVEL).cloned();
     let reading = secrets.clone();
     let Loaded { server, settings } = tokio::task::spawn_blocking(move || {
         let mut settings = Settings::load(&state)?.with_secrets(reading);

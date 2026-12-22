@@ -6,7 +6,7 @@ The reason behind each direct dependency. Taking one on adds risk in return for 
 
 **Do not rebuild what a clean, well-kept library does.** Drop what no code uses, what repeats std or another dependency, and what is not core. A row that says **unjustified: remove?** has no good reason we could find.
 
-The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 326 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `cargo machete`. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
+The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 293 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `cargo machete`. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
 
 ## Rust crates
 
@@ -18,7 +18,6 @@ The Risk column says who can publish it and how many other crates or packages it
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
 | `base64` | Session keys, PKCE, tokens | Small, but its edge cases sit in sign-in code | Two maintainers. 0 |
 | `bytes` | The body type in `instant-acme`'s client trait | The trait names this type, so ours would not fit | Tokio team. 0. axum links it already, so it adds nothing |
-| `clap` | Command-line flags, `--help`, `--version` | Flag parsing by hand gets errors and quoting wrong | clap team. 3. Runs only at start |
 | `crc32fast` | Tests only: checksums of hand-built RAR headers | A test should not check our code against our own checksum | One maintainer. 1, already linked by `zip` |
 | `flate2` | Gzip answers in the relay, and in tests | Compression is easy to get subtly wrong | Rust project. 6 |
 | `futures` | Streams, and waiting for many futures at once | Hand-written polling code is a source of hangs | Rust project. 15 |
@@ -66,7 +65,7 @@ The Risk column says who can publish it and how many other crates or packages it
 
 ## npm packages
 
-The web UI (`ui/package.json`, 169 packages in its lock file) and the relay's deploy tool (`deploy/relay/package.json`, 269). Only React and the fonts reach a browser. The rest run while building, and npm packages that build can run any code on the build machine.
+The web UI (`ui/package.json`, 74 packages in its lock file) and the relay's deploy tool (`deploy/relay/package.json`, 138). Only React and the fonts reach a browser. The rest run while building, and npm packages that build can run any code on the build machine.
 
 | Package | For | Why not our own | Risk |
 |---|---|---|---|
@@ -80,7 +79,7 @@ The web UI (`ui/package.json`, 169 packages in its lock file) and the relay's de
 | `react-dom` | Puts React on the page | As above | Meta. 1 |
 | `typescript` | The type check | It catches a UI that no longer matches the API's types | Microsoft. Build only |
 | `vite` | Bundles the UI, and the dev server | Bundling, hashing and splitting files is a project of its own | Vite team. Most of the UI's lock file. Build only |
-| `wrangler` | Deploys the relay to Cloudflare | Cloudflare's own tool, and its API changes with it | Cloudflare. All of the relay's 269 packages. It runs with the deploy token |
+| `wrangler` | Deploys the relay to Cloudflare | Cloudflare's own tool, and its API changes with it | Cloudflare. All of the relay's 138 packages. It runs with the deploy token |
 
 ## CI actions, tools and images
 
