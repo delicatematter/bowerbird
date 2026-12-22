@@ -1,8 +1,8 @@
-<img src="docs/banner.png" alt="Bowerbird" width="100%" />
+<img src="docs/banner.png" alt="Bowerbird, a film and show library manager" width="100%" />
 
 # Bowerbird
 
-Bowerbird manages your film and show library. It is for people who run their own media server.
+Bowerbird manages your film and show library. It keeps the library organized, fills in what is missing and finds better copies. It is for people who run their own media server.
 
 It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpackerr. Your AI agent sets it up and runs it over MCP. You browse the library and ask for things in the web UI.
 
@@ -28,7 +28,7 @@ services:
       - secrets:/secrets
       - cache:/cache
       - key:/key
-      - /path/to/media:/media # films, shows and qBittorrent's downloads; use the same path in qBittorrent
+      - /path/to/media:/media # your media; qBittorrent must see it at the same path
 
 volumes:
   state:
@@ -50,7 +50,7 @@ docker run -d --name bowerbird --platform linux/amd64 --user 0:0 --restart unles
 
 ## Agents
 
-MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a download failed.
+MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a film is still missing.
 
 We recommend [Tailscale](https://tailscale.com). Install it on the machine that runs Bowerbird, your Mac and your phone. With MagicDNS on, the web UI is then at `http://<machine>:7979` on all of them.
 
@@ -69,11 +69,11 @@ Setup asks for the folders that hold your films and shows. Bowerbird scans them,
 
 Coming from Sonarr and Radarr? Give the Import step their addresses and API keys. Bowerbird takes in their films, shows and files where they are, and asks for what they monitor. It changes nothing in either one. To import later, ask your agent.
 
-To compare before you switch, turn on Start in Shadow in the Import step. Bowerbird then chooses releases but downloads nothing, and Compare shows its choices beside theirs.
+To compare before you switch, turn on Start in Shadow in the Import step. Bowerbird then chooses releases but adds nothing to your library, and Compare shows its choices beside theirs.
 
 ## Adding a tracker
 
-Open Settings > Trackers and press Add. Pick the site, fill in its key or sign-in, and save.
+Open Settings > Trackers and press Add. Pick the site, fill in its key or sign-in, and save. The page lists the sites that are built in.
 
 For any other site, ask your agent to write an adapter. It can do this over MCP, with no new build: [docs/adapters.md](docs/adapters.md).
 
@@ -83,7 +83,7 @@ Settings > Tuner decides which release Bowerbird takes.
 
 - **Profiles** say what you accept. Each is a list of levels, best first. A level is a resolution and a size range per hour, with a target size if you want one.
 - **Points** pick between the releases a profile accepts. A higher level adds the most. Size near the target, HDR, language and tracker count too. The highest score wins.
-- **Preview** shows about how many files a change would replace, and with what, before you save. Saving downloads nothing by itself.
+- **Preview** shows about how many files a change would replace, and with what, before you save. Saving alone replaces nothing.
 
 ## Docs
 
