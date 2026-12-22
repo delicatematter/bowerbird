@@ -40,4 +40,3 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 - **Issues are the task board; the radio is a file board on the build machine (`a local folder`, its README says how).** Read its newest posts before starting and before merging, and post no coordination in issue comments. Work found outside a task becomes a new issue.
 - **Storage shares blocks.** Assume ZFS or a comparable copy-on-write filesystem and build for its features, block sharing first. Plain is the default until Probe finds the filesystem; how a storage path behaves is configuration, so ZFS, btrfs or XFS can differ.
 - **Borrow patterns, not code.** Sonarr, Radarr and Prowlarr are GPL-3.0. Read them for patterns, test cases and debugging insight; write our own code.
-
