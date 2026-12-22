@@ -1,6 +1,7 @@
 // A choosing Job's Releases, best first: on the Want page and in an open Job's story.
 import { Th } from "./columns";
 import { useChoices, ReleaseName, When } from "./common";
+import { TableRow } from "./table-row";
 import { TrackerNames } from "./tracker-names";
 import type { Choosing, LevelSummary, ProfileSummary, Rate } from "./types";
 import { perHourWithin, qualityLead, rateBytes, sizeLabel } from "./words";
@@ -10,21 +11,21 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
   const profile: ProfileSummary | undefined =
     choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;
   return (
-    <table className="releases stack">
+    <table className="stack">
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>Release</th>
           <th>Quality</th>
           <th>Size</th>
           <Th tip="column.per_hour">Size per hour</Th>
           <th>Published</th>
           <th>Tracker</th>
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {choosing.collected.map((seen, at) => (
-          <tr key={seen.name} className={at === 0 ? "recommended" : undefined}>
-            <td className="release-name" data-label="Release">
+          <TableRow key={seen.name} rowStyle={at === 0 ? "recommended" : "plain"}>
+            <td data-label="Release">
               <ReleaseName name={seen.name} />
             </td>
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
@@ -36,7 +37,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
             <td data-label="Tracker">
               <TrackerNames ids={seen.indexers} />
             </td>
-          </tr>
+          </TableRow>
         ))}
       </tbody>
     </table>

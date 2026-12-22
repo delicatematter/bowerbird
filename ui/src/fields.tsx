@@ -45,6 +45,7 @@ import {
   type SettingsDraft,
 } from "./draft";
 import { ResetIconButton } from "./icons";
+import { TableRow } from "./table-row";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
 import { capitalized, choiceWords, groupWords, NOT_SET, NOT_SET_UP, REQUIRED, saveUnchecked, type FieldMark } from "./words";
 
@@ -1207,7 +1208,7 @@ function ListInput(props: {
             {/* Column labels over no row read as a broken table (#2007). */}
             {items.length > 0 && (
               <thead>
-                <tr>
+                <TableRow rowStyle="head">
                   {item.fields.map((column) => (
                     <th key={column.key}>
                       {groupWords(column.key)}
@@ -1215,12 +1216,12 @@ function ListInput(props: {
                     </th>
                   ))}
                   <th />
-                </tr>
+                </TableRow>
               </thead>
             )}
             <tbody>
               {items.map((row, index) => (
-                <tr key={index}>
+                <TableRow rowStyle="plain" key={index}>
                   {item.fields.map((column) => (
                     <td key={column.key}>
                       <Input
@@ -1237,7 +1238,7 @@ function ListInput(props: {
                     <BinButton remove word="Remove" what={rowWords(row, item, props.label, index)} disabled={props.disabled} onDelete={() => remove(index)} />
                     {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
                   </td>
-                </tr>
+                </TableRow>
               ))}
             </tbody>
           </table>

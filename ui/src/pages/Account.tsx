@@ -5,7 +5,7 @@ import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
 import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft } from "../fields";
-import { ButtonPrimary } from "../button";
+import { ButtonCopy, ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
@@ -14,6 +14,7 @@ import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } fro
 import { displayNameProblem, emailProblem, NOT_SET_UP, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
+import { TableRow } from "../table-row";
 import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
@@ -203,16 +204,16 @@ function Users({ user }: { user: User }) {
       {people.status === "ready" && (
         <table className="stack account-list">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Email</th>
               <th>Name</th>
               <th>Added</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {people.value.users.map((person) => (
-              <tr key={person.id}>
+              <TableRow rowStyle="plain" key={person.id}>
                 <td className="row-name">{person.email}</td>
                 <td data-label="Name">
                   {person.display_name ? (
@@ -231,7 +232,7 @@ function Users({ user }: { user: User }) {
                     <BinButton what={`User ${person.email}`} onDelete={() => call<User>("user_remove", { email: person.email })} />
                   )}
                 </td>
-              </tr>
+              </TableRow>
             ))}
           </tbody>
         </table>
@@ -332,18 +333,18 @@ function Tokens() {
         ) : (
           <table className="stack account-list">
             <thead>
-              <tr>
+              <TableRow rowStyle="head">
                 <th>Name</th>
                 <th>For</th>
                 <th>User</th>
                 <th>Added</th>
                 <th>Ends</th>
                 <th />
-              </tr>
+              </TableRow>
             </thead>
             <tbody>
               {loaded.value.tokens.map((token) => (
-                <tr key={token.id}>
+                <TableRow rowStyle="plain" key={token.id}>
                   <td>{token.name}</td>
                   <td data-label="For">{token.metrics_only ? "Metrics" : "Agent"}</td>
                   <td data-label="User">{token.user}</td>
@@ -356,7 +357,7 @@ function Tokens() {
                   <td className="row-actions">
                     <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id }).then(setRevoked)} />
                   </td>
-                </tr>
+                </TableRow>
               ))}
             </tbody>
           </table>
@@ -399,13 +400,7 @@ function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () =
       <p>Shown once, copy it now</p>
       <textarea aria-label="Token" readOnly autoFocus spellCheck={false} value={made.value} onFocus={(e) => e.target.select()} />
       <div className="actions">
-        <button type="button" className="primary saving-button" onClick={() => copy(() => made.value)}>
-          {/* Both words hold the width, so Close never moves (rule 34). */}
-          <span className={copied && "off"}>Copy</span>
-          <span className={copied ? undefined : "off"} role="status">
-            {copied ?? "Copied"}
-          </span>
-        </button>
+        <ButtonCopy copied={copied} onClick={() => copy(() => made.value)} />
         <button type="button" onClick={onClose}>
           Close
         </button>

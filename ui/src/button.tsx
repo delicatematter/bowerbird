@@ -27,6 +27,18 @@ export const ButtonPrimary = button("primary");
 export const ButtonDanger = button("danger");
 export const ButtonLink = button("link");
 
+/** Copy, then what came of it; both words hold the width, so nothing beside it moves (rule 34). */
+export function ButtonCopy({ copied, disabled, onClick }: { copied?: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="primary saving-button" disabled={disabled} onClick={onClick}>
+      <span className={copied && "off"}>Copy</span>
+      <span className={copied ? undefined : "off"} role="status">
+        {copied ?? "Copied"}
+      </span>
+    </button>
+  );
+}
+
 /** What a Test or Check came to; `reason` is what its `?` says. */
 export type Asked = { ok: true } | { ok: false; reason?: ReactNode };
 

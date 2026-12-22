@@ -480,7 +480,7 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
 export function ErrorBox(props: { error: OperationError } | { children: ReactNode }) {
   return (
     <div className="error-box" role="alert">
-      {"error" in props ? <p className="error-message">{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
+      {"error" in props ? <p>{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
     </div>
   );
 }

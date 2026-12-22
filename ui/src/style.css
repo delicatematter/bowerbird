@@ -31,9 +31,19 @@
   --shadow-float: 0 6px 18px rgb(0 0 0 / 0.5);
   --shadow-dialog: 0 24px 60px rgb(0 0 0 / 0.7);
   --scrim: rgb(0 0 0 / 0.7);
+  --shadow-pressed: inset 0 1px 3px var(--black);
 
-  /* Shared icon: the select arrow, also on datalist boxes. */
+  /* Mixed from the theme's own colors, so every theme gets its own. */
+  --primary-press: color-mix(in srgb, var(--ink) 88%, var(--black));
+  --row-arrived: color-mix(in srgb, var(--ink) 8%, transparent);
+  --selected-hover: color-mix(in srgb, var(--selected) 9%, transparent);
+  --selected-line: color-mix(in srgb, var(--selected-ink) 45%, var(--selected));
+  --tag-line-filled: color-mix(in srgb, currentColor 30%, transparent);
+  --bad-line: color-mix(in srgb, var(--bad) 35%, transparent);
+
+  /* Shared icons: the select arrow, also on datalist boxes, and the search box's glass. */
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a5ad' stroke-width='1.6'/%3E%3C/svg%3E");
+  --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23868891' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E");
 
   --display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
   --text: "Inter", "Helvetica Neue", Arial, sans-serif;
@@ -227,12 +237,11 @@ button.remove,
 }
 
 .type-name,
-.compare-heads,
+.compare-row.head,
 .card-name,
 .warning h2,
 th,
-.organizer-row.organizer-head,
-.compare-heads,
+.organizer-row.head,
 .media-column-head,
 .import-step legend {
   font-family: var(--display);
@@ -517,7 +526,7 @@ button.primary:hover {
 }
 
 button.primary:active {
-  background: color-mix(in srgb, var(--ink) 88%, var(--black));
+  background: var(--primary-press);
 }
 
 /* A disabled primary is a plain disabled button: a grey fill read as the lit one. */
@@ -970,7 +979,6 @@ button[aria-busy="true"] {
 
 .task-list td {
   overflow: hidden;
-  color: var(--dim);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -992,11 +1000,6 @@ button[aria-busy="true"] {
   .task-end > span {
     white-space: normal;
   }
-}
-
-.task-list .task-running td,
-.task-list .task-failed td:nth-child(3) {
-  color: var(--ink);
 }
 
 .task-list .task-alive {
@@ -1182,7 +1185,7 @@ main {
   padding-right: 36px;
   border-color: var(--line);
   background: var(--sunken)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23868891' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E")
+    var(--magnifier)
     12px center no-repeat;
 }
 
@@ -2651,11 +2654,11 @@ td .field-error {
   width: 18%;
 }
 
-.seasons tr.episode > td:nth-child(2) {
+.seasons tr:is(.episode, .episode-off) > td:nth-child(2) {
   padding-left: 34px;
 }
 
-.seasons > tbody > tr:not(.episode) > td {
+.seasons > tbody > tr:not(.episode, .episode-off) > td {
   height: 56px;
   padding-block: var(--space-3);
 }
@@ -2681,7 +2684,7 @@ td .field-error {
   min-width: 30px;
 }
 
-.seasons > tbody > tr.episode > td {
+.seasons > tbody > tr:is(.episode, .episode-off) > td {
   height: 40px;
   padding-block: var(--space-2);
   line-height: 20px;
@@ -2742,7 +2745,7 @@ td .field-error {
 }
 
 .move-dialog select {
-  min-width: 240px;
+  min-width: var(--text-box);
 }
 
 .dialog.pick-dialog {
@@ -2944,7 +2947,7 @@ td .field-error {
   background: var(--sunken);
   border-color: var(--ink);
   color: var(--ink);
-  box-shadow: inset 0 1px 3px var(--black);
+  box-shadow: var(--shadow-pressed);
 }
 
 .facts button.link[aria-pressed="true"] {
@@ -3188,14 +3191,11 @@ table:not(.rows) > tbody > tr:nth-child(even) {
   --row-paint: var(--row-alt);
 }
 
-table:not(.rows) > tbody > tr:hover,
-table:not(.rows) > tbody > tr.highlighted {
+table:not(.rows) > tbody > tr:hover {
   --row-paint: var(--row-hover);
 }
 
-/* Held, or picked. */
-table:not(.rows) > tbody > tr.current,
-table:not(.rows) > tbody > tr[aria-selected="true"] {
+table:not(.rows) > tbody > tr.current {
   --row-paint: var(--selected);
   color: var(--selected-ink);
 }
@@ -3206,19 +3206,24 @@ table:not(.rows) > tbody > tr.recommended {
 }
 
 /* On a filled row every word reads the row's ink; the word itself still tells the state. */
-table:not(.rows) > tbody > tr:is(.current, [aria-selected="true"], .recommended) * {
+table:not(.rows) > tbody > tr:is(.current, .recommended) * {
   color: inherit;
 }
 
-table:not(.rows) > tbody > tr:is(.current, [aria-selected="true"], .recommended) .tag {
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
+table:not(.rows) > tbody > tr:is(.current, .recommended) .tag {
+  border-color: var(--tag-line-filled);
   background: transparent;
 }
 
 /* Ruled out or not in play; a bad value keeps its tone. */
-table:not(.rows) > tbody > tr.off > :not(.tone-bad),
-table:not(.rows) > tbody > tr.off .tag:not(.tone-bad) {
+table:not(.rows) > tbody > tr:is(.off, .episode-off) > :not(.tone-bad),
+table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
   color: var(--faint);
+}
+
+/* #2003: a table row cannot anchor the Field's positioned ::before bar, and its cells paint over a shadow of its own. */
+tr.changed > :first-child {
+  box-shadow: inset 2px 0 0 var(--pending);
 }
 
 /* A row's expanded view, under it. */
@@ -3246,7 +3251,7 @@ table:not(.rows) > tbody > tr.more > td {
 }
 
 .tag.tone-bad {
-  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  border-color: var(--bad-line);
   color: var(--bad);
 }
 
@@ -3324,7 +3329,7 @@ tr.arrived {
 
 @keyframes arrived {
   from {
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--row-arrived);
   }
   to {
     background: transparent;
@@ -3603,11 +3608,6 @@ code.release.inline {
   font-weight: 600;
 }
 
-/* A routine step reads quieter than one that refused or failed. */
-.story-steps .step-ok td {
-  color: var(--dim);
-}
-
 .story summary {
   cursor: pointer;
 }
@@ -3619,11 +3619,6 @@ code.release.inline {
 .story-steps .when {
   width: 9rem;
   white-space: nowrap;
-}
-
-.story-steps .step-rejected .step-word,
-.story-steps .step-failed .step-word {
-  color: var(--error);
 }
 
 .levels td:first-child {
@@ -4196,7 +4191,7 @@ td .download {
 }
 
 .settings-side a:hover {
-  background: color-mix(in srgb, var(--selected) 9%, transparent);
+  background: var(--selected-hover);
   color: var(--ink);
 }
 
@@ -4435,11 +4430,6 @@ button.fold:hover {
   background: var(--pending);
 }
 
-/* #2003: a table row cannot anchor the Field's positioned ::before bar, and its cells paint over a shadow of its own. */
-tr.changed > :first-child {
-  box-shadow: inset 2px 0 0 var(--pending);
-}
-
 .field.invalid::before,
 .field:has(> .field-value > .field-error)::before {
   background: var(--red);
@@ -4626,7 +4616,7 @@ select {
 }
 
 .facts dd > select {
-  width: min(16rem, 100%);
+  width: min(var(--text-box), 100%);
 }
 
 /* A refusal under the input makes the row taller: the key stays level with the input. */
@@ -5933,7 +5923,7 @@ td.row-actions {
   border-bottom-left-radius: calc(var(--radius) - 1px);
 }
 
-.compare-rows > .compare-row.compare-heads {
+.compare-rows > .compare-row.head {
   padding-block: var(--space-5);
   border-top: 0;
   border-bottom: 1px solid var(--line-strong);
@@ -6023,7 +6013,7 @@ td.row-actions {
 
 /* A row stacks: the name and its word, then their side, then Bowerbird's, each under its name. */
 @media (max-width: 40rem) {
-  .compare-heads {
+  .compare-row.head {
     display: none;
   }
 
@@ -6388,7 +6378,7 @@ td.row-actions {
 }
 
 /* The frame starts at the head row; content-box keeps head and rows on the same columns inside it. */
-.organizer-row.organizer-head {
+.organizer-row.head {
   box-sizing: content-box;
   height: var(--row-height-dense);
   border: 1px solid var(--line);
@@ -6399,17 +6389,17 @@ td.row-actions {
   font-weight: 600;
 }
 
-.organizer-head > * {
+:where(.organizer-row).head > * {
   display: flex;
   align-items: center;
   line-height: 1.3;
 }
 
-.organizer-head > .organizer-right {
+:where(.organizer-row).head > .organizer-right {
   justify-content: flex-end;
 }
 
-.organizer-head > :last-child {
+:where(.organizer-row).head > :last-child {
   justify-content: center;
 }
 
@@ -6451,35 +6441,35 @@ td.row-actions {
   --org-over: var(--row-hover);
 }
 
-.organizer-body > .organizer-row.organizer-picked {
+.organizer-body > .organizer-row.current {
   --org-over: var(--selected);
   color: var(--selected-ink);
 }
 
 /* On a picked row every gray and light mark reads dark; a planned change stays red. */
-.organizer-body > .organizer-row.organizer-picked :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
+.organizer-body > .organizer-row.current :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
   color: var(--selected-ink);
 }
 
-.organizer-body > .organizer-row.organizer-picked .dot::after {
-  border-color: color-mix(in srgb, var(--selected-ink) 45%, var(--selected));
+.organizer-body > .organizer-row.current .dot::after {
+  border-color: var(--selected-line);
 }
 
-.organizer-body > .organizer-row.organizer-picked .dot-now::after {
+.organizer-body > .organizer-row.current .dot-now::after {
   border-color: var(--selected-ink);
   background: var(--selected-ink);
 }
 
-.organizer-body > .organizer-row.organizer-picked .dot-was::after {
+.organizer-body > .organizer-row.current .dot-was::after {
   border-color: var(--pending);
 }
 
-.organizer-body > .organizer-row.organizer-picked .dot-to::after {
+.organizer-body > .organizer-row.current .dot-to::after {
   border-color: var(--pending);
   background: var(--pending);
 }
 
-.organizer-body > .organizer-row.organizer-focus {
+.organizer-body > .organizer-row[data-keyed] {
   outline: 1px solid var(--line-bright);
   outline-offset: -1px;
 }
@@ -6501,12 +6491,12 @@ td.row-actions {
 }
 
 /* Rows alternate between two greys that barely differ. */
-.organizer-body > .organizer-row.organizer-odd {
+.organizer-body > .organizer-row[data-odd] {
   --org-tint: var(--row-alt);
 }
 
 /* Library Doctor (#2928): a row with a finding not ignored is warm, apart from the picked edge and the planned red. */
-.organizer-body > .organizer-row.organizer-finding {
+.organizer-body > .organizer-row.finding {
   --org-tint: var(--finding);
 }
 
@@ -6588,13 +6578,13 @@ table.file-copies .file-copies-path {
   height: 18px;
 }
 
-.organizer-row.marked-remove .organizer-title {
+.organizer-row[data-remove] .organizer-title {
   color: var(--faint);
   text-decoration: line-through;
   text-decoration-color: var(--pending);
 }
 
-.organizer-row.marked-remove .dot {
+.organizer-row[data-remove] .dot {
   opacity: 0.3;
 }
 
@@ -6638,7 +6628,7 @@ table.file-copies .file-copies-path {
   text-overflow: clip;
 }
 
-.organizer-head > .organizer-box {
+:where(.organizer-row).head > .organizer-box {
   justify-content: flex-start;
 }
 
@@ -6823,7 +6813,7 @@ table.file-copies .file-copies-path {
 
 .apply-list {
   max-height: 60vh;
-  overflow: auto;
+  overflow-y: auto;
 }
 
 .apply-list h3 {
@@ -7551,7 +7541,7 @@ button.bin-button:active {
 }
 
 .tuner-list {
-  overflow: auto;
+  overflow-y: auto;
   border-top: 1px solid var(--line-faint);
 }
 

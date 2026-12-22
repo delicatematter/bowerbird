@@ -1,4 +1,5 @@
 // A Profile's Levels as plain values; editing is the Tuner's (#3079).
+import { TableRow } from "./table-row";
 import type { LevelSummary } from "./types";
 import { choiceWords, perHour, PREFER_HDR_WORD, rateLabel, sizeLabel } from "./words";
 
@@ -20,21 +21,21 @@ export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; min
   return (
     <table className="profile-levels">
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>Level</th>
           <th className="num">Smallest</th>
           <th className="num">Target</th>
           <th className="num">Largest</th>
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {levels.map((level, index) => (
-          <tr key={index}>
+          <TableRow rowStyle="plain" key={index}>
             <td>{levelLabel(level)}</td>
             <td className="num">{shown(perHour(level.two_hours.min))}</td>
             <td className="num">{shown(perHour(level.two_hours.target))}</td>
             <td className="num">{shown(perHour(level.two_hours.max))}</td>
-          </tr>
+          </TableRow>
         ))}
       </tbody>
     </table>

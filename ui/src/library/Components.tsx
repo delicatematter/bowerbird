@@ -32,6 +32,8 @@ import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowP
 import { EditableTitle } from "../editable-title";
 import { MoveArrows } from "../move-arrows";
 import { RangeScale, RangeTrack, SizeFor } from "../range-track";
+import type { RowStyle } from "../row-styles";
+import { TableRow } from "../table-row";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
@@ -45,9 +47,9 @@ function EditableTitleSample() {
 }
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
-const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number }[] = [
-  { name: "Ember Road", seeders: 55, bytes: 8e9 },
-  { name: "Quiet Meadow", look: "highlighted", seeders: 41, bytes: 3e9 },
+const TABLE_ROWS: { name: string; look: RowStyle; seeders: number; bytes: number }[] = [
+  { name: "Ember Road", look: "plain", seeders: 55, bytes: 8e9 },
+  { name: "Quiet Meadow", look: "changed", seeders: 41, bytes: 3e9 },
   { name: "Glass Harbour", look: "current", seeders: 12, bytes: 11e9 },
   { name: "Paper Lanterns", look: "recommended", seeders: 30, bytes: 2e9 },
   { name: "Salt Meridian", look: "off", seeders: 1, bytes: 5e9 },
@@ -169,7 +171,7 @@ export function Components() {
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
-    <section className="components-page">
+    <section>
       <PageHead title="Components" />
 
       <Section title="Theme">
@@ -373,56 +375,56 @@ export function Components() {
 
       <Section title="Tables">
         <Part name="table" from="style.css">
-          <ColumnTable columns={{ name: "components", widths: [null, "160px", "180px", "100px", "90px"] }} className="components-table">
+          <ColumnTable columns={{ name: "components", widths: [null, "160px", "180px", "100px", "90px"] }}>
             <thead>
-              <tr>
+              <TableRow rowStyle="head">
                 <th>Name</th>
                 <th>Row</th>
                 <th>Tags</th>
                 <th className="num">Seeders</th>
                 <th className="num">Size</th>
-              </tr>
+              </TableRow>
             </thead>
             <tbody>
               {TABLE_ROWS.map((row) => (
                 <Fragment key={row.name}>
-                  <tr className={row.look}>
+                  <TableRow rowStyle={row.look}>
                     <td>{row.name}</td>
-                    <td><code className="type-code">{row.look ? `tr.${row.look}` : "tr"}</code></td>
+                    <td><code className="type-code">{`tr.${row.look}`}</code></td>
                     <td>
                       <span className="tag">2160p</span> <span className="tag">HDR</span>
                     </td>
                     <td className={row.look === "off" ? "num tone-bad" : "num"}>{row.seeders}</td>
                     <td className="num">{sizeLabel(row.bytes)}</td>
-                  </tr>
+                  </TableRow>
                   {row.look === "current" && (
-                    <tr className="more">
+                    <TableRow rowStyle="more">
                       <td colSpan={5}>
                         <table className="comparison-table">
                           <thead>
-                            <tr>
+                            <TableRow rowStyle="head">
                               <th />
                               <th>Held</th>
                               <th>New</th>
-                            </tr>
+                            </TableRow>
                           </thead>
                           <tbody>
-                            <tr>
+                            <TableRow rowStyle="plain">
                               <th scope="row">Resolution</th>
                               <td>1080p</td>
                               <td>
                                 <span className="differs">2160p</span>
                               </td>
-                            </tr>
-                            <tr className="decided">
+                            </TableRow>
+                            <TableRow rowStyle="decided">
                               <th scope="row">Score</th>
                               <td>900</td>
                               <td>950</td>
-                            </tr>
+                            </TableRow>
                           </tbody>
                         </table>
                       </td>
-                    </tr>
+                    </TableRow>
                   )}
                 </Fragment>
               ))}

@@ -2,6 +2,7 @@
 // #2923: a video refused after download, held against the file it would replace, in the same table.
 import type { ReactNode } from "react";
 import { bySeason, shownFacts } from "./comparison-season.ts";
+import { TableRow } from "./table-row";
 import type { Comparison, Fact, Facts, FileComparison } from "./types";
 import {
   COMPARISON_COLUMN_LABEL,
@@ -104,25 +105,25 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
       <table className="comparison-table">
         {columns.length > 0 && (
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th />
               {columns.map((column) => (
                 <th key={column} className="side">
                   {column}
                 </th>
               ))}
-            </tr>
+            </TableRow>
           </thead>
         )}
         <tbody>
           {rows.map((row) => (
-            <tr key={row.label} className={row.decided ? "decided" : undefined}>
+            <TableRow rowStyle={row.decided ? "decided" : "plain"} key={row.label}>
               <th scope="row">
                 {row.label}
                 {row.note && <div className="muted comparison-target">{row.note}</div>}
               </th>
               {row.cells}
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>

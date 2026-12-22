@@ -1,6 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ListHead, PageHead } from "../page-head";
 import {
   When,
@@ -28,6 +29,7 @@ import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
 import { ScanButton, refusalWords } from "../scan";
+import { TableRow } from "../table-row";
 import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
@@ -400,9 +402,9 @@ function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDeta
         </h2>
         {control}
       </div>
-      <table className="warning-rows">
+      <table>
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             {columns.mediaPath && (
               <>
                 <th>Media path</th>
@@ -414,7 +416,7 @@ function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDeta
             {columns.reason && <th>{first.kind === "no_match" ? "Tried" : "Reason"}</th>}
             <th>Raised</th>
             <th />
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {warnings.map((warning) => (
@@ -432,7 +434,7 @@ function WarningRow({ warning, columns, span, control }: { warning: WarningDetai
   const answers = useAnswers(warning);
   return (
     <>
-      <tr>
+      <TableRow rowStyle="plain">
         {columns.mediaPath && <MediaPathCells warning={warning} />}
         {columns.episodes && <td className="nowrap">{episodesLabel(partNumbers(warning.parts))}</td>}
         {columns.paths && (
@@ -450,14 +452,14 @@ function WarningRow({ warning, columns, span, control }: { warning: WarningDetai
           {answers && !answers.panel && answers.buttons}
           {control}
         </td>
-      </tr>
+      </TableRow>
       {answers && (answers.panel || answers.error) && (
-        <tr className="more">
+        <TableRow rowStyle="more">
           <td colSpan={span}>
             {answers.panel}
             {answers.error}
           </td>
-        </tr>
+        </TableRow>
       )}
     </>
   );
@@ -545,8 +547,9 @@ function useAnswers(warning: WarningDetail) {
     error: action.error && <ErrorBox error={action.error} />,
     buttons: (
       <div className="actions">
-        {warning.answers.map((choice) =>
-          choice === "remove" ? (
+        {warning.answers.map((choice) => {
+          const AnswerButton = choice === "cancel" ? ButtonSecondary : ButtonPrimary;
+          return choice === "remove" ? (
             <AskDelete
               key={choice}
               word="Remove"
@@ -561,11 +564,11 @@ function useAnswers(warning: WarningDetail) {
               {film ? want && <p>Its Want canceled</p> : <p>With nothing else on disk, the show goes.</p>}
             </AskDelete>
           ) : (
-            <button key={choice} type="button" className={choice === "cancel" ? undefined : "primary"} disabled={action.pending} onClick={() => answer(choice)}>
+            <AnswerButton key={choice} disabled={action.pending} onClick={() => answer(choice)}>
               {warningAnswerLabel(warning.kind, choice)}
-            </button>
-          ),
-        )}
+            </AnswerButton>
+          );
+        })}
         {refusedPath && <ScanButton mediaPath={refusedPath} />}
         {unmatched && (
           <Link className="button" to={`/titles/${unmatched}`}>
@@ -628,9 +631,9 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
         <>
           <ProfileSelect value={chosen} onChange={setPicked} />
           <div className="actions">
-            <button type="button" className="primary" onClick={() => onPick(chosen)}>
+            <ButtonPrimary onClick={() => onPick(chosen)}>
               {WARNING_ANSWER_LABEL.want}
-            </button>
+            </ButtonPrimary>
             <button type="button" onClick={onCancel}>
               Back
             </button>

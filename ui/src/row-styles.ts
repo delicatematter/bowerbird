@@ -1,0 +1,20 @@
+/**
+ * The one list of table row styles. `TableRow` takes its type from here, and design-check holds the table in
+ * docs/design-language.md to it. Every row has exactly one.
+ */
+export const ROW_STYLES = {
+  head: "The column heads",
+  plain: "A row with nothing to say about itself",
+  current: "Held, picked or active now",
+  recommended: "Recommended by Bowerbird",
+  changed: "Edited, not saved",
+  off: "Ruled out or not in play",
+  finding: "Library Doctor found something",
+  decided: "The fact that decided a comparison",
+  arrived: "Just brought by the Live stream; the tint fades",
+  episode: "An episode under its season",
+  "episode-off": "An episode not wanted",
+  more: "What a row opens to, under it",
+} as const;
+
+export type RowStyle = keyof typeof ROW_STYLES;

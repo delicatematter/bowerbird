@@ -84,7 +84,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
             <KindMark kind={title.kind} />
             {title.genre && <span className="genre">{title.genre}</span>}
             {title.rating != null && (
-              <span className="rating" title={`${title.rating.toFixed(1)} of 10`}>
+              <span title={`${title.rating.toFixed(1)} of 10`}>
                 ★ <span className="figure">{title.rating.toFixed(1)}</span>
               </span>
             )}

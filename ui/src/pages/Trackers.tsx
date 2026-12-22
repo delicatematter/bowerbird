@@ -28,6 +28,7 @@ import {
 } from "../words";
 import { SavedSwitch } from "../saved-switch";
 import { saveSettings } from "../settings-save";
+import { TableRow } from "../table-row";
 
 export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -93,16 +94,16 @@ export function Trackers() {
       {saved.length === 0 ? (
         <Empty title="No Trackers" />
       ) : (
-        <table className="stack tracker-rows">
+        <table className="stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Name</th>
               <th>State</th>
               <th>Adapter</th>
               <Th tip="column.seeding">Seeding</Th>
               <Th tip="column.feed">Feed</Th>
               <th>On</th>
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {saved.map((file) => (
@@ -125,7 +126,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
   // Not running, its switch is faded: on in its file, but nothing to call (#2192).
   const runs = listed !== undefined && !trouble;
   return (
-    <tr data-item={`tracker/${file.id}`}>
+    <TableRow rowStyle="plain" data-item={`tracker/${file.id}`}>
       <td className="row-name">
         <Link to={to}>
           <Named id={file.id} name={names.tracker(file.id)} />
@@ -147,7 +148,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
       <td data-label="On">
         <OnSwitch file={file} name={names.tracker(file.id)} disabled={!runs} />
       </td>
-    </tr>
+    </TableRow>
   );
 }
 

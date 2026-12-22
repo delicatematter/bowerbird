@@ -90,7 +90,7 @@ export function ScopePicker(props: {
         </ul>
       )}
       {offersNewEpisodes(status) && (
-        <label className="check future">
+        <label className="check">
           <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
           <span>New episodes</span>
         </label>

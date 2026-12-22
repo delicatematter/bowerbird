@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ButtonDanger, ButtonPrimary, ButtonSecondary } from "./button";
 import { PathName, ReleaseName } from "./common";
 import { Modal } from "./modal";
+import { TableRow } from "./table-row";
 import { searchLine, type SettingChange } from "./title-draft";
 import type { TitleSaveOutput } from "./types";
 import { PREVIEW_WORDS, SAME_DISK, countOf, sizeLabel } from "./words";
@@ -116,19 +117,19 @@ function Settings({ rows }: { rows: SettingChange[] }) {
   return (
     <table>
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>Setting</th>
           <th>Now</th>
           <th>After</th>
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {rows.map(({ name, now, after }) => (
-          <tr key={name}>
+          <TableRow rowStyle="plain" key={name}>
             <td>{name}</td>
             <td>{now}</td>
             <td>{after}</td>
-          </tr>
+          </TableRow>
         ))}
       </tbody>
     </table>

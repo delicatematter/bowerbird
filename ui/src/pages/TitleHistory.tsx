@@ -2,6 +2,7 @@ import { MAX_PAGE, call } from "../api";
 import { useLoad, ReleaseName, When } from "../common";
 import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
+import { TableRow } from "../table-row";
 import { TrackerName, useNames } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import {
@@ -39,7 +40,7 @@ export function History({ title }: { title: Title }) {
   const jobs = loaded.value.items.filter((job) => job.state !== "running");
   if (jobs.length === 0) return null;
   return (
-    <details className="season history">
+    <details className="season">
       <summary>
         <h2>History</h2>
         <span className="count">{countOf(jobs.length, "Job")}</span>
@@ -47,7 +48,7 @@ export function History({ title }: { title: Title }) {
       <div className="table-scroll">
         <table className="stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>When</th>
               <th>State</th>
               <th>Release</th>
@@ -55,7 +56,7 @@ export function History({ title }: { title: Title }) {
               <th className="num">Size</th>
               <th>Tracker</th>
               <th>Replaced</th>
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {jobs.map((job) => (
@@ -77,7 +78,7 @@ function Row({ job }: { job: JobSummary }) {
   const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job) || (closest ? lead : "");
   const parts = Math.max(job.part_ids.length, 1);
   return (
-    <tr>
+    <TableRow rowStyle="plain">
       <td data-label="When">
         <When at={job.updated_at} />
       </td>
@@ -107,7 +108,7 @@ function Row({ job }: { job: JobSummary }) {
       <td data-label="Replaced">
         <Replaced files={job.replaced} />
       </td>
-    </tr>
+    </TableRow>
   );
 }
 

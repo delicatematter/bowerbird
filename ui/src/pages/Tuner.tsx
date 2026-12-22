@@ -69,6 +69,7 @@ import type {
 import { DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
+import { TableRow } from "../table-row";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 /** How many Titles whose files arrived last Fitting offers. */
@@ -230,7 +231,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const elsewhere = refusals.filter((refusal) => !shown.has(refusalKey(refusal)));
   return (
     <FormHold>
-      <section className="tuner-page" aria-label="Tuner">
+      <section aria-label="Tuner">
         {head}
         {leaving}
         {search && <LibrarySearchLine search={search} />}
@@ -375,18 +376,18 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
       <div className="panel tuner-table">
         <table className="tuner-trackers">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Tracker</th>
               {columns.map(([key, label]) => (
                 <th key={key}>{label}</th>
               ))}
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {trackers.map((id) => {
               const changed = !same(draft.trackers[id], saved.draft.trackers[id]);
               return (
-                <tr key={id} className={changed ? "changed" : undefined} data-tracker={id}>
+                <TableRow rowStyle={changed ? "changed" : "plain"} key={id} data-tracker={id}>
                   <td>
                     {names.tracker(id)}
                     {changed && <span className="visually-hidden"> changed</span>}
@@ -396,7 +397,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
                       <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={refusalAt(`tracker/${id}/${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
                     </td>
                   ))}
-                </tr>
+                </TableRow>
               );
             })}
           </tbody>
@@ -581,7 +582,7 @@ function ProfilePanel(props: {
       {profile && (
         <table className="tuner-levels">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Priority</th>
               <th>Resolution</th>
               <th>Smallest</th>
@@ -602,7 +603,7 @@ function ProfilePanel(props: {
                   Add
                 </ButtonSecondary>
               </th>
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {profile.levels.map((level, index) => (
@@ -659,7 +660,7 @@ function LevelRow(props: {
     </td>
   );
   return (
-    <tr className={props.changed ? "changed" : undefined}>
+    <TableRow rowStyle={props.changed ? "changed" : "plain"}>
       <td data-label="Priority">
         <MoveArrows place={String(index + 1)} name={name} movable={!props.only} up={props.up} down={props.down} moved={props.moved} onFocused={props.onFocused} />
         {props.changed && <span className="visually-hidden"> changed</span>}
@@ -690,7 +691,7 @@ function LevelRow(props: {
       <td>
         <BinButton what={`Level ${index + 1} (${resolutionWord(level.resolution)}) of Profile ${id}`} onDelete={() => edit((p) => void p.levels.splice(index, 1))} />
       </td>
-    </tr>
+    </TableRow>
   );
 }
 
@@ -710,7 +711,6 @@ function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from
   return (
     <Modal
       label="Add Profile"
-      className="tuner-dialog"
       onClose={onClose}
       onSubmit={(event) => {
         event.preventDefault();
@@ -960,10 +960,10 @@ function TitleRow(props: {
       <div className="tuner-title-head">
         <button type="button" className="tuner-title-name" aria-expanded={open} onClick={props.onToggle}>
           <span className="tuner-chevron" aria-hidden="true" />
-          <span className="tuner-title-words">{title.name}</span>
+          <span>{title.name}</span>
           {title.year != null && <span className="muted">{title.year}</span>}
         </button>
-        <span className="muted tuner-profile-name">
+        <span className="muted">
           {title.profile_id ?? "None"}
           {rank && rank.profile_id !== title.profile_id && ` · ${rank.profile_id}`}
         </span>

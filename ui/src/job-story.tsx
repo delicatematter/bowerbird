@@ -8,6 +8,7 @@ import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
+import { TableRow } from "./table-row";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
@@ -111,14 +112,14 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
             <h4>Choosing</h4>
             <table className="stack">
               <thead>
-                <tr>
+                <TableRow rowStyle="head">
                   <Th tip="column.best">Best</Th>
                   <th className="num">Releases</th>
                   <Th tip="column.chooses">Chooses</Th>
-                </tr>
+                </TableRow>
               </thead>
               <tbody>
-                <tr>
+                <TableRow rowStyle="plain">
                   <td data-label="Best">
                     <ReleaseName name={choosingStep.best} />
                   </td>
@@ -126,7 +127,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                     {choosingStep.releases}
                   </td>
                   <td data-label="Chooses"><When at={choosingStep.choose_at} due /></td>
-                </tr>
+                </TableRow>
               </tbody>
             </table>
           </>
@@ -138,17 +139,17 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
           <div className="table-scroll">
             <table className="stack">
               <thead>
-                <tr>
+                <TableRow rowStyle="head">
                   <th>Release</th>
                   <th className="num">Size</th>
                   <Th tip="column.per_hour" className="num">Size per hour</Th>
                   <Th tip="column.score" className="num">Score</Th>
                   <th className="num">Seeders</th>
                   <Th tip="column.won_on">Why chosen</Th>
-                </tr>
+                </TableRow>
               </thead>
               <tbody>
-                <tr>
+                <TableRow rowStyle="plain">
                   <td data-label="Release" className="story-chosen">
                     <ReleaseName name={chosenStep.release_name} />
                   </td>
@@ -160,7 +161,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
                   <td data-label="Why chosen">{wonWords(chosen)}</td>
-                </tr>
+                </TableRow>
               </tbody>
             </table>
           </div>
@@ -254,13 +255,13 @@ function Steps({ steps }: { steps: StepResult[] }) {
               const words = stepWords(step.step, step.stage);
               if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
               return (
-                <tr key={index} className={`step-${step.outcome}`}>
-                  <td className="step-word">{step.detail?.name === "missed" ? WANT_STATE_LABEL.missing : words}</td>
-                  <td>
+                <TableRow rowStyle="plain" key={index}>
+                  <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? WANT_STATE_LABEL.missing : words}</td>
+                  <td className={step.outcome === "ok" ? "tone-info" : undefined}>
                     <Outcome step={step} />
                   </td>
-                  <td className="muted when"><When at={step.happened_at} /></td>
-                </tr>
+                  <td className={`when ${step.outcome === "ok" ? "tone-info" : "muted"}`}><When at={step.happened_at} /></td>
+                </TableRow>
               );
             })}
           </tbody>

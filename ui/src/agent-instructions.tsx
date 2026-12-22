@@ -1,7 +1,7 @@
 // Settings > Trackers, beside Adapters: the text that tells an agent how to add or change an Adapter.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
-import { ButtonSecondary } from "./button";
+import { ButtonCopy, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, useCopy, useLoad } from "./common";
 import { Modal } from "./modal";
 import type { AdapterContractOutput } from "./types";
@@ -41,13 +41,7 @@ function InstructionsDialog({ onClose }: { onClose: () => void }) {
         <textarea ref={area} aria-label={AGENT_INSTRUCTIONS} readOnly spellCheck={false} value={text} />
       )}
       <div className="actions">
-        <button type="button" className="primary saving-button" disabled={text === undefined} onClick={() => copy(() => text ?? "")}>
-          {/* Both words hold the width, so Close never moves (rule 34). */}
-          <span className={copied && "off"}>Copy</span>
-          <span className={copied ? undefined : "off"} role="status">
-            {copied ?? "Copied"}
-          </span>
-        </button>
+        <ButtonCopy copied={copied} disabled={text === undefined} onClick={() => copy(() => text ?? "")} />
         <button type="button" onClick={onClose}>
           Close
         </button>

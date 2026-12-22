@@ -7,7 +7,7 @@ import { chosenReason } from "./words";
 
 /** The line a `release_chosen` event carries; an event logged before #2755 has none. */
 export function ChosenReason({ why }: { why: ChosenWhy }) {
-  return <code className="chosen-why muted">{chosenReason(why)}</code>;
+  return <code className="muted">{chosenReason(why)}</code>;
 }
 
 /** The line from the Job's chosen step, with the comparisons against a held file (4.54); nothing while it loads, or when the Job chose nothing. */

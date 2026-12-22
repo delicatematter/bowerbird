@@ -28,6 +28,7 @@ import { trackerPage, useFeeds } from "./Trackers";
 import { addressOf } from "../wants-filter";
 import { Help } from "../help";
 import { Switch } from "../switch";
+import { TableRow } from "../table-row";
 import { TrackerName, useTrackerList } from "../tracker-names";
 
 export const schedulesChanged = (change: LiveMessage) =>
@@ -54,14 +55,14 @@ export function Schedules() {
       <div className="table-scroll">
         <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Name</th>
               <th>On</th>
               <th>Every</th>
               <th>Last run</th>
               <th>Next run</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {schedules.map((schedule) => (
@@ -96,7 +97,7 @@ function Row({ schedule }: { schedule: Schedule }) {
     draft.setSchedule(schedule.id, original, original);
   };
   return (
-    <tr data-schedule={name} className={changed ? "changed" : undefined} onKeyDown={escape}>
+    <TableRow rowStyle={changed ? "changed" : "plain"} data-schedule={name} onKeyDown={escape}>
       <td className="nowrap row-name">
         <code>{name}</code>
         <Help tip={`schedule.${name}`} about={name} />
@@ -149,7 +150,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         {run.error && <ErrorBox error={run.error} />}
         {failed && !judged(failed) && <ErrorBox error={failed} />}
       </td>
-    </tr>
+    </TableRow>
   );
 }
 

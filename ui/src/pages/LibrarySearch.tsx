@@ -9,6 +9,7 @@ import { say } from "../notice";
 import { PageHead } from "../page-head";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Link, navigate, redirect } from "../router";
+import { TableRow } from "../table-row";
 import { useNames } from "../tracker-names";
 import { TUNER_PATH } from "../tuner";
 import type { FoundRelease, LibrarySearchGetOutput, RankedRelease } from "../types";
@@ -122,13 +123,13 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
   return (
     <table className="found-table">
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>Title</th>
           <th>Reason</th>
           <th className="num">Size</th>
           <th className="num">Score</th>
           <th aria-label="Releases" />
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {found.map((one) => {
@@ -137,7 +138,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
           const toggle = () => setOpen((now) => (now === key ? undefined : key));
           return (
             <Fragment key={key}>
-              <tr onClick={toggle}>
+              <TableRow rowStyle="plain" onClick={toggle}>
                 <td>{dotJoined([one.title, one.parts])}</td>
                 <td>
                   <code className="tone-info">{one.reason ?? "missing"}</code>
@@ -164,13 +165,13 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
                     <span className="task-chevron" aria-hidden="true" />
                   </button>
                 </td>
-              </tr>
+              </TableRow>
               {open === key && (
-                <tr className="more">
+                <TableRow rowStyle="more">
                   <td colSpan={5}>
                     <ReleaseTable quality={false} score rows={[...(held ? [side(held, true)] : []), side(release, false)]} />
                   </td>
-                </tr>
+                </TableRow>
               )}
             </Fragment>
           );

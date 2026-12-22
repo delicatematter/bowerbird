@@ -10,6 +10,7 @@ import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
+import { TableRow } from "../table-row";
 import type { DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, REMOVED_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
@@ -97,7 +98,7 @@ export function ClientHeadOf({ title, shown }: ClientHeadProps & { shown: Return
       {failed && <ErrorBox error={failed} />}
       {client?.error && (
         <ErrorBox>
-          <p className="error-message">{capitalized(shownError(client.error))}</p>
+          <p>{capitalized(shownError(client.error))}</p>
         </ErrorBox>
       )}
     </>
@@ -137,7 +138,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
       <div className="table-scroll">
         <table className="stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Title</th>
               <th>State</th>
               <th>Download</th>
@@ -145,7 +146,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
               <th className="cancel-cell">
                 <span className="visually-hidden">Cancel</span>
               </th>
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {downloads.map((download) => (
@@ -166,9 +167,9 @@ function Row(props: RowProps) {
   return title && jobId && !since && !stopping ? (
     <CancelableRow {...props} jobId={jobId} titleId={title.id} />
   ) : (
-    <tr>
+    <TableRow rowStyle="plain">
       <Cells {...props} cancel={<td className="cancel-cell" />} />
-    </tr>
+    </TableRow>
   );
 }
 
@@ -185,16 +186,16 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
   );
   return (
     <>
-      <tr>
+      <TableRow rowStyle="plain">
         <Cells {...props} cancel={cancel} />
-      </tr>
+      </TableRow>
       {asking && (
-        <tr className="confirm-row">
+        <TableRow rowStyle="plain">
           <td colSpan={props.seeding ? 5 : 4}>
             {asking}
             {error}
           </td>
-        </tr>
+        </TableRow>
       )}
     </>
   );

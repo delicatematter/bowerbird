@@ -5,6 +5,7 @@ import { ErrorBox, ReleaseName, When, announceChange, toOperationError, useLoad 
 import { FileCompared } from "./comparison";
 import { Confirm, useConfirm } from "./confirm";
 import { say, titleNamed } from "./notice";
+import { TableRow } from "./table-row";
 import { searchedNotice } from "./title-head";
 import type { OperationError, Part, Refusal, RefusalClearInput, RefusalClearOutput, RefusalListOutput, Title, Want, WantSearchOutput } from "./types";
 import { offers } from "./want-actions";
@@ -79,19 +80,19 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
   return (
     <section className="panel">
       <h2>Refused</h2>
-      <table className="failed stack">
+      <table className="stack">
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             {episodes && <th>Episode</th>}
             <th>Release</th>
             <th>What happened</th>
             <th>When</th>
             {forgets && <th aria-label="Forget" />}
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row[0].release_name.toLowerCase()}>
+            <TableRow rowStyle="plain" key={row[0].release_name.toLowerCase()}>
               {episodes && <td data-label="Episode">{label(row)}</td>}
               <td data-label="Release">
                 <ReleaseName name={row[0].release_name} />
@@ -110,7 +111,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
                   </button>
                 </td>
               )}
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>

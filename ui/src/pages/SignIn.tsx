@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
+import { ButtonPrimary } from "../button";
 import { agent, consent, setup, signIn, startOidc, type Checked } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
@@ -179,9 +180,9 @@ export function Consent({ user }: { user: User }) {
       </dl>
       {error && <ErrorBox error={error} />}
       <div className="consent-actions">
-        <button type="button" className="primary" disabled={busy} onClick={() => answer(true)}>
+        <ButtonPrimary disabled={busy} onClick={() => answer(true)}>
           Allow
-        </button>
+        </ButtonPrimary>
         <button type="button" disabled={busy} onClick={() => answer(false)}>
           Deny
         </button>

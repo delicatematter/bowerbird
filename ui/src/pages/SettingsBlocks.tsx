@@ -86,6 +86,7 @@ import {
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
 import { say } from "../notice";
+import { TableRow } from "../table-row";
 
 export type SettingsPage = keyof typeof HOMES;
 
@@ -675,12 +676,12 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
     <>
       <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             <th>Name</th>
             <th>Address</th>
             <th>State</th>
             <th />
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {props.items.map((file) => (
@@ -713,7 +714,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
   // Left out by Config, Invalid is the row's state, in its State column where it has one (BEHAVIORS 9.31).
   const state = props.state !== undefined;
   return (
-    <tr data-item={`${kind}/${id}`}>
+    <TableRow rowStyle="plain" data-item={`${kind}/${id}`}>
       <td className="row-name">
         {id}
         {!state && <ItemTrouble file={file} />}
@@ -731,7 +732,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
         </button>
         <RemoveItem kind={kind} id={id} />
       </td>
-    </tr>
+    </TableRow>
   );
 }
 

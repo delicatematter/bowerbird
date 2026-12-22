@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { call } from "../api";
 import { Bin } from "../bin";
-import { ButtonSecondary } from "../button";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { sayScanEnded } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
@@ -38,6 +38,7 @@ import {
 } from "../organizer";
 import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
+import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
 import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
 
@@ -418,9 +419,9 @@ function Board(props: {
           <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
             Unmark all
           </button>
-          <button type="button" className="primary" disabled={!words} onClick={() => setPlanning(true)}>
+          <ButtonPrimary disabled={!words} onClick={() => setPlanning(true)}>
             Apply
-          </button>
+          </ButtonPrimary>
         </>,
       )}
       <div className="organizer-card">
@@ -431,7 +432,7 @@ function Board(props: {
                 <Band key={column.key} column={column} index={index} columns={columns} />
               ))}
             </div>
-            <div className="organizer-row organizer-head">
+            <GridRow grid="organizer-row" rowStyle="head">
               {columns.map((column, index) => (
                 <Head
                   key={column.key}
@@ -441,23 +442,25 @@ function Board(props: {
                   deleting={deleting}
                 />
               ))}
-            </div>
+            </GridRow>
           </div>
           <div className="organizer-body" style={{ height: shown.length * ROW + openHeight }}>
             {shown.slice(first, last).map((row, offset) => {
               const index = first + offset;
               const mark = marks[row.title.id] ?? {};
-              const classes = [
-                "organizer-row",
-                liveFindings(row).length > 0 ? "organizer-finding" : "",
-                mark.remove ? "marked-remove" : "",
-                picked.has(row.title.id) ? "organizer-picked" : "",
-                keyed && index === at ? "organizer-focus" : "",
-                index % 2 === 1 ? "organizer-odd" : "",
-              ];
+              const rowStyle = picked.has(row.title.id) ? "current" : liveFindings(row).length > 0 ? "finding" : "plain";
               const open = index === openAt;
               return [
-                <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: topOf(index) }}>
+                <GridRow
+                  key={row.title.id}
+                  grid="organizer-row"
+                  rowStyle={rowStyle}
+                  layout={{ ...grid, top: topOf(index) }}
+                  data-row={index}
+                  data-odd={index % 2 === 1 || undefined}
+                  data-keyed={(keyed && index === at) || undefined}
+                  data-remove={mark.remove || undefined}
+                >
                   {columns.map((column, i) => (
                     <Cell
                       key={column.key}
@@ -473,7 +476,7 @@ function Board(props: {
                       open={open}
                     />
                   ))}
-                </div>,
+                </GridRow>,
                 open && (
                   <Opened
                     key={`${row.title.id}:files`}

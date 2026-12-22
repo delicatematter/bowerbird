@@ -13,6 +13,7 @@ import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers"
 import { AgentInstructions } from "../agent-instructions";
 import { adapterPage } from "./AdapterPage";
 import { Link, redirect } from "../router";
+import { TableRow } from "../table-row";
 
 /** Settings > Trackers: the Trackers, then the Adapters under their own headline. */
 export function TrackersAndAdapters() {
@@ -68,14 +69,14 @@ export function Adapters() {
       {head}
       <ColumnTable columns={ADAPTER_COLUMNS} className="stack config-rows">
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             <th>Name</th>
             <Th tip="column.origin">Origin</Th>
             {columns.usedBy && <Th tip="column.used_by">Used by</Th>}
             <th>Check</th>
             {columns.saved && <th>Saved</th>}
             <th />
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {adapters.map((adapter) => (
@@ -111,7 +112,7 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
   const removable = adapter.origin === "added" && adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
-    <tr data-item={`adapter/${adapter.id}`}>
+    <TableRow rowStyle="plain" data-item={`adapter/${adapter.id}`}>
       <td className="row-name">
         <Link to={to}>
           <Named id={adapter.id} name={name} />
@@ -142,13 +143,13 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
         {/* Drawn disabled when it cannot act (rule 36). */}
         {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton what={`Adapter ${name}`} onDelete={() => undefined} disabled />}
       </td>
-    </tr>
+    </TableRow>
   );
 }
 
 function RefusedRow({ file, columns }: { file: Item; columns: Columns }) {
   return (
-    <tr data-item={`file/${file.id}`}>
+    <TableRow rowStyle="plain" data-item={`file/${file.id}`}>
       <td className="row-name">{file.id}</td>
       <td data-label="Origin" />
       {columns.usedBy && <td data-label="Used by" />}
@@ -159,6 +160,6 @@ function RefusedRow({ file, columns }: { file: Item; columns: Columns }) {
       <td className="row-actions">
         <RemoveItem kind="adapter" id={file.id} />
       </td>
-    </tr>
+    </TableRow>
   );
 }

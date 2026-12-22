@@ -15,6 +15,7 @@ import { refusedFields, saveSettings } from "../settings-save";
 import { AddressCell } from "../address-cell";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
+import { TableRow } from "../table-row";
 import { REQUIRED } from "../words";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } from "../types";
@@ -64,14 +65,14 @@ export function CompareConnections() {
       ) : stored.length === 0 ? (
         <Empty title="No Compare connections" />
       ) : (
-        <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows compare-connections">
+        <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Name</th>
               <th>Address</th>
               <th>State</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {stored.map((connection) => (
@@ -126,7 +127,7 @@ function ConnectionRow(props: {
     props.onRemoved();
   };
   return (
-    <tr data-connection={source}>
+    <TableRow rowStyle="plain" data-connection={source}>
       <td className="row-name">{name}</td>
       <AddressCell url={connection.url} />
       <td className="nowrap" data-label="State">
@@ -147,7 +148,7 @@ function ConnectionRow(props: {
           </>
         )}
       </td>
-    </tr>
+    </TableRow>
   );
 }
 
@@ -212,7 +213,6 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
   return (
     <Dialog
       label={adding ? "Add Compare connection" : name}
-      className="compare-connection"
       submit={adding ? "Add" : "Save"}
       ready={dirty}
       busy={busy}

@@ -27,6 +27,7 @@ import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
 import { ColumnTable, type Columns } from "../columns";
+import { TableRow } from "../table-row";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -400,12 +401,12 @@ type Who = (by: string | null | undefined) => ReactNode;
 
 function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string>; who: Who }) {
   return (
-    <tr className={fresh.has(event.id) ? "arrived" : undefined}>
+    <TableRow rowStyle={fresh.has(event.id) ? "arrived" : "plain"}>
       <td className="muted when">
         <When at={event.happened_at} />
       </td>
       <td>{describe(event, who)}</td>
-    </tr>
+    </TableRow>
   );
 }
 
@@ -447,7 +448,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
   const titles = new Set(run.map((event) => foldTitle(event)?.id));
   return (
     <>
-      <tr className={run.some((event) => fresh.has(event.id)) ? "arrived" : undefined}>
+      <TableRow rowStyle={run.some((event) => fresh.has(event.id)) ? "arrived" : "plain"}>
         <td className="muted when">
           <When at={newest.happened_at} />
         </td>
@@ -467,7 +468,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
             )}
           </button>
         </td>
-      </tr>
+      </TableRow>
       {open && run.map((event) => <EventRow key={event.id} event={event} fresh={fresh} who={who} />)}
     </>
   );
@@ -587,21 +588,21 @@ function Refusals({ job }: { job: JobSummary }) {
   if (refused.length === 0) return null;
   return (
     <div className="table-scroll">
-      <table className="gave-up stack">
+      <table className="stack">
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             <th>Refused</th>
             <th>Why</th>
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {refused.map((refusal, index) => (
-            <tr key={index}>
+            <TableRow rowStyle="plain" key={index}>
               <td data-label="Refused">
                 <ReleaseName name={refusal.release_name} />
               </td>
               <td data-label="Why">{refusal.reason}</td>
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>
@@ -1055,10 +1056,10 @@ function Feeds() {
   return (
     <>
       <h2 className="section-title">Feeds</h2>
-      <ColumnTable columns={FEED_COLUMNS} className="feeds stack">
+      <ColumnTable columns={FEED_COLUMNS} className="stack">
         <tbody>
           {feeds.map((feed) => (
-            <tr key={feed.indexer_id}>
+            <TableRow rowStyle="plain" key={feed.indexer_id}>
               <td>
                 <b>
                   <TrackerName id={feed.indexer_id} />
@@ -1095,7 +1096,7 @@ function Feeds() {
                 {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
               </td>
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </ColumnTable>

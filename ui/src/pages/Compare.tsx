@@ -2,6 +2,7 @@
 import { Segment, Segmented } from "../segmented";
 import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
+import { ButtonPrimary } from "../button";
 import { PageHead } from "../page-head";
 import { useNow } from "../live";
 import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
@@ -31,6 +32,7 @@ import { GoActive } from "../go-active";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
+import { GridRow } from "../table-row";
 import { TrackerName } from "../tracker-names";
 import type {
   BowerbirdLine,
@@ -92,9 +94,9 @@ export function Compare() {
         actions={
           <>
             <SinceField day={sinceDay(filter, Date.now())} onDay={(since) => set({ since })} />
-            <button type="button" className="primary" onClick={() => setGoing(true)}>
+            <ButtonPrimary onClick={() => setGoing(true)}>
               {GO_ACTIVE_WORDS.title}…
-            </button>
+            </ButtonPrimary>
           </>
         }
       />
@@ -167,7 +169,7 @@ function Listed(props: {
             </Segment>
           ))}
         </Segmented>
-        <Link to="/settings/warnings" className="compare-warnings">
+        <Link to="/settings/warnings">
           Warnings <span className="figure">{list.warnings}</span>
         </Link>
       </div>
@@ -175,11 +177,11 @@ function Listed(props: {
         filter.outcome ? <NoMatches clear={() => onFilter({ outcome: null })} /> : <Empty title="No Compare rows" />
       ) : (
         <div className="compare-rows">
-          <div className="compare-row compare-heads" aria-hidden="true">
+          <GridRow grid="compare-row" rowStyle="head" aria-hidden="true">
             <span />
             <span>{theirs}</span>
             <span>{BOWERBIRD}</span>
-          </div>
+          </GridRow>
           {rows.map((row) => (
             <Row key={rowKey(row)} row={row} theirs={theirs} now={now} />
           ))}
@@ -228,7 +230,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
   const lead = row.theirs.nothing != null && pairs[0]?.theirs != null;
   const slots: LinePair[] = lead ? [{}, ...pairs] : pairs;
   return (
-    <div className={`compare-row ${row.outcome}`} style={{ "--lines": slots.length } as CSSProperties}>
+    <GridRow grid="compare-row" rowStyle="plain" layout={{ "--lines": slots.length } as CSSProperties}>
       <div className="compare-name">
         <div className="compare-title">
           {job && (
@@ -287,7 +289,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
           <Story jobId={job} />
         </div>
       )}
-    </div>
+    </GridRow>
   );
 }
 
@@ -327,7 +329,7 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
 
 function TheirsNothing({ nothing, on }: { nothing: TheirNothing; on: boolean }) {
   return (
-    <span className="compare-nothing">
+    <span>
       <Part on={on}>{NOTHING}</Part>
       {/* The column's head already says Not connected. */}
       {nothing !== "not_connected" && (
@@ -377,7 +379,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
   const word = BOWERBIRD_NOTHING_WORDS[nothing.cause];
   return (
     <>
-      <span className="compare-nothing">
+      <span>
         <Part on={on}>{NOTHING}</Part> <span className="muted">·</span> {word}
         <Help tip={`compare.nothing.${nothing.cause}`} about={word} />
         {verdict && <span className="compare-verdict">{verdict.word}</span>}

@@ -52,7 +52,7 @@ export function GoActiveDialog(props: { plan?: ShadowPlanOutput; /** What keeps 
           {missing.length > 0 && (
             <ErrorBox>
               {missing.map((line) => (
-                <p key={line} className="error-message">
+                <p key={line}>
                   {line}
                 </p>
               ))}

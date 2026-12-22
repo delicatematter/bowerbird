@@ -65,7 +65,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutpu
   const rows = [...releases.map(rowOf), ...(held ? [heldRow(held)] : [])];
   const shown = topRows(rows, all);
   return (
-    <div className="release-pick">
+    <div>
       {releases.length > 0 && <ReleaseTable quality score picks rows={shown} />}
       {shown.length < rows.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {rows.length}</ButtonSecondary>}
       {releases.length === 0 && terms.length > 0 && (

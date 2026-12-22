@@ -18,7 +18,7 @@ import { say, sayDone } from "../notice";
 import { ScanHead } from "../scan";
 import { atFields, saveSettings } from "../settings-save";
 import { Switch } from "../switch";
-import { ButtonSecondary } from "../button";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
 import type {
@@ -43,6 +43,7 @@ import { EveryInput, loadSchedules } from "./Schedules";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { useKeyColumn } from "../key-column";
+import { TableRow } from "../table-row";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -180,13 +181,13 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
   return (
     <>
       {saved.length > 0 && (
-        <table className="tracker-rows">
+        <table>
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Name</th>
               <th>State</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {saved.map((file) => {
@@ -195,7 +196,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
               const on = switchedOn(file.item);
               const name = names.tracker(file.id);
               return (
-                <tr key={file.id}>
+                <TableRow rowStyle="plain" key={file.id}>
                   <td className="row-name">
                     <Named id={file.id} name={name} />
                   </td>
@@ -206,7 +207,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
                     <TrackerTest id={file.id} name={name} disabled={!trackerOn(trackerState(tracker, feed, on))} />{" "}
                     <RemoveItem kind="tracker" id={file.id} name={name} />
                   </td>
-                </tr>
+                </TableRow>
               );
             })}
           </tbody>
@@ -237,7 +238,7 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
     <>
       <form
         ref={form}
-        className="sign-in-form tracker-step"
+        className="sign-in-form"
         noValidate
         onKeyDown={enterStays}
         onSubmit={(event) => event.preventDefault()}
@@ -367,15 +368,15 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
       )}
       {refused && pathless && (
         <ErrorBox>
-          <p className="error-message">
+          <p>
             <Link to={stepPath("paths")}>{WARNING_KIND_LABEL.no_media_path}</Link>
           </p>
         </ErrorBox>
       )}
       <p className="actions">
-        <button type="button" className="primary" onClick={() => (pathless ? setRefused(true) : navigate("/"))}>
+        <ButtonPrimary onClick={() => (pathless ? setRefused(true) : navigate("/"))}>
           Done
-        </button>
+        </ButtonPrimary>
         {skip(count === undefined ? undefined : countOf(count, "Token"))}
       </p>
     </>
@@ -624,7 +625,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
               <table aria-label="Root folders">
                 <tbody>
                   {found[source].root_folders.map((folder) => (
-                    <tr key={folder.path}>
+                    <TableRow rowStyle="plain" key={folder.path}>
                       <td>
                         <PathName path={folder.path} />
                       </td>
@@ -643,7 +644,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
                           ))}
                         </select>
                       </td>
-                    </tr>
+                    </TableRow>
                   ))}
                 </tbody>
               </table>
@@ -652,12 +653,12 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
               <table aria-label="Quality Profiles">
                 <tbody>
                   {found[source].profiles.map((mapped) => (
-                    <tr key={mapped.name}>
+                    <TableRow rowStyle="plain" key={mapped.name}>
                       <td>{mapped.name}</td>
                       <td className="count">{mapped.titles}</td>
                       <td>{mapped.profile_id ?? profileId}</td>
                       <td>{mapped.unlike}</td>
-                    </tr>
+                    </TableRow>
                   ))}
                 </tbody>
               </table>
@@ -685,7 +686,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
         {elsewhere.length > 0 && (
           <ErrorBox>
             {elsewhere.map((e) => (
-              <p key={e.field + e.message} className="error-message">
+              <p key={e.field + e.message}>
                 <code>{e.field}</code> {withCode(e.message)}
               </p>
             ))}
@@ -702,7 +703,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
           )}
         </p>
         {ran && (
-          <section className="import-run" aria-label="Import">
+          <section aria-label="Import">
             <h2>
               {state.running ? "Importing" : state.error ? "Stopped" : "Imported"}{" "}
               <span className="count">
@@ -713,7 +714,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
             {state.outside.length > 0 && (
               <details>
                 <summary>Outside every Media path</summary>
-                <ul className="paths">
+                <ul>
                   {state.outside.map((path) => (
                     <li key={path}>
                       <code>{path}</code>

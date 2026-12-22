@@ -57,6 +57,7 @@ Paths are under `ui/src/`.
 | Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx` | `--ink` `--selected-ink` |
 | Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
 | Danger and link buttons | The one red delete; a quiet word | `ButtonDanger`, `ButtonLink` from `button.tsx` | `--red` `--dim` |
+| Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` | as above |
 | Delete bin | Asks in the delete dialog, then deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
 | Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
@@ -83,7 +84,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Table | Every table; a bare `<table>` gets the look. Rows: `current` (held), `aria-selected` (picked, the same look), `recommended`, `off`, `more` (a row's expanded view, under it). A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
+| Table | Every table; a bare `<table>` gets the look. Every row is a `TableRow` from `table-row.tsx` with one `rowStyle` (design-language.md, Row styles); a grid's is a `GridRow`. A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | as Table |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |

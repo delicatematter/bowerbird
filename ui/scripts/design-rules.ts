@@ -1,0 +1,242 @@
+// The parts design-check.test.ts reads the sources with: CSS rules, the classes a component gives, the doc's lists.
+import { readFileSync } from "node:fs";
+import { parseSync } from "vite";
+
+export type Declaration = { property: string; value: string; line: number };
+/** `selectors`: the comma list, split. `at`: the at-rules around it, outermost first. */
+export type Rule = { selectors: string[]; declarations: Declaration[]; at: string[]; line: number };
+
+const blankComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+
+/** `text` cut at each `mark` outside brackets and quotes. */
+export function splitTop(text: string, mark: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let part = "";
+  for (const c of text) {
+    if (quote) quote = c === quote ? "" : quote;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    if (c === mark && depth === 0 && !quote) {
+      parts.push(part.trim());
+      part = "";
+    } else part += c;
+  }
+  return [...parts, part.trim()].filter(Boolean);
+}
+
+export function rulesOf(source: string): Rule[] {
+  const css = blankComments(source);
+  const rules: Rule[] = [];
+  const open: { head: string; declarations: Declaration[]; line: number }[] = [];
+  let text = "";
+  let line = 1;
+  let start = 1;
+  let quote = "";
+  let depth = 0;
+  for (const c of css) {
+    if (c === "\n") line++;
+    if (quote) {
+      text += c;
+      if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (depth > 0 || !"{};".includes(c)) {
+      if (!text.trim() && c.trim()) start = line;
+      text += c;
+      continue;
+    }
+    const said = text.trim().replace(/\s+/g, " ");
+    text = "";
+    if (c === "{") {
+      open.push({ head: said, declarations: [], line: start });
+      continue;
+    }
+    if (said && open.length > 0) {
+      const colon = said.indexOf(":");
+      open[open.length - 1].declarations.push({ property: said.slice(0, colon).trim(), value: said.slice(colon + 1).trim(), line: start });
+    }
+    if (c === "}") {
+      const block = open.pop();
+      if (block && block.declarations.length > 0) {
+        rules.push({ selectors: splitTop(block.head, ","), declarations: block.declarations, line: block.line, at: open.map((outer) => outer.head).filter((head) => head.startsWith("@")) });
+      }
+    }
+  }
+  return rules;
+}
+
+/** `selector` without what `:not()` and `:has()` hold: those name other elements' states, or none. */
+const own = (selector: string) => {
+  let left = selector;
+  for (;;) {
+    const at = /:(?:not|has)\(/.exec(left);
+    if (!at) return left;
+    let depth = 0;
+    let end = at.index + at[0].length - 1;
+    do {
+      if (left[end] === "(") depth++;
+      if (left[end] === ")") depth--;
+      end++;
+    } while (depth > 0 && end < left.length);
+    left = left.slice(0, at.index) + left.slice(end);
+  }
+};
+
+/** `selector` with each `:is()` and `:where()` written out: `a:is(.b, .c)` is `a.b` and `a.c`. */
+export function spelled(selector: string): string[] {
+  const text = own(selector);
+  const at = /:(?:is|where)\(/.exec(text);
+  if (!at) return [text];
+  const from = at.index + at[0].length;
+  let depth = 1;
+  let end = from;
+  for (; depth > 0 && end < text.length; end++) {
+    if (text[end] === "(") depth++;
+    if (text[end] === ")") depth--;
+  }
+  return splitTop(text.slice(from, end - 1), ",").flatMap((one) => spelled(text.slice(0, at.index) + one + text.slice(end)));
+}
+
+/** The compounds of a spelled selector, `tr.off > td` as `tr.off` and `td`. */
+export const compounds = (selector: string): string[] => splitTop(selector.replace(/\s*[>+~]\s*/g, " "), " ");
+
+export const tagOf = (compound: string) => /^[a-z][a-z0-9]*/.exec(compound)?.[0];
+export const classesIn = (compound: string) => [...compound.replace(/\[[^\]]*\]/g, "").matchAll(/\.([\w-]+)/g)].map((match) => match[1]);
+
+const bare = (compound: string | undefined) => (compound ?? "").replace(/(?<!:):(?!checked)[\w-]+(?:\([^)]*\))?/g, "") || "*";
+
+/** What a rule draws, without its passing states: `.toolbar button.on:hover::before` as `button.on::before`, `tr.off > :first-child` as `tr.off *`. */
+export function subject(selector: string): string {
+  const [last, before] = compounds(selector).reverse();
+  return bare(last) === "*" && before ? `${bare(before)} *` : bare(last);
+}
+
+export type Node = { type: string; start: number; [key: string]: unknown };
+export type Element = { name: string; node: Node; attributes: Map<string, Node | null>; spread: boolean; children: Node[]; inside: string[]; line: number };
+/** `prefixes`: the start of a class whose end is known only on the page, `task-${state}`. */
+export type Classes = { names: Set<string>; prefixes: Set<string>; /** Each string as written, `a b` as one. */ whole: Set<string> };
+export type Source = { file: string; elements: Element[]; classes: (value: Node | null | undefined) => Classes; strings: { text: string; line: number }[]; imports: string[] };
+
+export function sourceOf(file: string, code: string): Source {
+  const { program, errors } = parseSync(file, code);
+  if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
+  const elements: Element[] = [];
+  const strings: Source["strings"] = [];
+  const imports: string[] = [];
+  const constants = new Map<string, Node[]>();
+  const starts = [...code.matchAll(/\n/g)].map((match) => match.index);
+  const lineOf = (at: number) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (starts[middle] < at) low = middle + 1;
+      else high = middle;
+    }
+    return low + 1;
+  };
+
+  const walk = (node: unknown, inside: string[]) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const one of node) walk(one, inside);
+      return;
+    }
+    const n = node as Node;
+    if (n.type === "ImportDeclaration") {
+      imports.push((n.source as unknown as { value: string }).value);
+      return;
+    }
+    if (n.type === "VariableDeclarator" && n.init) {
+      const name = (n.id as { name?: string }).name;
+      if (name) constants.set(name, [...(constants.get(name) ?? []), n.init as Node]);
+    }
+    if (n.type === "Literal" && typeof n.value === "string") strings.push({ text: n.value, line: lineOf(n.start) });
+    if (n.type === "TemplateElement") strings.push({ text: (n.value as { raw: string }).raw, line: lineOf(n.start) });
+    let within = inside;
+    if (n.type === "JSXElement") {
+      const opening = n.openingElement as Node;
+      const name = (opening.name as { name?: string }).name ?? "";
+      const attributes = new Map<string, Node | null>();
+      let spread = false;
+      for (const one of opening.attributes as Node[]) {
+        if (one.type === "JSXAttribute") attributes.set((one.name as { name: string }).name, one.value as Node | null);
+        else spread = true;
+      }
+      elements.push({ name, node: n, attributes, spread, children: n.children as Node[], inside, line: lineOf(opening.start) });
+      within = [...inside, name];
+    }
+    for (const [key, child] of Object.entries(n)) if (key !== "type" && key !== "start" && key !== "end") walk(child, within);
+  };
+  walk(program, []);
+
+  const classes = (value: Node | null | undefined): Classes => {
+    const names = new Set<string>();
+    const prefixes = new Set<string>();
+    const whole = new Set<string>();
+    const seen = new Set<Node>();
+    // `lead`: the text a class starts with, before the expression read.
+    const read = (node: Node | null | undefined, lead: string) => {
+      if (!node || (seen.has(node) && node.type !== "Literal")) return;
+      seen.add(node);
+      switch (node.type) {
+        case "JSXExpressionContainer":
+        case "ParenthesizedExpression":
+        case "TSAsExpression":
+          return read(node.expression as Node, lead);
+        case "Literal":
+          if (typeof node.value !== "string") return;
+          whole.add(lead + node.value);
+          for (const [index, one] of node.value.split(/\s+/).entries()) if (one) names.add(index === 0 ? lead + one : one);
+          return;
+        case "TemplateLiteral": {
+          const quasis = (node.quasis as { value: { raw: string } }[]).map((quasi) => quasi.value.raw);
+          for (const [index, raw] of quasis.entries()) {
+            const words = raw.split(/\s+/);
+            const last = index === quasis.length - 1 ? "" : (words.pop() ?? "");
+            for (const word of words) if (word) names.add(word);
+            if (index === quasis.length - 1) continue;
+            const inner = (node.expressions as Node[])[index];
+            const before = names.size;
+            read(inner, last);
+            if (last && names.size === before) prefixes.add(last);
+          }
+          return;
+        }
+        case "ConditionalExpression":
+          read(node.consequent as Node, lead);
+          return read(node.alternate as Node, lead);
+        case "LogicalExpression":
+          if (node.operator !== "&&") read(node.left as Node, lead);
+          return read(node.right as Node, lead);
+        case "ArrayExpression":
+          for (const one of node.elements as (Node | null)[]) read(one, lead);
+          return;
+        case "CallExpression":
+          return read(((node.callee as Node).object as Node | undefined) ?? null, lead);
+        case "Identifier":
+          for (const one of constants.get(node.name as string) ?? []) read(one, lead);
+      }
+    };
+    read(value, "");
+    return { names, prefixes, whole };
+  };
+  return { file, elements, classes, strings, imports };
+}
+
+/** The rows of the table under `heading`, each cell as written; a cell's backticked names: `names`. */
+export function docTable(doc: string, heading: string): string[][] {
+  const section = doc.split(new RegExp(`^#{2,3} ${heading}$`, "m"))[1]?.split(/^#{2,3} /m)[0];
+  if (section === undefined) throw new Error(`docs/design-language.md has no "${heading}"`);
+  return [...section.matchAll(/^\|(.+)\|$/gm)].map(([, row]) => row.split("|").map((cell) => cell.trim())).slice(2);
+}
+
+export const names = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+
+export const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

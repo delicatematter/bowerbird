@@ -15,6 +15,7 @@ import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
 import { Link, redirect } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
+import { TableRow } from "../table-row";
 import { TrackerNames, useAdapterList } from "../tracker-names";
 import type {
   AdapterCheckOutput,
@@ -258,15 +259,15 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
       <ListHead title="Fixtures" />
       {fixtures.status === "ready" && rows.length === 0 && <Empty title="No fixtures" />}
       {rows.length > 0 && (
-        <table className="stack adapter-fixtures">
+        <table className="stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Name</th>
               <Th tip="column.function">Function</Th>
               <Th tip="column.expects">Expects</Th>
               <th>Result</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           <tbody>
             {rows.map((fixture) => (
@@ -283,7 +284,7 @@ function FixtureRow({ adapter, fixture, result, editable }: { adapter: AdapterId
   const passes = fixturePasses(result, fixture.name);
   const problem = result.problems.find((p) => p.fixture === fixture.name);
   return (
-    <tr data-fixture={fixture.name}>
+    <TableRow rowStyle="plain" data-fixture={fixture.name}>
       <td className="row-name">
         <code>{fixture.name}</code>
       </td>
@@ -296,7 +297,7 @@ function FixtureRow({ adapter, fixture, result, editable }: { adapter: AdapterId
         {problem?.got && <span className="muted"> {problem.got}</span>}
       </td>
       <td className="row-actions">{editable && <BinButton what={`fixture ${fixture.name}`} onDelete={() => call("adapter_fixture_remove", { adapter, name: fixture.name })} />}</td>
-    </tr>
+    </TableRow>
   );
 }
 
@@ -311,15 +312,15 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
       <ListHead title="Recent answers" />
       {props.trackers.length === 0 && <Empty title="No recent answers" />}
       {props.trackers.length > 0 && (
-        <table className="stack adapter-recent">
+        <table className="stack">
           <thead>
-            <tr>
+            <TableRow rowStyle="head">
               <th>Tracker</th>
               <Th tip="column.function">Function</Th>
               <th>Status</th>
               <th>When</th>
               <th />
-            </tr>
+            </TableRow>
           </thead>
           {props.trackers.map((tracker) => (
             <TrackerAnswers key={tracker} adapter={props.adapter} tracker={tracker} editable={props.editable} taken={taken} claim={claim} />
@@ -336,7 +337,7 @@ function TrackerAnswers(props: { adapter: AdapterId; tracker: string; editable: 
   return (
     <tbody data-tracker={props.tracker}>
       {answers.value.responses.map((answer, index) => (
-        <tr key={`${answer.at}/${index}`} data-answer={index}>
+        <TableRow rowStyle="plain" key={`${answer.at}/${index}`} data-answer={index}>
           <td className="row-name">
             <TrackerNames ids={[props.tracker]} link={trackerPage} />
           </td>
@@ -350,7 +351,7 @@ function TrackerAnswers(props: { adapter: AdapterId; tracker: string; editable: 
           <td className="row-actions">
             {props.editable && <KeepAnswer adapter={props.adapter} tracker={props.tracker} index={index} name={fixtureName(answer.function, props.taken)} claim={props.claim} />}
           </td>
-        </tr>
+        </TableRow>
       ))}
     </tbody>
   );

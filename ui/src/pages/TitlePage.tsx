@@ -14,6 +14,7 @@ import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { TitleSizes, useAim } from "../size-slider";
+import { TableRow } from "../table-row";
 import { MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
 import { changesOf, editName, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
@@ -420,12 +421,12 @@ function Unchecked({ files }: { files: TitleFile[] }) {
       <table>
         <tbody>
           {unchecked.map((file) => (
-            <tr key={file.id}>
+            <TableRow rowStyle="plain" key={file.id}>
               <td>
                 <code>{file.path}</code>
               </td>
               <td className="muted">{uncheckedLabel(file)}</td>
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>
@@ -462,12 +463,12 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
       <table>
         <tbody>
           {skipped.map((unmatched) => (
-            <tr key={`${unmatched.media_path_id}/${unmatched.path}`}>
+            <TableRow rowStyle="plain" key={`${unmatched.media_path_id}/${unmatched.path}`}>
               <td>
                 <code>{unmatched.path}</code>
               </td>
               <td className="muted">{UNMATCHABLE_SHORT[unmatched.reason]}</td>
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>

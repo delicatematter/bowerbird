@@ -8,6 +8,7 @@ import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { Link } from "./router";
+import { TableRow } from "./table-row";
 import { seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
@@ -58,14 +59,14 @@ export function SeasonTable(props: TableProps) {
   return (
     <table className="seasons">
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>{WANTED_LABEL}</th>
           <th>Season</th>
           <th>Aired</th>
           <th>{PART_STATE_LABEL.available}</th>
           <th className="num">Size</th>
           <th aria-label="Release" />
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {newestFirst(props.got.seasons).map((group) => (
@@ -86,7 +87,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
-      <tr className={edit ? "changed" : undefined}>
+      <TableRow rowStyle={edit ? "changed" : "plain"}>
         <td>
           {season !== null && (
             <input type="checkbox" aria-label={`${name} wanted`} checked={wanted} disabled={!wantable} onChange={(event) => onEdits(seasonSelected(got, edits, group, event.target.checked))} />
@@ -122,7 +123,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
                   </ButtonSecondary>
                 ))}
         </td>
-      </tr>
+      </TableRow>
       {open &&
         (group.parts ? (
           <Episodes parts={group.parts} files={got.media_files} got={got} again={again} />
@@ -138,9 +139,9 @@ function SeasonParts({ season, ...rest }: Shared & { season: number }) {
   const loaded = useSeasonRead(rest.got.title.id, season);
   if (loaded.status !== "ready") {
     return (
-      <tr>
+      <TableRow rowStyle="plain">
         <td colSpan={6}>{loaded.status === "failed" ? <ErrorBox error={loaded.error} /> : <Loading />}</td>
-      </tr>
+      </TableRow>
     );
   }
   return <Episodes {...rest} parts={partsOf(loaded.value, season)} files={loaded.value?.media_files ?? []} />;
@@ -170,7 +171,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
       if (download) canceling.add(download.client_download_id);
       const job = first ? got.jobs.find((one) => one.client_download_id === download.client_download_id) : undefined;
       return (
-        <tr key={part.id} className={`episode${its.length > 0 || part.state !== "skipped" ? "" : " off"}`}>
+        <TableRow rowStyle={part.state === "skipped" && its.length === 0 ? "episode-off" : "episode"} key={part.id}>
           <td />
           <td>
             <div className="episode-name">
@@ -197,7 +198,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
               <Help key={file.id} details text={fileHover(file, names)} about={code} />
             ))}
           </td>
-        </tr>
+        </TableRow>
       );
     });
 }

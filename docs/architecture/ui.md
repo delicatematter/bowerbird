@@ -533,7 +533,7 @@ A list of groups with one choice that must be given adds the same way, its other
 **Revisit if:** someone looks for a Tracker on Activity and cannot find it.
 
 ### No browser in tests, ever
-**Chose:** `pnpm check` in `ui/`: the type check, the build, the source lints (copy-check, design-check's rule 42, hints, help) and tests of pure functions, under plain node in a few seconds. A page is checked by hand: an agent or the operator uses it in a Local run.
+**Chose:** `pnpm check` in `ui/`: the type check, the build, the source lints (copy-check, design-check, hints, help) and tests of pure functions, under plain node in a few seconds. A page is checked by hand: an agent or the operator uses it in a Local run.
 **Over:** page tests drawn on happy-dom, and measures in Chrome.
 **Because:** a product decision. 989 page tests were removed in #3026.
 **Revisit if:** the project asks for page tests again.

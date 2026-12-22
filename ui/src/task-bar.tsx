@@ -6,6 +6,7 @@ import { Bar, Joined, toOperationError, useLoad, Waiting, When } from "./common"
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
+import { TableRow } from "./table-row";
 import type { Task, TaskListOutput } from "./types";
 import { SEARCHING, TASK_WORDS, changeWords, shownError } from "./words";
 
@@ -100,11 +101,12 @@ function TaskRow({ task }: { task: Task }) {
       (error: unknown) => setRefused(toOperationError(error).message),
     );
   const why = shownError(task.reason) ?? refused;
+  const tone = task.state === "running" ? "tone-primary" : "tone-info";
   return (
-    <tr className={`task-${task.state}`}>
-      <td title={nameOf(task)}>{nameOf(task)}</td>
-      <td title={changeWords(task.change)}>{changeWords(task.change)}</td>
-      <td>
+    <TableRow rowStyle="plain">
+      <td className={tone} title={nameOf(task)}>{nameOf(task)}</td>
+      <td className={tone} title={changeWords(task.change)}>{changeWords(task.change)}</td>
+      <td className={task.state === "failed" ? "tone-primary" : tone}>
         <div className="task-end">
           <span>
             {task.waits ? <Waiting until={task.waits.until} /> : task.searching ? SEARCHING : TASK_WORDS[task.state]}
@@ -123,6 +125,6 @@ function TaskRow({ task }: { task: Task }) {
           )}
         </div>
       </td>
-    </tr>
+    </TableRow>
   );
 }

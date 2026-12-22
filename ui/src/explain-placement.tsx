@@ -58,7 +58,7 @@ export function ExplainPanel() {
   const litTitle = lit === undefined ? undefined : TITLES[lit];
   const on = (index: number) => ({ onMouseEnter: () => setLit(index), onMouseLeave: () => setLit(undefined) });
   return (
-    <section className="panel explain" aria-label="Explain">
+    <section className="panel" aria-label="Explain">
       <div className="panel-head">
         <h2>Explain</h2>
       </div>

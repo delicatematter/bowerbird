@@ -310,7 +310,7 @@ export function SearchBar() {
               );
             })}
           </ul>
-          {asking && <p className="muted search-asking">Searching…</p>}
+          {asking && <p className="muted">Searching…</p>}
           {found.status === "failed" && <FoundFailed error={found.error} name={name} year={year} onPick={open_} />}
           {nothing && <p className="muted">Nothing found</p>}
           <MetadataLine />

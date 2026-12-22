@@ -331,7 +331,7 @@ function Attempts({ heading, needsPick }: { heading: string; needsPick: boolean 
         <span className="muted">{list.total}</span>
       </div>
       <ScrollBox list={list.scroll}>
-        <ul className="disk-files picks">
+        <ul className="disk-files">
           {list.items.map((attempt) => (
             <PickRow key={attempt.title_id} attempt={attempt} />
           ))}

@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { HINTS } from "../src/hints.ts";
+import { ROW_STYLES } from "../src/row-styles.ts";
+import { type Node, type Rule, type Source, classesIn, compounds, docTable, names, read, rulesOf, sourceOf, spelled, splitTop, subject, tagOf } from "./design-rules.ts";
 
 /** Rule 42: each top-level name homed on two pages, with the reason a person using them would give. */
 const SPLITS: Record<string, string> = {};
@@ -29,9 +32,9 @@ const TOKEN_EXCEPTIONS: { file: string; pattern: RegExp; reason: string }[] = []
 /** The theme block's text, and the lines of the rest with their numbers. */
 function cssOutsideTheme(css: string): { theme: string; lines: [number, string][] } {
   const start = css.indexOf(":root {");
-  const end = css.indexOf("\n}\n", start) + 3;
-  const theme = css.slice(start, end);
-  const blank = css.slice(0, start) + theme.replace(/[^\n]/g, " ") + css.slice(end);
+  const end = start < 0 ? 0 : css.indexOf("\n}\n", start) + 3;
+  const theme = css.slice(Math.max(start, 0), end);
+  const blank = css.slice(0, Math.max(start, 0)) + theme.replace(/[^\n]/g, " ") + css.slice(end);
   const stripped = blank.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
   return { theme, lines: stripped.split("\n").map((line, index): [number, string] => [index + 1, line]) };
 }
@@ -102,8 +105,7 @@ test("design-check: tokens, the lint finds a raw color, size, radius, layer or b
 });
 
 test("design-check: tokens, style.css and every component use only theme tokens", () => {
-  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
-  const found = cssViolations(css).filter((line) => !allowed("style.css", line));
+  const found = ["style.css", "library/library.css"].flatMap((file) => cssViolations(read(`src/${file}`)).filter((line) => !allowed(file, line)).map((line) => `${file}:${line}`));
   for (const file of globSync("src/**/*.tsx", { cwd: new URL("..", import.meta.url) })) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     found.push(...inlineViolations(source).filter((line) => !allowed(file, line)).map((line) => `${file}:${line}`));
@@ -117,8 +119,7 @@ test("design-check: styles, the lint finds a face, size, tracking, weight or ton
 });
 
 test("design-check: styles, style.css takes every text look from the Styles block", () => {
-  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
-  assert.deepEqual(styleViolations(css), [], "docs/design-language.md, Styles");
+  assert.deepEqual(styleViolations(read("src/style.css")), [], "docs/design-language.md, Styles");
 });
 
 test("design-check: tokens, the Organizer's ROW is --row-height-dense", () => {
@@ -134,4 +135,343 @@ test("design-check: tokens, every theme sets the same colors, and the theme bloc
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
   const theme = new Set([...cssOutsideTheme(css).theme.matchAll(/--([\w-]+):/g)].map((match) => match[1]));
   assert.deepEqual(keys.filter((key) => theme.has(key)), []);
+});
+
+/** The whole UI, read once. */
+const FILES = globSync("src/**/*.tsx", { cwd: new URL("..", import.meta.url) }).sort();
+const SOURCES = FILES.map((file) => sourceOf(file, read(file)));
+const STYLES = ["src/style.css", "src/library/library.css"].map((file) => ({ file, rules: rulesOf(read(file)) }));
+const DOC = readFileSync(new URL("../../docs/design-language.md", import.meta.url), "utf8");
+
+/** `where` is what an exception names; `left` adds how many it covers, `src/a.tsx (2)`, so an exception never lets one more in. */
+type Found = { check: string; where: string; at: string; say: string };
+
+/** What `found` leaves once the doc's Exceptions are taken out, and each exception no longer needed. */
+function left(checks: string[], every: Found[], exceptions: string[][]): string[] {
+  const counts = new Map<string, number>();
+  for (const { check, where } of every) counts.set(`${check} ${where}`, (counts.get(`${check} ${where}`) ?? 0) + 1);
+  const found = every.map((one) => {
+    const count = counts.get(`${one.check} ${one.where}`) ?? 1;
+    return count === 1 ? one : { ...one, where: `${one.where} (${count})` };
+  });
+  const listed = exceptions.map(([check, where, why]) => ({ check: names(check)[0], where: names(where), why }));
+  const used = new Set<string>();
+  const kept = found.filter(({ check, where }) => {
+    const entry = listed.find((one) => one.check === check && one.why && one.where.includes(where));
+    if (entry) used.add(`${check} ${where}`);
+    return !entry;
+  });
+  const stale = listed.filter((entry) => checks.includes(entry.check)).flatMap(({ check, where }) => where.filter((one) => !used.has(`${check} ${one}`)).map((one) => `docs/design-language.md, Exceptions: \`${check}\` \`${one}\` is needed no more, remove it`));
+  return [...kept.map(({ at, where, say }) => `${at}: ${where}: ${say}`), ...stale];
+}
+
+function holds(checks: string[], found: Found[]) {
+  const problems = left(checks, found, docTable(DOC, "Exceptions"));
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}\ndocs/design-language.md, "Adding a look", says how a new one gets in.\n`);
+}
+
+const forced = (rule: Rule) => rule.at.some((at) => at.includes("forced-colors"));
+const outside = (rules: Rule[]) => rules.filter((rule) => rule.selectors[0] !== ":root" && !rule.selectors[0].startsWith("@") && !forced(rule));
+
+// ---- Rows
+
+const ROW_LIST = Object.keys(ROW_STYLES).map((name) => `\`${name}\``).join(" ");
+
+/** `<tr>` outside table-row.tsx, a grid row drawn by hand, and a row style that dodges its type. */
+function rowFaults({ file, elements, classes }: Source): Found[] {
+  if (file === "src/table-row.tsx") return [];
+  return elements.flatMap(({ name, line, attributes }) => {
+    const fault = (where: string, say: string) => [{ check: "row", where, at: `${file}:${line}`, say }];
+    if (name === "tr") return fault("<tr>", `rule 63: draw it with TableRow (table-row.tsx) and one rowStyle: ${ROW_LIST}`);
+    const given = classes(attributes.get("className")).names;
+    for (const grid of ["organizer-row", "compare-row"]) if (given.has(grid)) return fault(`.${grid}`, "rule 63: draw it with GridRow (table-row.tsx) and one rowStyle");
+    if (name !== "TableRow" && name !== "GridRow") return [];
+    const { whole, prefixes } = classes(attributes.get("rowStyle"));
+    const wrong = [...whole, ...prefixes].filter((one) => !Object.hasOwn(ROW_STYLES, one));
+    if (wrong.length > 0) return fault(wrong.join(" "), `rule 63: not a row style; use one of ${ROW_LIST}`);
+    if (JSON.stringify(attributes.get("rowStyle") ?? null).includes('"TSAsExpression"')) return fault("rowStyle", "rule 63: no cast; its type is the list of row styles");
+    return [];
+  });
+}
+
+/** A look given to `tr` that is no row style: `tr.held`, `tr[data-held]`. */
+function rowLookFaults(file: string, rules: Rule[]): Found[] {
+  return outside(rules).flatMap((rule) =>
+    rule.selectors.flatMap(spelled).flatMap((selector) =>
+      compounds(selector)
+        .filter((compound) => tagOf(compound) === "tr" || /\.(organizer|compare)-row(?![\w-])/.test(compound))
+        .flatMap((compound) => {
+          const states = [...classesIn(compound).filter((one) => !/^(organizer|compare)-row$/.test(one) && !Object.hasOwn(ROW_STYLES, one)).map((one) => `.${one}`), ...(compound.match(/\[[^\]]*\]/g) ?? [])];
+          return states.length === 0 || !paints(rule) ? [] : [{ check: "row", where: `${compound.replace(/:[\w-]+(\([^)]*\))?/g, "")}`, at: `${file}:${rule.line}`, say: `rule 63: a row's look is one of ${ROW_LIST}` }];
+        }),
+    ),
+  );
+}
+
+test("design-check: rule 63, every table row has one style from the list", () => {
+  const caught = (jsx: string) => rowFaults(sourceOf("src/x.tsx", `const look = a ? "current" : "held"; const x = ${jsx};`)).length;
+  for (const bad of ["<tr />", `<tr className="plain" />`, `<TableRow rowStyle="held" />`, `<TableRow rowStyle={a ? "plain" : "current plain"} />`, "<TableRow rowStyle={look} />", "<TableRow rowStyle={given as RowStyle} />", "<TableRow rowStyle={`row-${a}`} />", `<div className="organizer-row current" />`]) assert.equal(caught(bad), 1, bad);
+  for (const good of [`<TableRow rowStyle="plain" />`, `<TableRow rowStyle={a ? "current" : "off"} key={b} />`]) assert.equal(caught(good), 0, good);
+  assert.equal(rowLookFaults("x.css", rulesOf("table > tbody > tr:is(.current, .held) { color: var(--ink); }")).length, 1);
+  assert.equal(rowLookFaults("x.css", rulesOf("tr:not(.held):hover > td, tr.current .tag { color: var(--ink); }")).length, 0);
+  holds(["row"], [...SOURCES.flatMap(rowFaults), ...STYLES.flatMap(({ file, rules }) => rowLookFaults(file, rules))]);
+});
+
+test("design-check: rule 63, the doc's Row styles are row-styles.ts's", () => {
+  const listed = docTable(DOC, "Row styles").map(([name, use]) => [names(name)[0], use]);
+  const want = Object.entries(ROW_STYLES);
+  assert.deepEqual(listed, want, `docs/design-language.md, Row styles, should read:\n${want.map(([name, use]) => `| \`${name}\` | ${use} |`).join("\n")}\n`);
+});
+
+// ---- Looks: a state's class, a loud fill, a table's own look, a mixed color, a property outside the theme
+
+const PAINT = /^(color|background(-color|-image)?|border((-(top|right|bottom|left|block|inline)(-(start|end))?)?(-color)?)?|box-shadow|outline(-color)?|fill|stroke|text-decoration(-color)?|opacity|filter|--(row-paint|org-over|org-tint|kind))$/;
+const paints = (rule: Rule) => rule.declarations.some(({ property, value }) => PAINT.test(property) && !/^(0|none|inherit)$/.test(value));
+
+/** Each state that changes a look, by the thing it is on: `button` and `primary`, `.tag` and `edited`. */
+function statesOf(rules: Rule[]): Map<string, { host: string; state: string; line: number }> {
+  const found = new Map<string, { host: string; state: string; line: number }>();
+  for (const rule of outside(rules).filter(paints)) {
+    for (const compound of rule.selectors.flatMap(spelled).flatMap(compounds)) {
+      const tag = tagOf(compound);
+      const [first, ...rest] = classesIn(compound);
+      if (first === undefined || tag === "tr" || first === "organizer-row" || first === "compare-row") continue;
+      const host = tag ?? `.${first}`;
+      for (const state of tag ? [first, ...rest] : rest) found.set(`${host} ${state}`, { host, state, line: rule.line });
+    }
+  }
+  return found;
+}
+
+test("design-check: rule 64, a state's class is in the doc's States", () => {
+  assert.deepEqual([...statesOf(rulesOf(".tag:is(.held, .new):hover > b, button.big { color: red; } .a.wide { width: 0; }")).keys()], [".tag held", ".tag new", "button big"]);
+  const listed = new Set(docTable(DOC, "States").flatMap(([on, states]) => names(on).flatMap((host) => names(states).map((state) => `${host} ${state}`))));
+  const used = statesOf(STYLES[0].rules);
+  const problems = [
+    ...[...used].filter(([key]) => !listed.has(key)).map(([, { host, state, line }]) => `src/style.css:${line}: rule 64: \`${state}\` is a new look on \`${host}\`. Use a state the doc lists for it, or a tone (.tone-*)`),
+    ...[...listed].filter((key) => !used.has(key)).map((key) => `docs/design-language.md, States: \`${key}\` is in no style, remove it`),
+  ];
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}\ndocs/design-language.md, "Adding a look", says how a new one gets in.\n`);
+});
+
+/** The fills that say something; a surface (`--panel`, `--raised`) says nothing. */
+const LOUD = /var\(--(selected|recommended|red|error|ink|white|beam|attention|success|pending|finding|accent|bad|result)\)|gradient\(/;
+
+function fillsOf(rules: Rule[]): { fill: string; on: string; ink?: string; line: number }[] {
+  return outside(rules).flatMap((rule) => {
+    const ink = rule.declarations.find(({ property }) => property === "color")?.value;
+    return rule.declarations.flatMap(({ property, value, line }) => {
+      const loud = /^(background(-color|-image)?|--(row-paint|org-over|org-tint))$/.test(property) ? LOUD.exec(value) : null;
+      if (!loud) return [];
+      return [...new Set(rule.selectors.flatMap(spelled).map(subject))].map((on) => ({ fill: loud[1] ? `--${loud[1]}` : "gradient", on, ink, line }));
+    });
+  });
+}
+
+test("design-check: rule 65, a loud fill is in the doc's Fills, with its text color", () => {
+  const listed = docTable(DOC, "Fills").map(([fill, ink, on]) => ({ fill: names(fill)[0], ink: names(ink), on: names(on) }));
+  const seen = new Set<string>();
+  const problems = fillsOf(STYLES[0].rules).flatMap(({ fill, on, ink, line }) => {
+    const entry = listed.find((one) => one.fill === fill);
+    seen.add(`${fill} ${on}`);
+    if (!entry?.on.includes(on)) return [`src/style.css:${line}: rule 65: \`${on}\` is filled \`${fill}\`. A held or picked thing is a \`current\` row or a \`.on\` button, a recommended one a \`recommended\` row; the doc's Fills lists the rest`];
+    const token = /^var\((--[\w-]+)\)$/.exec(ink ?? "")?.[1];
+    return ink && ink !== "inherit" && !(token && entry.ink.includes(token)) ? [`src/style.css:${line}: rule 65: \`${on}\` writes \`${ink}\` on \`${fill}\`; its text is ${entry.ink.map((one) => `\`${one}\``).join(" or ") || "none"}`] : [];
+  });
+  for (const { fill, on } of listed) for (const one of on) if (!seen.has(`${fill} ${one}`)) problems.push(`docs/design-language.md, Fills: \`${one}\` is not filled \`${fill}\`, remove it`);
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}\n`);
+});
+
+/** The names CSS gives a color, but those that are also a word a value holds. */
+const NAMED = /(?<![\w-])(aqua|aquamarine|azure|beige|bisque|black|blue|brown|chocolate|coral|crimson|cyan|fuchsia|gold|goldenrod|gray|grey|green|indigo|ivory|khaki|lavender|lime|linen|magenta|maroon|navy|olive|orange|orchid|pink|plum|purple|red|salmon|sienna|silver|snow|tan|teal|thistle|tomato|turquoise|violet|wheat|white|yellow|(?:light|dark|medium|deep|dim|pale|hot|midnight|slate|steel|royal|sky|rosy|saddle|sandy|sea|spring|forest|lawn|dodger|corn|cadet|alice|antique|blanched|burly|fire|floral|ghost|honey|indian|lemon|misty|moccasin|navajo|old|papaya|peach|peru|powder|rebecca|white|yellow)[a-z]*(?:blue|green|red|gray|grey|white|yellow|pink|orange|purple|violet|cyan|salmon|coral|brown|wood|silk|rose|dew|lace|smoke|puff|whip|chiffon|almond|cream|brick|orchid|turquoise|khaki|goldenrod|magenta|seagreen))(?![\w-]|\()/i;
+
+/** The table a selector is about: `.seasons`, `.tuner-levels`. */
+const tableOf = (selector: string) => `.${compounds(selector).flatMap(classesIn).find((one) => !Object.hasOwn(ROW_STYLES, one)) ?? "table"}`;
+
+/** The Tables block: the one place a table's frame, head and rows are painted. */
+const TABLES = /\/\* ---- Tables[\s\S]*?(?=\n\/\* ---- )/;
+
+function lookFaults(file: string, css: string, tableClasses: Set<string>): Found[] {
+  const rules = rulesOf(css);
+  const block = TABLES.exec(css);
+  const from = block ? css.slice(0, block.index).split("\n").length : 0;
+  const to = block ? from + block[0].split("\n").length : 0;
+  const locals = new Set(docTable(DOC, "Local properties").flatMap(([name]) => names(name)));
+  return outside(rules).flatMap((rule) =>
+    rule.declarations.flatMap(({ property, value, line }) => {
+      const selectors = rule.selectors.flatMap(spelled);
+      const on = [...new Set(selectors.map(subject))].join(", ");
+      const fault = (check: string, say: string, where = on) => [{ check, where, at: `${file}:${line}`, say }];
+      if (NAMED.test(value.replace(/url\([^)]*\)|"[^"]*"|var\([^)]*\)/g, "")) && !/^(grid|animation|transition|content|font|counter|will)/.test(property)) return fault("color", `rule 53: \`${value}\`; use a color token`);
+      if (/%23[0-9a-f]{3,8}\b/i.test(value)) return fault("color", "rule 53: a color inside a picture; make it an icon token beside --chevron");
+      if (/color-mix\(/.test(value)) return fault("color", "rule 53: a mix is a new color; name it in the theme block and in Tokens");
+      if (/^(filter|backdrop-filter|mix-blend-mode)$/.test(property) && value !== "none") return fault("effect", `rule 53: \`${property}\` makes colors no token names`);
+      // A ring or an edge has no blur; whatever has one is a shadow token.
+      if (/^(box|text)-shadow$/.test(property) && !splitTop(value, ",").every((one) => /^(none|inherit|var\(--shadow-[\w-]+\))( !important)?$/.test(one) || /^(inset )?-?\d+(px)? -?\d+(px)? 0( \d+px)? var\(--[\w-]+\)$/.test(one))) return fault("shadow", "rule 53: use --shadow-float, --shadow-dialog or --shadow-pressed; a ring or an edge has no blur");
+      if (property.startsWith("--") && !locals.has(property)) return fault("property", `rule 53: \`${property}\` is new; put a value every page reads in the theme block, or list it under Local properties`, property);
+      if (/^(border(-(top|right|bottom|left))?(-(color|width|style|radius))?|border-(top|bottom)-(left|right)-radius|background(-color|-image)?|box-shadow|--row-paint)$/.test(property) && !(line >= from && line < to)) {
+        const own = selectors.filter((selector) => {
+          const last = subject(selector);
+          if (last.includes("::")) return false;
+          return /^(table|thead|tbody|tr|td|th)$/.test(tagOf(last) ?? "") || (tagOf(last) === undefined && tableClasses.has(classesIn(last)[0]));
+        });
+        if (own.length > 0) return fault("table", `rule 51: a table has one look, set in the Tables block; take a row style, or drop \`${property}\``, tableOf(own[0]));
+      }
+      return [];
+    }),
+  );
+}
+
+const tableClasses = () => new Set(SOURCES.flatMap(({ elements, classes }) => elements.filter(({ name }) => /^(table|ColumnTable|td|th|Th)$/.test(name)).flatMap(({ attributes }) => [...classes(attributes.get("className")).names])));
+
+test("design-check: rules 51 and 53, a color, a mix, a shadow, a property or a table look of a page's own fails", () => {
+  const of = (css: string, classes: string[] = []) => lookFaults("x.css", css, new Set(classes)).map(({ check }) => check);
+  assert.deepEqual(of(".a { border-color: tomato; background: color-mix(in srgb, var(--ink) 4%, transparent); }"), ["color", "color"]);
+  assert.deepEqual(of(".a { box-shadow: 0 2px 8px var(--black); --mine: 4px; filter: invert(1); }"), ["shadow", "property", "effect"]);
+  assert.deepEqual(of(".picks { border: 0; } .x td { background: var(--raised); }", ["picks"]), ["table", "table"]);
+  assert.deepEqual(of('.a { box-shadow: inset 2px 0 0 var(--red), 0 0 0 1px var(--line); white-space: nowrap; font-family: "Tan"; background: var(--red); }'), []);
+  holds(["color", "effect", "shadow", "property", "table"], STYLES.flatMap(({ file }) => lookFaults(file, read(file), tableClasses())));
+});
+
+test("design-check: rule 53, every token is in the doc's Tokens, and every token there exists", () => {
+  const css = read("src/style.css");
+  const theme = rulesOf(css).find((rule) => rule.selectors[0] === ":root");
+  const colors = Object.keys((JSON.parse(read("src/themes.json")) as { tokens: Record<string, string> }[])[0].tokens).map((name) => `--${name}`);
+  const have = new Set([...colors, ...(theme?.declarations ?? []).map(({ property }) => property).filter((property) => property.startsWith("--"))]);
+  const listed = new Set(docTable(DOC, "Tokens").flatMap((cells) => cells.flatMap(names)).flatMap((name) => (name.startsWith("--") ? [name] : [])));
+  for (const step of [...have]) if (/^--space-\d+$/.test(step) && listed.has("--space-1")) listed.add(step);
+  assert.deepEqual({ "in the theme, not in the doc's Tokens": [...have].filter((name) => !listed.has(name)), "in the doc's Tokens, not in the theme": [...listed].filter((name) => !have.has(name)) }, { "in the theme, not in the doc's Tokens": [], "in the doc's Tokens, not in the theme": [] });
+});
+
+test("design-check: rule 53, a stylesheet of its own is none of ours", () => {
+  assert.deepEqual(globSync("src/**/*.css", { cwd: new URL("..", import.meta.url) }).sort(), ["src/drawings.css", "src/library/library.css", "src/style.css"], "styles go in style.css");
+});
+
+test("design-check: every class a component gives is in a stylesheet", () => {
+  const defined = new Set([...STYLES.flatMap(({ rules }) => rules), ...rulesOf(read("src/drawings.css"))].flatMap((rule) => rule.selectors.flatMap((selector) => classesIn(selector))));
+  const missing = ({ file, elements, classes }: Source) =>
+    elements.flatMap(({ attributes, line }) => {
+      const given = classes(attributes.get("className"));
+      const absent = [...[...given.names].filter((name) => !defined.has(name)), ...[...given.prefixes].filter((start) => ![...defined].some((name) => name.startsWith(start)))];
+      return absent.map((name) => `${file}:${line}: \`${name}\` has no style. Use a class of docs/components.md, or drop it`);
+    });
+  assert.equal(missing(sourceOf("x.tsx", 'const x = <i className={`no-such ${a === "b" ? "muted" : "nor-this"}`} />;')).length, 2);
+  const problems = SOURCES.flatMap(missing);
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}\n`);
+});
+
+// ---- Rules a component's source shows
+
+/** The Settings pages, which never lead to a one-time setup (rule 4). */
+const SETTINGS = /^src\/pages\/(Account|Adapter\w*|Compare\w*|Schedules|Secrets|Settings\w*|Tracker\w*|Tuner)\.tsx$/;
+
+/** A class one component draws, and the file that may. */
+const DRAWN: Record<string, { by: string; use: string }> = {
+  "bin-button": { by: "src/bin.tsx", use: "rule 10: BinButton (bin.tsx)" },
+  "help-mark": { by: "src/help.tsx", use: "rule 8: Help (help.tsx)" },
+  tooltip: { by: "src/help.tsx", use: "rule 8: Help (help.tsx)" },
+  switch: { by: "src/switch.tsx", use: "rule 6: Switch (switch.tsx)" },
+  "reset-button": { by: "src/icons.tsx", use: "rule 46: ResetIconButton (icons.tsx)" },
+  dialog: { by: "src/modal.tsx", use: "Modal (modal.tsx)" },
+  "save-bar": { by: "src/fields.tsx", use: "rule 57: SaveBar (fields.tsx)" },
+  "field-error": { by: "src/fields.tsx", use: "rule 60: FieldError (fields.tsx)" },
+};
+
+/** The shared components that draw what every other file takes from them. */
+const OWN = {
+  button: ["src/button.tsx", "src/form-hold.tsx", "src/save-cancel.tsx"],
+  h1: ["src/page-head.tsx"],
+  password: ["src/secret-box.tsx"],
+  // `Check`, a list filter (docs/components.md); a season's box is an exception of rule 6 itself.
+  checkbox: ["src/check.tsx", "src/title-seasons.tsx"],
+};
+
+/** The words an element's own text says, tags and values left out. */
+const saidIn = (children: Node[]) => children.flatMap((child) => (child.type === "JSXText" ? [child.value as string] : child.type === "JSXExpressionContainer" && (child.expression as Node).type === "Literal" ? [String((child.expression as Node).value)] : [])).join(" ").replace(/\s+/g, " ").trim();
+
+const literal = (value: Node | null | undefined) => (value?.type === "Literal" && typeof value.value === "string" ? value.value : undefined);
+
+function sourceFaults(source: Source): Found[] {
+  const { file, elements, classes, strings, imports } = source;
+  const found: Found[] = [];
+  const add = (check: string, line: number, say: string, where = file) => found.push({ check, where, at: `${file}:${line}`, say });
+  if (SETTINGS.test(file) && imports.some((from) => /(^|\/)onboarding$/i.test(from))) add("setup", 1, "rule 4: Settings never leads to a one-time setup");
+  for (const { text, line } of strings) if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$|^(?:rgb|hsl|oklch|oklab)a?\(/i.test(text.trim()) || /\bcolor-mix\(/.test(text)) add("color", line, `rule 53: \`${text.trim()}\` in a component; use a class with a color token`);
+  for (const { name, attributes, children, line } of elements) {
+    const given = classes(attributes.get("className")).names;
+    for (const paint of ["fill", "stroke", "color", "stopColor", "bgcolor"]) {
+      const value = /^[a-z]/.test(name) ? literal(attributes.get(paint)) : undefined;
+      if (value !== undefined && !/^(none|currentColor|var\(--[\w-]+\))$/.test(value)) add("color", line, `rule 53: ${paint}="${value}"; use currentColor or a token`);
+    }
+    for (const [drawn, { by, use }] of Object.entries(DRAWN)) if (given.has(drawn) && file !== by) add("drawn", line, `\`${drawn}\` is drawn by one component, ${use}`);
+    if (name === "button") {
+      if ((given.has("primary") || given.has("danger")) && !OWN.button.includes(file)) add("button", line, "use ButtonPrimary or ButtonDanger (button.tsx), SubmitButton (form-hold.tsx) or SaveButton (save-cancel.tsx)");
+      const said = saidIn(children);
+      const known = children.every((child) => child.type === "JSXText" || (child.type === "JSXExpressionContainer" && (child.expression as Node).type === "Literal"));
+      if (known && said && !/\p{L}/u.test(said)) add("word", line, `rule 36: a button is a word, not \`${said}\``);
+      if (said === "Reset") add("word", line, "rule 46: a Reset is ResetIconButton (icons.tsx)");
+    }
+    if (/^(button|ButtonPrimary|ButtonSecondary)$/.test(name) && /^(Save|Apply)$/.test(saidIn(children))) add("save", line, "rule 57: use SaveButton (save-cancel.tsx), which says how the request goes");
+    if (name === "details") add("fold", line, "rule 3: no section collapses");
+    if (name === "h1" && !OWN.h1.includes(file)) add("heading", line, "rule 1: a page's name is PageHead's (page-head.tsx)");
+    if (name === "form" && !/enterStays|formKeys/.test(JSON.stringify(attributes.get("onKeyDown") ?? null))) add("enter", line, "rule 62: Enter never saves a form; give it onKeyDown={enterStays} (modal.tsx)");
+    if (name === "input") {
+      const type = literal(attributes.get("type"));
+      const instead = { checkbox: "rule 6: on or off is a Switch (switch.tsx)", radio: "rule 6: a choice is Segmented (segmented.tsx) or a select", number: "rule 43: a number is UnitInput (fields.tsx)", range: "rule 6: a number is an input with its unit after it", color: "rule 53: colors come from the theme", password: "rule 19: a Secret is SecretBox (secret-box.tsx)" }[type ?? ""];
+      if (instead && !(type === "password" && OWN.password.includes(file)) && !(type === "checkbox" && OWN.checkbox.includes(file))) add("input", line, instead);
+      const placeholder = literal(attributes.get("placeholder")) ?? "";
+      if (/\d\s*(%|[TGMK]i?B(\/[hs])?|d|h|m|s|days?|hrs?|mins?|secs?)\b/.test(placeholder)) add("unit", line, `rule 43: "${placeholder}"; the unit stands after the field`);
+    }
+    for (const [at, child] of children.entries()) {
+      if (at > 0 && children[at - 1].type === "JSXExpressionContainer" && child.type === "JSXText" && /^(d|h|m|s|w|hr|min|sec)\b/.test(child.value as string)) add("unit", line, `rule 45: "${(child.value as string).trim()}"; write it with timeAmount (units.ts)`);
+    }
+  }
+  return found;
+}
+
+const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit"];
+
+test("design-check: rules 1 to 62 a component's source shows", () => {
+  const of = (jsx: string, file = "src/x.tsx") => sourceFaults(sourceOf(file, `const x = ${jsx};`)).map(({ check }) => check);
+  assert.deepEqual(of(`<svg><path fill="tomato" /><path stroke="currentColor" /></svg>`), ["color"]);
+  assert.deepEqual(of(`<button className="primary">Go</button>`), ["button"]);
+  assert.deepEqual(of("<p><button>+</button><button>Reset</button></p>"), ["word", "word"]);
+  assert.deepEqual(of("<form onSubmit={save} />"), ["enter"]);
+  assert.deepEqual(of("<form onSubmit={save} onKeyDown={enterStays} />"), []);
+  assert.deepEqual(of(`<input type="checkbox" />`), ["input"]);
+  assert.deepEqual(of("<p>{n}d <b>{m} days</b></p>"), ["unit"]);
+  assert.deepEqual(of(`<input placeholder="120 GB" />`), ["unit"]);
+  assert.deepEqual(of(`<p className={open ? "tooltip" : ""} />`), ["drawn"]);
+  holds(SOURCE_CHECKS, SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(sourceFaults));
+});
+
+// ---- Rules the stylesheet shows
+
+function layoutFaults(file: string, rules: Rule[]): Found[] {
+  return outside(rules).flatMap((rule) =>
+    rule.declarations.flatMap(({ property, value, line }) =>
+      rule.selectors.flatMap((given) => {
+        const [first] = spelled(given);
+        const on = subject(first);
+        const fault = (check: string, say: string) => [{ check, where: given.replace(/\s+/g, " "), at: `${file}:${line}`, say }];
+        if (/^overflow(-x)?$/.test(property) && /^(auto|scroll)/.test(value)) return fault("scroll", "rule 31: no page scrolls sideways; use overflow-y, or list it");
+        // One with a height is a checkbox.
+        if (/^(width|flex|flex-basis|inline-size)$/.test(property) && !rule.declarations.some((one) => one.property === "height") && /^(input|select)/.test(on) && !on.includes("::") && /\d(px|rem|em|ch)\b/.test(value)) return fault("width", "rule 44: a number box is --number-box wide, a text box or menu --text-box");
+        if (/^(max-|min-)?width$/.test(property) && compounds(first).length === 1 && tagOf(first) === "main" && !/^(100%|var\(--max\))$/.test(value)) return fault("page", "rule 55: every page is --max wide");
+        if (/^(border|background)/.test(property) && /^\.(pill|kind)(?![\w-])/.test(on) && !/^(0|none)$/.test(value)) return fault("plain", "rule 12: only a thing that can be clicked has a border or a fill");
+        return [];
+      }),
+    ),
+  );
+}
+
+test("design-check: rules 12, 17, 31, 44 and 55, the stylesheet's layout", () => {
+  const of = (css: string) => layoutFaults("x.css", rulesOf(css)).map(({ check }) => check);
+  assert.deepEqual(of(".a { overflow: auto; } .b { overflow-y: auto; } .x select { width: 90px; } .x input { width: var(--number-box); } main { max-width: 60rem; } .pill { border: 1px solid var(--line); }"), ["scroll", "width", "page", "plain"]);
+  holds(["scroll", "width", "page", "plain"], STYLES.flatMap(({ file, rules }) => layoutFaults(file, rules)));
+  assert.ok(!/prefers-color-scheme/.test(read("src/style.css")), "rule 17: the dark theme only");
+});
+
+test("design-check: rule 8, no hint mentions a default or that nothing is saved", () => {
+  assert.deepEqual(Object.entries(HINTS).filter(([, text]) => /\bdefaults?\b|\b(nothing|not) (is |yet )?saved\b/i.test(text)), [], "docs/design-language.md rule 8");
 });

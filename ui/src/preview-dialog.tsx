@@ -1,5 +1,6 @@
 // Preview: what a Tuner save changes, asked before it is saved. The server estimates it from what is stored.
 import { useEffect, useState } from "react";
+import { ButtonPrimary } from "./button";
 import { ActionList } from "./action-list";
 import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
@@ -7,6 +8,7 @@ import { Help, tipText } from "./help";
 import { Modal } from "./modal";
 import { previewRows, type LikelyReplacement, type Plan } from "./preview";
 import { refusedFields, saveSettings } from "./settings-save";
+import { TableRow } from "./table-row";
 import type { SettingsSaveInput } from "./types";
 import { dotJoined, PREVIEW_WORDS, RELEASE_ROW_LABEL, sizeLabel } from "./words";
 
@@ -88,14 +90,14 @@ export function PreviewDialog({ plan, error, onSave, onCancel }: { plan?: Plan; 
       )}
       {replacements.length > 0 && <Replacements replacements={replacements} />}
       <div className="actions">
-        <button type="button" className="primary" disabled={!plan} onClick={onSave}>
+        <ButtonPrimary disabled={!plan} onClick={onSave}>
           Save
-        </button>
+        </ButtonPrimary>
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
       </div>
-      {(plan?.searches ?? 0) > 0 && <p className="tone-info preview-note">{PREVIEW_WORDS.noDownloads}</p>}
+      {(plan?.searches ?? 0) > 0 && <p className="tone-info">{PREVIEW_WORDS.noDownloads}</p>}
     </Modal>
   );
 }
@@ -110,16 +112,16 @@ function Replacements({ replacements }: { replacements: LikelyReplacement[] }) {
     <div className="scroll-box preview-replacements">
       <table>
         <thead>
-          <tr>
+          <TableRow rowStyle="head">
             <th>Title</th>
             <th>{PREVIEW_WORDS.files}</th>
             <th className="num">Size</th>
             <th className="num">Score</th>
-          </tr>
+          </TableRow>
         </thead>
         <tbody>
           {replacements.map((one) => (
-            <tr key={`${one.title_id} ${one.parts} ${one.release.name}`}>
+            <TableRow rowStyle="plain" key={`${one.title_id} ${one.parts} ${one.release.name}`}>
               <td>
                 <span className="preview-title">{dotJoined([one.title, one.parts])}</span>
                 <span className="type-small tone-info">
@@ -148,7 +150,7 @@ function Replacements({ replacements }: { replacements: LikelyReplacement[] }) {
                   </span>
                 ))}
               </td>
-            </tr>
+            </TableRow>
           ))}
         </tbody>
       </table>

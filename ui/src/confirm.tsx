@@ -1,5 +1,6 @@
 // One way to ask before a destructive action, in the page (#494).
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ButtonDanger } from "./button";
 import { KEEP_LABEL } from "./words";
 
 /** Closes the one confirm open: opening another closes it (#2448). */
@@ -78,9 +79,7 @@ export function Confirm(props: {
         {other != null && " "}
         {action != null && (
           <>
-            <button type="button" className="danger" disabled={busy || refused} onClick={onConfirm}>
-              {action}
-            </button>{" "}
+            <ButtonDanger disabled={busy || refused} onClick={onConfirm}>{action}</ButtonDanger>{" "}
           </>
         )}
         <button ref={safe} type="button" disabled={busy} onClick={onBack}>

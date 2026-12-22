@@ -1,6 +1,7 @@
 // Every list of Releases to choose from (#3033): held, recommended and ruled out read by the row's look, no column.
 import { Fragment, type ReactNode } from "react";
 import { ReleaseName } from "./common";
+import { TableRow } from "./table-row";
 import type { Quality } from "./types";
 import { qualityTags } from "./words";
 
@@ -44,7 +45,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
   return (
     <table className="release-table" aria-label={props.label}>
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>Release</th>
           <th>Tracker</th>
           <th className="num">Size</th>
@@ -52,16 +53,16 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
           {quality && <th>Quality</th>}
           {score && <th className="num">Score</th>}
           {action !== undefined && <th aria-label={action} />}
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {(score ? rows : ordered(rows)).map((row) => (
           <Fragment key={row.name}>
             <Row row={row} quality={quality} score={score} action={action !== undefined} picks={picks} />
             {row.open && row.expansion && (
-              <tr className="more">
+              <TableRow rowStyle="more">
                 <td colSpan={columns}>{row.expansion}</td>
-              </tr>
+              </TableRow>
             )}
           </Fragment>
         ))}
@@ -71,10 +72,10 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 }
 
 function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
-  const look = row.current ? "current" : row.picked ? undefined : row.recommended ? "recommended" : row.out ? "off" : undefined;
+  const look = row.current || row.picked ? "current" : row.recommended ? "recommended" : row.out ? "off" : "plain";
   const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   return (
-    <tr className={look} aria-selected={row.picked || undefined} data-release={row.name} onClick={row.onToggle}>
+    <TableRow rowStyle={look} aria-selected={row.picked || undefined} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
         {row.state && <strong className="release-state">{row.state}</strong>}
         {row.onToggle ? (
@@ -119,6 +120,6 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
         </td>
       )}
       {action && <td className="release-table-action">{row.action}</td>}
-    </tr>
+    </TableRow>
   );
 }

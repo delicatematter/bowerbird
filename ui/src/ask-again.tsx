@@ -1,5 +1,6 @@
 // A canceled Want's way back, in the search results (#1863).
 import { call } from "./api";
+import { ButtonPrimary } from "./button";
 import { ErrorBox, useAction } from "./common";
 import type { Scope, Want, WantRescopeOutput } from "./types";
 
@@ -9,14 +10,12 @@ export function AskAgain(props: { want: Pick<Want, "id">; scope: Scope; onAsked?
   const { pending: busy, error, run } = useAction();
   return (
     <>
-      <button
-        type="button"
-        className="primary"
+      <ButtonPrimary
         disabled={busy}
         onClick={() => run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }), onAsked)}
       >
         Ask again
-      </button>
+      </ButtonPrimary>
       {error && <ErrorBox error={error} />}
     </>
   );

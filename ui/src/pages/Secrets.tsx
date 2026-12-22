@@ -6,6 +6,7 @@ import { useSecretList } from "../fields";
 import { SECRET_MASK } from "../secret-box";
 import { Link } from "../router";
 import { ListHead } from "../page-head";
+import { TableRow } from "../table-row";
 import type { SecretUse } from "../types";
 import { useNames } from "../tracker-names";
 import {
@@ -50,17 +51,17 @@ export function Secrets() {
         <div className="table-scroll">
           <table>
             <thead>
-              <tr>
+              <TableRow rowStyle="head">
                 <th>Name</th>
                 <th>Value</th>
                 <th>Last used</th>
                 <th>By</th>
                 <th />
-              </tr>
+              </TableRow>
             </thead>
             <tbody>
               {secrets.map((secret) => (
-                <tr key={secret.name}>
+                <TableRow rowStyle="plain" key={secret.name}>
                   <td>
                     <code>{secret.name}</code>
                   </td>
@@ -74,7 +75,7 @@ export function Secrets() {
                       <BinButton what={`Secret ${secret.name}`} onDelete={() => call("secret_remove", { name: secret.name })} />
                     )}
                   </td>
-                </tr>
+                </TableRow>
               ))}
             </tbody>
           </table>

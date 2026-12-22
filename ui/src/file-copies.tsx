@@ -2,6 +2,7 @@
 // Unmatched tab's extra video draw the same table.
 import { ButtonSecondary } from "./button";
 import { Help } from "./help";
+import { TableRow } from "./table-row";
 import type { FileAt, FileCopy } from "./types";
 import { HDR_SHORT, sizeLabel } from "./words";
 
@@ -20,7 +21,7 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
   return (
     <table className="file-copies">
       <thead>
-        <tr>
+        <TableRow rowStyle="head">
           <th>File</th>
           <th className="num">Size</th>
           <th>Res</th>
@@ -32,13 +33,13 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
           <th>
             <Help tip="copies.keep" about="Keep this" />
           </th>
-        </tr>
+        </TableRow>
       </thead>
       <tbody>
         {files.map((file) => {
           const on = sameAt(kept, atOf(file));
           return (
-            <tr key={`${file.media_path_id}/${file.path}`}>
+            <TableRow rowStyle="plain" key={`${file.media_path_id}/${file.path}`}>
               <td className="file-copies-path">
                 <code title={file.path}>{file.path}</code>
                 {places && <span className="muted"> {file.media_path_id}</span>}
@@ -53,7 +54,7 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
                   Keep this
                 </ButtonSecondary>
               </td>
-            </tr>
+            </TableRow>
           );
         })}
       </tbody>
