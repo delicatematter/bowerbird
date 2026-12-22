@@ -101,7 +101,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       <SkipLink />
       <header className="site-header">
         <Link to="/" className="brand">
-          <i className="port" aria-hidden="true" />
+          <img src="/bowerbird-icon.svg" alt="" width="40" height="40" />
           Bowerbird
         </Link>
         <nav>

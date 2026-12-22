@@ -108,7 +108,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 52. `--red` is a fill or an edge, never text. Error text is `--error`, lighter so small words stay readable.
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
-    Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header drawings (ui/src/drawings.css) keep their own colors.
+    Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header's curtain (ui/src/drawings.css) keeps its own colors.
 54. Text takes one type style and one tone from [Styles](#styles). A rule sets neither a face, size nor tracking of its own. A product decision.
     The Styles block of style.css; `pnpm library` draws each. Checked: `design-check` fails on a face, size or tracking outside the Styles block, on a weight other than 400, 500 or 600, and on a text color that is not a tone.
 55. Every page shares one column, `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width; inside the column every box shares its edges. A product decision.

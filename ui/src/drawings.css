@@ -1,69 +1,24 @@
-/* Drawings: the header's curtain and projector. design-check allows their own colors and layers in this file only. */
+/* The header's curtain. design-check allows its own colors and layers in this file only. */
 
-/* The curtain: one drawing, centered, never tiled. It comes out of the dark where the projector light ends, and the light falls off toward the right end at any width. */
+/* The curtain: one drawing, centered, never tiled. It comes slowly out of the dark behind the menu, and at any width a soft light lies on its right half and its right end darkens. */
 .site-header::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -3;
   background:
+    radial-gradient(22% 90% at 84% 55%, rgb(255 214 190 / 0.13), transparent 72%) center / 100% 104px no-repeat,
     linear-gradient(90deg, transparent 66%, rgb(0 0 0 / 0.3) 84%, rgb(0 0 0 / 0.58)),
     url("/curtain.svg") center / 2400px 104px no-repeat;
-  mask: linear-gradient(90deg, transparent 260px, rgb(0 0 0 / 0.1) 400px, rgb(0 0 0 / 0.38) 560px, rgb(0 0 0 / 0.78) 720px, #000 860px);
-}
-
-/* Where the beam lands on the curtain. */
-.site-header::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background: radial-gradient(22% 90% at 84% 55%, rgb(255 214 190 / 0.13), transparent 72%);
-}
-
-/* The projector, side on, over the name. Its lens front is the box's right edge and its lens axis 47.5 of the drawing's 62 down. */
-.port {
-  --lens-axis: calc(47.5px * var(--projector));
-  position: relative;
-  width: calc(72px * var(--projector));
-  height: calc(62px * var(--projector));
-  background: url("/projector.svg") center / 100% 100% no-repeat;
-}
-
-/* The glow at the lens. */
-.port::after {
-  content: "";
-  position: absolute;
-  left: 100%;
-  top: var(--lens-axis);
-  z-index: -1;
-  width: calc(36px * var(--projector));
-  height: calc(32px * var(--projector));
-  translate: -33% -50%;
-  background: radial-gradient(closest-side, rgb(255 241 214 / 0.36), transparent);
-  pointer-events: none;
-}
-
-/* The beam, from the lens toward the curtain: a wedge as tall as the lens there, with edges that soften as it widens. */
-.site-header .port::before {
-  content: "";
-  position: absolute;
-  left: 100%;
-  top: var(--lens-axis);
-  z-index: -1;
-  width: 80vw;
-  height: 104px;
-  translate: 0 -50%;
-  background: linear-gradient(90deg, rgb(255 241 214 / 0.22), rgb(255 241 214 / 0.07) 31.25%, rgb(255 241 214 / 0.025) 87.5%, rgb(255 241 214 / 0.017));
-  /* The wedge's point sits behind the lens front, so the wedge is the lens's height there. */
-  mask: conic-gradient(from 81.43deg at calc(-67.9px * var(--projector)) 50%, transparent 0deg, #000 1.2deg, #000 15.94deg, transparent 17.14deg);
-  pointer-events: none;
-}
-
-/* The header wraps to more height: the beam fills it, to the window's right edge. */
-@media (min-width: 901px) and (max-width: 75rem) {
-  .site-header .port::before {
-    width: 100vw;
-    height: 230px;
-  }
+  mask: linear-gradient(
+    90deg,
+    transparent 150px,
+    rgb(0 0 0 / 0.02) 285px,
+    rgb(0 0 0 / 0.1) 420px,
+    rgb(0 0 0 / 0.25) 555px,
+    rgb(0 0 0 / 0.47) 690px,
+    rgb(0 0 0 / 0.72) 825px,
+    rgb(0 0 0 / 0.91) 942px,
+    #000 1050px
+  );
 }
