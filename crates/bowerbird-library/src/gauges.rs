@@ -174,19 +174,6 @@ pub fn set_free_bytes(spaces: &BTreeMap<MediaPathId, Space>) {
     }
 }
 
-/// Whether the Library was ever scanned: a Media path's scan logged, or a `library_scan` run. The
-/// run table, not `schedule_ran`: a run that changed nothing logs no Event. Until then
-/// Onboarding times the first scan, after Import.
-pub fn scanned_before(connection: &Connection) -> Result<bool, StoreError> {
-    Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'library_scanned')
-             OR EXISTS (SELECT 1 FROM schedule_run JOIN schedule ON schedule.id = schedule_id
-                 WHERE schedule.name = 'library_scan')",
-        [],
-        |row| row.get(0),
-    )?)
-}
-
 /// Writes `media_path_id`'s last scan, in the scan's transaction.
 pub(crate) fn store(
     connection: &Connection,

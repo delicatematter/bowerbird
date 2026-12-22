@@ -1495,7 +1495,7 @@ fn record_scan(
     };
     // A scan that changed nothing would bury Activity under identical lines every
     // interval; its `scan` Nudge still says it ran, and `library_last_scan` holds it. The
-    // first per Media path is logged, so `gauges::scanned_before` sees a scan by hand.
+    // first per Media path is logged.
     let changed = !adoption.adopted.is_empty()
         || !gone.is_empty()
         || profiled_count > 0

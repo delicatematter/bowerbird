@@ -935,8 +935,7 @@ impl Engine {
     /// path that failed as soon as its folder appears, or else every ten minutes (a disk mounted
     /// later). A missing folder is created first when the Media path has never held a file. A
     /// failure is logged once until it changes. A path added since `probes.library` is scanned once
-    /// probed, unless the Library was never scanned: then Onboarding's First scan step scans it,
-    /// after Import (import.md). Without `probing`, it only scans.
+    /// probed. Without `probing`, it only scans.
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.library_config.library() else {
@@ -1042,17 +1041,6 @@ impl Engine {
                         tracing::error!(media_path = %media_path_id, %error, "recording a Media path's probe")
                     }
                 }
-            }
-        }
-        if added.is_empty() {
-            return;
-        }
-        match self.inner.store.call(|c| gauges::scanned_before(c)).await {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(error) => {
-                tracing::error!(%error, "reading whether the Library was scanned");
-                return;
             }
         }
         // A refusal also raises a Warning; either way the Media path waits for the next scan.

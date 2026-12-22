@@ -133,10 +133,10 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
     }
 }
 
-/// The first Library scan runs when onboarding's last step timed it, not when the Media
-/// path is saved.
+/// The Library scan runs when onboarding's First scan step timed it. No worker runs here, so the
+/// save itself scans nothing.
 #[tokio::test]
-async fn the_library_fills_when_onboarding_timed_the_first_scan() {
+async fn the_library_is_scanned_when_onboarding_timed_it() {
     let dir = tempfile::tempdir().unwrap();
     let app = crate::app_offline(dir.path());
     let registry = &app.registry;

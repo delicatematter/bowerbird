@@ -79,11 +79,10 @@
 **Because:** Sonarr answers per show, so a library of 150 shows would take minutes, past what a setup page or an agent waits for. Invariant 4 is about Indexers; each call here is a local database read.
 **Revisit if:** a Sonarr on a small machine slows down or answers 429, or `import_check` on a large Sonarr (two calls per show, no progress shown) takes too long to wait for.
 
-### Import before the first scan
-**Chose:** setup's steps are Media paths, Import, First scan.
-**Over:** scanning first.
-**Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some needing a match.
-**Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.
+### Setup's first scan does not wait for the Import
+**Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)); the First scan step shows that scan.
+**Over:** scanning only after the Import step, which spares each Title Radarr or Sonarr knows a match by name.
+**Because:** a product decision. Waiting left a Library empty until its Schedule ran (#3312). An Import gives the Titles a scan made their ids.
 
 ### An ended show is read as ended from Sonarr's status
 **Chose:** Sonarr's series `status` decides that a show has ended, for the skip of an ended show asking only for new episodes with no file here (#2367).

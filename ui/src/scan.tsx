@@ -94,13 +94,15 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
   // The oldest, so a Media path the last Scan left alone never reads scanned just now.
   const scans = covered.map((media_path) => media_path.last_scan?.at);
   const oldest = scans.every((at) => !!at) ? scans.sort().at(0) : undefined;
+  // A first scan that found nothing yet has no figures, only its button's Running.
+  const counted = figures && (held.files > 0 || !covered.some((media_path) => media_path.scanning));
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">
-        {figures && <>{countOf(held.files, "file")} · {sizeLabel(held.bytes)}</>}
+        {counted && <>{countOf(held.files, "file")} · {sizeLabel(held.bytes)}</>}
         {!one && refusing.length > 0 ? (
           <>
-            {figures && " · "}
+            {counted && " · "}
             <span className="trouble">{WARNING_KIND_LABEL.scan_refused}: {refusing.map((media_path) => media_path.media_path_id).join(", ")}</span>
           </>
         ) : refused ? (
@@ -121,7 +123,7 @@ export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath
             )}
           </>
         ) : (
-          figures && <>
+          counted && <>
             {one?.free && one.total && (
               <> · {sizeTextLabel(one.free)} free of {sizeTextLabel(one.total)}</>
             )}
