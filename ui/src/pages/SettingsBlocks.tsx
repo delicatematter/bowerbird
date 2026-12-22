@@ -7,13 +7,14 @@ import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { AskDelete, type Delete } from "../delete";
+import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
@@ -60,6 +61,7 @@ import {
   OIDC_ENABLED,
   OIDC_WORD,
   PASSWORD_ENABLED,
+  REQUIRED,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -539,8 +541,16 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
     write: (key, value) => replace(withAt(item, key, value)),
     pinned: (key) => at(item, key) !== undefined,
-    // A refusal of the file on disk stands at its field until that field is edited.
-    ...errorLookup([...errors, ...(file?.errors ?? []).filter((error) => error.field !== "" && same(at(item, error.field), at(original, error.field)))]),
+    // A refusal of the file on disk stands at its field until that field, or the Secret it names, is edited.
+    ...errorLookup([
+      ...errors,
+      ...(file?.errors ?? []).filter((error) => {
+        const held = at(item, error.field);
+        const secret = typeof held === "string" && held !== "" ? held : `${kind}.${id}.${error.field}`;
+        return error.field !== "" && same(held, at(original, error.field)) && draft.secrets[secret] === undefined;
+      }),
+    ]),
+    fresh: original === undefined,
     // Each Media path is edited in its own dialog, and the Defaults on their cards (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && (field.key === "media_paths" || DEFAULT_KEYS.includes(field.key))),
     input,
@@ -565,7 +575,7 @@ export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: 
   return (
     <>
       {[...(file?.errors ?? []), ...errors].filter((error) => !placed(error)).map((error, index) => (
-        <FieldError key={index} field={error.field && `${base}${error.field}`}>
+        <FieldError key={index} aside field={error.field && `${base}${error.field}`}>
           {error.message}
         </FieldError>
       ))}
@@ -777,8 +787,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const found = list.status === "ready" ? list.value.kinds[0] : undefined;
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
   const taken = adding && (found?.items ?? []).some((item) => item.id === id);
-  const [shown, leave] = useShown(draft.tried);
-  const problem = taken && shown ? "taken" : undefined;
+  const [problem, leave] = useRefusal(!adding ? undefined : name === "" ? REQUIRED : taken ? "taken" : undefined, name);
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
   const rename = (typed: string) => {
     const to = typedName(typed);
@@ -813,7 +822,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
   const drafted = draft.items[`${kind}/${id}`];
   const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
-  const ready = !!fields && id !== "" && !taken;
+  const ready = !!fields && id !== "";
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
   return back ? (
@@ -1496,7 +1505,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const value = adding ? added : (drafted?.find((entry) => idOf(entry) === id) ?? before);
   const listed = (name: unknown) => was.some((entry) => idOf(entry) === name);
   const taken = adding && listed(id);
-  const [shown, leave] = useShown(draft.tried);
+  const [nameRefused, leave] = useRefusal(!adding ? undefined : id === "" ? REQUIRED : taken ? "taken" : undefined, id);
   const write = (next: Record<string, unknown>) => {
     if (adding) setAdded(next);
     const media_paths = put(was, next);
@@ -1513,6 +1522,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
     pinned: (key) => at(value, key) !== undefined,
+    fresh: adding,
     ...lookup,
     input: (input) =>
       input.field.key !== FILESYSTEM ? undefined : (
@@ -1548,6 +1558,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     read: (key) => ({ value: at(current, key), original: at(base, key) }),
     write: (key, next) => draft.setItem(LIBRARY, LIBRARY, withAt(current, key, next) as Record<string, unknown>, file ? base : undefined),
     ...errorLookup(errors),
+    // One the Library lacks: refused until picked.
+    fresh: true,
     media_paths: [...was.map(idOf), ...(id === "" || listed(id) ? [] : [id])],
   };
   const storage = field.fields.find((child) => child.key === "storage");
@@ -1568,7 +1580,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const elsewhere = errors.filter(
     (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !half(error),
   );
-  const nameError = (taken && shown ? "taken" : undefined) ?? lookup.errorOf("id");
+  const nameError = nameRefused ?? lookup.errorOf("id");
   const typedFolder = at(value, "path");
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
   // A result is the folder's it probed.
@@ -1594,7 +1606,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       name={id}
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && !taken && folderReady && !rules.some(untagged)}
+      ready={id !== "" && folderReady}
       onClose={() => props.onDone()}
     >
       <HintScope value="library.media_paths.">
@@ -1730,14 +1742,14 @@ function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; li
   const { rule } = props;
   // As typed, so a space between two Tags stays while the rule keeps them parsed.
   const [typed, setTyped] = useState((rule.tags ?? []).join(" "));
-  const [shown, leave] = useShown();
-  const error = props.error ?? (props.untagged && shown ? "at least one Tag" : undefined);
+  const [known, leave] = useRefusal(!rule.kind ? REQUIRED : props.untagged ? "at least one Tag" : undefined, typed);
+  const error = known ?? props.error;
   const withTags = (kind: RuleKind | undefined, text: string) => {
     const tags = tagsOf(text);
     return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as PlacementRule;
   };
   return (
-    <li className="rule-row">
+    <li className="rule-row" onBlur={leave}>
       <select aria-label={`Kind of rule ${props.n}`} autoFocus={props.fresh} value={rule.kind ?? ""} onChange={(event) => props.onChange(withTags(event.target.value as RuleKind, typed))}>
         {!rule.kind && <option value="" />}
         {RULE_KINDS.map((option) => (
@@ -1751,7 +1763,6 @@ function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; li
         placeholder="Tags"
         list={props.list}
         value={typed}
-        onBlur={leave}
         onChange={(event) => {
           setTyped(event.target.value);
           props.onChange(withTags(rule.kind, event.target.value));

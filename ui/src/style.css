@@ -4109,7 +4109,8 @@ button.fold:hover {
 
 /* The mark sits in the gutter, so marking a row never moves its inputs (#1474). */
 .field.changed::before,
-.field.invalid::before {
+.field.invalid::before,
+.field:has(> .field-value > .field-error)::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 -10px;
@@ -4122,7 +4123,8 @@ tr.changed > :first-child {
   box-shadow: inset 2px 0 0 var(--pending);
 }
 
-.field.invalid::before {
+.field.invalid::before,
+.field:has(> .field-value > .field-error)::before {
   background: var(--red);
 }
 
@@ -4323,11 +4325,13 @@ select {
 }
 
 /* A refusal under the input makes the row taller: the key stays level with the input. */
-.field.invalid {
+.field.invalid,
+.field:has(> .field-value > .field-error) {
   align-items: start;
 }
 
-.field.invalid .field-key {
+.field.invalid .field-key,
+.field:has(> .field-value > .field-error) .field-key {
   padding-top: var(--space-5);
 }
 
@@ -6636,8 +6640,20 @@ table.file-copies .file-copies-path {
   grid-template-columns: minmax(max-content, 1fr) auto;
 }
 
-.tuner-number {
+.tuner-number,
+.field-value > input.tuner-number {
+  flex: none;
   width: 5.5rem;
+  min-width: 0;
+  text-align: right;
+}
+
+/* The box stands at its row's end; its refusal ends there too, so the box stays. */
+.tuner-scoring .field-value {
+  justify-content: flex-end;
+}
+
+.tuner-scoring .field-error {
   text-align: right;
 }
 

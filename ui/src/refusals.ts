@@ -1,0 +1,60 @@
+// Why a value is refused before any save, and when a form says so. Its fields draw it (`useRefusal`, form-hold.tsx).
+// node --test runs this file, and node needs the extension on a runtime import.
+import { mustGive } from "./field-marks.ts";
+import { at } from "./tree.ts";
+import type { Field, SaveFieldError } from "./types";
+import { A_NUMBER, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds } from "./words.ts";
+
+/** Why a simple field refuses `value`: what it takes. A value left out follows its default. */
+export function valueRefusal(field: Field, value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return field.nullable ? undefined : field.required ? REQUIRED : field.expects;
+  // As settings_save refuses it: an emptied required text is missing, not text.
+  if (value === "" && field.required && field.shape === "text") return REQUIRED;
+  const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
+  const percent = typeof value === "string" ? percentValue(value) : null;
+  const fits =
+    field.shape === "integer"
+      ? typeof value === "number" && Number.isInteger(value) && within(value)
+      : field.shape === "number"
+        ? typeof value === "number" && within(value)
+        : field.shape === "choice"
+          ? typeof value === "string" && field.choices.includes(value)
+          : field.shape === "span"
+            ? typeof value === "string" && spanSeconds(value) !== null
+            : field.shape === "rate"
+              ? typeof value === "string" && rateBytes(value) !== null
+              : field.shape === "percent"
+                ? percent !== null && within(percent)
+                : field.shape === "frequency"
+                  ? typeof value === "string" && isFrequency(value)
+                  : true;
+  if (fits) return undefined;
+  // The field holds a bare number, so the served words, which show the stored form, would mislead.
+  return ["span", "rate", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
+}
+
+export type Refusal = { field: string; message: string };
+
+/**
+ * Every refusal in `value`, keyed as settings_save keys its own: a list's row under its place, a map's entry under its
+ * key. `whole`: a key left out is judged too, as in a new item. A Secret is judged by its own input, which knows what is stored.
+ */
+export function refusalsIn(field: Field, value: unknown, whole = false, key = field.key): Refusal[] {
+  if (field.pinned != null || field.shape === "secret") return [];
+  const under = (item: Field, held: unknown, place: string): Refusal[] =>
+    item.shape === "group" ? item.fields.flatMap((child) => refusalsIn(child, at(held, child.key), true, `${place}.${child.key}`)) : refusalsIn(item, held, true, place);
+  const item = field.item;
+  if (field.shape === "list" && item && Array.isArray(value)) return value.flatMap((row, index) => under(item, row, `${key}.${index}`));
+  if (field.shape === "map" && item && value !== null && typeof value === "object") return Object.entries(value).flatMap(([name, held]) => under(item, held, `${key}.${name}`));
+  const message = value === undefined && whole && mustGive(field) ? REQUIRED : ["list", "map", "group"].includes(field.shape) ? undefined : valueRefusal(field, value);
+  return message === undefined ? [] : [{ field: key, message }];
+}
+
+/** Whether a refusal shows: an empty value's once its field is left or a save tried, a wrong one's also once typing `paused`. */
+export const refusalShows = (refusal: string | undefined, { left, paused, tried }: { left: boolean; paused: boolean; tried: boolean }) =>
+  refusal !== undefined && (left || tried || (paused && refusal !== REQUIRED));
+
+/** The refusals an edit leaves standing: one whose own value `read` gives as before. */
+export const standing = <T>(refusals: SaveFieldError[], read: (tree: T, refusal: SaveFieldError) => unknown, before: T, after: T) =>
+  refusals.filter((refusal) => JSON.stringify(read(before, refusal)) === JSON.stringify(read(after, refusal)));

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { toOperationError } from "./common";
 import { AskedMark } from "./button";
 import { FieldError } from "./fields";
+import { FormHold } from "./form-hold";
 import { SaveButton, useSaving } from "./save-cancel";
 import { DONE_LABEL } from "./words";
 
@@ -83,21 +84,24 @@ export function EditableTitle(props: {
         if (!changed && !event.currentTarget.contains(event.relatedTarget)) close(false);
       }}
     >
-      <input
-        type="text"
-        aria-label={label}
-        aria-invalid={!!problem || undefined}
-        autoFocus
-        onFocus={(event) => event.target.select()}
-        readOnly={busy}
-        value={typed}
-        onChange={(event) => {
-          setTyped(clean ? clean(event.target.value) : event.target.value);
-          setRefused(undefined);
-        }}
-      />
-      <SaveButton saving={saving} disabled={!!problem} idle={!changed} />
-      {problem && <FieldError>{problem}</FieldError>}
+      {/* Its refusal is of the title alone, not of the page's draft. */}
+      <FormHold>
+        <input
+          type="text"
+          aria-label={label}
+          aria-invalid={!!problem || undefined}
+          autoFocus
+          onFocus={(event) => event.target.select()}
+          readOnly={busy}
+          value={typed}
+          onChange={(event) => {
+            setTyped(clean ? clean(event.target.value) : event.target.value);
+            setRefused(undefined);
+          }}
+        />
+        <SaveButton saving={saving} idle={!changed} />
+        {problem && <FieldError>{problem}</FieldError>}
+      </FormHold>
     </form>
   );
 }

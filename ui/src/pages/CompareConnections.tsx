@@ -5,6 +5,7 @@ import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
+import { useRefusal } from "../form-hold";
 import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
 import { Dialog } from "../form";
 import { Help } from "../help";
@@ -13,6 +14,7 @@ import { SecretBox } from "../secret-box";
 import { AddressCell } from "../address-cell";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
+import { REQUIRED } from "../words";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
 import { fieldAt, useSettings } from "./SettingsBlocks";
@@ -150,14 +152,16 @@ function ConnectionRow(props: {
 }
 
 /** One key of a Sonarr or Radarr connection, by its raw name with its help mark. */
-export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; error?: ReactNode; children: ReactNode }) {
+export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; typed: string; /** Refused before any save. */ refusal?: string; error?: ReactNode; /** An error that is no refusal of the value: the same one may be tried again. */ aside?: boolean; children: ReactNode }) {
   const field = fieldAt(props.fields, props.setting);
+  const [shown, leave] = useRefusal(props.refusal, props.typed);
+  const error = shown ?? props.error;
   return (
-    <div className={`field${props.error ? " invalid" : ""}`} data-key={props.setting}>
+    <div className={`field${error ? " invalid" : ""}`} data-key={props.setting} onBlur={leave}>
       <FieldKey name={props.leaf}>{field && <HelpMark field={field} name={props.leaf} />}</FieldKey>
       <div className="field-value">
         {props.children}
-        {props.error && <FieldError>{props.error}</FieldError>}
+        {error && <FieldError aside={shown === undefined && props.aside}>{error}</FieldError>}
       </div>
     </div>
   );
@@ -198,8 +202,10 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       )
       .finally(() => setBusy(false));
   };
-  const row = (k: string, leaf: string, input: ReactNode) => (
-    <ConnectionField fields={props.fields} setting={k} leaf={leaf} error={errorOf(k)}>
+  // A refusal is about the value it was given.
+  const edited = (k: string) => setErrors((old) => old.filter((error) => error.field !== k));
+  const row = (k: string, leaf: string, typed: string, given: boolean, input: ReactNode) => (
+    <ConnectionField key={k} fields={props.fields} setting={k} leaf={leaf} typed={typed} refusal={given ? undefined : REQUIRED} error={errorOf(k)}>
       {input}
     </ConnectionField>
   );
@@ -208,7 +214,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       label={adding ? "Add Compare connection" : name}
       className="compare-connection"
       submit={adding ? "Add" : "Save"}
-      ready={url.trim() !== "" && dirty && (stored?.keyName != null || key !== "")}
+      ready={dirty}
       busy={busy}
       dirty={dirty}
       actions={failed && <ErrorBox error={failed} />}
@@ -216,7 +222,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       onClose={() => props.onDone(false)}
     >
       {elsewhere.map((error, index) => (
-        <FieldError key={index}>
+        <FieldError key={index} aside>
           {error.message}
         </FieldError>
       ))}
@@ -243,6 +249,8 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       {row(
         urlKey,
         "url",
+        url,
+        url.trim() !== "",
         <input
           type="text"
           inputMode="url"
@@ -251,15 +259,26 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
           spellCheck={false}
           placeholder={ADDRESS_PLACEHOLDER[source]}
           value={url}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            edited(urlKey);
+          }}
         />,
       )}
       {row(
         keyKey,
         "api_key",
-        <>
-          <SecretBox label="api_key" stored={stored?.keySet ?? false} typed={key} onType={setKey} />
-        </>,
+        key,
+        stored?.keyName != null || key !== "",
+        <SecretBox
+          label="api_key"
+          stored={stored?.keySet ?? false}
+          typed={key}
+          onType={(text) => {
+            setKey(text);
+            edited(keyKey);
+          }}
+        />,
       )}
     </Dialog>
   );

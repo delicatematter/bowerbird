@@ -10,6 +10,7 @@ import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
 import { FieldError, UnitInput } from "../fields";
+import { FormHold, SubmitButton } from "../form-hold";
 import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
@@ -457,8 +458,11 @@ export function Components() {
             <p>{sample.error}</p>
           </ErrorBox>
         </Part>
-        <Part name="FieldError" from="fields.tsx">
-          <FieldError>{sample.fieldError}</FieldError>
+        <Part name="FieldError in a FormHold" from="form-hold.tsx">
+          <FormHold>
+            <FieldError>{sample.fieldError}</FieldError>
+            <SubmitButton>Save</SubmitButton>
+          </FormHold>
         </Part>
       </Section>
 

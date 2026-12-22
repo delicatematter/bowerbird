@@ -6,6 +6,8 @@ import { heldRunningSeconds } from "./rematch";
 import { type LiveMessage } from "./live";
 import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { useFocusBack } from "./panel";
+import { FieldError } from "./fields";
+import { useRefusal } from "./form-hold";
 import { FileCopies, keepChange } from "./file-copies";
 import { Candidates } from "./pick";
 import { Link, navigate, useLocation } from "./router";
@@ -556,9 +558,12 @@ export function TitleSearch(props: {
     if (results && !busy) panel.current?.closest("li.disk-file")?.scrollIntoView?.({ block: "start" });
   }, [results, busy]);
 
+  const [yearRefused, leaveYear] = useRefusal(year.trim() !== "" && typedYear === undefined ? "4 digits" : undefined, year);
+  const wrongYear = year.trim() !== "" && typedYear === undefined;
+
   const search = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || wrongYear) return;
     setSearching(true);
     setError(undefined);
     setResults(undefined);
@@ -595,14 +600,17 @@ export function TitleSearch(props: {
           aria-label="Year"
           placeholder="Year"
           value={year}
+          aria-invalid={!!yearRefused || undefined}
           onChange={(event) => setYear(event.target.value)}
+          onBlur={leaveYear}
         />
-        <button type="submit" disabled={!name.trim() || searching}>
+        <button type="submit" disabled={!name.trim() || wrongYear || searching}>
           Search
         </button>
         <button type="button" onClick={onClose}>
           Close
         </button>
+        {yearRefused && <FieldError>{yearRefused}</FieldError>}
       </form>
       {extra?.(kind)}
       {(searching || busy) && <Loading />}
@@ -626,7 +634,9 @@ function Identify({ mediaPathId, file, onClose }: { mediaPathId: string; file: M
   const [adopting, setAdopting] = useState(false);
 
   const numbered = /^\d+$/.test(season.trim()) && /^\d+$/.test(episode.trim());
+  const [numberRefused, leaveNumbers] = useRefusal(!numbered && (season.trim() !== "" || episode.trim() !== "") ? "Season and episode, each a whole number" : undefined, [season, episode]);
   const adopt = (title: TitleMetadata) => {
+    if (isShow(title.kind) && !numbered && (season.trim() !== "" || episode.trim() !== "")) return;
     setAdopting(true);
     setError(undefined);
     call<LibraryAdoptOutput>("library_adopt", {
@@ -662,7 +672,7 @@ function Identify({ mediaPathId, file, onClose }: { mediaPathId: string; file: M
         busy={adopting}
         extra={(kind) =>
           isShow(kind) && (
-            <p className="toolbar">
+            <p className="toolbar" onBlur={leaveNumbers}>
               <span className="muted">Episode</span>
               <input
                 className="year"
@@ -680,6 +690,7 @@ function Identify({ mediaPathId, file, onClose }: { mediaPathId: string; file: M
                 value={episode}
                 onChange={(e) => setEpisode(e.target.value)}
               />
+              {numberRefused && <FieldError>{numberRefused}</FieldError>}
             </p>
           )
         }

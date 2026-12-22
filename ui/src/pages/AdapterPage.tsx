@@ -209,6 +209,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
             <ListHead title="Source" />
             <SourceEditor
               text={sourceText}
+              refused={access.errorOf("source")}
               problems={result}
               readOnly={builtIn}
               onChange={(text) => access.write("source", text)}
@@ -239,7 +240,6 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
       bottom={false}
       ready={draft.changes > 0 && id !== ""}
       busy={draft.saving}
-      onAttempt={draft.attempt}
       // A refused save shows the check it ran, marks and all.
       onSubmit={() =>
         draft.save().then((worked) => {
@@ -271,7 +271,7 @@ function recentTrackers(adapters: { id: string; used_by: string[] }[], adapter: 
 }
 
 /** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
-function SourceEditor(props: { text: string; problems: CheckResult; readOnly: boolean; changed: boolean; onChange: (text: string) => void }) {
+function SourceEditor(props: { text: string; refused?: string; problems: CheckResult; readOnly: boolean; changed: boolean; onChange: (text: string) => void }) {
   const lines = props.text.split("\n");
   const marks = new Map<number, string[]>();
   for (const problem of props.problems.problems) {
@@ -302,13 +302,14 @@ function SourceEditor(props: { text: string; problems: CheckResult; readOnly: bo
           onChange={(event) => props.onChange(event.target.value)}
         />
       </div>
+      {props.refused && <FieldError>{props.refused}</FieldError>}
       {props.problems.problems.length > 0 && (
         <ul className="adapter-problems">
           {props.problems.problems
             .filter((problem) => sourceLine(problem) !== undefined || unplaced.includes(problem))
             .map((problem, index) => (
               <li key={index} data-at={problem.at}>
-                <FieldError field={problem.at}>{problem.message}</FieldError>
+                <FieldError aside field={problem.at}>{problem.message}</FieldError>
               </li>
             ))}
         </ul>
@@ -344,7 +345,7 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
         </table>
       )}
       {props.refused.map((refused) => (
-        <FieldError key={refused.name} field={refused.name}>
+        <FieldError key={refused.name} aside field={refused.name}>
           {refused.error.message}
         </FieldError>
       ))}
@@ -447,7 +448,7 @@ function KeepAnswer(props: { adapter: AdapterId; tracker: string; index: number;
       <button type="button" aria-label={`Keep as ${props.name}`} disabled={action.pending} onClick={() => void keep()}>
         Keep
       </button>
-      {action.error && <FieldError>{action.error.message}</FieldError>}
+      {action.error && <FieldError aside>{action.error.message}</FieldError>}
     </>
   );
 }

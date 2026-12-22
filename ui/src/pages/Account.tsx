@@ -4,9 +4,10 @@ import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
-import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft, useShown } from "../fields";
+import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft } from "../fields";
 import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
+import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { displayNameProblem, emailProblem, NOT_SET_UP, passwordMismatch, passwordProblem, REQUIRED } from "../words";
@@ -40,10 +41,10 @@ const PASSWORD = "password";
  * A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting.
  * `name` is a plain word: it is no key.
  */
-function OwnRow(props: { id: string; name: string; changed: boolean; refusal?: string; children: ReactNode }) {
+function OwnRow(props: { id: string; name: string; typed: string; changed: boolean; refusal?: string; children: ReactNode }) {
   const draft = useDraft();
-  const [shown, leave] = useShown(draft.tried);
-  const refusal = (shown ? props.refusal : undefined) ?? draft.ownErrors[props.id];
+  const [shown, leave] = useRefusal(props.changed ? props.refusal : undefined, props.typed);
+  const refusal = shown ?? draft.ownErrors[props.id];
   return (
     <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
       <FieldKey plain name={props.name} htmlFor={props.id}>
@@ -81,7 +82,7 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={USERNAME} name="Username" changed={edit !== undefined} refusal={problem}>
+    <OwnRow id={USERNAME} name="Username" typed={name} changed={edit !== undefined} refusal={problem}>
       <input id={USERNAME} type="text" className="text-short" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
     </OwnRow>
   );
@@ -113,7 +114,7 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={PASSWORD} name="Password" changed={typed !== ""} refusal={problem}>
+    <OwnRow id={PASSWORD} name="Password" typed={typed} changed={typed !== ""} refusal={problem}>
       <span className="secret">
         <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
       </span>
@@ -122,10 +123,9 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
 }
 
 /** One labeled row of a dialog, its refusal beside the input. */
-function Row(props: { id: string; label: string; required?: boolean; refusal?: string; children: ReactNode }) {
+function Row(props: { id: string; label: string; typed: string; required?: boolean; refusal?: string; children: ReactNode }) {
   const { id, label, required = false, children } = props;
-  const [shown, leave] = useShown();
-  const refusal = shown ? props.refusal : undefined;
+  const [refusal, leave] = useRefusal(props.typed === "" && required ? REQUIRED : props.refusal, props.typed);
   return (
     <div className={refusal ? "field invalid" : "field"} onBlur={leave}>
       <label className="field-key" htmlFor={id}>
@@ -154,7 +154,7 @@ function NewPassword(props: {
   const { id, label, value, again, required, autoFocus, onChange, onAgain } = props;
   return (
     <>
-      <Row id={id} label={label} required={required} refusal={passwordProblem(value)}>
+      <Row id={id} label={label} typed={value} required={required} refusal={passwordProblem(value)}>
         <input
           id={id}
           type="password"
@@ -165,7 +165,7 @@ function NewPassword(props: {
           onChange={(e) => onChange(e.target.value)}
         />
       </Row>
-      <Row id={`${id}-again`} label={`Confirm ${label.toLowerCase()}`} required={required} refusal={passwordMismatch(value, again)}>
+      <Row id={`${id}-again`} label={`Confirm ${label.toLowerCase()}`} typed={again} required={required || value !== ""} refusal={passwordMismatch(value, again)}>
         <input
           id={`${id}-again`}
           type="password"
@@ -246,20 +246,20 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const { pending, error, run } = useAction();
-  const badEmail = emailProblem(email);
+  const { pending, error, run, clear } = useAction();
+  // The email of a user already here: said at the field until it is edited.
+  const taken = error?.kind === "conflict" ? error.message : undefined;
   return (
     <Dialog
       label="Add User"
       submit="Add"
       dirty={email !== "" || password !== "" || again !== ""}
-      ready={!badEmail && (!passwordNeeded || password !== "") && !passwordProblem(password) && again === password}
       busy={pending}
-      actions={error && <ErrorBox error={error} />}
+      actions={error && !taken && <ErrorBox error={error} />}
       onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose).then((worked) => worked && { name: email })}
       onClose={onClose}
     >
-      <Row id="user-email" label="Email" required refusal={email !== "" ? badEmail : undefined}>
+      <Row id="user-email" label="Email" typed={email} required refusal={emailProblem(email) ?? taken}>
         <input
           id="user-email"
           type="email"
@@ -267,7 +267,10 @@ function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded:
           required
           autoComplete="off"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            clear();
+          }}
         />
       </Row>
       {passwords && (

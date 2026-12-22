@@ -7,7 +7,7 @@ import { AttemptFacts, ErrorBox, KindTag, Loading, Poster, ReleaseName, Tags, me
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Confirm } from "./confirm";
 import { Help } from "./help";
-import { FieldError } from "./fields";
+import { FieldError, judged } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
@@ -627,9 +627,10 @@ export function TagEditor({ title }: { title: Title }) {
         <button type="submit" disabled={!form || tooLong || adder.pending}>
           Add
         </button>
+        {adder.error && judged(adder.error) && <FieldError>{adder.error.message}</FieldError>}
         {tooLong && <FieldError>At most {TAG_MAX_CHARS} characters</FieldError>}
       </form>
-      {adder.error && <ErrorBox error={adder.error} />}
+      {adder.error && !judged(adder.error) && <ErrorBox error={adder.error} />}
       {action.error && <ErrorBox error={action.error} />}
     </div>
   );

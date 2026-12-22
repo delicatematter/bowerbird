@@ -1,6 +1,6 @@
 // Inputs drawn from a Field (settings_get, config_schema), so no page names a key. A page's
 // edits wait in one Draft until its Save sends them all in one settings_save.
-import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
@@ -16,9 +16,12 @@ import { Confirm } from "./confirm";
 import { AskDelete } from "./delete";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
+import { FormHold, useFormHold, useHold, useRefusal } from "./form-hold";
 import { previewed } from "./preview-dialog";
+import { refusalsIn, type Refusal } from "./refusals";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
+import { refusalLine } from "./tuner";
 import { digitsOf, fittingUnit, menuUnits, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
@@ -42,37 +45,8 @@ import {
 } from "./draft";
 import { ResetIconButton } from "./icons";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { A_NUMBER, capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
+import { capitalized, choiceWords, groupWords, NOT_SET, NOT_SET_UP, REQUIRED, type FieldMark } from "./words";
 
-
-/** Why a simple field refuses `value`, before any save: what it takes. */
-function invalid(field: Field, value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return field.nullable ? undefined : field.required ? REQUIRED : field.expects;
-  // As settings_save refuses it: an emptied required text is missing, not text.
-  if (value === "" && field.required && field.shape === "text") return REQUIRED;
-  const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
-  const percent = typeof value === "string" ? percentValue(value) : null;
-  const fits =
-    field.shape === "integer"
-      ? typeof value === "number" && Number.isInteger(value) && within(value)
-      : field.shape === "number"
-        ? typeof value === "number" && within(value)
-        : field.shape === "choice"
-          ? typeof value === "string" && field.choices.includes(value)
-          : field.shape === "span"
-            ? typeof value === "string" && spanSeconds(value) !== null
-            : field.shape === "rate"
-              ? typeof value === "string" && rateBytes(value) !== null
-              : field.shape === "percent"
-                ? percent !== null && within(percent)
-                : field.shape === "frequency"
-                  ? typeof value === "string" && isFrequency(value)
-                  : true;
-  if (fits) return undefined;
-  // The field holds a bare number, so the served words, which show the stored form, would mislead.
-  return ["span", "rate", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
-}
 
 // ---- The Draft: every unsaved edit on a page.
 
@@ -100,9 +74,6 @@ type Draft = {
   setOwn: (name: string, edit: OwnEdit | undefined) => void;
   changes: number;
   saving: boolean;
-  /** Once a save was tried: every refusal shows, in fields never left too (`useShown`). */
-  tried: boolean;
-  attempt: () => void;
   /** A save that failed as a whole, not by field. */
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
@@ -165,13 +136,17 @@ export function useLeaveGuard(held: boolean): ReactNode {
   );
 }
 
-/** Scrolls to the first refused field and focuses its input, else to the error: in the open dialog, as the page behind is inert. */
-export function stopAt() {
+/** Scrolls to the first refused field and focuses its input, else to the error: in the open dialog, as the page behind is inert. False when no field shows a refusal. */
+export function stopAt(): boolean {
   const where = document.querySelector("[role=dialog]") ?? document;
   const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
-  if (!field) return where.querySelector(".error-box")?.scrollIntoView?.({ block: "center" });
+  if (!field) {
+    where.querySelector(".error-box")?.scrollIntoView?.({ block: "center" });
+    return false;
+  }
   field.scrollIntoView?.({ block: "center" });
   field.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+  return true;
 }
 
 /**
@@ -190,14 +165,15 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
-  const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
+  const unplaced = useRef<OperationError>(undefined);
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
   const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
   const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length;
 
   const leaving = useLeaveGuard(changes > 0);
+  const hold = useFormHold();
 
   // After the guard above is gone, so leaving a saved form does not ask.
   useEffect(() => {
@@ -222,7 +198,13 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   };
 
   const setSecret = (name: string, value: string | undefined) => {
-    setErrors((old) => old.filter((error) => error.kind != null || error.field !== name));
+    // A refusal of the field that names it, or of its own field left unnamed, is about its value too.
+    setErrors((old) =>
+      old.filter((error) => {
+        const held = error.kind == null ? settings[error.field] : at(items[`${error.kind}/${error.id}`]?.item, error.field);
+        return held !== name && (error.kind == null ? error.field : `${error.kind}.${error.id}.${error.field}`) !== name;
+      }),
+    );
     setSecrets((draft) => {
       const next = { ...draft };
       if (value === undefined) delete next[name];
@@ -246,12 +228,17 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   const saveOwn = async (): Promise<boolean> => {
     const sent = own;
     const refused: Record<string, string> = {};
+    let unanswered: OperationError | undefined;
     for (const name of Object.keys(sent).sort()) {
-      await sent[name].save().catch((error: unknown) => {
-        refused[name] = toOperationError(error).message;
+      await sent[name].save().catch((thrown: unknown) => {
+        const error = toOperationError(thrown);
+        // One that did not reach the server says nothing of the value: the same one may be sent again.
+        if (!judged(error)) unanswered = error;
+        refused[name] = error.message;
       });
     }
-    setOwnErrors(refused);
+    setOwnErrors(unanswered ? {} : refused);
+    if (unanswered) setFailed(unanswered);
     // One edited again while its save was out keeps the newer edit.
     setOwnEdits((draft) => Object.fromEntries(Object.entries(draft).filter(([name, edit]) => name in refused || edit !== sent[name])));
     return Object.keys(refused).length === 0;
@@ -300,6 +287,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     if (settingsChanges === 0) return true;
     const saved = await call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets));
     setErrors(saved.errors);
+    unplaced.current = saved.errors.length > 0 ? { kind: "invalid_input", message: saved.errors.map(refusalLine).join("; ") } : undefined;
     setWritten(saved.config);
     if (saved.errors.length > 0) return false;
     // Until the page shows what was saved, letting go of an edit would show the old value again.
@@ -321,11 +309,9 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   };
 
   const save = async (stay?: boolean): Promise<boolean> => {
-    setTried(true);
-    // A cadence refused where it was typed is not sent; its row may be off screen.
-    if (Object.values(schedules).some((edit) => everyError(edit.when.trim()))) {
-      // Once React has drawn the refusal.
-      setTimeout(() => document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus());
+    hold.attempt(true);
+    if (hold.held) {
+      setTimeout(stopAt); // Once React has drawn the refusals.
       return false;
     }
     setSaving(true);
@@ -335,8 +321,9 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
       const worked = ownSaved && schedulesSaved && settingsSaved;
       // The provider outlives a save: a field typed in next is judged once left again.
-      if (worked) setTried(false);
-      if (!worked) setTimeout(stopAt); // Once React has drawn the refusals.
+      if (worked) hold.attempt(false);
+      // Once React has drawn the refusals. One that no field here shows is said in the form's error place.
+      if (!worked) setTimeout(() => stopAt() || setFailed((now) => now ?? unplaced.current));
       else if (!stay) setDone((n) => n + 1);
       // The others read the page back themselves.
       if (Object.keys(own).length > 0) announceChange();
@@ -365,7 +352,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     setOwnErrors({});
     setErrors([]);
     setFailed(undefined);
-    setTried(false);
+    hold.attempt(false);
   };
 
   const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} before={before} onSave={savePage} onCancel={cancel} />;
@@ -377,7 +364,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    if (event.key === "Enter") void pageSaving.run(savePage, before);
+    if (event.key === "Enter") void (hold.held ? save() : pageSaving.run(savePage, before));
     else cancel();
   };
 
@@ -400,8 +387,6 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
         setOwn,
         changes,
         saving,
-        tried,
-        attempt: () => setTried(true),
         failed,
         save,
         before,
@@ -410,17 +395,19 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       }}
     >
       {leaving}
-      {onSaved ? (
-        children
-      ) : (
-        <div className="draft" onKeyDown={keys}>
-          {!inHead && bar("top")}
-          {children}
-          {/* Under the rows: above them it moved the page and lay under the top bar. A refused save scrolls to it. */}
-          {!inHead && failed && <ErrorBox error={failed} />}
-          {!inHead && bar("bottom")}
-        </div>
-      )}
+      <FormHold hold={hold}>
+        {onSaved ? (
+          children
+        ) : (
+          <div className="draft" onKeyDown={keys}>
+            {!inHead && bar("top")}
+            {children}
+            {/* Under the rows: above them it moved the page and lay under the top bar. A refused save scrolls to it. */}
+            {!inHead && failed && <ErrorBox error={failed} />}
+            {!inHead && bar("bottom")}
+          </div>
+        )}
+      </FormHold>
     </DraftContext.Provider>
   );
 }
@@ -457,6 +444,8 @@ export type Access = {
   origin?: (key: string) => string | null;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
+  /** A new item: a required key never filled in is refused too, where an edit is judged by what it changed. */
+  fresh?: boolean;
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
@@ -487,6 +476,14 @@ export function errorLookup(errors: Pick<SaveFieldError, "field" | "message">[])
   };
 }
 
+const both = (first: ErrorLookup, then: ErrorLookup): ErrorLookup => ({
+  errorOf: (key) => first.errorOf(key) ?? then.errorOf(key),
+  errorsUnder: (key) => [...first.errorsUnder(key), ...then.errorsUnder(key)],
+});
+
+/** Whether the server refused what it was sent, rather than failing to answer. */
+export const judged = (error: OperationError) => ["invalid_input", "conflict"].includes(error.kind);
+
 /** A condition's Switch before its value; off, the value is hidden. */
 type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
 
@@ -497,9 +494,8 @@ type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean 
 export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check; reason?: ReactNode }) {
   const { field, access, label, above, check } = props;
   const about = useId();
-  const [shown, leave] = useShown();
   const tip = useContext(HintScope) + field.key;
-  if (access.shows && !access.shows(field)) return null;
+  const hidden = access.shows && !access.shows(field);
   const name = label ?? `${access.base ?? ""}${field.key}`;
   const described = (props.reason ?? tipText(tip)) ? about : undefined;
   const read = access.read(field.key);
@@ -507,16 +503,27 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
+  const changed = !same(value, original);
+  const disabled = access.disabled || field.pinned != null;
+  const off = check && !check.on;
+  const known: Refusal[] =
+    hidden || disabled || off
+      ? []
+      : check && (value == null || value === "")
+        ? [{ field: field.key, message: REQUIRED }]
+        : changed || access.fresh
+          ? refusalsIn(field, value, access.fresh)
+          : [];
+  const [refused, leave] = useRefusal(known[0]?.message, value);
+  if (hidden) return null;
+  const errors = refused === undefined ? access : both(errorLookup(known), access);
   const marked = marks(field, above);
   const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
     const pin: StateWord[] = marked.pinned ? [{ word: "Pinned", why: marked.pinned }] : [];
     return <Group field={field} access={access} name={name} value={value} tip={tip} about={described} states={[...pin, ...restarts]} />;
   }
-  const changed = !same(value, original);
-  const disabled = access.disabled || field.pinned != null;
-  const off = check && !check.on;
-  const error = off ? undefined : ((changed && shown ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
+  const error = off ? undefined : errors.errorOf(field.key);
   const origin = simple(field) || field.pinned ? originMark(field, changed, access.origin?.(field.key), above) : undefined;
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
@@ -532,14 +539,15 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {off ? null : field.pinned && pinnedText(field, value) !== undefined ? (
           <PinnedText name={name} text={pinnedText(field, value) ?? ""} />
         ) : (
-          (access.input?.({ field, value, disabled, describedBy: described, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
+          (access.input?.({ field, value, disabled, describedBy: described, errors, onChange: (v) => access.write(field.key, v) }) ?? (
             <Input
               field={field}
               value={value}
               disabled={disabled}
               label={field.key}
               describedBy={described}
-              errors={access}
+              errors={errors}
+              fresh={access.fresh}
               media_paths={access.media_paths}
               onChange={(v) => access.write(field.key, v)}
             />
@@ -578,19 +586,12 @@ export function StateMarks(props: { tip?: string; text?: ReactNode; name: string
 }
 
 /**
- * Whether a field's refusal shows: once the person has left it or `tried` to send its form, never while typing (#2200, #2433).
- * `leave` goes on the field's, or its row's, `onBlur`.
- */
-export function useShown(tried = false): [boolean, () => void] {
-  const [left, setLeft] = useState(false);
-  return [left || tried, () => setLeft(true)];
-}
-
-/**
- * The one look of a refused value, under its input on every form (#1886). `field`: the key it names, in code, where
+ * The one look of a refused value, under its input on every form (#1886). Drawn, it holds the form's Save (form-hold.tsx);
+ * `aside` is said of something that is no value of the form, such as a check's finding, and holds nothing. `field`: the key it names, in code, where
  * no input of its own shows it.
  */
-export function FieldError({ children, role, field }: { children: ReactNode; role?: "alert"; field?: string }) {
+export function FieldError({ children, role, field, aside = false }: { children: ReactNode; role?: "alert"; field?: string; aside?: boolean }) {
+  useHold(!aside);
   return (
     <span className="field-error" role={role}>
       {field && <code>{field}</code>}
@@ -825,6 +826,8 @@ export function Input(props: {
   /** The id of the field's hint, for a screen reader. */
   describedBy?: string;
   errors?: ErrorLookup;
+  /** As `Access.fresh`. */
+  fresh?: boolean;
   media_paths?: string[];
   onChange: (value: unknown) => void;
 }) {
@@ -886,7 +889,7 @@ export function Input(props: {
       );
     }
     case "secret":
-      return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
+      return <SecretInput field={field} value={value} fresh={props.fresh} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
       return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errors={errors} onChange={onChange} />;
     case "map":
@@ -1096,6 +1099,7 @@ export const useSecretList = () => useLoad("secret_list", () => call<SecretListO
 function SecretInput(props: {
   field: Field;
   value: unknown;
+  fresh?: boolean;
   disabled: boolean;
   label: string;
   describedBy?: string;
@@ -1114,6 +1118,8 @@ function SecretInput(props: {
   const pending = draft.secrets[name];
   const shown = secretNamed(props.value, props.field.nullable, own);
   const isSet = shown !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === shown && entry.set);
+  const missing = props.fresh && !props.disabled && mustGive(props.field) && list.status === "ready" && !isSet && !pending;
+  const [refused, leave] = useRefusal(missing ? REQUIRED : undefined, pending);
   const type = (text: string) => {
     // Emptying a nullable field that names a Secret removes it at save (#2975).
     if (text === "" && props.field.nullable && named !== null) return clear();
@@ -1130,9 +1136,12 @@ function SecretInput(props: {
     props.onChange(null);
   }
   return (
-    <span className="secret">
-      <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet} typed={pending ?? ""} disabled={props.disabled} onType={type} />
-    </span>
+    <>
+      <span className="secret" onBlur={leave}>
+        <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet} typed={pending ?? ""} disabled={props.disabled} onType={type} />
+      </span>
+      {refused && <FieldError>{refused}</FieldError>}
+    </>
   );
 }
 
@@ -1404,7 +1413,8 @@ function AddBox(props: {
   const untaken = props.choices?.filter((choice) => !props.taken.includes(choice));
   const offered = untaken && choicesMatching(text, untaken);
   const name = offered ? (namedChoice(text, offered, (choice) => [choice]) ?? "") : text.trim();
-  const ok = !props.disabled && name !== "" && !props.taken.includes(name);
+  const taken = name !== "" && props.taken.includes(name);
+  const ok = !props.disabled && name !== "" && !taken;
   const add = () => {
     if (!ok) return;
     props.onAdd(name);
@@ -1435,6 +1445,7 @@ function AddBox(props: {
         </datalist>
       )}
       <ButtonSecondary disabled={!ok} onClick={add}>{props.what ? `Add ${props.what}` : "Add"}</ButtonSecondary>
+      {taken && <FieldError aside>Taken</FieldError>}
     </div>
   );
 }

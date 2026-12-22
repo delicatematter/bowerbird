@@ -603,10 +603,10 @@ export function AddDialog(props: {
           {waits && !none && <span className="muted">{waits}</span>}
           {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable
-            ? !offered?.fixed && <FieldError>No writable Media path</FieldError>
+            ? !offered?.fixed && <FieldError aside>No writable Media path</FieldError>
             : error &&
               !adding && (
-                <FieldError role="alert">{errorWords(error)}</FieldError>
+                <FieldError aside role="alert">{errorWords(error)}</FieldError>
               )}
         </>
       }

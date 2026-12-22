@@ -5,7 +5,8 @@ import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperat
 import { restarted, type LiveMessage } from "../live";
 import { SecretBox } from "../secret-box";
 import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft, useShown } from "../fields";
+import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft } from "../fields";
+import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -25,9 +26,10 @@ import type {
   SettingsSaveOutput,
   SkipReason,
   SourceFound,
+  ScheduleName,
 } from "../types";
 import { Help } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, WARNING_KIND_LABEL, countOf, everyError, REQUIRED, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
@@ -214,6 +216,7 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   const [picked, setPicked] = useState<string>();
   const next = () => {
     if (picked === undefined) return onNext();
+    // Enter in a field: a refused one is not sent, and says why.
     void sayDone("Add", draft.save().then((worked) => worked && { name: nameOf(picked) }));
   };
   return (
@@ -232,9 +235,9 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
         {picked !== undefined && <Refusals />}
       </form>
       <p className="actions">
-        <button type="button" className="primary" disabled={draft.saving || (picked === undefined && saved === 0)} onClick={next}>
+        <SubmitButton disabled={draft.saving || (picked === undefined && saved === 0)} onClick={next}>
           Next
-        </button>
+        </SubmitButton>
         {skip}
       </p>
     </>
@@ -260,9 +263,7 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
       <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password"]} />
       <Refusals />
       <p className="actions">
-        <button type="submit" className="primary" disabled={draft.saving}>
-          Next
-        </button>
+        <SubmitButton disabled={draft.saving}>Next</SubmitButton>
         {skip}
       </p>
     </form>
@@ -272,45 +273,43 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
 function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [typed, setTyped] = useState<string | null>(null);
-  const [tried, setTried] = useState(false);
-  const [shown, leave] = useShown(tried);
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const scan = loaded.value.schedules.find((s) => s.name === "library_scan");
   if (!scan) return null;
   const when = (typed ?? scan.when).trim();
-  const wrong = shown ? everyError(when) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setTried(true);
     if (everyError(when)) return;
     save.run(() => call("schedule_set", { schedule_id: scan.id, on: true, when }), onNext);
   };
   return (
     <form className="sign-in-form" onSubmit={submit}>
       <ScanHead mediaPath="" />
-      <label onBlur={leave}>
-        Every
-        <span className="when-editor">
-          <EveryInput
-            schedule={scan.name}
-            autoFocus
-            every={typed ?? scan.when}
-            invalid={wrong !== undefined}
-            onEvery={setTyped}
-          />
-          {wrong && <FieldError>{wrong}</FieldError>}
-        </span>
-      </label>
-      {save.error && <ErrorBox error={save.error} />}
-      <p className="actions">
-        <button type="submit" className="primary" disabled={save.pending}>
-          Next
-        </button>
-        {skip()}
-      </p>
+      <FormHold>
+        <ScanEvery schedule={scan.name} every={typed ?? scan.when} refused={save.error && judged(save.error) ? save.error.message : undefined} onEvery={(every) => { setTyped(every); save.clear(); }} />
+        {save.error && !judged(save.error) && <ErrorBox error={save.error} />}
+        <p className="actions">
+          <SubmitButton disabled={save.pending}>Next</SubmitButton>
+          {skip()}
+        </p>
+      </FormHold>
     </form>
+  );
+}
+
+function ScanEvery({ schedule, every, refused, onEvery }: { schedule: ScheduleName; every: string; refused?: string; onEvery: (every: string) => void }) {
+  const [known, leave] = useRefusal(everyError(every.trim()), every);
+  const wrong = known ?? refused;
+  return (
+    <label onBlur={leave}>
+      Every
+      <span className="when-editor">
+        <EveryInput schedule={schedule} autoFocus every={every} invalid={wrong !== undefined} onEvery={onEvery} />
+        {wrong && <FieldError>{wrong}</FieldError>}
+      </span>
+    </label>
   );
 }
 
@@ -358,8 +357,6 @@ const SOURCES: { source: Source; name: string; titles: string; placeholder: stri
   { source: "radarr", name: "Radarr", titles: "Films", placeholder: ADDRESS_PLACEHOLDER.radarr },
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
-
-const NO_ADDRESS = "give an address and API key for Radarr, Sonarr or both";
 
 const loadImport = () => call<ImportGetOutput>("import_get");
 
@@ -418,6 +415,25 @@ function resultRows(counts: ImportCounts): [string, number][] {
   return rows.filter(([label, value]) => value > 0 || label === "Files adopted" || label === "Wants added");
 }
 
+function HeldCheck({ disabled, ask }: { disabled: boolean; ask: () => Promise<undefined> }) {
+  const held = useHeld();
+  return (
+    <ButtonSecondary disabled={disabled || held} ask={ask}>
+      Check
+    </ButtonSecondary>
+  );
+}
+
+/** Next past an import; it saves the addresses, so it waits on them, only with Start in Shadow on. */
+function HeldNext({ disabled, held: saves, onClick }: { disabled: boolean; held: boolean; onClick: () => void }) {
+  const held = useHeld() && saves;
+  return (
+    <button type="button" disabled={disabled || held} onClick={onClick}>
+      Next
+    </button>
+  );
+}
+
 /** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only by Start in Shadow. */
 function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const choices = useChoices();
@@ -432,6 +448,8 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   const [found, setFound] = useState<ImportCheckOutput>();
   const [busy, setBusy] = useState<"check" | "import">();
   const [error, setError] = useState<OperationError>();
+  // The last run's own error is about what it was given.
+  const [edited, setEdited] = useState(false);
   const [shadow, setShadow] = useState(false);
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
@@ -456,30 +474,32 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
         : {};
     return { ...access("radarr"), ...access("sonarr"), profile_id: profileId };
   };
+  const touched = () => {
+    setError(undefined);
+    setEdited(true);
+  };
   const map = (source: Source, folder: string, mediaPathId: string) => {
     const next = { ...mapped[source] };
     if (mediaPathId) next[folder] = mediaPathId;
     else delete next[folder];
     setMapped({ ...mapped, [source]: next });
+    touched();
   };
-  const shown = error ?? state.error ?? undefined;
+  const shown = error ?? (edited ? undefined : state.error) ?? undefined;
   const field = fieldOf(shown);
   const errorAt = (key: string) => (shown && field?.[0] === key ? <ErrorWords error={{ ...shown, message: field[1] }} /> : undefined);
+  const refusedAt = (setting: string) => refused.find((e) => e.field === setting)?.message;
+  // One that did not answer may be asked again as it is.
+  const aside = shown !== undefined && !judged(shown);
   const beside = (key: string) => {
     const error = errorAt(key);
-    return error && <FieldError>{error}</FieldError>;
+    return error && <FieldError aside={aside}>{error}</FieldError>;
   };
-  const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
+  const elsewhere = refused.filter((e) => !SOURCES.some(({ source }) => [`compare.${source}.url`, `compare.${source}.api_key`].includes(e.field)));
+  const besideAny = field !== undefined && SOURCES.some(({ source }) => [`${source}_url`, `${source}_api_key`].includes(field[0]));
   const checked = SOURCES.filter(({ source }) => given[source].url.trim()).map(({ name }) => name);
-  // Nothing to ask: the refusal shows, no request goes out and no toast says a check failed.
-  const nothingGiven = () => {
-    if (checked.length > 0) return false;
-    setError({ kind: "invalid_input", message: NO_ADDRESS });
-    return true;
-  };
   // No mark: what it found, or the error, shows above, and a mark in this line would move Import.
   const check = () => {
-    if (nothingGiven()) return Promise.resolve(undefined);
     setBusy("check");
     setError(undefined);
     return call<ImportCheckOutput>("import_check", input())
@@ -497,9 +517,10 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (nothingGiven()) return;
+    if (checked.length === 0) return;
     setBusy("import");
     setError(undefined);
+    setEdited(false);
     call<ImportGetOutput>("import_run", input())
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setBusy(undefined));
@@ -507,6 +528,8 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   const edit = (source: Source, key: "url" | "api_key", value: string) => {
     setGiven({ ...given, [source]: { ...given[source], [key]: value } });
     setFound(undefined);
+    touched();
+    setRefused((old) => old.filter((e) => e.field !== `compare.${source}.${key}`));
   };
   const ran = state.finished_at !== null || state.running;
   const next = () => {
@@ -526,127 +549,131 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   };
   return (
     <form className="sign-in-form import-step" onSubmit={submit}>
-      {SOURCES.map(({ source, name, titles, placeholder }) => (
-        <fieldset key={source}>
-          <legend>{name}</legend>
-          <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" error={errorAt(`${source}_url`)}>
-            <input
-              type="text"
-              inputMode="url"
-              aria-label={`${name} url`}
-              autoFocus={source === SOURCES[0].source}
-              spellCheck={false}
-              placeholder={placeholder}
-              value={given[source].url}
-              onChange={(e) => edit(source, "url", e.target.value)}
-            />
-          </ConnectionField>
-          <ConnectionField fields={fields} setting={`compare.${source}.api_key`} leaf="api_key" error={errorAt(`${source}_api_key`)}>
-            <SecretBox label={`${name} api_key`} stored={false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
-          </ConnectionField>
-          {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
-          {found?.[source] && found[source].root_folders.length > 0 && (
-            <table aria-label="Root folders">
-              <tbody>
-                {found[source].root_folders.map((folder) => (
-                  <tr key={folder.path}>
-                    <td>
-                      <PathName path={folder.path} />
-                    </td>
-                    <td className="count">{folder.titles}</td>
-                    <td>
-                      <select
-                        aria-label={`Media path for ${folder.path}`}
-                        value={mapped[source][folder.path] ?? folder.media_path_id ?? ""}
-                        onChange={(e) => map(source, folder.path, e.target.value)}
-                      >
-                        {folder.media_path_id === null && <option value="">None</option>}
-                        {mediaPathIds.map((id) => (
-                          <option key={id} value={id}>
-                            {id}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {found?.[source] && found[source].profiles.length > 0 && (
-            <table aria-label="Quality Profiles">
-              <tbody>
-                {found[source].profiles.map((mapped) => (
-                  <tr key={mapped.name}>
-                    <td>{mapped.name}</td>
-                    <td className="count">{mapped.titles}</td>
-                    <td>{mapped.profile_id ?? profileId}</td>
-                    <td>{mapped.unlike}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </fieldset>
-      ))}
-      <label>
-        <span>
-          Profile <Help tip="onboarding.profile" about="Profile" />
-        </span>
-        <ProfileSelect value={profileId} onChange={setProfile} />
-        {beside("profile_id")}
-      </label>
-      {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
-      <label className="check">
-        <Switch on={shadow} label="Start in Shadow" busy={save.pending} onChange={setShadow} /> Start in Shadow{" "}
-        {mode && <HelpMark field={mode} name="Start in Shadow" />}
-      </label>
-      {refused.length > 0 && (
-        <ErrorBox>
-          {refused.map((e) => (
-            <p key={e.field + e.message} className="error-message">
-              <code>{e.field}</code> {withCode(e.message)}
-            </p>
-          ))}
-        </ErrorBox>
-      )}
-      {save.error && <ErrorBox error={save.error} />}
-      <p className="actions">
-        <ButtonSecondary disabled={busy === "import" || state.running || save.pending} ask={check}>Check</ButtonSecondary>{" "}
-        <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
-          Import
-        </button>{" "}
-        {ran || shadow ? (
-          <button type="button" disabled={state.running || save.pending} onClick={next}>
-            Next
-          </button>
-        ) : (
-          skip()
+      <FormHold>
+        {SOURCES.map(({ source, name, titles, placeholder }) => (
+          <fieldset key={source}>
+            <legend>{name}</legend>
+            <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" typed={given[source].url} error={errorAt(`${source}_url`) ?? refusedAt(`compare.${source}.url`)} aside={aside}>
+              <input
+                type="text"
+                inputMode="url"
+                aria-label={`${name} url`}
+                autoFocus={source === SOURCES[0].source}
+                spellCheck={false}
+                placeholder={placeholder}
+                value={given[source].url}
+                onChange={(e) => edit(source, "url", e.target.value)}
+              />
+            </ConnectionField>
+            <ConnectionField fields={fields} setting={`compare.${source}.api_key`} leaf="api_key" typed={given[source].api_key} refusal={given[source].url.trim() !== "" && given[source].api_key === "" ? REQUIRED : undefined} error={errorAt(`${source}_api_key`) ?? refusedAt(`compare.${source}.api_key`)} aside={aside}>
+              <SecretBox label={`${name} api_key`} stored={false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
+            </ConnectionField>
+            {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
+            {found?.[source] && found[source].root_folders.length > 0 && (
+              <table aria-label="Root folders">
+                <tbody>
+                  {found[source].root_folders.map((folder) => (
+                    <tr key={folder.path}>
+                      <td>
+                        <PathName path={folder.path} />
+                      </td>
+                      <td className="count">{folder.titles}</td>
+                      <td>
+                        <select
+                          aria-label={`Media path for ${folder.path}`}
+                          value={mapped[source][folder.path] ?? folder.media_path_id ?? ""}
+                          onChange={(e) => map(source, folder.path, e.target.value)}
+                        >
+                          {folder.media_path_id === null && <option value="">None</option>}
+                          {mediaPathIds.map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {found?.[source] && found[source].profiles.length > 0 && (
+              <table aria-label="Quality Profiles">
+                <tbody>
+                  {found[source].profiles.map((mapped) => (
+                    <tr key={mapped.name}>
+                      <td>{mapped.name}</td>
+                      <td className="count">{mapped.titles}</td>
+                      <td>{mapped.profile_id ?? profileId}</td>
+                      <td>{mapped.unlike}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </fieldset>
+        ))}
+        <label>
+          <span>
+            Profile <Help tip="onboarding.profile" about="Profile" />
+          </span>
+          <ProfileSelect
+            value={profileId}
+            onChange={(id) => {
+              setProfile(id);
+              touched();
+            }}
+          />
+          {beside("profile_id")}
+        </label>
+        {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
+        <label className="check">
+          <Switch on={shadow} label="Start in Shadow" busy={save.pending} onChange={setShadow} /> Start in Shadow{" "}
+          {mode && <HelpMark field={mode} name="Start in Shadow" />}
+        </label>
+        {elsewhere.length > 0 && (
+          <ErrorBox>
+            {elsewhere.map((e) => (
+              <p key={e.field + e.message} className="error-message">
+                <code>{e.field}</code> {withCode(e.message)}
+              </p>
+            ))}
+          </ErrorBox>
         )}
-      </p>
-      {ran && (
-        <section className="import-run" aria-label="Import">
-          <h2>
-            {state.running ? "Importing" : state.error ? "Stopped" : "Imported"}{" "}
-            <span className="count">
-              {state.counts.done} of {state.counts.films + state.counts.shows}
-            </span>
-          </h2>
-          <Facts rows={resultRows(state.counts)} />
-          {state.outside.length > 0 && (
-            <details>
-              <summary>Outside every Media path</summary>
-              <ul className="paths">
-                {state.outside.map((path) => (
-                  <li key={path}>
-                    <code>{path}</code>
-                  </li>
-                ))}
-              </ul>
-            </details>
+        {save.error && <ErrorBox error={save.error} />}
+        <p className="actions">
+          <HeldCheck disabled={checked.length === 0 || busy === "import" || state.running || save.pending} ask={check} />{" "}
+          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}
+          {ran || shadow ? (
+            <HeldNext disabled={state.running || save.pending} held={shadow} onClick={next} />
+          ) : (
+            skip()
           )}
-        </section>
-      )}
+        </p>
+        {ran && (
+          <section className="import-run" aria-label="Import">
+            <h2>
+              {state.running ? "Importing" : state.error ? "Stopped" : "Imported"}{" "}
+              <span className="count">
+                {state.counts.done} of {state.counts.films + state.counts.shows}
+              </span>
+            </h2>
+            <Facts rows={resultRows(state.counts)} />
+            {state.outside.length > 0 && (
+              <details>
+                <summary>Outside every Media path</summary>
+                <ul className="paths">
+                  {state.outside.map((path) => (
+                    <li key={path}>
+                      <code>{path}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
+      </FormHold>
     </form>
   );
 }

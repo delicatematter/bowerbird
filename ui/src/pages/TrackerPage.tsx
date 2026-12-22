@@ -13,7 +13,7 @@ import { HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
 import { ButtonSecondary, type Asked } from "../button";
-import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
+import { CONDITIONS, type Condition, checked, managed, NEEDS_CONDITION, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredAdapters, signInFields, switchedAdapter } from "../tracker-add";
 import SECTIONS from "../tracker-sections.json";
@@ -290,8 +290,8 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const own: Access = {
     ...access,
     write: (key, value) => (key === "seeding.managed" ? access.write("seeding", withManaged(seeding, value === true)) : access.write(key, value)),
-    // The save's refusal stands until a condition has a value, not only until the Switch changes.
-    errorOf: (key) => (key === "seeding.managed" && !needsCondition(seeding) ? undefined : access.errorOf(key)),
+    // Known before a save, so it stands from the Switch until a condition has a value.
+    errorOf: (key) => (key !== "seeding.managed" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
   };
   const managedField = child("managed");
   const removeWhen = child("remove_when");

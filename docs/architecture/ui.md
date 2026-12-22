@@ -98,8 +98,9 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 
 ### A refused value is one `FieldError`, under its input
 **Chose:** `FieldError` (`ui/src/fields.tsx`) draws every refused value on Settings pages, in dialogs, on sign-in and in a list's typed filters (#2320): under its input, capitalized, the input keeping its width; in a table cell it adds no width, so no column moves; under a Title's tag box it lies over the gap below the chips, so no chip moves (#2461). Each says what the field takes, with its bound ("At most 64 characters"); the server's `ValidationError` too ("an absolute path, like /library/movies"), never "must", held by `a_refusal_says_what_its_field_takes` (#2102). Every form with a required input sets `noValidate`, and sign-in says Required itself. Save shows no count of refusals.
+A refusal the page can know (`ui/src/refusals.ts`) holds the Save at once, and is drawn when the field is left, when a save is tried, or, for a wrong value, when typing pauses; an empty required field waits to be left. One only the server knows holds the Save until its value is edited. Each form is a `FormHold` (`ui/src/form-hold.tsx`); `Dialog`, `FormPage` and `DraftProvider` bring their own. Sign in stays pressable, as a password manager's fill may reach the page only at the press.
 **Over:** each form's own place and case; the browser's bubbles; "N not saved" beside Save.
-**Because:** #1886: one refusal read three ways across forms, and the count named the edits "N changed" was already counting. Each refusal shows at its field and Save stops at the first.
+**Because:** #1886: one refusal read three ways across forms, and the count named the edits "N changed" was already counting. Each refusal shows at its field.
 
 ### A Config item left out is one `ItemTrouble`
 **Chose:** a Config item the running process leaves out reads Invalid, or Not valid YAML when it does not parse, through `ItemTrouble` (`ui/src/common.tsx`) on every row that lists one, with its refusals behind a `?`. In a row with a State column it is the state, alone; elsewhere it follows the name. It brings its own space before the word.

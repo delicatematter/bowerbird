@@ -3,7 +3,8 @@ import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, When } from "../common";
-import { FieldError, UnitInput, useDraft, useShown } from "../fields";
+import { FieldError, judged, UnitInput, useDraft } from "../fields";
+import { useRefusal } from "../form-hold";
 import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, WantListOutput } from "../types";
@@ -79,9 +80,9 @@ function Row({ schedule }: { schedule: Schedule }) {
   const original = { on: schedule.on, when: schedule.when };
   const edit = draft.schedules[schedule.id] ?? original;
   const changed = edit !== original;
-  const [shown, leave] = useShown(draft.tried);
-  const wrong = changed && shown ? everyError(edit.when.trim()) : undefined;
-  const refused = draft.scheduleErrors[schedule.id];
+  const failed = draft.scheduleErrors[schedule.id];
+  const [known, leave] = useRefusal(changed ? everyError(edit.when.trim()) : undefined, edit.when);
+  const wrong = known ?? (failed && judged(failed) ? failed.message : undefined);
   const last = schedule.runs[0];
   // Run now answers before the list is read again; that read shows the run going, or its result. If the
   // worker has not started the run by then, the row shows the last run until the schedule nudge reads it again.
@@ -146,7 +147,7 @@ function Row({ schedule }: { schedule: Schedule }) {
           Run now
         </button>
         {run.error && <ErrorBox error={run.error} />}
-        {refused && <ErrorBox error={refused} />}
+        {failed && !judged(failed) && <ErrorBox error={failed} />}
       </td>
     </tr>
   );

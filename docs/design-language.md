@@ -125,6 +125,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     Not checked.
 59. Every delete and remove asks first, in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. Dismiss, Cancel and closing ask nothing.
     `BinButton` (ui/src/bin.tsx) opens it itself; any other button uses `AskDelete` (ui/src/delete.tsx). A Title's Remove… and the Organizer keep their plan as the question.
+60. A refused value says why under its own field, as soon as the page can know, and nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box. A product decision.
+    `useRefusal` and `FormHold` (ui/src/form-hold.tsx): a drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value.
 
 ## Tokens
 

@@ -27,5 +27,8 @@ export function withChecked(seeding: unknown, condition: Condition, on: boolean)
   return next;
 }
 
+/** As settings_save says it. */
+export const NEEDS_CONDITION = "needs a ratio or a seed_time";
+
 /** Managed with no condition set: the save refuses it (#1217). */
 export const needsCondition = (seeding: unknown) => managed(seeding) && !CONDITIONS.some((c) => rule(seeding)[c] != null);

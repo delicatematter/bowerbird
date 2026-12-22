@@ -1,3 +1,4 @@
+import { FormHold, SubmitButton } from "../form-hold";
 import { useState, type CSSProperties } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
@@ -67,79 +68,81 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
   const elsewhere = refused.filter((error) => !placed.has(error));
   const plural = kinds.map(kindsWord);
   return (
-    <div className="paths-step">
-      <h2>Where your {listWords(plural)} live</h2>
-      <p>
-        Pick {listWords(plural.map((kind, at) => `${at === 0 ? "the folder" : "the one"} that holds your ${kind}`))}. They can be the same folder. Bowerbird
-        files new downloads into them.
-      </p>
-      <ol className="placement-order">
-        <li>A {listWords(kinds, "or")} is added</li>
-        <li>Folders for a Tag, such as stand-up, are tried first</li>
-        <li>None fits: it goes to its default below</li>
-      </ol>
-      <div className="kind-slots" style={{ "--kinds": kinds.length } as CSSProperties}>
-        {kinds.map((kind, at) => {
-          const folder = folders[at] ?? "";
-          const errors = under(folder);
-          return (
-            <section key={kind} className="kind-slot" data-kind={kind} aria-label={capitalized(kindsWord(kind))}>
-              {/* The switch shares the heading's line, so every slot's input sits at one height. */}
-              <div className="kind-slot-head">
-                <h3>
-                  {capitalized(kindsWord(kind))} <span className="kind-slot-default">default</span>
-                </h3>
-                {at > 0 && (
-                  <label className="check">
-                    <Switch on={same[at] ?? false} label={`Same folder as ${kindsWord(first)}`} onChange={(on) => setSame(same.map((was, i) => (i === at ? on : was)))} />{" "}
-                    Same folder as {kindsWord(first)}
-                  </label>
-                )}
-              </div>
-              <label className={errors.length > 0 ? "invalid" : undefined}>
-                <span>
-                  Folder for {kindsWord(kind)} <RequiredMark when />
-                </span>
-                <input
-                  type="text"
-                  aria-label={`Folder for ${kindsWord(kind)}`}
-                  autoFocus={at === 0}
-                  spellCheck={false}
-                  placeholder={`/media/${kindsWord(kind)}`}
-                  disabled={same[at]}
-                  value={same[at] ? (typed[0] ?? "") : (typed[at] ?? "")}
-                  onChange={(event) => setTyped(typed.map((was, i) => (i === at ? event.target.value : was)))}
-                  onBlur={() => check(folder)}
-                />
-                {errors.map((error) => (
-                  <FieldError key={error.field + error.message}>{error.message}</FieldError>
-                ))}
-                {errors.length === 0 && overlapOf(checks[folder], held(folder)) && <FieldError>{overlapOf(checks[folder], held(folder))}</FieldError>}
-              </label>
-              <p className="folder-state">
-                <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && held(folder)} />
-              </p>
-              {folder !== "" && (
-                <p className="folder-name">
-                  Name <code>{nameOf(folder)}</code>
+    <FormHold>
+      <div className="paths-step">
+        <h2>Where your {listWords(plural)} live</h2>
+        <p>
+          Pick {listWords(plural.map((kind, at) => `${at === 0 ? "the folder" : "the one"} that holds your ${kind}`))}. They can be the same folder. Bowerbird
+          files new downloads into them.
+        </p>
+        <ol className="placement-order">
+          <li>A {listWords(kinds, "or")} is added</li>
+          <li>Folders for a Tag, such as stand-up, are tried first</li>
+          <li>None fits: it goes to its default below</li>
+        </ol>
+        <div className="kind-slots" style={{ "--kinds": kinds.length } as CSSProperties}>
+          {kinds.map((kind, at) => {
+            const folder = folders[at] ?? "";
+            const errors = under(folder);
+            return (
+              <section key={kind} className="kind-slot" data-kind={kind} aria-label={capitalized(kindsWord(kind))}>
+                {/* The switch shares the heading's line, so every slot's input sits at one height. */}
+                <div className="kind-slot-head">
+                  <h3>
+                    {capitalized(kindsWord(kind))} <span className="kind-slot-default">default</span>
+                  </h3>
+                  {at > 0 && (
+                    <label className="check">
+                      <Switch on={same[at] ?? false} label={`Same folder as ${kindsWord(first)}`} onChange={(on) => setSame(same.map((was, i) => (i === at ? on : was)))} />{" "}
+                      Same folder as {kindsWord(first)}
+                    </label>
+                  )}
+                </div>
+                <label className={errors.length > 0 ? "invalid" : undefined}>
+                  <span>
+                    Folder for {kindsWord(kind)} <RequiredMark when />
+                  </span>
+                  <input
+                    type="text"
+                    aria-label={`Folder for ${kindsWord(kind)}`}
+                    autoFocus={at === 0}
+                    spellCheck={false}
+                    placeholder={`/media/${kindsWord(kind)}`}
+                    disabled={same[at]}
+                    value={same[at] ? (typed[0] ?? "") : (typed[at] ?? "")}
+                    onChange={(event) => setTyped(typed.map((was, i) => (i === at ? event.target.value : was)))}
+                    onBlur={() => check(folder)}
+                  />
+                  {errors.map((error) => (
+                    <FieldError key={error.field + error.message}>{error.message}</FieldError>
+                  ))}
+                  {errors.length === 0 && overlapOf(checks[folder], held(folder)) && <FieldError>{overlapOf(checks[folder], held(folder))}</FieldError>}
+                </label>
+                <p className="folder-state">
+                  <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && held(folder)} />
                 </p>
-              )}
-            </section>
-          );
-        })}
+                {folder !== "" && (
+                  <p className="folder-name">
+                    Name <code>{nameOf(folder)}</code>
+                  </p>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        <MediaPathPromise />
+        <p>
+          Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/storage">Settings › Library</Link>.
+        </p>
+        <ItemErrors errors={elsewhere} fields={[]} />
+        {save.error && <ErrorBox error={save.error} />}
+        <p className="actions">
+          <SubmitButton disabled={!allReady || save.pending} onClick={next}>
+            Next
+          </SubmitButton>
+          {!allReady && <span className="muted">Pick a folder {listWords(plural.map((kind) => `for ${kind}`))}</span>}
+        </p>
       </div>
-      <MediaPathPromise />
-      <p>
-        Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/storage">Settings › Library</Link>.
-      </p>
-      <ItemErrors errors={elsewhere} fields={[]} />
-      {save.error && <ErrorBox error={save.error} />}
-      <p className="actions">
-        <button type="button" className="primary" disabled={!allReady || save.pending} onClick={next}>
-          Next
-        </button>
-        {!allReady && <span className="muted">Pick a folder {listWords(plural.map((kind) => `for ${kind}`))}</span>}
-      </p>
-    </div>
+    </FormHold>
   );
 }

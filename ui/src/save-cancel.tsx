@@ -2,6 +2,7 @@
 // Once a save works it says so through the Notice (#1881): `onSave` must answer what it saved, or false.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
+import { useHeld } from "./form-hold";
 import { sayDone, type Saved, type Submit } from "./notice";
 import { DOING_LABEL, DONE_LABEL } from "./words";
 
@@ -46,7 +47,7 @@ export function useSaving(submit: Submit = "Save", quiet = false): Saving {
 }
 
 /**
- * A Save or Apply: `Saving…` while its request runs, then a check beside it, or a cross once refused. The button keeps
+ * A Save or Apply, off while a field of its form is refused: `Saving…` while its request runs, then a check beside it, or a cross once refused. The button keeps
  * the width of its longer label, and the mark takes the free end of its row, so no button moves (rule 34). Without `onSave` it submits the form it sits in.
  */
 export function SaveButton(props: {
@@ -60,6 +61,7 @@ export function SaveButton(props: {
 }) {
   const { submit = "Save", saving, onSave } = props;
   const { now } = saving;
+  const held = useHeld();
   const running = now === "running";
   return (
     <span className="save-asked">
@@ -67,7 +69,7 @@ export function SaveButton(props: {
       <button
         type={onSave ? "button" : "submit"}
         className="primary saving-button"
-        disabled={props.disabled || props.idle || running}
+        disabled={props.disabled || held || props.idle || running}
         aria-busy={running || undefined}
         onClick={onSave && (() => void saving.run(onSave, props.before))}
       >

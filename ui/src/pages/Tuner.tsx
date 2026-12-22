@@ -6,7 +6,9 @@ import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
 import { AskDelete } from "../delete";
-import { FieldError, FieldKey, Input, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
+import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
+import { refusalsIn, standing } from "../refusals";
+import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT } from "../units";
 import { ButtonSecondary } from "../button";
@@ -35,6 +37,7 @@ import {
   rankInput,
   refusalKey,
   refusalLine,
+  refusedValue,
   removalOf,
   renameChanges,
   renamed,
@@ -64,7 +67,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
+import { DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -107,6 +110,8 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const draft = edited ?? saved.draft;
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
+  // A box may hold what it never drafted, as `-` for a number: put back with the rest.
+  const [resets, setResets] = useState(0);
   const saving = useSaving("Preview");
   const busy = saving.now === "running";
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
@@ -116,13 +121,14 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const levelsRefused = levelRefusals(draft);
   const refused = Object.keys(levelsRefused).length > 0;
   // Fitting keeps the last draft whose Levels stood.
-  const standing = useRef(draft);
-  if (!refused) standing.current = draft;
+  const ranking = useRef(draft);
+  if (!refused) ranking.current = draft;
 
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
     change(next);
     setEdited(next);
+    setRefusals((now) => standing(now, refusedValue, draft, next));
   };
 
   const changed = () => ({ ...changesOf(draft, saved), reset: [], secrets: {} });
@@ -181,6 +187,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   };
   const reset = () => {
     setEdited(null);
+    setResets((n) => n + 1);
     setRefusals([]);
     setFailed(undefined);
   };
@@ -210,7 +217,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   );
   const sections = (
     // While the Library is searched by these values none can be edited.
-    <fieldset className="tuner-fields" disabled={locked}>
+    <fieldset key={resets} className="tuner-fields" disabled={locked}>
       <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <SideBySide>
         <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
@@ -224,29 +231,31 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const shown = shownKeys(draft, fields);
   const elsewhere = refusals.filter((refusal) => !shown.has(refusalKey(refusal)));
   return (
-    <section className="tuner-page" aria-label="Tuner">
-      {head}
-      {leaving}
-      {search && <LibrarySearchLine search={search} />}
-      {failed && <ErrorBox error={failed} />}
-      {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
-      {sections}
-      <Fitting
-        draft={standing.current}
-        saved={saved}
-        // Its numbers are the pending ones: say so where they are read, with the page's Preview (nothing at rest).
-        bar={
-          changes > 0 && <SaveBar where="head" submit="Preview" changes={changes} saving={saving} disabled={refused || locked} before={before} onSave={apply} onCancel={reset} />
-        }
-        onRanked={(id, one) =>
-          setRanked((now) => {
-            if (same(now[id], one)) return now;
-            const { [id]: _, ...rest } = now;
-            return one ? { ...rest, [id]: one } : rest;
-          })
-        }
-      />
-    </section>
+    <FormHold>
+      <section className="tuner-page" aria-label="Tuner">
+        {head}
+        {leaving}
+        {search && <LibrarySearchLine search={search} />}
+        {failed && <ErrorBox error={failed} />}
+        {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
+        {sections}
+        <Fitting
+          draft={ranking.current}
+          saved={saved}
+          // Its numbers are the pending ones: say so where they are read, with the page's Preview (nothing at rest).
+          bar={
+            changes > 0 && <SaveBar where="head" submit="Preview" changes={changes} saving={saving} disabled={refused || locked} before={before} onSave={apply} onCancel={reset} />
+          }
+          onRanked={(id, one) =>
+            setRanked((now) => {
+              if (same(now[id], one)) return now;
+              const { [id]: _, ...rest } = now;
+              return one ? { ...rest, [id]: one } : rest;
+            })
+          }
+        />
+      </section>
+    </FormHold>
   );
 }
 
@@ -276,41 +285,52 @@ function shownKeys(draft: Draft, fields: Field[]): Set<string> {
 
 
 /** One setting's row, marked as every Settings row is when edited or refused. */
-function Row(props: { name: string; tip?: string; changed: boolean; refused?: string; children: ReactNode }) {
+function Row(props: { name: string; tip?: string; changed: boolean; /** Its Field and value, refused before any save. */ judge?: { field: Field; value: unknown }; refused?: string; children: ReactNode }) {
+  const { judge } = props;
+  const [known, leave] = useRefusal(judge && props.changed ? refusalsIn(judge.field, judge.value)[0]?.message : undefined, judge?.value);
+  const refused = known ?? props.refused;
   return (
-    <div className={`field${props.changed ? " changed" : ""}${props.refused ? " invalid" : ""}`}>
+    <div className={`field${props.changed ? " changed" : ""}${refused ? " invalid" : ""}`} onBlur={leave}>
       <FieldKey name={props.name}>
         <Help about={props.name} tip={props.tip} />
         {props.changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
         {props.children}
-        {props.refused && <FieldError>{props.refused}</FieldError>}
+        {refused && <FieldError>{refused}</FieldError>}
       </div>
     </div>
   );
 }
 
-/** A whole number; `signed`, it reads `+200` once left. A half-typed one (`-`) waits for its digits. */
-function NumberBox({ label, value, signs, refused, onChange }: { label: string; value: number; signs?: boolean; refused?: boolean; onChange: (value: number) => void }) {
+/** A whole number, its refusal under it; `signs`, it reads `+200` once left. A half-typed one (`-`) waits for its digits. */
+function NumberBox({ label, value, signs, refused, onChange }: { label: string; value: number; signs?: boolean; refused?: string; onChange: (value: number) => void }) {
   const shown = (n: number) => (signs ? signed(n) : String(n));
   const [text, setText] = useState(shown(value));
   useEffect(() => setText((now) => (Number(now) === value ? now : shown(value))), [value]);
   const whole = (typed: string) => /^[+-]?\d+$/.test(typed.trim());
+  const [known, leave] = useRefusal(whole(text) ? undefined : text.trim() === "" ? REQUIRED : "A whole number", text);
+  const said = known ?? refused;
   return (
-    <input
-      className="tuner-number"
-      type="text"
-      inputMode="numeric"
-      aria-label={label}
-      aria-invalid={refused || undefined}
-      value={text}
-      onChange={(event) => {
-        setText(event.target.value);
-        if (whole(event.target.value)) onChange(Number(event.target.value));
-      }}
-      onBlur={() => whole(text) && setText(shown(Number(text)))}
-    />
+    <>
+      <input
+        className="tuner-number"
+        type="text"
+        inputMode="numeric"
+        aria-label={label}
+        aria-invalid={!!said || undefined}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (whole(event.target.value)) onChange(Number(event.target.value));
+        }}
+        onBlur={(event) => {
+          leave(event);
+          if (whole(text)) setText(shown(Number(text)));
+        }}
+      />
+      {said && <FieldError>{said}</FieldError>}
+    </>
   );
 }
 
@@ -334,8 +354,8 @@ export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps 
         const key = name.slice("scoring.".length);
         const refused = refusalAt(name);
         return (
-          <Row key={key} name={name} tip={name} changed={draft.scoring[key] !== saved.draft.scoring[key]} refused={refused}>
-            <NumberBox label={name} signs={!key.endsWith("_threshold")} value={draft.scoring[key]} refused={!!refused} onChange={(value) => edit((d) => void (d.scoring[key] = value))} />
+          <Row key={key} name={name} tip={name} changed={draft.scoring[key] !== saved.draft.scoring[key]}>
+            <NumberBox label={name} signs={!key.endsWith("_threshold")} value={draft.scoring[key]} refused={refused} onChange={(value) => edit((d) => void (d.scoring[key] = value))} />
           </Row>
         );
       })}
@@ -373,7 +393,6 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
           <tbody>
             {trackers.map((id) => {
               const changed = !same(draft.trackers[id], saved.draft.trackers[id]);
-              const refused = columns.map(([key]) => refusalAt(`tracker/${id}/${key}`)).filter(Boolean);
               return (
                 <tr key={id} className={changed ? "changed" : undefined} data-tracker={id}>
                   <td>
@@ -382,10 +401,9 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
                   </td>
                   {columns.map(([key, label]) => (
                     <td key={key}>
-                      <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={!!refusalAt(`tracker/${id}/${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
+                      <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={refusalAt(`tracker/${id}/${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
                     </td>
                   ))}
-                  {refused.length > 0 && <td>{refused.map((message) => <FieldError key={message}>{message}</FieldError>)}</td>}
                 </tr>
               );
             })}
@@ -402,7 +420,7 @@ function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionP
   const field = fieldAt(fields, key);
   if (!field) return null;
   return (
-    <Row name={key} tip={key} changed={!same(draft.engine[name], saved.draft.engine[name])} refused={refusalAt(key)}>
+    <Row name={key} tip={key} changed={!same(draft.engine[name], saved.draft.engine[name])} judge={{ field, value: draft.engine[name] }} refused={refusalAt(key)}>
       <Input field={field} label={key} value={draft.engine[name]} disabled={false} onChange={(value) => edit((d) => void (d.engine[name] = value))} />
     </Row>
   );
@@ -427,7 +445,7 @@ function General(props: SectionProps & { fields: Field[] }) {
   return (
     <SettingsGroup title="General">
       {wait && (
-        <Row name={WAIT} tip={WAIT} changed={!same(draft.wait, saved.draft.wait)} refused={refusalAt(WAIT)}>
+        <Row name={WAIT} tip={WAIT} changed={!same(draft.wait, saved.draft.wait)} judge={{ field: wait, value: draft.wait }} refused={refusalAt(WAIT)}>
           <Input field={wait} label={WAIT} value={draft.wait} disabled={false} onChange={(value) => edit((d) => void (d.wait = value))} />
         </Row>
       )}
@@ -696,12 +714,11 @@ function LevelRow(props: {
 /** A new Profile under a new id, starting from the Levels of one already here. */
 function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from: string; onClose: () => void; onAdd: (id: string, profile: Profile) => void }) {
   const [id, setId] = useState("");
-  const [tried, setTried] = useState(false);
+  const hold = useFormHold();
   const from = Object.keys(draft.profiles).filter((other) => draft.profiles[other]);
   const [copy, setCopy] = useState(draft.profiles[start] ? start : (from[0] ?? ""));
-  const refused = tried ? nameRefusal(id, draft) : undefined;
   const add = () => {
-    setTried(true);
+    hold.attempt(true);
     if (nameRefusal(id, draft)) return;
     const { description: _, ...levels } = structuredClone(draft.profiles[copy] ?? { levels: [] });
     onAdd(id, levels);
@@ -717,39 +734,47 @@ function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from
         add();
       }}
     >
-      <h2>Add Profile</h2>
-      <div className={`field${refused ? " invalid" : ""}`}>
-        <label className="field-key" htmlFor="tuner-new-id">
-          Name
-        </label>
-        <div className="field-value">
-          <input id="tuner-new-id" type="text" autoFocus value={id} onChange={(event) => setId(typedName(event.target.value))} />
-          {refused && <FieldError>{refused}</FieldError>}
+      <FormHold hold={hold}>
+        <h2>Add Profile</h2>
+        <NewName id={id} refusal={nameRefusal(id, draft)} onChange={setId} />
+        <div className="field">
+          <label className="field-key" htmlFor="tuner-new-from">
+            Levels from
+          </label>
+          <div className="field-value">
+            <select id="tuner-new-from" value={copy} onChange={(event) => setCopy(event.target.value)}>
+              {from.map((other) => (
+                <option key={other} value={other}>
+                  {other}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
-      <div className="field">
-        <label className="field-key" htmlFor="tuner-new-from">
-          Levels from
-        </label>
-        <div className="field-value">
-          <select id="tuner-new-from" value={copy} onChange={(event) => setCopy(event.target.value)}>
-            {from.map((other) => (
-              <option key={other} value={other}>
-                {other}
-              </option>
-            ))}
-          </select>
+        <div className="actions">
+          <SubmitButton>Add</SubmitButton>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
         </div>
-      </div>
-      <div className="actions">
-        <button type="submit" className="primary" disabled={!id}>
-          Add
-        </button>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
+      </FormHold>
     </Modal>
+  );
+}
+
+function NewName({ id, refusal, onChange }: { id: string; refusal: string | undefined; onChange: (id: string) => void }) {
+  const [refused, leave] = useRefusal(refusal, id);
+  return (
+    <div className={`field${refused ? " invalid" : ""}`} onBlur={leave}>
+      <label className="field-key" htmlFor="tuner-new-id">
+        Name
+        <RequiredMark when />
+      </label>
+      <div className="field-value">
+        <input id="tuner-new-id" type="text" autoFocus value={id} onChange={(event) => onChange(typedName(event.target.value))} />
+        {refused && <FieldError>{refused}</FieldError>}
+      </div>
+    </div>
   );
 }
 

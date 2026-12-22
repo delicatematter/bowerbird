@@ -1,0 +1,73 @@
+// pnpm check
+// Why a value is refused before any save, when a form says so, and which of the server's refusals an edit clears (#1886).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { refusalShows, refusalsIn, standing, valueRefusal } from "../src/refusals.ts";
+import { levelRefusals, refusedValue, type Draft } from "../src/tuner.ts";
+import type { Field, SaveFieldError } from "../src/types.ts";
+import { A_NUMBER, REQUIRED } from "../src/words.ts";
+
+const field = (key: string, more: Partial<Field> = {}): Field =>
+  ({ key, shape: "text", fields: [], choices: [], item: null, pinned: null, required: false, nullable: false, default: null, expects: `a ${key}`, ...more }) as Field;
+
+test("a value is refused by its shape and its bounds", () => {
+  const count = field("at_once", { shape: "integer", minimum: 1, maximum: 9 });
+  assert.equal(valueRefusal(count, 9), undefined);
+  assert.equal(valueRefusal(count, 10), "a at_once");
+  assert.equal(valueRefusal(field("wait", { shape: "span" }), "abc"), A_NUMBER);
+  assert.equal(valueRefusal(field("wait", { shape: "span" }), "6h"), undefined);
+  assert.equal(valueRefusal(field("url", { required: true }), ""), REQUIRED);
+  assert.equal(valueRefusal(field("url", { nullable: true }), null), undefined);
+});
+
+test("a refusal inside a list or a map is keyed at its own row", () => {
+  const rows = field("search_for", { shape: "list", item: field("", { shape: "group", fields: [field("kind", { required: true }), field("days", { shape: "integer" })] }) });
+  assert.deepEqual(refusalsIn(rows, [{ kind: "film", days: 1 }, { days: "x" }]), [
+    { field: "search_for.1.kind", message: REQUIRED },
+    { field: "search_for.1.days", message: "a days" },
+  ]);
+  const map = field("waits", { shape: "map", item: field("", { shape: "span" }) });
+  assert.deepEqual(refusalsIn(map, { film: "6h", show: "x" }), [{ field: "waits.show", message: A_NUMBER }]);
+});
+
+test("a required key left out is refused in a new item only; a pinned one never", () => {
+  const url = field("url", { required: true });
+  assert.deepEqual(refusalsIn(url, undefined), []);
+  assert.deepEqual(refusalsIn(url, undefined, true), [{ field: "url", message: REQUIRED }]);
+  assert.deepEqual(refusalsIn({ ...url, pinned: "Set by a flag" }, undefined, true), []);
+});
+
+test("a wrong value says why once typing pauses; an empty one waits to be left", () => {
+  const now = { left: false, paused: false, tried: false };
+  assert.equal(refusalShows(A_NUMBER, now), false);
+  assert.equal(refusalShows(A_NUMBER, { ...now, paused: true }), true);
+  assert.equal(refusalShows(REQUIRED, { ...now, paused: true }), false);
+  assert.equal(refusalShows(REQUIRED, { ...now, left: true }), true);
+  assert.equal(refusalShows(REQUIRED, { ...now, tried: true }), true);
+  assert.equal(refusalShows(undefined, { left: true, paused: true, tried: true }), false);
+});
+
+const draft = {
+  engine: { languages: ["original"], upgrade_language_when_done: false },
+  scoring: { target: 200 },
+  wait: "6h",
+  trackers: { one: { film_points: 1, show_points: 2 } },
+  profiles: { mine: { levels: [{ resolution: "1080p", min: "1GB/h" }] } },
+  default: "mine",
+} as unknown as Draft;
+
+test("an edit clears the server's refusal of that value and no other", () => {
+  const refusal = (kind: string | null, id: string | null, key: string) => ({ kind, id, field: key, message: "no" }) as SaveFieldError;
+  const target = refusal(null, null, "scoring.target");
+  const wait = refusal(null, null, "scoring.wait_for_better");
+  const points = refusal("tracker", "one", "film_points");
+  const all = [target, wait, points];
+  assert.deepEqual(standing(all, refusedValue, draft, { ...draft, scoring: { target: 100 } }), [wait, points]);
+  assert.deepEqual(standing(all, refusedValue, draft, { ...draft, wait: "7h" }), [target, points]);
+  assert.deepEqual(standing(all, refusedValue, draft, { ...draft, trackers: { one: { film_points: 5, show_points: 2 } } }), [target, wait]);
+});
+
+test("a Level's size and a Profile's tolerance that are no number are refused", () => {
+  const profiles = { mine: { tolerance: "abc", levels: [{ resolution: "1080p", max: "abc" }] } } as unknown as Draft["profiles"];
+  assert.deepEqual(levelRefusals({ ...draft, profiles }), { "profile/mine/tolerance": A_NUMBER, "profile/mine/levels.0.max": A_NUMBER });
+});

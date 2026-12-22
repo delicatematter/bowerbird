@@ -4,7 +4,8 @@ import { useKeyColumn } from "./key-column";
 import { Confirm } from "./confirm";
 import { ErrorBox, Loading } from "./common";
 import { PageHead } from "./page-head";
-import { useDraft } from "./fields";
+import { FormHold, useFormHold } from "./form-hold";
+import { stopAt, useDraft } from "./fields";
 import { Modal } from "./modal";
 import { Link, navigate } from "./router";
 import type { Saved, Submit } from "./notice";
@@ -13,7 +14,7 @@ import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 type FormProps = {
   /** What Save reads; Saved or Added follows once it worked. */
   submit: Submit;
-  /** False keeps Save disabled. */
+  /** False keeps Save disabled: what a refused field does by itself (`FormHold`) needs no word here. */
   ready?: boolean;
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
@@ -22,8 +23,6 @@ type FormProps = {
   onSubmit: () => Promise<Saved>;
   /** Asked before it is sent; false sends nothing. */
   before?: () => Promise<boolean>;
-  /** Every send, `ready` or not: a refusal waiting for its field to be left shows (`useShown`). */
-  onAttempt?: () => void;
   children: ReactNode;
 };
 
@@ -47,6 +46,13 @@ const formKeys = (cancel: () => void) => (event: KeyboardEvent<HTMLFormElement>)
   enterSubmits(event);
 };
 
+/** A field typed in after a save that worked is judged anew. */
+const send = (submit: FormProps["onSubmit"], hold: ReturnType<typeof useFormHold>) => async () => {
+  const saved = await submit();
+  if (saved) hold.attempt(false);
+  return saved;
+};
+
 function Buttons(props: FormProps & { saving: Saving; onCancel: () => void; className?: string }) {
   return (
     <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} onCancel={props.onCancel}>
@@ -63,6 +69,7 @@ export function Dialog(
   props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; loading?: boolean; onClose: () => void },
 ) {
   const saving = useSaving(props.submit);
+  const hold = useFormHold();
   // While asking: what had focus, to go back to on Keep.
   const [asking, setAsking] = useState<Element | null>();
   const close = () => {
@@ -82,14 +89,15 @@ export function Dialog(
       onKeyDown={enterSubmits}
       onSubmit={(event) => {
         event.preventDefault();
-        props.onAttempt?.();
-        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit, props.before);
+        hold.attempt(true);
+        if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
       }}
     >
       {props.loading ? (
         <Loading />
       ) : (
-        <>
+        <FormHold hold={hold}>
           {props.head ?? (
             <div className="dialog-head">
               <h2>{props.label}</h2>
@@ -104,7 +112,7 @@ export function Dialog(
               Close without saving?
             </Confirm>
           )}
-        </>
+        </FormHold>
       )}
     </Modal>
   );
@@ -130,6 +138,7 @@ type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back
 export function FormPage(props: FormProps & PageParts) {
   const cancel = () => navigate(props.back.to);
   const saving = useSaving(props.submit);
+  const hold = useFormHold();
   return (
     <form
       className="form-page"
@@ -137,28 +146,31 @@ export function FormPage(props: FormProps & PageParts) {
       onKeyDown={formKeys(cancel)}
       onSubmit={(event) => {
         event.preventDefault();
-        props.onAttempt?.();
-        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit, props.before);
+        hold.attempt(true);
+        if (hold.held) setTimeout(stopAt); // Once React has drawn the refusals.
+        else if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(send(props.onSubmit, hold), props.before);
       }}
     >
-      <p className="form-page-back">
-        <Link to={props.back.to}>← {props.back.label}</Link>
-      </p>
-      <PageHead
-        title={props.title}
-        summary={props.summary}
-        actions={
-          (props.side || props.top) && (
-            <>
-              {props.side}
-              {props.top && <Buttons {...props} saving={saving} actions={undefined} className="page-head-save" onCancel={cancel} />}
-            </>
-          )
-        }
-      />
-      {props.children}
-      {props.bottom !== false && <Buttons {...props} saving={saving} onCancel={cancel} />}
-      {props.after}
+      <FormHold hold={hold}>
+        <p className="form-page-back">
+          <Link to={props.back.to}>← {props.back.label}</Link>
+        </p>
+        <PageHead
+          title={props.title}
+          summary={props.summary}
+          actions={
+            (props.side || props.top) && (
+              <>
+                {props.side}
+                {props.top && <Buttons {...props} saving={saving} actions={undefined} className="page-head-save" onCancel={cancel} />}
+              </>
+            )
+          }
+        />
+        {props.children}
+        {props.bottom !== false && <Buttons {...props} saving={saving} onCancel={cancel} />}
+        {props.after}
+      </FormHold>
     </form>
   );
 }
@@ -181,7 +193,6 @@ export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onAttempt={draft.attempt}
       before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
@@ -197,7 +208,6 @@ export function DraftPage(props: DraftForm & PageParts) {
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onAttempt={draft.attempt}
       before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />

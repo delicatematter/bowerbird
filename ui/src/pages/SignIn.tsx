@@ -3,7 +3,8 @@ import { call, type OperationError } from "../api";
 import { agent, consent, setup, signIn, startOidc } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
-import { FieldError, useShown } from "../fields";
+import { FieldError } from "../fields";
+import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 
 /** A small centered card: the pages shown before the app. */
@@ -23,30 +24,28 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
- * Runs `work` on submit, showing its error; `done` after it succeeds. A submit with a value in `needed` empty sends
- * nothing, and `missing` then says Required under that field: the forms take no browser bubbles (#1886). With `valid`
- * false it sends nothing either, and every refusal shows: the button is never off, so a click always says why.
+ * Runs `work` on submit, showing its error; `done` after it succeeds. While a field is refused it sends nothing, and
+ * every refusal shows: the forms take no browser bubbles (#1886).
  */
-function useSubmit(work: () => Promise<unknown>, done: () => void, needed: string[], valid = true) {
+function useSubmit(work: () => Promise<unknown>, done: () => void) {
   const { pending: busy, error, run } = useAction();
-  const [tried, setTried] = useState(false);
+  const hold = useFormHold();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setTried(true);
-    if (valid && needed.every((value) => value.trim() !== "")) run(work, done);
+    hold.attempt(true);
+    if (!hold.held) run(work, done);
   };
-  const missing = (value: string) => (tried && value.trim() === "" ? REQUIRED : undefined);
-  return { busy, error, submit, missing, tried };
+  return { busy, error, submit, hold };
 }
 
-/** A label over its input, and the input's refusal under it. */
-function Labeled({ label, refusal, tried, children }: { label: string; refusal?: string; tried: boolean; children: ReactNode }) {
-  const [shown, leave] = useShown(tried);
+/** A label over its input, and the input's refusal under it: an empty one's is Required. */
+function Labeled({ label, typed, refusal, children }: { label: string; typed: string; refusal?: string; children: ReactNode }) {
+  const [shown, leave] = useRefusal(typed.trim() === "" ? REQUIRED : refusal, typed);
   return (
     <label onBlur={leave}>
       {label}
       {children}
-      {shown && refusal && <FieldError>{refusal}</FieldError>}
+      {shown && <FieldError>{shown}</FieldError>}
     </label>
   );
 }
@@ -69,23 +68,22 @@ function SetupForm({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const valid = emailProblem(email) === undefined && passwordProblem(password) === undefined && passwordMismatch(password, again) === undefined;
-  const { busy, error, submit, missing, tried } = useSubmit(() => setup(email, password), onDone, [email, password, again], valid);
+  const { busy, error, submit, hold } = useSubmit(() => setup(email, password), onDone);
   return (
     <form className="sign-in-form steady" noValidate onSubmit={submit}>
-      <Labeled label="Your email" tried={tried} refusal={missing(email) ?? (email.trim() === "" ? undefined : emailProblem(email))}>
-        <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-      </Labeled>
-      <Labeled label="Password" tried={tried} refusal={missing(password) ?? passwordProblem(password)}>
-        <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </Labeled>
-      <Labeled label="Confirm password" tried={tried} refusal={missing(again) ?? passwordMismatch(password, again)}>
-        <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
-      </Labeled>
-      {error && <ErrorBox error={error} />}
-      <button type="submit" className="primary" disabled={busy}>
-        Create and sign in
-      </button>
+      <FormHold hold={hold}>
+        <Labeled label="Your email" typed={email} refusal={emailProblem(email)}>
+          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Labeled>
+        <Labeled label="Password" typed={password} refusal={passwordProblem(password)}>
+          <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Labeled>
+        <Labeled label="Confirm password" typed={again} refusal={passwordMismatch(password, again)}>
+          <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
+        </Labeled>
+        {error && <ErrorBox error={error} />}
+        <SubmitButton disabled={busy}>Create and sign in</SubmitButton>
+      </FormHold>
     </form>
   );
 }
@@ -105,19 +103,22 @@ export function SignIn({ state, onDone }: { state: SessionState; onDone: () => v
 function SignInForm({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { busy, error, submit, missing, tried } = useSubmit(() => signIn(email, password), onDone, [email, password]);
+  const { busy, error, submit, hold } = useSubmit(() => signIn(email, password), onDone);
   return (
     <form className="sign-in-form steady" noValidate onSubmit={submit}>
-      <Labeled label="Email" tried={tried} refusal={missing(email)}>
-        <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-      </Labeled>
-      <Labeled label="Password" tried={tried} refusal={missing(password)}>
-        <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </Labeled>
-      {error && <ErrorBox error={error} />}
-      <button type="submit" className="primary" disabled={busy}>
-        Sign in
-      </button>
+      <FormHold hold={hold}>
+        <Labeled label="Email" typed={email}>
+          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Labeled>
+        <Labeled label="Password" typed={password}>
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Labeled>
+        {error && <ErrorBox error={error} />}
+        {/* Never off: a password manager's fill may reach the page only at the press. */}
+        <button type="submit" className="primary" disabled={busy}>
+          Sign in
+        </button>
+      </FormHold>
     </form>
   );
 }
@@ -138,19 +139,18 @@ function OidcButton({ provider }: { provider: string }) {
 /** Asked once, at a user's first sign-in. */
 export function ChooseName({ user, onDone }: { user: User; onDone: () => void }) {
   const [name, setName] = useState("");
-  const { busy, error, submit, missing, tried } = useSubmit(() => call("user_set", { display_name: name }), onDone, [name]);
-  const refusal = displayNameProblem(name);
+  const { busy, error, submit, hold } = useSubmit(() => call("user_set", { display_name: name }), onDone);
   return (
     <Card title="Welcome">
       <p className="muted">{user.email}</p>
       <form className="sign-in-form steady" noValidate onSubmit={submit}>
-        <Labeled label="Name" tried={tried} refusal={missing(name) ?? refusal}>
-          <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-        </Labeled>
-        {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy || refusal !== undefined}>
-          Continue
-        </button>
+        <FormHold hold={hold}>
+          <Labeled label="Name" typed={name} refusal={displayNameProblem(name)}>
+            <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+          </Labeled>
+          {error && <ErrorBox error={error} />}
+          <SubmitButton disabled={busy}>Continue</SubmitButton>
+        </FormHold>
       </form>
     </Card>
   );
