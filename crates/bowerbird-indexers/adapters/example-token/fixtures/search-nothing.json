@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "[]",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://token.example/t.json?3;4;q=Mecanajje"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

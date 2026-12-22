@@ -998,7 +998,7 @@ pub(crate) mod tests {
             fn parse(response) { #{ listings: [] } }\n";
         let adapter =
             json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
-        let tracker = json!({"adapter": "tracker_three", "url": "https://tracker.example/",
+        let tracker = json!({"adapter": "example-form", "url": "https://tracker.example/",
             "username": "tracker.made-up.username",
             "password": "tracker.made-up.password",
         });

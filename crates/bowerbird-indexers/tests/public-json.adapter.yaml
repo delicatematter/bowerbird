@@ -7,7 +7,6 @@
 #                "torrents": [{"id", "title", "type", "magnet", "size_bytes", "seeds",
 #                              "peers", "uploaded_unix", "imdb_code", "tmdb_id", "tvdb_id"}]}}
 hosts: []
-access: []
 search: [film, show]
 source: |
   fn feed_request(feed) {

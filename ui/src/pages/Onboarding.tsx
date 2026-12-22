@@ -16,6 +16,7 @@ import { ScanHead } from "../scan";
 import { Switch } from "../switch";
 import { ButtonSecondary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
+import { at } from "../tree";
 import type {
   ClientState,
   ImportCheckOutput,
@@ -203,7 +204,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
       )}
       {/* Next is the one way to add: the saved form goes on from `onSaved`. */}
       <DraftProvider onSaved={onNext}>
-        <TrackerAdd nameOf={names.tracker} onNext={onNext} saved={saved.length} skip={skip(countOf(saved.length, "Tracker"))} />
+        <TrackerAdd nameOf={names.adapter} onNext={onNext} saved={saved.length} skip={skip(countOf(saved.length, "Tracker"))} />
       </DraftProvider>
     </>
   );
@@ -216,8 +217,10 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
   const [picked, setPicked] = useState<string>();
   const next = () => {
     if (picked === undefined) return onNext();
+    const item = draft.items[`tracker/${picked}`]?.item;
+    const name = String(at(item, "name") ?? nameOf(String(at(item, "adapter"))));
     // Enter in a field: a refused one is not sent, and says why.
-    void sayDone("Add", draft.save().then((worked) => worked && { name: nameOf(picked) }));
+    void sayDone("Add", draft.save().then((worked) => worked && { name }));
   };
   return (
     <>

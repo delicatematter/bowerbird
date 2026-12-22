@@ -79,6 +79,7 @@ export const HINTS: Record<string, string> = {
 
   // A Tracker
   "tracker.adapter": "The Adapter that talks to this site.",
+  "tracker.name": "What pages call this Tracker. Empty: its Adapter's name.",
   "tracker.rate_limit": "Limit on how often we can call this site.",
   "tracker.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "tracker.rate_limit.calls": "The most calls on average.",
@@ -99,7 +100,6 @@ export const HINTS: Record<string, string> = {
   "tracker.search_for.tags": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
 
   // An Adapter
-  "adapter.access": "The names of the keys or passwords the site needs.",
   "adapter.added_dub": "A dub the site adds beside the original audio.",
   "adapter.based_on": "The built-in this is a copy of.",
   "adapter.based_on.hash": "A fingerprint of that built-in, to spot when it changes.",
@@ -115,6 +115,7 @@ export const HINTS: Record<string, string> = {
   "adapter.session_cookie": "The cookie a working sign-in sets, like `session`.",
   "adapter.sign_in": "`[form]` when the site asks for a user name and password.",
   "adapter.source": "The Script itself, in Rhai.",
+  "adapter.variables": "What each Tracker that uses it fills in.",
   "adapter.url": "The site's address, filled in for each new Tracker.",
 
   // The Library and its Media paths

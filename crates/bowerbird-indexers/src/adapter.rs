@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::script::{ScriptFunction, ScriptHost};
-use crate::tracker::OWN_KEYS;
+use crate::tracker::Tracker;
+use crate::variable::{self, Variable};
 use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::{
     ConfigKind, Kind, KindReceiver, Language, SaveItems, ValidationError, url_field,
@@ -13,8 +14,8 @@ use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::listing::ListingPage;
-use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
-use crate::site_request::{SiteRequest, SiteResponse};
+use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
+use crate::site_request::SiteRequest;
 
 bowerbird_core::text_enum! {
     /// Where an Adapter comes from. An added one runs with the operator's tracker
@@ -31,31 +32,21 @@ bowerbird_core::text_enum! {
     /// How an Adapter's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
-        /// User name and password (`access.username`, `access.password`) on the site's
-        /// form, which the Adapter's `login` describes; Bowerbird sends it and keeps the Site
-        /// session.
+        /// The site's form, which the Adapter's `login` fills in from its variables;
+        /// Bowerbird sends it and keeps the Site session.
         Form = "form",
     }
 }
 
-impl SignIn {
-    /// The Access names a Tracker gives to sign in this way.
-    pub const fn access(self) -> &'static [&'static str] {
-        match self {
-            Self::Form => &["username", "password"],
-        }
-    }
-}
-
-/// An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
-/// `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
-/// before anything runs.
+/// An Adapter for a site's software or protocol, or for one site: a header of data and the
+/// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
+/// header is data so it can be checked before anything runs.
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "based_on", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "based_on", "source"]))]
 pub struct Adapter {
-    /// The site's name as pages show it, like `Tracker One`.
+    /// The site's name as pages show it, like `Example Tracker`.
     ///
     /// An Adapter with a name is offered under Trackers. One without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,11 +67,11 @@ pub struct Adapter {
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// Other keys or passwords the Adapter needs, by name.
+    /// The values each Tracker that uses this Adapter fills in.
     ///
-    /// Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
+    /// Its keys and passwords, and anything else that differs by site, such as a header's name.
     #[serde(default)]
-    pub access: Vec<String>,
+    pub variables: Vec<Variable>,
     /// Secrets the site puts in its download links, like a passkey.
     ///
     /// Each is written `name=value`. They are read from the site's answers and hidden like any
@@ -96,6 +87,8 @@ pub struct Adapter {
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.
+    ///
+    /// Bowerbird then calls `login`. Name what it sends under `variables`.
     #[serde(default)]
     pub sign_in: Vec<SignIn>,
     /// The cookie a working sign-in sets, like `session`.
@@ -143,19 +136,9 @@ impl Adapter {
         self.sign_in.contains(&SignIn::Form)
     }
 
-    /// The Access names a Tracker using it gives: its own, then its Sign-in's.
-    pub fn access_names(&self) -> Vec<&str> {
-        let sign_in = self.sign_in.iter().flat_map(|kind| kind.access());
-        (self.access.iter().map(String::as_str))
-            .chain(sign_in.copied())
-            .collect()
-    }
-
-    /// The Access names a Tracker giving `given` lacks.
-    pub fn missing_access(&self, given: impl Fn(&str) -> bool) -> Vec<&str> {
-        let mut names = self.access_names();
-        names.retain(|name| !given(name));
-        names
+    /// What `tracker` lacks of its variables, or sets that is none of them.
+    pub fn tracker_errors(&self, tracker: &Tracker) -> Vec<ValidationError> {
+        variable::tracker_errors(&self.variables, tracker)
     }
 }
 
@@ -174,7 +157,7 @@ impl ConfigKind for Adapter {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if let Some(url) = &self.url {
-            errors.extend(url_field::check("url", url, Some("access")));
+            errors.extend(url_field::check("url", url, Some("variables")));
         }
         for (index, host) in self.hosts.iter().enumerate() {
             let plain = !host.is_empty()
@@ -188,29 +171,12 @@ impl ConfigKind for Adapter {
                 ));
             }
         }
-        let names = (self
-            .access
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (format!("access.{i}"), name)))
-        .chain(
-            (self.link_access.iter().enumerate())
-                .map(|(i, name)| (format!("link_access.{i}"), name)),
-        );
-        for (field, name) in names {
-            let plain = !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-            if !plain {
+        errors.extend(variable::validate(&self.variables));
+        for (index, name) in self.link_access.iter().enumerate() {
+            if !variable::plain_name(name) {
                 errors.push(ValidationError::new(
-                    field,
-                    "lowercase letters, digits and _, e.g. api_key",
-                ));
-            } else if field.starts_with("access.") && OWN_KEYS.contains(&name.as_str()) {
-                errors.push(ValidationError::new(
-                    field,
-                    format!("a Tracker has its own `{name}`: use another name"),
+                    format!("link_access.{index}"),
+                    variable::PLAIN_NAME,
                 ));
             }
         }
@@ -250,10 +216,9 @@ impl ConfigKind for Adapter {
         if let Some(based_on) = &self.based_on
             && built_in_yaml(&based_on.id).is_none()
         {
-            let ids: Vec<&str> = BUILT_IN.iter().map(|(id, _)| *id).collect();
             errors.push(ValidationError::new(
                 "based_on.id",
-                format!("a built-in Adapter: {}", ids.join(", ")),
+                "no such built-in Adapter",
             ));
         }
         errors
@@ -289,7 +254,7 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
         name: "parse",
         required: Required::Always,
         called: "With each Site response to a `feed_request` or `search_request`; for a page that is not a Listing page, it throws a failure instead.",
-        input: sent_schema::<SiteResponse>,
+        input: sent_schema::<ParseInput>,
         output: read_schema::<ListingPage>,
     },
     ProtocolFunction {
@@ -388,18 +353,25 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`: three
-/// trackers.
-pub(crate) const BUILT_IN: [(&str, &str); 3] = [
+/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`, for software and
+/// protocols many sites run. One for a single site is added, never built in.
+pub(crate) const BUILT_IN: &[(&str, &str)] = &[
+    // Made-up sites, in no shipped build: they hold what every built-in is held to.
+    #[cfg(any(test, feature = "testing"))]
     (
-        "tracker_one",
-        include_str!("../adapters/tracker_one/adapter.yaml"),
+        "example-form",
+        include_str!("../adapters/example-form/adapter.yaml"),
     ),
+    #[cfg(any(test, feature = "testing"))]
     (
-        "tracker_two",
-        include_str!("../adapters/tracker_two/adapter.yaml"),
+        "example-key",
+        include_str!("../adapters/example-key/adapter.yaml"),
     ),
-    ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
+    #[cfg(any(test, feature = "testing"))]
+    (
+        "example-token",
+        include_str!("../adapters/example-token/adapter.yaml"),
+    ),
 ];
 
 /// A built-in Adapter's YAML as shipped.
@@ -460,7 +432,7 @@ impl Adapters {
 /// A built-in Adapter that fails to read is left out and logged; a test holds them all.
 pub fn built_in() -> BTreeMap<AdapterId, Adapter> {
     let mut adapters = BTreeMap::new();
-    for (id, yaml) in BUILT_IN {
+    for &(id, yaml) in BUILT_IN {
         match serde_saphyr::from_str::<Adapter>(yaml) {
             Ok(adapter) => {
                 adapters.insert(AdapterId::new(id), adapter);
@@ -498,32 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn an_indexer_gives_the_adapters_access_and_its_sign_ins() {
-        let tracker_two = &built_in()[&AdapterId::new("tracker_two")];
-        let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
-        let cases: [(&[&str], &[&str]); 4] = [
-            (&["username", "password", "cookie"], &[]),
-            (&["cookie"], &["username", "password"]),
-            (&["username"], &["password"]),
-            (&[], &["username", "password"]),
-        ];
-        for (names, missing) in cases {
-            assert_eq!(
-                tracker_two.missing_access(given(names)),
-                missing,
-                "{names:?}"
-            );
-        }
-        let one = &built_in()[&AdapterId::new("tracker_one")];
-        assert_eq!(
-            one.missing_access(given(&[])),
-            ["api_key"],
-            "authkey and torrent_pass come with the site's answers"
-        );
-        assert!(one.missing_access(given(&["api_key"])).is_empty());
-    }
-
-    #[test]
     fn the_header_calls_for_its_functions() {
         let host = ScriptHost::new(ScriptLimits::default());
         let adapter = Adapter {
@@ -531,8 +477,17 @@ mod tests {
             url: None,
             rate_limit: None,
             hosts: vec!["https://x".to_owned()],
-            access: vec!["Api-Key".to_owned(), "rate_limit".to_owned()],
-            link_access: Vec::new(),
+            variables: vec![Variable {
+                name: "Api-Key".to_owned(),
+                label: "Key".to_owned(),
+                help: None,
+                secret: true,
+                optional: false,
+                choices: Vec::new(),
+                default: None,
+                example: None,
+            }],
+            link_access: vec!["Key".to_owned()],
             plain_params: Vec::new(),
             search: vec![Kind::Film],
             sign_in: vec![SignIn::Form],
@@ -553,8 +508,8 @@ mod tests {
             fields,
             [
                 "hosts.0: a host name alone, e.g. api.tracker.example: no scheme, port, path or wildcard",
-                "access.0: lowercase letters, digits and _, e.g. api_key",
-                "access.1: a Tracker has its own `rate_limit`: use another name",
+                "variables.0.name: lowercase letters, digits and _, e.g. api_key",
+                "link_access.0: lowercase letters, digits and _, e.g. api_key",
                 "session_cookie: a cookie's name, e.g. session",
                 "added_dub: a dub's language, e.g. hungarian",
                 "source: feed_request takes exactly one parameter",

@@ -1,0 +1,54 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"total\": 3, \"torrents\": [{\"id\": 12, \"name\": \"Quiet.Harbor.S03E07.1080p.WEB-DL.H.264-GRP\", \"link\": \"https://key.example/dl?id=12&authkey=⟦access:authkey⟧\", \"hash\": \"00112233445566778899AABBCCDDEEFF00112233\", \"size\": 2100000000, \"seeders\": \"8\", \"leechers\": 1, \"added\": 1797321600, \"tvdb\": 900001}, {\"id\": 11, \"name\": \"Quiet.Harbor.S01.720p.BluRay.x264-GRP\", \"link\": \"https://key.example/dl?id=11&authkey=⟦access:authkey⟧\", \"hash\": null, \"size\": 24000000000, \"seeders\": \"8\", \"leechers\": 1, \"added\": 1797318000, \"tvdb\": 900001}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://key.example/api"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2100000000,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 900001
+        },
+        "info_hash": "00112233445566778899AABBCCDDEEFF00112233",
+        "info_url": null,
+        "language": null,
+        "leechers": 1,
+        "link": "https://key.example/dl?id=12&authkey=⟦access:authkey⟧",
+        "name": "Quiet.Harbor.S03E07.1080p.WEB-DL.H.264-GRP",
+        "published_at": "2026-12-15T08:00:00Z",
+        "seeders": 8,
+        "site_id": "12"
+      },
+      {
+        "bytes": 24000000000,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 900001
+        },
+        "info_hash": null,
+        "info_url": null,
+        "language": null,
+        "leechers": 1,
+        "link": "https://key.example/dl?id=11&authkey=⟦access:authkey⟧",
+        "name": "Quiet.Harbor.S01.720p.BluRay.x264-GRP",
+        "published_at": "2026-12-15T07:00:00Z",
+        "seeders": 8,
+        "site_id": "11"
+      }
+    ],
+    "next": 2
+  }
+}

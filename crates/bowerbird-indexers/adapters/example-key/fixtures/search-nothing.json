@@ -1,0 +1,17 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"total\": 0, \"torrents\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://key.example/api"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

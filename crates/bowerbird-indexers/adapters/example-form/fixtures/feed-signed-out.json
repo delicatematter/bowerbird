@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "location": "login.php"
+    },
+    "state": null,
+    "status": 302,
+    "url": "https://form.example/torrents.php?cat[]=film&cat[]=film_hun&cat[]=show&cat[]=show_hun&in=name&words="
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

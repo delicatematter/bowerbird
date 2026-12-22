@@ -528,7 +528,7 @@ async fn a_request_to_a_host_outside_hosts_is_refused() {
 /// The Adapter names the key by marker; the site gets the key and echoes it in a header,
 /// the body and a link. What the Adapter received comes back as its `next`, whole.
 const KEYED: &str = r#"
-access: [api_key]
+variables: [{name: api_key, label: API Key, secret: true}]
 source: |
   fn feed_request(feed) {
       #{ url: url(feed.url, "keyed", #{ apikey: access("api_key") }),
@@ -1287,7 +1287,7 @@ async fn dropped_listings_are_counted_by_reason() {
 
 /// A search page whose last row links off the hosts with the key.
 const KEYED_SEARCH: &str = r#"
-access: [api_key]
+variables: [{name: api_key, label: API Key, secret: true}]
 search: [show]
 source: |
   fn search_request(query) {

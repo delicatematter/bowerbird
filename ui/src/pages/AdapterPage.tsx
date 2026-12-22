@@ -41,7 +41,7 @@ type Section = "site" | "rate_limit" | "sign_in" | "searches";
 const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
   site: { title: "Site", keys: ["name", "url", "hosts"] },
   rate_limit: { title: "Rate limit", keys: ["rate_limit"] },
-  sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "access", "link_access", "plain_params"] },
+  sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "variables", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories", "added_dub"] },
 };
 /** Not in a panel of fields: the Source panel, and what a copy was made from. */

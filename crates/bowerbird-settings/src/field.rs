@@ -834,9 +834,11 @@ impl Walker<'_> {
 }
 
 impl Field {
-    /// A list's example is a list, whose first entry is its item's; a group's names its keys'.
+    /// A list's or map's first entry is its item's example; a group's names its keys'.
     fn set_example(&mut self, example: &Value) {
-        if let (Some(item), Some(first)) = (&mut self.item, example.get(0)) {
+        let mut entries = (example.as_array().into_iter().flatten())
+            .chain(example.as_object().into_iter().flat_map(|map| map.values()));
+        if let (Some(item), Some(first)) = (&mut self.item, entries.next()) {
             item.set_example(first);
         }
         match example {

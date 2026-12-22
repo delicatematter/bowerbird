@@ -1,0 +1,19 @@
+{
+  "function": "login",
+  "response": {
+    "body": "",
+    "headers": {
+      "location": "index.php",
+      "set-cookie": "<set-cookie>"
+    },
+    "state": "sent",
+    "status": 302,
+    "url": "https://form.example/login.php"
+  },
+  "yields": {
+    "request": {
+      "state": "test",
+      "url": "https://form.example/index.php"
+    }
+  }
+}

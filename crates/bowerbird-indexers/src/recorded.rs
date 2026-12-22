@@ -13,8 +13,10 @@ use url::Url;
 
 use crate::adapter::Adapter;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
+use crate::protocol_input::ParseInput;
 use crate::script_protocol::{request_url, wrong_field};
 use crate::site_request::{SiteRequest, SiteResponse};
+use crate::variable;
 
 bowerbird_core::text_enum! {
     /// The Adapter function whose Site request it answered.
@@ -73,10 +75,13 @@ pub fn run_recorded(
 ) -> TestedResponse {
     let response = &recorded.response;
     // Markers stand for values; any value fills them for the host checks.
-    let access = (adapter.access.iter().chain(&adapter.link_access))
-        .fold(Access::default(), |access, name| {
-            access.with(name, &format!("recorded-{name}"))
-        });
+    let secrets = adapter.variables.iter().filter(|variable| variable.secret);
+    let access = (secrets
+        .map(|variable| &variable.name)
+        .chain(&adapter.link_access))
+    .fold(Access::default(), |access, name| {
+        access.with(name, &format!("recorded-{name}"))
+    });
     let hosts = Hosts::new(adapter.hosts.iter().cloned());
     let hosts = match Url::parse(&response.url) {
         Ok(url) => hosts.with_own(url),
@@ -88,12 +93,20 @@ pub fn run_recorded(
         listings: Vec::new(),
     };
     let login = recorded.function == RequestFunction::Login;
+    let variables = variable::recorded(&adapter.variables);
     let (function, input) = if login {
         let folder = &response.url[..response.url.rfind('/').map_or(0, |end| end + 1)];
         let url = url.or(adapter.url.as_deref()).unwrap_or(folder);
-        ("login", json!({ "url": url, "response": response }))
+        (
+            "login",
+            json!({ "url": url, "response": response, "variables": variables }),
+        )
     } else {
-        ("parse", json!(response))
+        let input = ParseInput {
+            response: response.clone(),
+            variables,
+        };
+        ("parse", json!(input))
     };
     let parsed = match host.call::<Value, Value>(compiled, function, &input) {
         Ok(parsed) => parsed,

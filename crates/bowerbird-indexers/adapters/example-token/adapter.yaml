@@ -1,0 +1,121 @@
+# A made-up site, for tests: a JSON list behind a form whose page gives a token first.
+#
+#   GET  login.php     the form; .captcha on it is a CAPTCHA
+#   POST <the form's action>   its hidden fields, username, password; a 302 to /, which
+#                      sends on to /t (gzip, asked or not); signed in when that page shows
+#                      a sign-out link
+#   GET  t.json?<cat>;<cat>;q=<words or IMDb id>
+#        -> [{"t", "name", "c", "size", "seeders", "leechers", "ctime", "imdb"}], newest first
+name: Example Token
+url: https://token.example/
+variables:
+  - {name: username, label: Username, secret: true}
+  - {name: password, label: Password, secret: true}
+sign_in: [form]
+session_cookie: pass
+plain_params: [id]
+search: [film, show]
+categories:
+  "1": film
+  "2": film
+  "3": show
+  "4": show
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () {
+          return #{ url: url(sign_in.url, "login.php"), state: "form" };
+      }
+      if response.state == "form" {
+          if response.status != 200 {
+              throw site_said("the sign-in form answered HTTP " + response.status);
+          }
+          let page = response.html();
+          if page.first(".captcha") != () {
+              throw challenge("a CAPTCHA");
+          }
+          let form = page.first("form[action]");
+          if form == () {
+              throw changed("the sign-in page has no sign-in form");
+          }
+          let fields = #{ username: access("username"), password: access("password") };
+          for input in form.select("input[type=hidden]") {
+              fields[input.attr("name")] = input.attr("value") ?? "";
+          }
+          return #{
+              method: "POST",
+              url: url(sign_in.url, form.attr("action")),
+              form: fields,
+              state: "sent",
+          };
+      }
+      if response.status >= 300 && response.status < 400 {
+          let to = response.headers.location ?? "";
+          if regex_match(to, "login\\.php") {
+              throw signed_out("the site sent it back to its form");
+          }
+          return #{ url: url(sign_in.url, to), state: "landed" };
+      }
+      if response.status != 200 {
+          throw site_said("the sign-in answered HTTP " + response.status);
+      }
+      if regex_match(response.body, "logout\\.php") {
+          return ();
+      }
+      if response.html().first(".captcha") != () {
+          throw challenge("a CAPTCHA");
+      }
+      throw signed_out("the site did not sign in");
+  }
+
+  fn feed_request(feed) {
+      torrents(feed.url, feed.categories, "")
+  }
+
+  // The site files some films under a show's category or 5: one asked by id names them all.
+  fn search_request(query) {
+      let categories = query.categories;
+      if categories.is_empty() {
+          categories = query.site_categories + [5, 6];
+      } else if query.kind == "film" && query.ids.imdb_id != () {
+          return torrents(query.url, query.site_categories + [5], query.ids.imdb_id);
+      }
+      let tag = episode_tag(query);
+      torrents(query.url, categories, if tag == () { query.name } else { query.name + " " + tag })
+  }
+
+  // `cat;cat;q=words`: no name=value pairs, so not a query map.
+  fn torrents(base, categories, words) {
+      #{
+          url: url(base, "t.json?" + categories.reduce(|a, c| a + c + ";", "") + "q=" + url_encode(words)),
+          terms: words,
+      }
+  }
+
+  fn parse(response) {
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("the site sent its sign-in page");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let rows = response.json();
+      if type_of(rows) != "array" {
+          throw changed("not a list of torrents");
+      }
+      let base = response.url.split("t.json")[0];
+      #{ listings: rows.map(|row| #{
+          name: row.name,
+          link: url(base, "download/" + row.t + ".torrent"),
+          info_url: url(base, "details", #{ id: row.t }),
+          site_id: row.t,
+          bytes: row.size,
+          seeders: number(row.seeders),
+          leechers: number(row.leechers),
+          published_at: from_unix(row.ctime),
+          category: "" + row.c,
+          // Films dubbed into a language it does not say.
+          language: if row.c == 2 { "not_english" },
+          ids: #{ imdb_id: row.imdb },
+      }) }
+  }

@@ -1,0 +1,90 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "[{\"t\": 53, \"name\": \"Mecanajje.S02E05.1080p.WEB-DL-NOONE\", \"c\": 3, \"size\": 1503238553, \"seeders\": 12, \"leechers\": 3, \"ctime\": 1797129580, \"imdb\": null}, {\"t\": 52, \"name\": \"Nija.Sackipte.2019.1080p.WEB-DL-NOONE\", \"c\": 1, \"size\": 1503238553, \"seeders\": 12, \"leechers\": 3, \"ctime\": 1797129400, \"imdb\": \"tt9000703\"}, {\"t\": 51, \"name\": \"Junbip.S01E01.720p.WEB-DL-NOONE\", \"c\": 4, \"size\": 1503238553, \"seeders\": 12, \"leechers\": 3, \"ctime\": 1797120000, \"imdb\": null}, {\"t\": 50, \"name\": \"Nija.Sackipte.2019.DUBBED.1080p.WEB-DL-NOONE\", \"c\": 2, \"size\": 1503238553, \"seeders\": 12, \"leechers\": 3, \"ctime\": 1797110000, \"imdb\": \"tt9000703\"}]",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://token.example/t.json?1;2;3;4;q="
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1503238553,
+        "category": "3",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=53",
+        "language": null,
+        "leechers": 3,
+        "link": "https://token.example/download/53.torrent",
+        "name": "Mecanajje.S02E05.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T02:39:40Z",
+        "seeders": 12,
+        "site_id": 53
+      },
+      {
+        "bytes": 1503238553,
+        "category": "1",
+        "ids": {
+          "imdb_id": "tt9000703",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=52",
+        "language": null,
+        "leechers": 3,
+        "link": "https://token.example/download/52.torrent",
+        "name": "Nija.Sackipte.2019.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T02:36:40Z",
+        "seeders": 12,
+        "site_id": 52
+      },
+      {
+        "bytes": 1503238553,
+        "category": "4",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=51",
+        "language": null,
+        "leechers": 3,
+        "link": "https://token.example/download/51.torrent",
+        "name": "Junbip.S01E01.720p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T00:00:00Z",
+        "seeders": 12,
+        "site_id": 51
+      },
+      {
+        "bytes": 1503238553,
+        "category": "2",
+        "ids": {
+          "imdb_id": "tt9000703",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=50",
+        "language": "not_english",
+        "leechers": 3,
+        "link": "https://token.example/download/50.torrent",
+        "name": "Nija.Sackipte.2019.DUBBED.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-12T21:13:20Z",
+        "seeders": 12,
+        "site_id": 50
+      }
+    ],
+    "next": null
+  }
+}

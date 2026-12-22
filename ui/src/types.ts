@@ -2,17 +2,11 @@
 // Do not edit: change the Rust type and rerun the test.
 
 /**
- * An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
- * `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
- * before anything runs.
+ * An Adapter for a site's software or protocol, or for one site: a header of data and the
+ * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
+ * header is data so it can be checked before anything runs.
  */
 export type Adapter = {
-  /**
-   * Other keys or passwords the Adapter needs, by name.
-   * 
-   * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
-   */
-  access: string[];
   /**
    * A language the site dubs beside the original audio.
    * 
@@ -38,7 +32,7 @@ export type Adapter = {
    */
   link_access?: string[];
   /**
-   * The site's name as pages show it, like `Tracker One`.
+   * The site's name as pages show it, like `Example Tracker`.
    * 
    * An Adapter with a name is offered under Trackers. One without is not.
    */
@@ -59,7 +53,11 @@ export type Adapter = {
   search: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
   session_cookie?: string | null;
-  /** `[form]` when the site wants a user name and password. */
+  /**
+   * `[form]` when the site wants a user name and password.
+   * 
+   * Bowerbird then calls `login`. Name what it sends under `variables`.
+   */
   sign_in: SignIn[];
   /**
    * The Script itself, in Rhai.
@@ -74,6 +72,12 @@ export type Adapter = {
    * It becomes the `url` of each new Tracker that uses this Adapter.
    */
   url?: string | null;
+  /**
+   * The values each Tracker that uses this Adapter fills in.
+   * 
+   * Its keys and passwords, and anything else that differs by site, such as a header's name.
+   */
+  variables: Variable[];
 };
 
 /** The Adapter asked for. */
@@ -177,17 +181,11 @@ export type AdapterFixture = {
 export type AdapterId = string;
 
 /**
- * An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
- * `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
- * before anything runs.
+ * An Adapter for a site's software or protocol, or for one site: a header of data and the
+ * Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml` or built in. The
+ * header is data so it can be checked before anything runs.
  */
 export type AdapterInput = {
-  /**
-   * Other keys or passwords the Adapter needs, by name.
-   * 
-   * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
-   */
-  access?: string[];
   /**
    * A language the site dubs beside the original audio.
    * 
@@ -213,7 +211,7 @@ export type AdapterInput = {
    */
   link_access?: string[];
   /**
-   * The site's name as pages show it, like `Tracker One`.
+   * The site's name as pages show it, like `Example Tracker`.
    * 
    * An Adapter with a name is offered under Trackers. One without is not.
    */
@@ -234,7 +232,11 @@ export type AdapterInput = {
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
   session_cookie?: string | null;
-  /** `[form]` when the site wants a user name and password. */
+  /**
+   * `[form]` when the site wants a user name and password.
+   * 
+   * Bowerbird then calls `login`. Name what it sends under `variables`.
+   */
   sign_in?: SignIn[];
   /**
    * The Script itself, in Rhai.
@@ -249,6 +251,12 @@ export type AdapterInput = {
    * It becomes the `url` of each new Tracker that uses this Adapter.
    */
   url?: string | null;
+  /**
+   * The values each Tracker that uses this Adapter fills in.
+   * 
+   * Its keys and passwords, and anything else that differs by site, such as a header's name.
+   */
+  variables?: Variable[];
 };
 
 /**
@@ -1789,8 +1797,6 @@ export type LikelyReplacement = {
 
 /** What a new Tracker using the Adapter starts from. */
 export type ListedAdapter = {
-  /** The Access names a Tracker using it gives. */
-  access: string[];
   /** The built-in it is a copy of. */
   based_on?: BasedOn | null;
   /** A copy whose built-in now ships other YAML than `based_on.hash`. */
@@ -1815,6 +1821,11 @@ export type ListedAdapter = {
   used_by: IndexerId[];
   /** What a Tracker using it is searched for while its `search_for` is empty. */
   used_for: Kind[];
+  /**
+   * What a Tracker using it fills in: a secret one as `<name>`, any other as
+   * `variables.<name>`.
+   */
+  variables: Variable[];
 };
 
 /** An Adapter's check, counted. */
@@ -1953,7 +1964,7 @@ export type ListedTitle = {
 
 export type ListedTracker = {
   id: IndexerId;
-  /** What a page calls it: its Adapter's site `name`, else its id. */
+  /** What a page calls it: its own `name`, else its Adapter's, else its id. */
   name: string;
   /** Only with a `rate_limit.daily`. */
   quota?: QuotaToday | null;
@@ -4506,6 +4517,12 @@ export type Tracker = {
   /** Points added to the score of its Releases of films. */
   film_points?: number;
   /**
+   * The site's name.
+   * 
+   * Every page calls the Tracker by it. If empty, its Adapter's name.
+   */
+  name?: string | null;
+  /**
    * Use this site.
    * 
    * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
@@ -4547,6 +4564,12 @@ export type Tracker = {
    * Bowerbird may always reach this host, as well as the hosts its Adapter lists.
    */
   url: string;
+  /**
+   * The values its Adapter asks for that are no Secret.
+   * 
+   * By name, as the Adapter's `variables` lists them.
+   */
+  variables?: Record<string, string>;
 };
 
 export type TrackerPoints = {
@@ -4619,6 +4642,52 @@ export type ValidationError = {
    * form's own refusals (#2102).
    */
   message: string;
+};
+
+/** A value each Tracker using the Adapter fills in. */
+export type Variable = {
+  /**
+   * The only values it takes.
+   * 
+   * A Tracker's page offers them in a list. Never for a secret one.
+   */
+  choices?: string[];
+  /**
+   * The value when a Tracker sets none.
+   * 
+   * Never for a secret one.
+   */
+  default?: string | null;
+  /**
+   * A value of the right form.
+   * 
+   * A Tracker's empty field shows it, and `adapter_check` runs with it. Needed when a plain
+   * variable has no `default` or `choices` and is not optional.
+   */
+  example?: string | null;
+  /** One line of help. */
+  help?: string | null;
+  /** What a Tracker's page calls it. */
+  label: string;
+  /**
+   * Its key in the Script and on the Tracker.
+   * 
+   * Lowercase letters, digits and `_`. The Script reads `feed.variables.<name>`. A Tracker sets a
+   * secret one as `<name>`, any other as `variables.<name>`.
+   */
+  name: string;
+  /**
+   * A Tracker may leave it out.
+   * 
+   * The Script then gets `()`.
+   */
+  optional?: boolean;
+  /**
+   * A key or password, kept as a Secret.
+   * 
+   * The Script gets a marker, never the value.
+   */
+  secret?: boolean;
 };
 
 /** One `reject` drops the Release. */
@@ -6337,10 +6406,7 @@ export type AdapterCheckInput = {
 };
 
 export type AdapterContractInput = {
-  /**
-   * Also answer this Adapter's Config item, fixtures, check and Trackers, e.g.
-   * `tracker_three`.
-   */
+  /** Also answer this Adapter's Config item, fixtures, check and Trackers. */
   adapter?: AdapterId | null;
   /** Answer only `text`: all of it as one Markdown document. */
   text?: boolean;

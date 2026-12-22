@@ -18,12 +18,22 @@
           "next": {},
           "url": {
             "type": "string"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "object"
           }
         },
         "required": [
           "url",
           "next",
-          "categories"
+          "categories",
+          "variables"
         ],
         "type": "object"
       },
@@ -127,11 +137,21 @@
           },
           "url": {
             "type": "string"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "object"
           }
         },
         "required": [
           "url",
-          "response"
+          "response",
+          "variables"
         ],
         "type": "object"
       },
@@ -220,6 +240,15 @@
           },
           "url": {
             "type": "string"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -227,7 +256,8 @@
           "url",
           "headers",
           "body",
-          "state"
+          "state",
+          "variables"
         ],
         "type": "object"
       },
@@ -530,6 +560,15 @@
           "url": {
             "type": "string"
           },
+          "variables": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "object"
+          },
           "year": {
             "maximum": 65535,
             "minimum": 0,
@@ -551,7 +590,8 @@
           "url",
           "categories",
           "site_categories",
-          "next"
+          "next",
+          "variables"
         ],
         "type": "object"
       },
@@ -617,13 +657,6 @@
   "header": {
     "additionalProperties": false,
     "properties": {
-      "access": {
-        "default": [],
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
       "added_dub": {
         "anyOf": [
           {
@@ -847,6 +880,84 @@
           "string",
           "null"
         ]
+      },
+      "variables": {
+        "default": [],
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "choices": {
+              "examples": [
+                [
+                  "header",
+                  "query"
+                ]
+              ],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "example": {
+              "examples": [
+                "X-Api-Key"
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "help": {
+              "examples": [
+                "The header the site reads its key from."
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "examples": [
+                "Key Header Name"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "examples": [
+                "key_header"
+              ],
+              "type": "string"
+            },
+            "optional": {
+              "type": "boolean"
+            },
+            "secret": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label"
+          ],
+          "type": "object",
+          "x-order": [
+            "name",
+            "label",
+            "help",
+            "secret",
+            "optional",
+            "choices",
+            "default",
+            "example"
+          ]
+        },
+        "type": "array"
       }
     },
     "required": [
@@ -858,7 +969,7 @@
       "url",
       "rate_limit",
       "hosts",
-      "access",
+      "variables",
       "link_access",
       "plain_params",
       "search",

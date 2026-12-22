@@ -1,0 +1,54 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "<html><body><a href=\"profile.php\">⟦access:username⟧</a>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=show\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=302\" title=\"Made.Up.Show.S01E07.2160p.WEB.h265-NOONE\">Made.Up.Show.S01E07.2160p.WEB.h265-NOONE</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">3 GiB</span><span class=\"seeders\">9</span><span class=\"leechers\">2</span></div>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=show_hun\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=301\" title=\"Made.Up.Show.S01E07.1080p.WEB.H264.HUN-NOONE\">Made.Up.Show.S01E07.1080p.WEB.H264.HUN-NOONE</a><span class=\"added\">2026-12-12 19:00:00</span><span class=\"size\">1.2 GiB</span><span class=\"seeders\">5</span><span class=\"leechers\">0</span></div>\n</body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://form.example/torrents.php?cat[]=show&cat[]=show_hun&in=name&words=Made%20Up%20Show%20S01E07"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 3221225472,
+        "category": "show",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=302",
+        "language": null,
+        "leechers": 2,
+        "link": "https://form.example/torrents.php?action=download&id=302&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S01E07.2160p.WEB.h265-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": 9,
+        "site_id": "302"
+      },
+      {
+        "bytes": 1288490189,
+        "category": "show_hun",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=301",
+        "language": "hungarian",
+        "leechers": 0,
+        "link": "https://form.example/torrents.php?action=download&id=301&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S01E07.1080p.WEB.H264.HUN-NOONE",
+        "published_at": "2026-12-12T18:00:00Z",
+        "seeders": 5,
+        "site_id": "301"
+      }
+    ],
+    "next": null
+  }
+}

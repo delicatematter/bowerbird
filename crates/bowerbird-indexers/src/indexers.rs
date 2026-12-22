@@ -283,12 +283,11 @@ impl Indexers {
                     .with_hint("give adapter, an unsaved one, or name one adapter_list shows")
             })?,
         };
-        for name in adapter.missing_access(|name| item.access.contains_key(name)) {
-            errors.push(ValidationError::new(
-                format!("tracker.{name}"),
-                "the Adapter needs it: name a Secret",
-            ));
-        }
+        errors.extend(
+            (adapter.tracker_errors(&item).into_iter()).map(|error| {
+                ValidationError::new(format!("tracker.{}", error.field), error.message)
+            }),
+        );
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
@@ -427,7 +426,7 @@ mod tests {
 
     fn one(rate_limit: Option<RateLimit>) -> Tracker {
         serde_json::from_value(serde_json::json!({
-            "adapter": "tracker_one", "url": "https://tracker-one.example/",
+            "adapter": "example-key", "url": "https://api.example-key.test/",
             "rate_limit": rate_limit,
         }))
         .unwrap()
@@ -463,11 +462,11 @@ mod tests {
         assert!(indexers.get(&id).is_some(), "it stays in Config");
     }
 
-    /// Tracker One's: 5 calls at once, 100 in an hour, and the 101st waits for the next.
+    /// 5 calls at once, 100 in an hour, and the 101st waits for the next.
     #[tokio::test(start_paused = true)]
     async fn an_indexer_without_a_rate_limit_takes_its_adapters_100_an_hour() {
         let indexer: Tracker = serde_json::from_value(serde_json::json!({
-            "adapter": "tracker_one", "url": "https://tracker-one.example/",
+            "adapter": "example-key", "url": "https://api.example-key.test/",
         }))
         .unwrap();
         let id = IndexerId::new("one");
@@ -528,7 +527,7 @@ mod tests {
         assert_eq!(http.rate_limit(&key), own, "at load");
 
         let adapter = adapters
-            .get(&AdapterId::new("tracker_one"))
+            .get(&AdapterId::new("example-key"))
             .and_then(|adapter| adapter.rate_limit)
             .unwrap();
         for (step, items, expected) in [

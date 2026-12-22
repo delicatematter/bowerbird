@@ -39,8 +39,20 @@ pub struct Tracker {
     /// The Adapter that talks to this site.
     ///
     /// A built-in one or one of your own.
-    #[schemars(example = "tracker_three".to_owned())]
+    #[schemars(example = "example-tracker".to_owned())]
     pub adapter: AdapterId,
+    /// The site's name.
+    ///
+    /// Every page calls the Tracker by it. If empty, its Adapter's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = "Example Tracker")]
+    pub name: Option<String>,
+    /// The values its Adapter asks for that are no Secret.
+    ///
+    /// By name, as the Adapter's `variables` lists them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(example = BTreeMap::from([("key_header", "X-Api-Key")]))]
+    pub variables: BTreeMap<String, String>,
     /// How often to call this site.
     ///
     /// If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
@@ -73,17 +85,19 @@ pub struct Tracker {
     /// Points added to the score of its Releases of shows.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub show_points: i64,
-    /// Every other key: the Secret of each value the Adapter's `access_names` lists.
+    /// Every other key: the Secret of each secret variable of its Adapter.
     #[serde(flatten)]
     pub access: BTreeMap<String, SecretName>,
 }
 
-/// The keys no Adapter may name a sign-in value.
-pub(crate) const OWN_KEYS: [&str; 11] = [
+/// The keys no Adapter may name a variable.
+pub(crate) const OWN_KEYS: [&str; 13] = [
     "on",
     "url",
     "proxy",
     "adapter",
+    "name",
+    "variables",
     "rate_limit",
     "seeding",
     "check_new_releases",
@@ -103,7 +117,7 @@ impl Tracker {
     }
 
     /// Whether it is searched for `title`, and its Feed counts for it. The Adapter's `search`
-    /// Kinds bound it (Tracker One's lists only `show`, see [`kinds_used_for`]) and
+    /// Kinds bound it (see [`kinds_used_for`]) and
     /// `search_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
         let rules = &self.search_for;
@@ -157,6 +171,11 @@ impl ConfigKind for Tracker {
         if let Some(proxy) = &self.proxy {
             errors.extend(url_field::check_proxy("proxy", proxy));
         }
+        if let Some(name) = &self.name
+            && (name.trim().is_empty() || name.contains(char::is_control))
+        {
+            errors.push(ValidationError::new("name", "one line of text"));
+        }
         if !(1..=MAX_PAGES).contains(&self.pages_per_search) {
             errors.push(ValidationError::new(
                 "pages_per_search",
@@ -177,7 +196,7 @@ mod tests {
     use bowerbird_core::id::TitleId;
 
     fn tracker(rules: serde_json::Value) -> Tracker {
-        let mut body = json!({"url": "https://tracker.example/", "adapter": "tracker_two"});
+        let mut body = json!({"url": "https://tracker.example/", "adapter": "example-token"});
         if let (Some(body), Some(rules)) = (body.as_object_mut(), rules.as_object()) {
             body.extend(rules.clone());
         }

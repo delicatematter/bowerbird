@@ -506,6 +506,7 @@ dependencies = [
  "bowerbird-auth",
  "bowerbird-core",
  "bowerbird-http",
+ "bowerbird-indexers",
  "bowerbird-secrets",
  "bowerbird-settings",
  "flate2",

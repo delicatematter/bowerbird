@@ -1,5 +1,4 @@
 {
-  "adapter: access": "Other keys or passwords the Adapter needs, by name.",
   "adapter: added_dub": "A language the site dubs beside the original audio.",
   "adapter: based_on": "The built-in this is a copy of.",
   "adapter: based_on.hash": "The SHA-256 hash of that built-in's YAML, in hex.",
@@ -7,7 +6,7 @@
   "adapter: categories": "The site's own categories, each for films or shows.",
   "adapter: hosts": "The only other hosts the Adapter may reach.",
   "adapter: link_access": "Secrets the site puts in its download links, like a passkey.",
-  "adapter: name": "The site's name as pages show it, like `Tracker One`.",
+  "adapter: name": "The site's name as pages show it, like `Example Tracker`.",
   "adapter: plain_params": "Non-secret query values in links and pages, like `id`.",
   "adapter: rate_limit": "The default limit for Trackers that use this Adapter.",
   "adapter: rate_limit.at_once": "How many calls may go at once after a quiet spell.",
@@ -18,6 +17,15 @@
   "adapter: sign_in": "`[form]` when the site wants a user name and password.",
   "adapter: source": "The Script itself, in Rhai.",
   "adapter: url": "The site's address, filled in for each new Tracker.",
+  "adapter: variables": "The values each Tracker that uses this Adapter fills in.",
+  "adapter: variables.choices": "The only values it takes.",
+  "adapter: variables.default": "The value when a Tracker sets none.",
+  "adapter: variables.example": "A value of the right form.",
+  "adapter: variables.help": "One line of help.",
+  "adapter: variables.label": "What a Tracker's page calls it.",
+  "adapter: variables.name": "Its key in the Script and on the Tracker.",
+  "adapter: variables.optional": "A Tracker may leave it out.",
+  "adapter: variables.secret": "A key or password, kept as a Secret.",
   "jellyfin_sink: api_key": "An API key from Jellyfin's Dashboard > API Keys.",
   "jellyfin_sink: path_mappings": "Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.",
   "jellyfin_sink: path_mappings.jellyfin": "That path as Jellyfin sees it.",
@@ -129,6 +137,7 @@
   "tracker: adapter": "The Adapter that talks to this site.",
   "tracker: check_new_releases": "Check this site's newest Releases regularly.",
   "tracker: film_points": "Points added to the score of its Releases of films.",
+  "tracker: name": "The site's name.",
   "tracker: on": "Use this site.",
   "tracker: pages_per_search": "The most pages of results to read per search.",
   "tracker: proxy": "An HTTP proxy every call to this site goes through.",
@@ -145,5 +154,6 @@
   "tracker: seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker: seeding.seed_time": "Removed once it has seeded this long.",
   "tracker: show_points": "Points added to the score of its Releases of shows.",
-  "tracker: url": "The site's address."
+  "tracker: url": "The site's address.",
+  "tracker: variables": "The values its Adapter asks for that are no Secret."
 }

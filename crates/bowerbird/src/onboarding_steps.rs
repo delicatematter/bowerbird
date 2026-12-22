@@ -227,7 +227,7 @@ async fn onboarding_says_whether_a_tracker_is_set() {
         "settings_save",
         json!({
             "config": [{"kind": "tracker", "id": "ok", "item": {
-                "adapter": "tracker_three", "url": "http://127.0.0.1:9/", "username": access["username"], "password": access["password"],
+                "adapter": "example-form", "url": "http://127.0.0.1:9/", "username": access["username"], "password": access["password"],
             }}],
             "secrets": {"tracker.ok.username": "x", "tracker.ok.password": "x"},
         }),

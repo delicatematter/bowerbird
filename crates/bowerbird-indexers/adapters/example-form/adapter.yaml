@@ -1,0 +1,119 @@
+# A made-up site, for tests: HTML pages behind a form that takes the password at once.
+#
+#   POST login.php     user, pass; a 302 to index.php; div#error says why it failed
+#   GET  index.php     signed in when it links to profile.php, as on every page
+#   GET  torrents.php?words=<words or IMDb id>&in=name|imdb&cat[]=<category>...&page=<page>
+#        rows .torrent; .next links the next page; times are Budapest's, no zone written
+#   GET  torrents.php?action=download&id=<id>&key=<key>   the key is on every list page
+name: Example Form
+url: https://form.example/
+variables:
+  - {name: username, label: Username, secret: true}
+  - {name: password, label: Password, secret: true}
+link_access: [key]
+plain_params: [action, id]
+sign_in: [form]
+session_cookie: pass
+search: [film, show]
+categories:
+  film: film
+  film_hun: film
+  show: show
+  show_hun: show
+added_dub: hungarian
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () {
+          return #{
+              method: "POST",
+              url: url(sign_in.url, "login.php"),
+              form: #{ user: access("username"), pass: access("password") },
+              state: "sent",
+          };
+      }
+      if response.state == "sent" {
+          if response.status == 200 {
+              throw signed_out(response.html().text("div#error") ?? "the form came back");
+          }
+          if response.status < 300 || response.status >= 400 {
+              throw site_said("the sign-in answered HTTP " + response.status);
+          }
+          return #{ url: url(sign_in.url, "index.php"), state: "test" };
+      }
+      if signed_in(response) {
+          return ();
+      }
+      throw signed_out("index.php shows no profile link");
+  }
+
+  fn signed_in(response) {
+      response.status == 200 && response.html().first("a[href*=\"profile.php\"]") != ()
+  }
+
+  fn feed_request(feed) {
+      torrents(feed.url, feed.categories, "", "name", feed.next)
+  }
+
+  fn search_request(query) {
+      let words = query.name;
+      let field = "name";
+      if query.kind == "film" && query.ids.imdb_id != () {
+          words = query.ids.imdb_id;
+          field = "imdb";
+      } else {
+          let tag = episode_tag(query);
+          if tag != () {
+              words += " " + tag;
+          }
+      }
+      let request = torrents(query.url, query.categories, words, field, query.next);
+      request.terms = words;
+      request
+  }
+
+  // `cat[]` repeats, which a query map cannot hold.
+  fn torrents(base, categories, words, field, page) {
+      let path = "torrents.php?" + categories.reduce(|a, c| a + "cat[]=" + c + "&", "");
+      let query = #{ words: words, "in": field };
+      if page != () {
+          query.page = page;
+      }
+      #{ url: url(base, path, query) }
+  }
+
+  fn parse(response) {
+      if response.status >= 300 && response.status < 400 {
+          throw signed_out("a redirect to " + (response.headers.location ?? "nowhere"));
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      if !signed_in(response) {
+          throw signed_out("the page shows no profile link");
+      }
+      let page = response.html();
+      let base = response.url.split("torrents.php")[0];
+      let listings = [];
+      for row in page.select(".torrent") {
+          let details = row.attr("a.name", "href") ?? "";
+          let id = regex_captures(details, "[?&]id=(\\d+)");
+          let imdb = regex_captures(row.attr("a.imdb", "href") ?? "", "(tt\\d+)");
+          let category = regex_captures(row.attr("a.category", "href") ?? "", "cat=(\\w+)");
+          listings.push(#{
+              name: row.attr("a.name", "title"),
+              link: if id == () { () } else { url(base, "torrents.php", #{ action: "download", id: id[1], key: access("key") }) },
+              info_url: if details == "" { () } else { url(base, details) },
+              site_id: if id == () { () } else { id[1] },
+              bytes: size(row.text(".size") ?? ""),
+              seeders: number(row.text(".seeders")),
+              leechers: number(row.text(".leechers")),
+              published_at: date(row.text(".added") ?? "", "%Y-%m-%d %H:%M:%S", "Europe/Budapest"),
+              ids: #{ imdb_id: if imdb == () { () } else { imdb[1] } },
+              language: if category != () && category[1].ends_with("_hun") { "hungarian" } else { () },
+              category: if category == () { () } else { category[1] },
+          });
+      }
+      let next = regex_captures(page.attr(".next", "href") ?? "", "[?&]page=(\\d+)");
+      #{ listings: listings, next: if next == () { () } else { parse_int(next[1]) } }
+  }

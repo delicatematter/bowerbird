@@ -993,6 +993,7 @@ async fn a_newer_build_reads_every_kept_row() {
         items,
         [
             "adapter/example",
+            "adapter/keyed",
             "jellyfin_sink/home",
             "library/library",
             "profile/kept-hd",
@@ -1323,7 +1324,12 @@ async fn starts_with_trackers(dir: &Path) {
     trackers.sort();
     assert_eq!(
         trackers,
-        ["adapter/example", "tracker/one", "tracker/example"],
+        [
+            "adapter/example",
+            "adapter/keyed",
+            "tracker/one",
+            "tracker/example"
+        ],
         "Trackers in Config"
     );
 
@@ -1404,7 +1410,7 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
     std::fs::create_dir_all(&trackers).unwrap();
     std::fs::write(
         trackers.join("one.yaml"),
-        "adapter: tracker_one\nurl: http://127.0.0.1:9/\n",
+        "adapter: keyed\nurl: http://127.0.0.1:9/\n",
     )
     .unwrap();
     let stderr = refused_start(dir.path(), &[]);
@@ -1534,7 +1540,7 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
         );
         items.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
     };
-    assert_eq!(clean("adapter"), ["example"]);
+    assert_eq!(clean("adapter"), ["example", "keyed"]);
     assert_eq!(clean("tracker"), ["one", "example"]);
 
     let secrets = bowerbird.call("secret_list", json!({})).await;

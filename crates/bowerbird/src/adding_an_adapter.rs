@@ -65,8 +65,8 @@ async fn the_page_adds_a_working_tracker() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
 
-    // 1. The built-in Adapters it names as worked examples.
-    for built_in in ["tracker_three", "tracker_one"] {
+    // 1. A built-in Adapter, asked for by id.
+    for built_in in ["example-form", "example-key"] {
         let contract = call(&app, "adapter_contract", json!({"adapter": built_in})).await;
         let listed = contract["built_in"].as_array().expect("built_in");
         assert!(
@@ -298,7 +298,7 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
     };
     let cases = [
         ("example", "Used by: example.", "None.\n"),
-        ("tracker_three", "Used by: none.", "- feed\n"),
+        ("example-form", "Used by: none.", "- feed\n"),
     ];
     for (id, used_by, fixture) in cases {
         let answer = call(

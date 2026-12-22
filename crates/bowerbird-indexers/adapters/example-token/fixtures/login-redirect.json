@@ -1,0 +1,19 @@
+{
+  "function": "login",
+  "response": {
+    "body": "",
+    "headers": {
+      "location": "/",
+      "set-cookie": "<set-cookie>"
+    },
+    "state": "sent",
+    "status": 302,
+    "url": "https://token.example/do-login.php"
+  },
+  "yields": {
+    "request": {
+      "state": "landed",
+      "url": "https://token.example/"
+    }
+  }
+}

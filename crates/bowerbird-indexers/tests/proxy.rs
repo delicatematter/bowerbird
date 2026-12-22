@@ -22,14 +22,14 @@ const TORRENT: &[u8] = b"d4:infod4:name1:aee";
 
 fn body(case: &str) -> String {
     let path = format!(
-        "{}/adapters/tracker_three/fixtures/{case}.json",
+        "{}/adapters/example-form/fixtures/{case}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     fixture["response"]["body"].as_str().unwrap().to_owned()
 }
 
-/// An Tracker Three that signs in, lists the recorded Feed for any list page, and serves a torrent
+/// A site that signs in, lists the Feed for any list page, and serves a torrent
 /// file. What it was asked comes back.
 async fn site() -> (std::net::SocketAddr, Arc<Mutex<Vec<String>>>) {
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -71,7 +71,7 @@ fn indexers(trackers: &[(&str, Value)]) -> (Indexers, tempfile::TempDir) {
     let trackers: Vec<(IndexerId, Value)> = (trackers.iter())
         .map(|(id, fields)| (IndexerId::new(*id), fields.clone()))
         .collect();
-    let (indexers, _) = common::open_trackers("tracker_three", &trackers, dir.path());
+    let (indexers, _) = common::open_trackers("example-form", &trackers, dir.path());
     (indexers, dir)
 }
 
@@ -104,7 +104,7 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
     let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
     let adapter = adapter.unwrap();
     let page = adapter.feed_page(None).await.unwrap();
-    assert_eq!(page.releases.len(), 25, "the recorded Feed");
+    assert_eq!(page.releases.len(), 3, "the Feed");
     let found = adapter.search_releases(&film(), false).await.unwrap();
     let release = found.releases.first().unwrap();
     let fetched = adapter.fetch_link(release).await.unwrap();
@@ -125,7 +125,7 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
     assert!(hosts, "{through:?}");
 
     let page = built(&indexers, "direct").feed_page(None).await.unwrap();
-    assert_eq!(page.releases.len(), 25);
+    assert_eq!(page.releases.len(), 3);
     assert_eq!(
         asked.lock().unwrap().len(),
         steps.len() + 3,

@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "location": "/login.php"
+    },
+    "state": null,
+    "status": 302,
+    "url": "https://token.example/t.json?1;2;3;4;q="
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

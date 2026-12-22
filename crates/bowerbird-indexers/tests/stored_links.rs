@@ -28,7 +28,7 @@ const KEY: &str = "made-up-path-key-0001";
 const TOKEN: &str = "made-up-token-feedface";
 
 const SCRIPT: &str = r#"
-access: [api_key]
+variables: [{name: api_key, label: API Key, secret: true}]
 plain_params: [id]
 search: [film]
 source: |

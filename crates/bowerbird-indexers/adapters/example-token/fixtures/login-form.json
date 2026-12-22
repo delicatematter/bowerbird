@@ -1,0 +1,25 @@
+{
+  "function": "login",
+  "response": {
+    "body": "<html><body><form method=\"post\" action=\"/do-login.php\"><input type=\"hidden\" name=\"fk\" value=\"⟦access:session.form_key⟧\"><input type=\"hidden\" name=\"keep\" value=\"1\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": "form",
+    "status": 200,
+    "url": "https://token.example/login.php"
+  },
+  "yields": {
+    "request": {
+      "form": {
+        "fk": "⟦access:session.form_key⟧",
+        "keep": "1",
+        "password": "⟦access:password⟧",
+        "username": "⟦access:username⟧"
+      },
+      "method": "POST",
+      "state": "sent",
+      "url": "https://token.example/do-login.php"
+    }
+  }
+}

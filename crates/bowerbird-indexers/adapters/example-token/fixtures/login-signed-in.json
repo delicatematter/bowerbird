@@ -1,0 +1,15 @@
+{
+  "function": "login",
+  "response": {
+    "body": "<html><body><a href=\"logout.php\">Sign out</a></body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": "landed",
+    "status": 200,
+    "url": "https://token.example/t"
+  },
+  "yields": {
+    "request": null
+  }
+}

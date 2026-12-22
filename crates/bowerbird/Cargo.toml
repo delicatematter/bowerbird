@@ -53,6 +53,7 @@ rmcp.workspace = true
 [dev-dependencies]
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-indexers = { workspace = true, features = ["testing"] }
 # Never a dependency of the binary.
 bowerbird-relay.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }

@@ -8,11 +8,11 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-For a worked example, ask for a built-in Adapter: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key). Any saved Adapter's id gives it as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
+Its `built_in` lists the Adapters Bowerbird ships. First look there, and in `adapter_list`, for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
 ## 2. Write the Adapter
 
-The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in an `x-api-key` header. `q` or `imdb` searches. A wrong key answers 401.
+The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in a header. `q` or `imdb` searches. A wrong key answers 401.
 
 An Adapter is one `adapter` Config item: a header of data, and its Script, the Rhai `source`.
 
@@ -20,12 +20,19 @@ An Adapter is one `adapter` Config item: a header of data, and its Script, the R
 ```yaml
 name: Example Tracker
 url: https://tracker.example/
-access: [api_key]
+variables:
+  - name: api_key
+    label: API Key
+    secret: true
+  - name: key_header
+    label: Key Header Name
+    help: The header the site reads its key from.
+    example: x-api-key
 plain_params: [id]
 search: [film, show]
 source: |
   fn feed_request(feed) {
-      torrents(feed.url, #{}, feed.next)
+      torrents(feed, #{})
   }
 
   fn search_request(query) {
@@ -36,15 +43,17 @@ source: |
       } else if query.ids.imdb_id != () {
           ask = #{ imdb: query.ids.imdb_id };
       }
-      torrents(query.url, ask, query.next)
+      torrents(query, ask)
   }
 
-  fn torrents(base, ask, next) {
-      let page = if next == () { 1 } else { next };
+  fn torrents(input, ask) {
+      let page = input.next ?? 1;
       ask.page = page;
+      let headers = #{};
+      headers[input.variables.key_header] = access("api_key");
       #{
-          url: url(base, "api/torrents", ask),
-          headers: #{ "x-api-key": access("api_key") },
+          url: url(input.url, "api/torrents", ask),
+          headers: headers,
           state: page,
       }
   }
@@ -78,9 +87,25 @@ source: |
   }
 ```
 
+`variables` is what differs from one Tracker to the next: its keys, and here the header's name. So a second site of the same kind needs a Tracker, not another Adapter. Each one is a row on the Tracker's page:
+
+| Key | What it says |
+|---|---|
+| `name` | How the Script and the Tracker name it: lowercase letters, digits and `_`. |
+| `label` | What the page calls it. |
+| `help` | One line of help. |
+| `secret` | A key or password. The Tracker names its Secret, and the Script gets a marker. |
+| `optional` | A Tracker may leave it out. The Script then gets `()`. |
+| `choices` | The only values it takes, as a list. |
+| `default` | The value when a Tracker gives none. |
+| `example` | A value of the right form. The empty field shows it, and a check on recorded answers uses it. |
+
+A plain variable needs one of `optional`, `choices`, `default` or `example`. A secret one takes no `choices` or `default`. There is no other type: the Script splits a list, `"a,b".split(",")`, and reads a number with `number()`.
+
 What is easy to miss:
 
-- `access("api_key")` is a marker, not the key. Bowerbird puts the key in as the request leaves, and swaps it back to the marker in the answer before `parse` sees it.
+- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker, not the key. Bowerbird puts the key in as the request leaves, and swaps it back to the marker in the answer before `parse` sees it.
+- The Script's own functions see only what they are passed: hand `variables` on.
 - A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
@@ -165,6 +190,7 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
   "tracker": {
     "adapter": "example",
     "url": "https://tracker.example/",
+    "variables": {"key_header": "x-api-key"},
     "api_key": "tracker.example.api_key"
   },
   "feed": true
@@ -182,7 +208,7 @@ Each entry there can go into `responses` in step 3. Keep a few that matter as fi
 
 ## 6. Save
 
-Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does.
+Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does. A Tracker's `name` is what pages call it; without one, its Adapter's. A second site on the same Adapter is one more Tracker with its own id.
 
 <!-- example: settings_save -->
 ```json
@@ -191,12 +217,13 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
   {"kind": "tracker", "id": "example", "item": {
     "adapter": "example",
     "url": "https://tracker.example/",
+    "variables": {"key_header": "x-api-key"},
     "api_key": "tracker.example.api_key"
   }}
 ]}
 ```
 
-`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id, such as `tracker_three-own`, and point the Tracker's `adapter` at it. Give the copy `based_on`: the built-in's `id` and its `hash` from `adapter_contract`'s `built_in`. `adapter_list` then shows `built_in_changed` once a new Bowerbird ships other YAML for it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id and point the Tracker's `adapter` at it. Give the copy `based_on`: the built-in's `id` and its `hash` from `adapter_contract`'s `built_in`. `adapter_list` then shows `built_in_changed` once a new Bowerbird ships other YAML for it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
@@ -265,7 +292,7 @@ The same for a built-in Adapter and an added one. The numbers are in the contrac
 
 ## A site with a sign-in form
 
-The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Tracker then gives `username` and `password` Secrets. Its Script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The Adapter never sees them.
+The header gains `sign_in: [form]`, the cookie that proves a sign-in worked, `session_cookie`, and two secret `variables`, `username` and `password`. Its Script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The Adapter never sees them.
 
 <!-- example: login -->
 ```rhai

@@ -31,11 +31,11 @@ source: |
   }
 "#;
 
-/// The operations over Tracker `alpha` (built-in `tracker_three`) and the added Adapter `half`.
+/// The operations over Tracker `alpha` (built-in `example-form`) and the added Adapter `half`.
 fn registry() -> (Registry, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "adapter": "tracker_three", "url": "https://tracker.example/",
+        "adapter": "example-form", "url": "https://tracker.example/",
     }))
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
@@ -134,18 +134,18 @@ async fn an_unsaved_adapter_yields_every_built_in_fixture() {
         }
     }
     // A saved Adapter, by its id.
-    let cases = fixtures("tracker_three");
+    let cases = fixtures("example-form");
     let responses: Vec<&Value> = cases.iter().map(|(_, fixture)| fixture).collect();
     let answer = call(
         &registry,
         "adapter_check",
-        json!({ "id": "tracker_three", "responses": responses }),
+        json!({ "id": "example-form", "responses": responses }),
     )
     .await;
     for (index, (name, fixture)) in cases.iter().enumerate() {
         assert_eq!(
             answer["responses"][index]["yields"], fixture["yields"],
-            "tracker_three/{name}"
+            "example-form/{name}"
         );
     }
 }

@@ -1,0 +1,17 @@
+name: Keyed
+search:
+- show
+source: |
+  fn feed_request(feed) { ask(feed.url, "") }
+
+  fn search_request(query) { ask(query.url, query.name) }
+
+  fn ask(base, words) {
+      #{ url: url(base, "api", #{ q: words }), headers: #{ "x-api-key": access("api_key") } }
+  }
+
+  fn parse(response) {
+      if response.status != 200 { throw site_said("HTTP " + response.status); }
+      #{ listings: [] }
+  }
+url: http://127.0.0.1:9/

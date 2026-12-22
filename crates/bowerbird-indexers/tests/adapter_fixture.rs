@@ -30,7 +30,7 @@ fn made_up(length: usize) -> String {
 
 /// A site that echoes its key in the body and sets a session cookie.
 const KEYED: &str = r#"
-access: [api_key]
+variables: [{name: api_key, label: API Key, secret: true}]
 plain_params: [id]
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "keyed", #{ apikey: access("api_key") }) } }
@@ -56,8 +56,8 @@ async fn keyed(
     )
 }
 
-/// Tracker `keyed` on the added Adapter `keyed`, and the added `my-tracker_three`, a copy of
-/// built-in `tracker_three`.
+/// Tracker `keyed` on the added Adapter `keyed`, and the added `my-form`, a copy of
+/// built-in `example-form`.
 struct Run {
     registry: Registry,
     _dir: TempDir,
@@ -72,13 +72,13 @@ impl Run {
             .set(name, Plaintext::new(KEY.to_owned()))
             .await
             .unwrap();
-        let tracker_three = built_in()[&AdapterId::new("tracker_three")].clone();
+        let form = built_in()[&AdapterId::new("example-form")].clone();
         let configured: BTreeMap<AdapterId, Adapter> = BTreeMap::from([
             (
                 AdapterId::new("keyed"),
                 serde_saphyr::from_str(KEYED).unwrap(),
             ),
-            (AdapterId::new("my-tracker_three"), tracker_three),
+            (AdapterId::new("my-form"), form),
         ]);
         let tracker: Tracker = serde_json::from_value(json!({
             "adapter": "keyed",
@@ -269,23 +269,23 @@ async fn a_recent_answer_kept_as_a_fixture_reads_back_with_markers_and_no_cookie
 #[tokio::test]
 async fn a_copy_takes_its_fixtures_from_the_built_in() {
     let run = Run::new().await;
-    let built_in = run.fixtures("tracker_three").await;
+    let built_in = run.fixtures("example-form").await;
     let wrong = (built_in.iter())
         .find(|fixture| fixture["name"] == "login-wrong-password")
         .unwrap();
-    assert!(built_in.len() > 5, "tracker_three's own: {}", built_in.len());
+    assert!(built_in.len() > 5, "its own: {}", built_in.len());
     for name in ["login-wrong-password", "search-show"] {
         run.call(
             "adapter_fixture_keep",
             json!({
-                "adapter": "my-tracker_three", "name": name,
-                "from": {"fixture": {"adapter": "tracker_three", "name": name}},
+                "adapter": "my-form", "name": name,
+                "from": {"fixture": {"adapter": "example-form", "name": name}},
             }),
         )
         .await
         .unwrap();
     }
-    let copied = run.fixtures("my-tracker_three").await;
+    let copied = run.fixtures("my-form").await;
     let names: Vec<&str> = (copied.iter())
         .map(|fixture| fixture["name"].as_str().unwrap())
         .collect();
@@ -299,18 +299,13 @@ async fn a_copy_takes_its_fixtures_from_the_built_in() {
         json!({"failure": "signed_out"}),
         "its expectation comes with it"
     );
-    assert_eq!(
-        copied[1]["expect"],
-        json!({"at_least": 11}),
-        "{}",
-        copied[1]
-    );
+    assert_eq!(copied[1]["expect"], json!({"at_least": 2}), "{}", copied[1]);
     let none = run
         .call(
             "adapter_fixture_keep",
             json!({
-                "adapter": "my-tracker_three", "name": "x",
-                "from": {"fixture": {"adapter": "tracker_three", "name": "no-such"}},
+                "adapter": "my-form", "name": "x",
+                "from": {"fixture": {"adapter": "example-form", "name": "no-such"}},
             }),
         )
         .await
@@ -324,7 +319,7 @@ async fn a_built_in_fixture_cannot_be_removed() {
     let refused = run
         .call(
             "adapter_fixture_remove",
-            json!({ "adapter": "tracker_three", "name": "feed" }),
+            json!({ "adapter": "example-form", "name": "feed" }),
         )
         .await
         .unwrap_err();
@@ -332,12 +327,12 @@ async fn a_built_in_fixture_cannot_be_removed() {
     let kept = run
         .call(
             "adapter_fixture_keep",
-            json!({ "adapter": "tracker_three", "name": "mine", "from": by_hand("[]") }),
+            json!({ "adapter": "example-form", "name": "mine", "from": by_hand("[]") }),
         )
         .await
         .unwrap_err();
     assert!(kept.message.contains("read only"), "{kept:?}");
-    let names: Vec<Value> = (run.fixtures("tracker_three").await.iter())
+    let names: Vec<Value> = (run.fixtures("example-form").await.iter())
         .map(|fixture| fixture["name"].clone())
         .collect();
     assert!(names.contains(&json!("feed")), "{names:?}");

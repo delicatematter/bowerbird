@@ -1,0 +1,15 @@
+{
+  "function": "login",
+  "response": {
+    "body": "",
+    "headers": {
+      "location": "/login.php"
+    },
+    "state": "sent",
+    "status": 302,
+    "url": "https://token.example/do-login.php"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

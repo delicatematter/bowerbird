@@ -25,8 +25,7 @@ const GUIDE: &str = include_str!("../../../docs/adapters.md");
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterContractInput {
-    /// Also answer this Adapter's Config item, fixtures, check and Trackers, e.g.
-    /// `tracker_three`.
+    /// Also answer this Adapter's Config item, fixtures, check and Trackers.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
     /// Answer only `text`: all of it as one Markdown document.
@@ -351,8 +350,8 @@ mod tests {
 
     use super::*;
     use crate::listing::ListingPage;
-    use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
-    use crate::site_request::{SiteRequest, SiteResponse};
+    use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
+    use crate::site_request::SiteRequest;
 
     pub(super) fn contract() -> AdapterContractBody {
         super::contract(ScriptLimits::default(), 10)
@@ -425,11 +424,7 @@ mod tests {
                 sent::<SearchInput>(),
                 read_schema::<SiteRequest>(),
             ),
-            (
-                "parse",
-                sent::<SiteResponse>(),
-                read_schema::<ListingPage>(),
-            ),
+            ("parse", sent::<ParseInput>(), read_schema::<ListingPage>()),
             (
                 "login",
                 sent::<LoginInput>(),
@@ -450,7 +445,7 @@ mod tests {
     fn built_in_lists_each_adapter_as_shipped() {
         let listed = contract().built_in;
         let ids: Vec<&str> = listed.iter().map(|adapter| adapter.id.as_str()).collect();
-        assert_eq!(ids, ["tracker_one", "tracker_two", "tracker_three"], "as shipped");
+        assert_eq!(ids, ["example-form", "example-key", "example-token"]);
         for (adapter, (_, yaml)) in listed.iter().zip(BUILT_IN) {
             assert_eq!(adapter.size, bytes(yaml.len()), "{}", adapter.id);
             assert_eq!(adapter.hash, yaml_hash(yaml), "{}", adapter.id);

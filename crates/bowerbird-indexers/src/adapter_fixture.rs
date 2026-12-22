@@ -111,42 +111,31 @@ struct FixtureRecord {
     by: String,
 }
 
-/// A fixture file, `adapters/<adapter>/fixtures/<name>.json`.
-struct BuiltInFixture {
-    adapter: &'static str,
-    name: &'static str,
-    json: &'static str,
-}
-
 /// Each built-in Adapter's fixtures.
 macro_rules! built_in_fixtures {
-    ($($adapter:literal: [$($name:literal),* $(,)?]),* $(,)?) => {
-        &[$($(BuiltInFixture {
-            adapter: $adapter,
-            name: $name,
-            json: include_str!(concat!("../adapters/", $adapter, "/fixtures/", $name, ".json")),
-        }),*),*]
+    ($($(#[$cfg:meta])? $adapter:literal: [$($name:literal),* $(,)?]),* $(,)?) => {
+        &[$($(#[$cfg])? (
+            $adapter,
+            &[$(($name, include_str!(concat!("../adapters/", $adapter, "/fixtures/", $name, ".json")))),*],
+        )),*]
     };
 }
 
-const BUILT_IN_FIXTURES: &[BuiltInFixture] = built_in_fixtures! {
-    "tracker_one": [
-        "call-limit", "feed-no-seeders", "feed", "recorded-a-page",
-        "recorded-episode-nothing", "recorded-episode", "recorded-season",
-        "recorded-series", "reshaped", "wrong-key",
+/// Each built-in Adapter with its fixture files, `adapters/<adapter>/fixtures/<name>.json`.
+type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
+
+const BUILT_IN_FIXTURES: FixtureFiles = built_in_fixtures! {
+    #[cfg(any(test, feature = "testing"))]
+    "example-form": [
+        "feed", "feed-empty", "feed-signed-out", "login-sent", "login-signed-in",
+        "login-wrong-password", "search-dubbed", "search-show",
     ],
-    "tracker_three": [
-        "feed-empty", "feed-no-seeders", "feed-signed-out", "feed", "login-not-signed-in",
-        "login-sent", "login-signed-in", "login-wrong-password", "search-dubbed",
-        "search-episode-none", "search-episode", "search-film", "search-show",
-    ],
-    "tracker_two": [
-        "feed-escaped-apostrophe", "feed-escaped-backslash", "feed-no-seeders",
-        "feed-plain-apostrophe", "feed-signed-out", "feed", "login-captcha",
-        "login-wrong-password", "recorded-feed-signed-out", "recorded-landing-redirect",
-        "recorded-login-form", "recorded-login-redirect", "recorded-sent-back",
-        "recorded-signed-in", "search-every-category-documentary", "search-every-category",
-        "search-film-empty", "search-show",
+    #[cfg(any(test, feature = "testing"))]
+    "example-key": ["feed", "last-page", "reshaped", "search-nothing", "wrong-key"],
+    #[cfg(any(test, feature = "testing"))]
+    "example-token": [
+        "feed", "feed-signed-out", "login-captcha", "login-form", "login-redirect",
+        "login-sent-back", "login-signed-in", "search-nothing",
     ],
 };
 
@@ -167,16 +156,16 @@ struct BuiltIn {
 /// Read once: a few hundred KB of JSON.
 static BUILT_IN: LazyLock<Vec<BuiltIn>> = LazyLock::new(|| {
     let mut fixtures = Vec::new();
-    for BuiltInFixture {
-        adapter,
-        name,
-        json,
-    } in BUILT_IN_FIXTURES
-    {
+    let files = (BUILT_IN_FIXTURES.iter()).flat_map(|(adapter, files)| {
+        files
+            .iter()
+            .map(move |(name, json)| (*adapter, *name, *json))
+    });
+    for (adapter, name, json) in files {
         let read = serde_json::from_str::<RepoFixture>(json).map_err(|error| error.to_string());
-        match FixtureName::try_new(*name).and_then(|name| Ok((name, read?))) {
+        match FixtureName::try_new(name).and_then(|name| Ok((name, read?))) {
             Ok((name, fixture)) => fixtures.push(BuiltIn {
-                adapter: AdapterId::new(*adapter),
+                adapter: AdapterId::new(adapter),
                 fixture: AdapterFixture {
                     name,
                     function: fixture.function,
@@ -664,14 +653,16 @@ mod tests {
         }
         on_disk.sort();
         let mut listed: Vec<(String, String)> = (BUILT_IN_FIXTURES.iter())
-            .map(|fixture| (fixture.adapter.to_owned(), fixture.name.to_owned()))
+            .flat_map(|(adapter, files)| {
+                (files.iter()).map(|(name, _)| ((*adapter).to_owned(), (*name).to_owned()))
+            })
             .collect();
         listed.sort();
         assert_eq!(
             listed, on_disk,
             "BUILT_IN_FIXTURES lists every fixture file"
         );
-        assert_eq!(BUILT_IN.len(), BUILT_IN_FIXTURES.len(), "each one reads");
+        assert_eq!(BUILT_IN.len(), listed.len(), "each one reads");
     }
 
     /// So a copy can take every one of its built-in's fixtures.
@@ -697,18 +688,22 @@ mod tests {
                 .expect
         };
         assert_eq!(
-            expect("tracker_three", "login-wrong-password"),
+            expect("example-form", "login-wrong-password"),
             Some(FixtureExpect::Failure("signed_out".to_owned())),
             "its failure"
         );
         assert_eq!(
-            expect("tracker_three", "search-show"),
-            Some(FixtureExpect::AtLeast(11)),
+            expect("example-form", "search-show"),
+            Some(FixtureExpect::AtLeast(2)),
             "its Listings"
         );
-        assert_eq!(expect("tracker_three", "feed-empty"), None, "an empty page: a page");
         assert_eq!(
-            expect("tracker_three", "login-sent"),
+            expect("example-form", "feed-empty"),
+            None,
+            "an empty page: a page"
+        );
+        assert_eq!(
+            expect("example-form", "login-sent"),
             None,
             "a sign-in step: no error"
         );

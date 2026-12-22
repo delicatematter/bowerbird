@@ -1,6 +1,5 @@
 //! The fixture harness: every built-in Adapter against its Site responses, in
-//! `Adapters/<id>/fixtures/<case>.json`; the README beside them says which were recorded
-//! from the real site and which were written by hand. A fixture is a Site response as
+//! `adapters/<id>/fixtures/<case>.json`. A fixture is a Site response as
 //! `indexer_response` returns one (`function`, `response`) and what `parse` must yield:
 //! its Listings, `next` and what the contract check dropped, or a typed failure. A
 //! `login` fixture yields the next Site request of the sign-in, `null` once signed in.
@@ -20,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::AdapterId;
-use bowerbird_indexers::script::{Script, ScriptHost, ScriptLimits};
+use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, RecordedResponse, built_in, run_recorded};
 use serde_json::{Value, json};
 use url::Url;
@@ -105,159 +104,35 @@ fn every_built_in_adapter_yields_its_fixtures_listings() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// `variables` reach `search_request` and its request: a plain one as the Tracker gives it, a
+/// secret one as its marker.
 #[test]
-fn tracker_three_asks_for_the_next_page_by_number() {
+fn a_header_named_by_a_variable_carries_the_keys_marker() {
     let host = host();
-    let adapter = &built_in()[&AdapterId::new("tracker_three")];
-    let compiled = host.compile(&adapter.source).unwrap();
-    let feed = json!({ "url": "https://tracker-three.example/", "next": 2, "categories": ["hd"] });
-    let request: Value = host.call(&compiled, "feed_request", &feed).unwrap();
-    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
-    assert!(
-        url.query_pairs().any(|(k, v)| k == "page_no" && v == "2"),
-        "{url}"
-    );
-}
-
-/// `category[]` and `scope` of tracker_three's search for Ahdepviimuc handed
-/// `categories`.
-fn tracker_three_search(categories: &[&str]) -> (Vec<String>, String) {
-    let host = host();
-    let adapter = &built_in()[&AdapterId::new("tracker_three")];
+    let adapter = &built_in()[&AdapterId::new("example-key")];
     let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
-        "kind": "film", "name": "Ahdepviimuc", "ids": { "imdb_id": "tt90000205" },
-        "url": "https://tracker-three.example/", "next": null,
-        "categories": categories,
+        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 }, "season": 1, "number": 1,
+        "url": "https://key.example/", "next": null,
+        "variables": { "api_key": "⟦access:api_key⟧", "key_header": "X-Key", "path": "v2", "passkey": null },
     });
     let request: Value = host.call(&compiled, "search_request", &query).unwrap();
-    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
-    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
-    let ticked = pairs.iter().filter(|(k, _)| k == "category[]");
-    let scope = pairs.iter().find(|(k, _)| k == "scope").unwrap();
-    (ticked.map(|(_, v)| v.clone()).collect(), scope.1.clone())
+    assert_eq!(request["url"], "https://key.example/v2");
+    assert_eq!(request["headers"], json!({ "X-Key": "⟦access:api_key⟧" }));
+    assert_eq!(request["terms"], "tag=S01E01 tvdb=900010");
 }
 
 #[test]
-fn tracker_three_searches_the_categories_handed_or_every_one() {
-    assert_eq!(
-        tracker_three_search(&["hd", "hd_dub"]),
-        (
-            vec!["hd".to_owned(), "hd_dub".to_owned()],
-            "selected".to_owned()
-        )
-    );
-    // `every_category`: the site's `every` when no category is ticked.
-    assert_eq!(tracker_three_search(&[]), (vec![], "every".to_owned()));
-}
-
-/// #1856: one episode is asked by the show's name and its tag, and the site's answer to
-/// those words parses to that episode's Releases.
-#[test]
-fn tracker_three_finds_one_episode_by_its_name_and_tag() {
+fn an_episode_is_asked_by_its_shows_name_and_tag() {
     let host = host();
-    let adapter = &built_in()[&AdapterId::new("tracker_three")];
+    let adapter = &built_in()[&AdapterId::new("example-form")];
     let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
-        "kind": "show", "name": "Made Up Show", "ids": { "tvdb_id": 1 },
-        "season": 1, "number": 7, "url": "https://tracker-three.example/", "next": null,
-        "categories": ["dvdser", "dvdser_dub", "hdser", "hdser_dub", "xvidser", "xvidser_dub"],
+        "kind": "show", "name": "Junbip", "ids": { "imdb_id": "tt0000003" }, "season": 1,
+        "number": 7, "categories": ["show"], "url": "https://form.example/", "next": null,
     });
     let request: Value = host.call(&compiled, "search_request", &query).unwrap();
-    assert_eq!(request["terms"], "Made Up Show S01E07");
-    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
-    let asked: Vec<(String, String)> = (url.query_pairs().into_owned())
-        .filter(|(k, _)| k == "words" || k == "field")
-        .collect();
-    assert_eq!(
-        asked,
-        [
-            ("field".to_owned(), "name".to_owned()),
-            ("words".to_owned(), "Made Up Show S01E07".to_owned())
-        ]
-    );
-    let path = folder("tracker_three").join("search-episode.json");
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(fixture["response"]["url"], request["url"]);
-    let names: Vec<String> = (yields(&host, adapter, &fixture)["listings"].as_array())
-        .unwrap()
-        .iter()
-        .map(|listing| listing["name"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(
-        names,
-        [
-            "Made.Up.Show.S01E07.720p.WEB.h264-NOONE",
-            "Made.Up.Show.S01E07.2160p.WEB.h265-NOONE",
-            "Made.Up.Show.S01E07.1080p.WEB.H264.HUN-NOONE",
-        ]
-    );
-}
-
-/// The filter tracker_one's `search_request` sends for Junbip, and the request's state.
-fn junbip_filter(
-    host: &ScriptHost,
-    adapter: &Script,
-    season: u32,
-    number: Option<u32>,
-    next: Value,
-) -> (Value, Value) {
-    let query = json!({
-        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 },
-        "season": season, "number": number, "url": "https://tracker-one.example/", "next": next,
-    });
-    let request: Value = host.call(adapter, "search_request", &query).unwrap();
-    (
-        request["json"]["params"][1].clone(),
-        request["state"].clone(),
-    )
-}
-
-fn tracker_one(host: &ScriptHost) -> Script {
-    let adapter = &built_in()[&AdapterId::new("tracker_one")];
-    host.compile(&adapter.source).unwrap()
-}
-
-#[test]
-fn tracker_one_finds_an_episode_by_its_own_torrents() {
-    let host = host();
-    let adapter = tracker_one(&host);
-    let (filter, _) = junbip_filter(&host, &adapter, 1, Some(1), Value::Null);
-    assert_eq!(
-        filter,
-        json!({ "tvdb": "900010", "category": "Episode", "name": "S01E%01%" })
-    );
-    let query = json!({
-        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 },
-        "season": 1, "number": 1, "url": "https://tracker-one.example/", "next": null,
-    });
-    let request: Value = host.call(&adapter, "search_request", &query).unwrap();
-    assert_eq!(
-        request["terms"],
-        "category=Episode name=S01E%01% tvdb=900010"
-    );
-}
-
-#[test]
-fn tracker_one_searches_a_season_s_packs_then_its_episodes() {
-    let host = host();
-    let adapter = tracker_one(&host);
-    let (filter, _) = junbip_filter(&host, &adapter, 2, None, Value::Null);
-    assert_eq!(
-        filter,
-        json!({ "tvdb": "900010", "category": "Season", "name": "Season 2%" })
-    );
-    // {episodes: 0} is recorded-season's `next`.
-    let (filter, state) = junbip_filter(&host, &adapter, 2, None, json!({ "episodes": 0 }));
-    assert_eq!(
-        filter,
-        json!({ "tvdb": "900010", "category": "Episode", "name": "S02E%" })
-    );
-    // A borrowed empty answer (Mecanajje's): `parse` ignores the query.
-    let path = folder("tracker_one").join("recorded-episode-nothing.json");
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let mut response = fixture["response"].clone();
-    response["state"] = state;
-    let page: Value = host.call(&adapter, "parse", &response).unwrap();
-    assert_eq!(page["next"], Value::Null);
+    assert_eq!(request["terms"], "Junbip S01E07");
+    let url = request["url"].as_str().unwrap();
+    assert!(url.contains("words=Junbip%20S01E07"), "{url}");
 }

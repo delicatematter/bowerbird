@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"error\": \"bad key\"}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 401,
+    "url": "https://key.example/api"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

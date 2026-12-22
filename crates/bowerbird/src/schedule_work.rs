@@ -387,7 +387,7 @@ mod tests {
             "settings_save",
             json!({
                 "config": [{"kind": "tracker", "id": id, "item": {
-                    "adapter": "tracker_three",
+                    "adapter": "example-form",
                     "url": "http://127.0.0.1:9/",
                     "username": secret("username"), "password": secret("password"),
                     "rate_limit": {"calls": "600/m", "at_once": 5},

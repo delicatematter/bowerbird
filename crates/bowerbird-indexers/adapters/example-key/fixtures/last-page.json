@@ -1,0 +1,36 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"total\": 3, \"torrents\": [{\"id\": 10, \"name\": \"Junbip.S01E01.720p.WEB-DL-NOONE\", \"link\": \"https://key.example/dl?id=10&authkey=⟦access:authkey⟧\", \"hash\": null, \"size\": 703238553, \"seeders\": \"12\", \"leechers\": 3, \"added\": 1797120000, \"tvdb\": 900010}]}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 2,
+    "status": 200,
+    "url": "https://key.example/api"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 703238553,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": 900010
+        },
+        "info_hash": null,
+        "info_url": null,
+        "language": null,
+        "leechers": 3,
+        "link": "https://key.example/dl?id=10&authkey=⟦access:authkey⟧",
+        "name": "Junbip.S01E01.720p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T00:00:00Z",
+        "seeders": 12,
+        "site_id": "10"
+      }
+    ],
+    "next": null
+  }
+}

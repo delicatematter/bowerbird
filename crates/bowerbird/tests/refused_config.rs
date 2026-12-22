@@ -79,7 +79,7 @@ fn config(dir: &Path, store: &Store) -> Config {
 fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     let config = dir.join("config").display().to_string();
     let library = |media_paths: &str| format!("media_paths: {media_paths}\n");
-    let indexer = |more: &str| format!("url: https://a.example/\nadapter: tracker_three\n{more}\n");
+    let indexer = |more: &str| format!("url: https://a.example/\nadapter: example-form\n{more}\n");
     let adapter = |more: &str| format!("source: 'fn search(input) {{ [] }}'\n{more}\n");
     let sink =
         |more: &str| format!("url: https://a.example/\napi_key: jellyfin_sink.s.key\n{more}\n");
@@ -184,9 +184,19 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "i",
             format!("url: https://a.example/\nscript: {TYPED}\n"),
         ),
-        ("tracker", "i", format!("url: {TYPED}\nadapter: tracker_three\n")),
+        (
+            "tracker",
+            "i",
+            format!("url: {TYPED}\nadapter: example-form\n"),
+        ),
         ("adapter", "s", adapter(&format!("hosts: [{TYPED}/]"))),
-        ("adapter", "s", adapter(&format!("access: ['{TYPED}!']"))),
+        (
+            "adapter",
+            "s",
+            adapter(&format!(
+                "variables: [{{name: '{TYPED}!', label: Key, secret: true}}]"
+            )),
+        ),
         ("adapter", "s", adapter(&format!("search: [{TYPED}]"))),
         ("adapter", "s", adapter(&format!("sign_in: [{TYPED}]"))),
         (

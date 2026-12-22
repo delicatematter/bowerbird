@@ -1,0 +1,72 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "<html><body><a href=\"profile.php\">⟦access:username⟧</a>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=film_hun\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=203\" title=\"Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE\">Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">4.2 GiB</span><span class=\"seeders\">40</span><span class=\"leechers\">1</span></div>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=film\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=202\" title=\"Made.Up.Film.2024.1080p.BluRay.x264-NOONE\">Made.Up.Film.2024.1080p.BluRay.x264-NOONE</a><span class=\"added\">2026-12-11 20:00:00</span><span class=\"size\">9 GiB</span><span class=\"seeders\">4</span><span class=\"leechers\">1</span></div>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=film_hun\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=201\" title=\"Made.Up.Film.2024.1080p.WEB-DL.ENG.H264-NOONE\">Made.Up.Film.2024.1080p.WEB-DL.ENG.H264-NOONE</a><span class=\"added\">2026-12-10 20:00:00</span><span class=\"size\">4.1 GiB</span><span class=\"seeders\">2</span><span class=\"leechers\">0</span></div>\n</body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://form.example/torrents.php?cat[]=film&cat[]=film_hun&in=name&words=Made%20Up%20Film"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 4509715661,
+        "category": "film_hun",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=203",
+        "language": "hungarian",
+        "leechers": 1,
+        "link": "https://form.example/torrents.php?action=download&id=203&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": 40,
+        "site_id": "203"
+      },
+      {
+        "bytes": 9663676416,
+        "category": "film",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=202",
+        "language": null,
+        "leechers": 1,
+        "link": "https://form.example/torrents.php?action=download&id=202&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Film.2024.1080p.BluRay.x264-NOONE",
+        "published_at": "2026-12-11T19:00:00Z",
+        "seeders": 4,
+        "site_id": "202"
+      },
+      {
+        "bytes": 4402341478,
+        "category": "film_hun",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=201",
+        "language": "hungarian",
+        "leechers": 0,
+        "link": "https://form.example/torrents.php?action=download&id=201&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Film.2024.1080p.WEB-DL.ENG.H264-NOONE",
+        "published_at": "2026-12-10T19:00:00Z",
+        "seeders": 2,
+        "site_id": "201"
+      }
+    ],
+    "next": null
+  }
+}

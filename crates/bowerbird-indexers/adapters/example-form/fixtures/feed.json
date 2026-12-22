@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<html><body><a href=\"profile.php\">⟦access:username⟧</a>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=show\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=103\" title=\"Made.Up.Show.S02E04.1080p.WEB.h264-NOONE\">Made.Up.Show.S02E04.1080p.WEB.h264-NOONE</a><span class=\"added\">2026-12-12 21:05:09</span><span class=\"size\">1.4 GiB</span><span class=\"seeders\">12</span><span class=\"leechers\">3</span></div>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=film_hun\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=102\" title=\"Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE\">Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE</a><a class=\"imdb\" href=\"https://www.imdb.com/title/tt0000001/\">IMDb</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">4.2 GiB</span><span class=\"seeders\">40</span><span class=\"leechers\">1</span></div>\n<div class=\"torrent\"><a class=\"category\" href=\"torrents.php?cat=film\"></a><a class=\"name\" href=\"torrents.php?action=details&amp;id=101\" title=\"Lantern.Harbor.2022.2160p.WEB-DL-NOONE\">Lantern.Harbor.2022.2160p.WEB-DL-NOONE</a><a class=\"imdb\" href=\"https://www.imdb.com/title/tt0000002/\">IMDb</a><span class=\"added\">2026-07-12 20:00:00</span><span class=\"size\">9 GiB</span><span class=\"seeders\">7</span><span class=\"leechers\">0</span></div>\n<a class=\"next\" href=\"torrents.php?page=2\">2</a></body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://form.example/torrents.php?cat[]=film&cat[]=film_hun&cat[]=show&cat[]=show_hun&in=name&words="
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1503238554,
+        "category": "show",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=103",
+        "language": null,
+        "leechers": 3,
+        "link": "https://form.example/torrents.php?action=download&id=103&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S02E04.1080p.WEB.h264-NOONE",
+        "published_at": "2026-12-12T20:05:09Z",
+        "seeders": 12,
+        "site_id": "103"
+      },
+      {
+        "bytes": 4509715661,
+        "category": "film_hun",
+        "ids": {
+          "imdb_id": "tt0000001",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=102",
+        "language": "hungarian",
+        "leechers": 1,
+        "link": "https://form.example/torrents.php?action=download&id=102&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Film.2024.1080p.WEB-DL.H264-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": 40,
+        "site_id": "102"
+      },
+      {
+        "bytes": 9663676416,
+        "category": "film",
+        "ids": {
+          "imdb_id": "tt0000002",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=101",
+        "language": null,
+        "leechers": 0,
+        "link": "https://form.example/torrents.php?action=download&id=101&key=⟦access:key:pct⟧",
+        "name": "Lantern.Harbor.2022.2160p.WEB-DL-NOONE",
+        "published_at": "2026-07-12T18:00:00Z",
+        "seeders": 7,
+        "site_id": "101"
+      }
+    ],
+    "next": 2
+  }
+}

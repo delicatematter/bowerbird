@@ -24,6 +24,7 @@ mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
 mod tracker;
+mod variable;
 
 pub use adapter::{
     Adapter, AdapterOrigin, Adapters, BasedOn, SignIn, built_in, check_source, validate_adapter,
@@ -63,11 +64,12 @@ pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker::Tracker;
+pub use variable::Variable;
 
 use bowerbird_core::{InSave, SaveItems, ValidationError};
 
 /// For `Config::kind_validated`: a Tracker names an Adapter that exists, saved or in the same
-/// save, and gives the Access of the Adapter and of one of its Sign-ins.
+/// save, and gives the variables it needs.
 pub fn validate_indexer(
     adapters: Adapters,
 ) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
@@ -90,15 +92,6 @@ pub fn validate_indexer(
             // Not the id: what was typed may be a secret (invariant 6).
             return vec![ValidationError::new("adapter", "no such Adapter")];
         };
-        adapter
-            .missing_access(|name| indexer.access.contains_key(name))
-            .into_iter()
-            .map(|name| {
-                ValidationError::new(
-                    name,
-                    format!("the Adapter {adapter_id} needs it: name a Secret"),
-                )
-            })
-            .collect()
+        adapter.tracker_errors(indexer)
     }
 }

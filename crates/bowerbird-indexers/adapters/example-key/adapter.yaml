@@ -1,0 +1,81 @@
+# A made-up site, for tests: a JSON API that takes its key in a header the Tracker names, and
+# puts the account's own keys in its links.
+#
+#   POST <url><path>  {"filter": {...}, "offset": 0}, the key in <key_header>
+#   filter: {} for the Feed; tvdb or words, with a tag
+#   -> {"total": 2, "torrents": [{...}]}, newest first; 401 is a wrong key
+name: Example Key
+url: https://key.example/
+# At most at_once - 1 + 96 = 100 calls in any hour.
+rate_limit: {calls: 96/h, at_once: 5}
+variables:
+  - {name: api_key, label: API Key, secret: true, help: On the site's account page.}
+  - {name: key_header, label: Key Header Name, help: The header the site reads its key from., example: X-Api-Key}
+  - {name: path, label: API Path, default: api}
+  - {name: passkey, label: Passkey, secret: true, optional: true}
+link_access: [authkey]
+plain_params: [id]
+search: [show]
+source: |
+  fn feed_request(feed) {
+      torrents(feed, #{}, feed.next)
+  }
+
+  fn search_request(query) {
+      let filter = #{};
+      if query.ids.tvdb_id != () {
+          filter.tvdb = query.ids.tvdb_id;
+      } else {
+          filter.words = query.name;
+      }
+      let tag = episode_tag(query);
+      if tag != () {
+          filter.tag = tag;
+      }
+      let request = torrents(query, filter, query.next);
+      let terms = [];
+      for key in filter.keys() {
+          terms.push(key + "=" + filter[key]);
+      }
+      request.terms = terms.reduce(|a, term| if a == "" { term } else { a + " " + term }, "");
+      request
+  }
+
+  fn torrents(input, filter, next) {
+      let offset = next ?? 0;
+      let headers = #{};
+      headers[input.variables.key_header] = access("api_key");
+      #{
+          method: "POST",
+          url: url(input.url, input.variables.path),
+          headers: headers,
+          json: #{ filter: filter, offset: offset },
+          state: offset,
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 {
+          throw signed_out("the key was refused");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let page = response.json();
+      if type_of(page) != "map" || type_of(page.torrents) != "array" {
+          throw changed("no torrents list");
+      }
+      let listings = page.torrents.map(|row| #{
+          name: row.name,
+          link: row.link,
+          site_id: "" + row.id,
+          info_hash: row.hash,
+          bytes: row.size,
+          seeders: number(row.seeders),
+          leechers: number(row.leechers),
+          published_at: from_unix(row.added),
+          ids: #{ tvdb_id: row.tvdb },
+      });
+      let read = response.state + listings.len();
+      #{ listings: listings, next: if read < page.total { read } }
+  }

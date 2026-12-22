@@ -1,47 +1,116 @@
 // Imports only what `node --test` resolves without a bundler.
 import SECTIONS from "./tracker-sections.json" with { type: "json" };
-import type { Field, ListedAdapter } from "./types";
+import type { Field, ListedAdapter, Variable } from "./types";
 
-/** `at(item, "adapter")` from tree.ts, copied: node cannot resolve its extensionless runtime import. */
-const adapterOf = (item: unknown) =>
-  item !== null && typeof item === "object" ? (item as { adapter?: unknown }).adapter : undefined;
+type Values = Record<string, unknown>;
 
-/** The named Adapters no Tracker uses yet, as its id or its `adapter`. */
-export function offeredAdapters(adapters: ListedAdapter[], items: { id: string; item: unknown }[]): ListedAdapter[] {
-  const taken = new Set(items.flatMap(({ id, item }) => [id, adapterOf(item)]));
-  return adapters.filter((adapter) => adapter.name && !taken.has(adapter.id));
-}
+const valuesOf = (item: unknown): Values => (item !== null && typeof item === "object" ? (item as Values) : {});
+
+/** The Adapters a new Tracker can use: each with a name, used or not, since one serves any number of Trackers. */
+export const offeredAdapters = (adapters: ListedAdapter[]) => adapters.filter((adapter) => adapter.name);
 
 /** A Tracker's keys that are no sign-in value. */
 const OWN_KEYS = Object.values(SECTIONS).flat();
 
-const signIn = (item: unknown): Record<string, unknown> =>
-  item !== null && typeof item === "object" ? Object.fromEntries(Object.entries(item).filter(([key]) => !OWN_KEYS.includes(key))) : {};
+const signIn = (item: unknown): Values => Object.fromEntries(Object.entries(valuesOf(item)).filter(([key]) => !OWN_KEYS.includes(key)));
 
-/** The Field of each sign-in value: those the Adapter names, then any `item` still holds that it does not. */
-export function signInFields(fields: Field[], names: string[], item: unknown): Field[] {
-  const each = fields.find((field) => field.key === "*");
-  const unread = Object.keys(signIn(item)).filter((key) => !names.includes(key));
-  return each ? [...names, ...unread].map((key) => ({ ...each, key, required: names.includes(key) })) : [];
+const plainValues = (item: unknown) => valuesOf(valuesOf(item).variables);
+
+/** A row of a Tracker's page: a Field, with its variable's own words where its Adapter names it. */
+export type VariableRow = { field: Field; label?: string; help?: string };
+
+const PLAIN = "variables.";
+
+/** One row for each variable of the Adapter, in its order, then one for each value `item` still holds that it does not name. */
+export function variableRows(fields: Field[], variables: Variable[], item: unknown): VariableRow[] {
+  const secret = fields.find((field) => field.key === "*");
+  const text = fields.find((field) => field.key === "variables")?.item;
+  if (!secret || !text) return [];
+  const named = variables.map((variable): VariableRow => {
+    const { name, label, help, choices = [] } = variable;
+    const required = !variable.optional;
+    const words = { label, ...(help && { help }) };
+    if (variable.secret) return { field: { ...secret, key: name, required, nullable: !required }, ...words };
+    const field: Field = {
+      ...text,
+      key: `${PLAIN}${name}`,
+      required,
+      default: variable.default ?? null,
+      example: variable.example ?? null,
+      // An optional choice offers none; an emptied text is left out by `variableValue`.
+      ...(choices.length > 0 && { shape: "choice" as const, choices, choice_names: choices, nullable: !required }),
+    };
+    return { field, ...words };
+  });
+  const held = [...Object.keys(signIn(item)).map((key) => ({ ...secret, key })), ...Object.keys(plainValues(item)).map((name) => ({ ...text, key: PLAIN + name }))];
+  return [...named, ...held.filter(({ key }) => isUnread(key, variables)).map((field) => ({ field: { ...field, required: false } }))];
 }
 
-/** A named Adapter as a new Tracker: its address, and each sign-in value to fill in. */
-export function newTracker(adapter: ListedAdapter): unknown {
-  return { adapter: adapter.id, url: adapter.url, ...Object.fromEntries(adapter.access.map((name) => [name, ""])) };
+/** Whether `key` is a value of a Tracker that no variable names. */
+export const isUnread = (key: string, variables: Variable[]) =>
+  (key.startsWith(PLAIN) || !OWN_KEYS.includes(key)) && !variables.some(({ name, secret }) => key === (secret ? name : PLAIN + name));
+
+/** What an edit of `key` writes: a variable emptied is left out, so its default or its absence holds. */
+export const variableValue = (key: string, value: unknown, variables: Variable[]) =>
+  (value === "" || value === null) && (key.startsWith(PLAIN) || variables.some((variable) => variable.optional && variable.name === key)) ? undefined : value;
+
+const needed = (variables: Variable[]) => variables.filter((variable) => variable.secret && !variable.optional);
+
+/** A named Adapter as a new Tracker: its address if it has one, and each Secret it needs to fill in. */
+export function newTracker(adapter: ListedAdapter, name?: unknown): unknown {
+  return {
+    adapter: adapter.id,
+    ...(name ? { name } : {}),
+    url: adapter.url ?? "",
+    ...Object.fromEntries(needed(adapter.variables).map((variable) => [variable.name, ""])),
+  };
 }
 
 /**
- * A saved Tracker switched to `adapter`: its sign-in values, each keeping the Secret it names now and a new one left
- * to fill in. One the new Adapter does not read goes. One the draft dropped takes its Secret from `saved`, so
- * switching back restores it.
+ * A saved Tracker switched to `adapter`: each value both Adapters ask for stays, and a new Secret is left to fill in.
+ * One the new Adapter does not ask for goes. One the draft dropped comes from `saved`, so switching back restores it.
  */
 export function switchedAdapter(item: unknown, adapter: ListedAdapter, saved?: unknown): unknown {
-  const held = signIn(item);
-  const kept = signIn(saved);
-  const own = Object.entries(item as object).filter(([key]) => !(key in held));
+  const held = { ...signIn(saved), ...signIn(item) };
+  const plain = { ...plainValues(saved), ...plainValues(item) };
+  const own = Object.entries(valuesOf(item)).filter(([key]) => OWN_KEYS.includes(key) && key !== "variables");
+  const secrets = adapter.variables.filter((variable) => variable.secret && (!variable.optional || held[variable.name] !== undefined));
+  const kept = adapter.variables.filter((variable) => !variable.secret && plain[variable.name] !== undefined);
   return {
     ...Object.fromEntries(own),
     adapter: adapter.id,
-    ...Object.fromEntries(adapter.access.map((name) => [name, held[name] ?? kept[name] ?? ""])),
+    ...Object.fromEntries(secrets.map(({ name }) => [name, held[name] ?? ""])),
+    ...(kept.length > 0 && { variables: Object.fromEntries(kept.map(({ name }) => [name, plain[name]])) }),
   };
 }
+
+/** The Trackers `names` holds a Secret for. A removed one leaves its own, which a new site must not be sent. */
+export const idsWithSecrets = (names: string[]) => names.flatMap((name) => /^tracker\.([^.]+)\./.exec(name)?.[1] ?? []);
+
+/** A new Tracker's id: its typed name in the id's charset, else its Adapter's id, numbered while `taken`. The add page is at `new`. */
+export function newTrackerId(name: unknown, adapter: string, taken: string[]): string {
+  const slug = (typeof name === "string" ? name : "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 40)
+    .replace(/^-|-$/g, "");
+  const base = slug || adapter;
+  const used = [...taken, "new"];
+  let id = base;
+  for (let n = 2; used.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+const under = (id: string) => `tracker.${id}.`;
+
+/** `item` drafted as the Tracker `from`, as `to`: the Secrets named for it take its new id. */
+export const renamedTracker = (item: unknown, from: string, to: string): unknown =>
+  Object.fromEntries(Object.entries(valuesOf(item)).map(([key, value]) => [key, value === `${under(from)}${key}` ? `${under(to)}${key}` : value]));
+
+/** The typed Secrets of the Tracker `from`: each name, its name under `to`, and its value. */
+export const renamedSecrets = (secrets: Record<string, string>, from: string, to: string) =>
+  Object.entries(secrets)
+    .filter(([name]) => name.startsWith(under(from)))
+    .map(([name, value]) => ({ from: name, to: under(to) + name.slice(under(from).length), value }));

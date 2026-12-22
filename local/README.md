@@ -33,7 +33,7 @@ Type a Secret on its field in Settings, or send one from a file without showing 
 read -rs PASSWORD
 SESSION=$(jq -n --arg password "$PASSWORD" '{email: "<your email>", password: $password}' \
   | curl -fsS --json @- http://127.0.0.1:7979/auth/sign-in | jq -r .session)
-jq -Rs '{secrets: {"tracker.tracker_one.api_key": .}}' < file \
+jq -Rs '{secrets: {"tracker.<id>.api_key": .}}' < file \
   | curl -fsS -H "Authorization: Bearer $SESSION" --json @- http://127.0.0.1:7979/api/v1/operations/settings_save
 ```
 
@@ -41,12 +41,6 @@ Or on the machine, with Bowerbird running or not: `docker compose -f local/compo
 
 ## Trackers
 
-Settings > Trackers > Add tracker: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/trackers/` and set its Secrets. A Tracker whose Secret is not set reads Not set up, and Bowerbird starts without it.
-
-| Tracker | Secrets | Example |
-|---|---|---|
-| Tracker One | `tracker.tracker_one.api_key` | [`trackers/tracker_one.yaml.example`](trackers/tracker_one.yaml.example) |
-| Tracker Two | `tracker.tracker_two.username`, `.password` | [`trackers/tracker_two.yaml.example`](trackers/tracker_two.yaml.example) |
-| Tracker Three | `tracker.tracker_three.username`, `.password` | [`trackers/tracker_three.yaml.example`](trackers/tracker_three.yaml.example) |
+Settings > Trackers > Add tracker: pick an Adapter, fill in its fields, Add. A site no Adapter fits needs one first: [adapters.md](../docs/adapters.md). A Tracker whose Secret is not set reads Not set up, and Bowerbird starts without it.
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.

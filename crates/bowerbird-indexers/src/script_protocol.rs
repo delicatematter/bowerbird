@@ -26,12 +26,13 @@ use url::Url;
 
 use crate::adapter::Adapter;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
-use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
+use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions, Unanswered};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
+use crate::variable::{self, Variables};
 
 const REPAIR: &str = "the Adapter is out of step with its site: check it with indexer_test";
 
@@ -54,6 +55,7 @@ pub struct AdapterIndexer {
     http: HttpClient,
     rate_limit_key: RateLimitKey,
     access: Access,
+    variables: Variables,
     hosts: Hosts,
     responses: RecentResponses,
     sessions: SiteSessions,
@@ -98,6 +100,7 @@ impl AdapterIndexer {
         let access = config_access(&values);
         Ok(Self {
             signs_in: adapter.signs_in(),
+            variables: variable::of_tracker(&adapter.variables, &indexer),
             rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),
             indexer_id,
             indexer,
@@ -137,6 +140,7 @@ impl AdapterIndexer {
             url: self.indexer.url.clone(),
             next: next.map(|token| token.0.clone()),
             categories: self.site_categories(),
+            variables: self.variables.clone(),
         };
         let (checked, next) = self
             .page("feed_request", to_input(&input)?, For::Feed)
@@ -204,6 +208,7 @@ impl AdapterIndexer {
             },
             site_categories: self.site_categories(),
             next: None,
+            variables: self.variables.clone(),
         }
     }
 
@@ -242,10 +247,15 @@ impl AdapterIndexer {
             self.renew(used.as_ref(), jar.as_ref()).await;
             self.responses
                 .keep(&self.indexer_id, function, &request, &response);
-            let parsed = self.call_raw::<Value>("parse", json!(response)).await?;
             let challenge = challenged_page(&response);
+            let status = response.status;
+            let input = ParseInput {
+                response,
+                variables: self.variables.clone(),
+            };
+            let parsed = self.call_raw::<Value>("parse", to_input(&input)?).await?;
             if let (true, Some(used)) = (sign_in_again, &used)
-                && signed_out(response.status, challenge, &parsed)
+                && signed_out(status, challenge, &parsed)
             {
                 tracing::debug!(indexer_id = %self.indexer_id, function,
                     "the site ended the session; signing in again");
@@ -253,7 +263,7 @@ impl AdapterIndexer {
                 self.session_ended(used).await;
                 continue;
             }
-            break (response.status, parsed, used.is_some(), challenge);
+            break (status, parsed, used.is_some(), challenge);
         };
         let ok = (200..300).contains(&status);
         let refused = signed_out(status, challenge, &parsed);
@@ -691,6 +701,7 @@ impl AdapterIndexer {
             let input = LoginInput {
                 url: self.indexer.url.clone(),
                 response: response.take(),
+                variables: self.variables.clone(),
             };
             let input = to_input(&input).map_err(|error| SignInFailed::new(error, access_sent))?;
             let called = self.call_raw::<Option<SiteRequest>>("login", input).await;

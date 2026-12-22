@@ -37,11 +37,11 @@
 **Revisit if:** a site echoes a secret neither plain nor percent-encoded (below).
 
 ### Signing in: the form `login` describes, and nothing else ([#407](https://github.com/delicatematter/bowerbird/issues/407), [#1051](https://github.com/delicatematter/bowerbird/issues/1051))
-**Chose:** a header's `sign_in: [form]` means the site wants a user name and password; none listed means the keys in `access` do. Bowerbird sends every sign-in request and holds every cookie; the Adapter sees markers only. A header's `session_cookie` names the cookie that proves the sign-in worked: `login`'s `()` signs in only if the site set it. Without it, any cookie will do. A sign-in is spent once a request carrying a value of the Tracker's `site.access` has left and the site answered it with no sign-in: it counts against the day's sign-ins and is held like a refusal, since the site may have counted it ([#599](https://github.com/delicatematter/bowerbird/issues/599)). One that failed before then is given back. So is one whose request got no HTTP answer at all (a connection, TLS, proxy or timeout failure): it holds nothing, fails `unavailable` with no failing cause so the Tracker reads Not answering, and is tried again at the next poll or search, at most `UNANSWERED_SIGN_INS_PER_HOUR` (4) an hour. One cut off after `Indexers::stop` (SIGTERM, or a restart to apply settings) records nothing.
+**Chose:** a header's `sign_in: [form]` means the site wants a user name and password; none listed means its secret `variables` do. Bowerbird sends every sign-in request and holds every cookie; the Adapter sees markers only. A header's `session_cookie` names the cookie that proves the sign-in worked: `login`'s `()` signs in only if the site set it. Without it, any cookie will do. A sign-in is spent once a request carrying a value of the Tracker's Access has left and the site answered it with no sign-in: it counts against the day's sign-ins and is held like a refusal, since the site may have counted it ([#599](https://github.com/delicatematter/bowerbird/issues/599)). One that failed before then is given back. So is one whose request got no HTTP answer at all (a connection, TLS, proxy or timeout failure): it holds nothing, fails `unavailable` with no failing cause so the Tracker reads Not answering, and is tried again at the next poll or search, at most `UNANSWERED_SIGN_INS_PER_HOUR` (4) an hour. One cut off after `Indexers::stop` (SIGTERM, or a restart to apply settings) records nothing.
 
 | `sign_in` | The Adapter declares | Bowerbird does | When it fails, a person |
 |---|---|---|---|
-| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key on the Tracker's page, as `tracker.api_key` |
+| (none) | the keys it uses, as secret `variables` | fills markers on the wire | fixes the key on the Tracker's page, as `tracker.api_key` |
 | `form` | `login(sign_in)`, typically: GET the form for its token, POST `access("username")` and `access("password")`, `()` on the redirect | runs `login` when it has no Site session, each request under the Rate limit and to the Hosts only; keeps the cookies set, each marked `⟦access:session.<cookie>⟧` and filled again only on its own Site requests (a form token the site also set as a cookie, Tracker Two's `fk`); on `signed_out` from `parse`, signs in again once and resends; `signed_out` from `login` (a wrong password) or a 401 or 403 page, a `challenge`, or no `session_cookie` is failing and held (a Sign-in hold, below); at most `SIGN_INS_PER_DAY` (3) a UTC day besides the first after each start, spent as above; a grab's link fetch does not sign in again after the site ended the session, so it fails until the next poll | fixes the password, or turns off the second factor or CAPTCHA for the account; or, having checked the account in a browser, clears the hold |
 
 **Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again on the next poll; a cookie pasted from a browser, used when the form meets a CAPTCHA.
@@ -59,12 +59,6 @@
 **Over:** asking the operator for them (three Secrets for Tracker One, #486); letting `parse` hand them over; storing them.
 **Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that an Adapter sees markers only. Memory alone: every poll brings them again, so a stored copy would save little. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
 **Revisit if:** a site's answers carry the value only transformed, or a grab after a restart cannot wait for a poll (a Feed turned off with searches rare).
-
-### Tracker Three's download link from the list page's key ([#472](https://github.com/delicatematter/bowerbird/issues/472))
-**Chose:** the `tracker_three` Adapter builds `torrents.php?action=download&id=<id>&key=⟦access:key⟧`; `key` is Link Access, read from the download template every list page's script carries.
-**Over:** the site's `ajax.php?action=torrent_drop` page, read for the link and then fetched: two Site requests per grab.
-**Because:** one Site request per grab instead of two, and no new protocol step.
-**Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
 
 ### A Site session lives in memory alone ([#2662](https://github.com/delicatematter/bowerbird/issues/2662))
 **Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, and nowhere else. After a start the first call that needs the Tracker signs in, under the session's lock, so calls waiting on it share that one sign-in.
@@ -111,44 +105,37 @@
 ### Every Adapter has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
 **Chose:** `feed_request` is required of every Adapter; a Tracker's `check_new_releases: false` turns its Feed off. The `new_releases` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused an Adapter from `feed_request`; a Tracker's `feed_interval_minutes`.
-**Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
+**Because:** every site read so far lists newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
 
-### Built-in Adapters are named for their site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
-**Chose:** three built-in Adapters, `tracker_one`, `tracker_two` and `tracker_three`, each with its site's `name`, `url`, `hosts` and, where a source states one, a `rate_limit`. Each header cites its public source, and every field, path and category comes from there; a `rate_limit` stricter than the source's names why in the Adapter (tracker_one: #468). `tests/script_protocol.rs` configures its own Adapters against a site of its own to test the protocol.
-**Over:** Adapters per wire shape named for no site; example Adapters for made-up shapes.
-**Because:** the project chose to name the trackers. Other sites are added as Config Adapters (#917, above). An Adapter per site can hold its host, categories and limit, so adding one is picking it in Settings and giving its Secret files. A shape Adapter proved nothing about any site.
+### A built-in Adapter is for software or a protocol, never one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** Bowerbird ships only Adapters that many sites share. A header's `variables` names what differs between them, and each Tracker fills it in, so one Adapter serves any number of Trackers. A site with software of its own gets its own Adapter, added as Config. The `example-*` built-ins are made up and in test builds alone (the `testing` feature): they hold what every built-in is held to.
+**Over:** an Adapter per site by name, as #434 first chose; one Adapter with a template language in the Tracker's settings.
+**Because:** a second site on the same software needed a copy of the first's Script. An Adapter named for a site is of use to that site's members alone. A template in settings is a second language beside Rhai, with less to check it.
+**Revisit if:** many people add the same single-site Adapter.
 
-| Adapter | Sign-in | Rate limit | Proven |
-|---|---|---|---|
-| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 96 an hour, burst 5: at most 100 in any hour (#468) | recorded searches (#477), episode and season searches (#550) |
-| `tracker_two` | `[form]`; session cookie `pass` | the settings' | recorded sign-in (to `/t`'s sign-out link), Feed and a show search (#469); the cookies a sign-in sets (#1056); film searches by IMDb id across film, TV and Documentary, and searches of every category (#628); a Want to a placed file (#527); a name with an apostrophe written `\'`, an escape JSON lacks, which `parse` reads as `'` (#1259); a session the site ended, signed in again (#632) |
-| `tracker_three` | `[form]`; session cookie `pass`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); the cookies a sign-in sets (#1056); a Want to a placed file (#527) |
-
-**Revisit if:** a source changes under an Adapter (the cited commit is where to diff from).
-
-### Tracker Two's film search also names its TV and Documentary categories ([#628](https://github.com/delicatematter/bowerbird/issues/628))
-**Chose:** a `tracker_two` film search by IMDb id sends the header's film categories, every TV category and Documentary (30). `indexer_test`'s `every_category` hands an Adapter no categories; `tracker_two` then sends all 48 categories.
-**Over:** the twelve film categories alone; sending no category for "every".
-**Because:** recorded: the site files stand-up films under TV/x264 and documentary films under Documentary, so the film categories found neither a stand-up film nor a documentary by IMDb id. Only a search by IMDb id widens, so the TV categories bring in no same-named show; a film searched by name keeps the film categories. Prowlarr and Jackett both send their full list when no category is asked, so the site's answer to no category was never recorded.
-**Revisit if:** a film turns up under another category.
+### A Tracker fills in its Adapter's variables ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** a variable is text, a choice (`choices`) or a Secret (`secret`). A secret one is a key of the Tracker, `tracker.<name>`, as sign-in values always were. The rest are under `tracker.variables`. Every Script function gets all of them as `variables`, a secret one as its marker. A list or a number is text the Script splits or reads.
+**Over:** types for lists, numbers and maps; plain values beside the Tracker's own keys; a guess, from its name, that a value is a Secret.
+**Because:** stored Trackers and Secret names stay as they are. A plain value under `variables` cannot meet a key a later build gives the Tracker, and a Secret typed there is refused unechoed. Each further type is another control and another check, for what one line of Rhai does.
+**Revisit if:** an Adapter needs a value no single line holds.
 
 ### An Adapter's categories are its header's, handed in ([#647](https://github.com/delicatematter/bowerbird/issues/647), [#634](https://github.com/delicatematter/bowerbird/issues/634))
-**Chose:** `feed_request` gets `feed.categories`, every header category; `search_request` gets its Kind's as `query.categories` (none with `every_category`) and the Feed's list as `query.site_categories`. `tracker_three` handed none sends `scope=every`, as the site does.
+**Chose:** `feed_request` gets `feed.categories`, every header category; `search_request` gets its Kind's as `query.categories` (none with `every_category`) and the Feed's list as `query.site_categories`.
 **Over:** the whole header map in every input; Adapter functions listing the header again.
-**Because:** a copy in the source drifts from the header, and the Feed would fetch categories nothing maps. `tracker_two` needs more than its Kind's: a film by IMDb id names the TV categories too, and every category is the header's plus those Prowlarr lists beyond it. A list is all either Adapter reads.
+**Because:** a copy in the source drifts from the header, and the Feed would fetch categories nothing maps. A site that files some films under its TV categories needs more than its Kind's for a film asked by IMDb id (#628). A list is all an Adapter reads.
 **Revisit if:** an Adapter needs another Kind's categories alone.
 
 ### Every show is searched as `show` ([#927](https://github.com/delicatematter/bowerbird/issues/927))
 **Chose:** a Search query's `kind` is `film` or `show`; a show tagged `daily` or `anime` says so through `air_date` or `absolute`, which an Adapter reads (`episode_tag` does). A header's `search` lists `film` and `show`.
 **Over:** a header field naming the numberings a site can search by; Kinds for daily shows and anime in `search`.
-**Because:** every shipped Adapter already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Tracker was ever asked for one (#465). Daily shows reach `tracker_three` and `tracker_two` too now, not only `tracker_one`.
+**Because:** every shipped Adapter already turns `air_date` and `absolute` into words, and a site that cannot still finds the name. No shipped header listed `anime`, so no Tracker was ever asked for one (#465).
 **Revisit if:** a site answers an air-date or Absolute number search with junk that costs its quota.
 
 ### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
 **Chose:** a Release carries neither the site's categories nor a Kind.
 **Over:** `kind: Option<Kind>` from the header's map.
-**Because:** no rule, decision or page reads one, and a site's category is a poor Kind: `tracker_two` files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing has no `category` or `kind` either (#650).
+**Because:** no rule, decision or page reads one, and a site's category is a poor Kind: one site files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing has no `category` or `kind` either (#650).
 **Revisit if:** a reader needs the site's word for what a Release is.
 
 ### A Listing carries only what Bowerbird judges by ([#439](https://github.com/delicatematter/bowerbird/issues/439))
@@ -156,12 +143,6 @@
 **Over:** carrying a site's freeleech and internal/scene marks in case a rule wants them.
 **Because:** nothing judges them. An Adapter still filling a removed field is refused, naming it.
 **Revisit if:** a stated behavior prefers freeleech or internal releases.
-
-### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
-**Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
-**Over:** packs alone, one call.
-**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `pages_per_search: 1` never reaches the episodes.
-**Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
 **Chose:** `adapters/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on an Adapter with none or a different yield. How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
@@ -187,7 +168,7 @@
 **Revisit if:** a Tracker on over a failing Adapter should refuse every edit until it is off.
 
 ### `adapter_contract` answers its one document in place of the fields ([#1818](https://github.com/delicatematter/bowerbird/issues/1818))
-**Chose:** `text: true` answers only `text`: the guide, the contract as compact JSON, then the asked Adapter's YAML, fixture names, check and Trackers. Measured: 39.5 KB for an added Adapter with no fixtures, 44.4 KB for `tracker_three`, under the 48 KiB of #920. The check is run at the call; none is stored.
+**Chose:** `text: true` answers only `text`: the guide, the contract as compact JSON, then the asked Adapter's YAML, fixture names, check and Trackers. Measured: 39.5 KB for an added Adapter with no fixtures, 44.4 KB for one with nine, under the 48 KiB of #920. The check is run at the call; none is stored.
 **Over:** `text` beside the fields in every answer; a stored last check.
 **Because:** beside the fields the answer doubles to about 90 KB, past the 48 KiB an agent reads in one call. A check runs no network and the fixtures change only through operations, so a fresh one is the last one. The cost: `adapter_list` runs every Adapter's fixtures on each call.
 **Revisit if:** `adapter_list` grows slow enough for a page to notice; then keep each check with its Adapter and fixtures' hash.
@@ -394,7 +375,7 @@
 ### Used for is a list of Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526)); a Tracker's liking is two numbers ([#2657](https://github.com/delicatematter/bowerbird/issues/2657))
 **Chose:** a Tracker's `search_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `film_points` and `show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
 **Over:** a rule shape of their own; `preferred_for` rules as a rung right after Level, which no size, HDR or other point could outweigh; folding a liking into a Tracker's tie-break number; dropping such a Feed Release unkept.
-**Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale, so a liked Tracker wins inside a Level unless a copy elsewhere is clearly better. Two numbers, one per Kind. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen. A saved `preferred_for` is an unknown key: it refuses the start, so the liking is set again as a number.
+**Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale, so a liked Tracker wins inside a Level unless a copy elsewhere is clearly better. Two numbers, one per Kind. An Adapter that lists only `show` stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen. A saved `preferred_for` is an unknown key: it refuses the start, so the liking is set again as a number.
 **Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.
 
 ### A seeding rule lives only on its Tracker ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))

@@ -23,6 +23,7 @@ use crate::recent_responses::RecentResponse;
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::{Tracker, kinds_used_for};
+use crate::variable::Variable;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
@@ -86,8 +87,9 @@ pub struct ListedAdapter {
     /// What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
-    /// The Access names a Tracker using it gives.
-    pub access: Vec<String>,
+    /// What a Tracker using it fills in: a secret one as `<name>`, any other as
+    /// `variables.<name>`.
+    pub variables: Vec<Variable>,
     /// What a Tracker using it is searched for while its `search_for` is empty.
     pub used_for: Vec<Kind>,
     pub origin: AdapterOrigin,
@@ -112,7 +114,7 @@ pub struct ListedAdapter {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedTracker {
     pub id: IndexerId,
-    /// What a page calls it: its Adapter's site `name`, else its id.
+    /// What a page calls it: its own `name`, else its Adapter's, else its id.
     pub name: String,
     /// Its own, else its Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
@@ -185,9 +187,8 @@ impl Operation for TrackerList {
                 StandingDetail::Held(hold) => Some(hold.served()),
                 _ => None,
             };
-            let name = (self.indexers.adapters().get(&item.adapter))
-                .and_then(|adapter| adapter.name)
-                .unwrap_or_else(|| id.to_string());
+            let adapter_name = || self.indexers.adapters().get(&item.adapter)?.name;
+            let name = (item.name.clone().or_else(adapter_name)).unwrap_or_else(|| id.to_string());
             trackers.push(ListedTracker {
                 id: id.clone(),
                 name,
@@ -209,8 +210,8 @@ pub struct AdapterList {
 
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
-    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, Access \
-        names, `origin` (built in or added), who saved it, the Trackers using it, its \
+    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
+        `variables`, `origin` (built in or added), who saved it, the Trackers using it, its \
         `adapter_check` result, and for a copy its built-in and whether that changed since.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -236,14 +237,12 @@ impl Operation for AdapterList {
                 None => continue,
             };
             adapters.push(ListedAdapter {
-                access: (adapter.access_names().into_iter())
-                    .map(str::to_owned)
-                    .collect(),
                 used_for: kinds_used_for(&adapter.search).to_vec(),
                 used_by: self.indexers.used_by(&id),
                 check,
                 built_in_changed: adapter.built_in_changed(),
                 based_on: adapter.based_on,
+                variables: adapter.variables,
                 name: adapter.name,
                 url: adapter.url,
                 rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),

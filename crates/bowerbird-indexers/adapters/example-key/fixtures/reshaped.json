@@ -1,0 +1,15 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"rows\": []}",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "https://key.example/api"
+  },
+  "yields": {
+    "failure": "changed"
+  }
+}

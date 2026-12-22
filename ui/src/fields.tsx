@@ -491,7 +491,7 @@ type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean 
  * A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. `reason`: words for
  * its `?` in place of its hints.ts id, as a lock's.
  */
-export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check; reason?: ReactNode }) {
+export function FieldEditor(props: { field: Field; access: Access; label?: string; plain?: boolean; above?: Field; check?: Check; reason?: ReactNode }) {
   const { field, access, label, above, check } = props;
   const about = useId();
   const tip = useContext(HintScope) + field.key;
@@ -528,7 +528,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
-      <FieldKey name={name} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
+      <FieldKey name={name} plain={props.plain} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
         <RequiredMark when={mustGive(field)} />
         {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
@@ -633,6 +633,7 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
         <span className="key-end">
           {props.name}
           {props.children}
+          {props.origin}
         </span>
       </Box>
     );

@@ -19,7 +19,7 @@ jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 markup5ever_rcdom.workspace = true
 metrics.workspace = true
 regex.workspace = true
-# gzip: Tracker Two answers gzip even to a request that never offered it (#469).
+# gzip: a site may answer gzip even to a request that never offered it (#469).
 reqwest = { workspace = true, features = ["form", "gzip", "http2", "json", "multipart", "query"] }
 rhai.workspace = true
 rusqlite.workspace = true
@@ -35,7 +35,12 @@ zeroize.workspace = true
 thiserror.workspace = true
 bowerbird-settings.workspace = true
 
+[features]
+# The made-up `example-*` built-in Adapters, for tests. No shipped build has it.
+testing = []
+
 [dev-dependencies]
+bowerbird-indexers = { path = ".", features = ["testing"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 axum.workspace = true

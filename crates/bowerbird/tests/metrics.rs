@@ -110,7 +110,7 @@ async fn small_run() -> Run {
         "default_for_films": "films", "default_for_shows": "films",
     }});
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
-        "adapter": "tracker_one",
+        "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": "tracker.one.api_key",
         "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
     }});
