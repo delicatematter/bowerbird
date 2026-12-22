@@ -997,6 +997,8 @@ mod tests {
         wrong: Option<&'static str>,
         /// The `Authorization` header of the last token request: the client secret's.
         authorization: Option<String>,
+        /// How many times its discovery document was read.
+        discoveries: usize,
     }
 
     impl Issuer {
@@ -1074,11 +1076,16 @@ mod tests {
             email: email.to_owned(),
             wrong: None,
             authorization: None,
+            discoveries: 0,
         }));
         let discovery = {
             let issuer = Arc::clone(&issuer);
             move || async move {
-                let url = issuer.lock().unwrap().url.clone();
+                let url = {
+                    let mut issuer = issuer.lock().unwrap();
+                    issuer.discoveries += 1;
+                    issuer.url.clone()
+                };
                 Json(json!({
                     "issuer": url,
                     "authorization_endpoint": format!("{url}/authorize"),
@@ -1109,6 +1116,32 @@ mod tests {
         issuer
     }
 
+    /// A sign-in that fails on
+    /// the provider's keys has the next one ask again; a refused code does not.
+    #[tokio::test]
+    async fn many_oidc_starts_ask_the_provider_once() {
+        let issuer = issuer(ADA).await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&oidc_auth(&dir, &url).await);
+        let asked = || issuer.lock().unwrap().discoveries;
+        let start = || send(&app, "GET", oidc::START_PATH, None, None);
+        let (one, two) = tokio::join!(start(), start());
+        assert_eq!([one.status, two.status], [StatusCode::OK; 2]);
+        for _ in 0..20 {
+            assert_eq!(start().await.status, StatusCode::OK);
+        }
+        oidc_sign_in(&app, &issuer).await.session();
+        assert_eq!(asked(), 1);
+
+        issuer.lock().unwrap().wrong = Some("signature");
+        let refused = oidc_sign_in(&app, &issuer).await;
+        assert_ne!(refused.status, StatusCode::OK);
+        issuer.lock().unwrap().wrong = None;
+        oidc_sign_in(&app, &issuer).await.session();
+        assert_eq!(asked(), 2);
+    }
+
     async fn oidc_auth(dir: &tempfile::TempDir, issuer: &str) -> Auth {
         let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
         let value = Plaintext::new("client secret".to_owned());
@@ -1124,6 +1157,7 @@ mod tests {
                 client_id: "bowerbird".into(),
                 client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
                 provider_name: "Example".into(),
+                allowed_emails: Vec::new(),
                 allowed_domains: vec!["example.com".into()],
             }),
             ..AuthSettings::default()

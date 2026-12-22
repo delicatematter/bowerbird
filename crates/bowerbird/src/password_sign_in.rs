@@ -66,7 +66,7 @@ fn changed_oidc(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<
     }
 }
 
-/// OIDC needs `server.public_url`. A way to sign in is never turned off by a Session made with
+/// OIDC needs `server.public_url`, and someone its lists let in. A way to sign in is never turned off by a Session made with
 /// it: password sign-in goes off only from an OIDC Session, OIDC only from a password Session.
 /// A Token changes neither, nor how many passwords may be tried.
 pub(crate) fn joint_check() -> JointCheck {
@@ -86,6 +86,19 @@ pub(crate) fn joint_check() -> JointCheck {
                     "needs server.public_url, to build its Redirect URL",
                 );
                 refuse("server.public_url", "cannot be empty while auth.oidc is on");
+            }
+            // An older build's empty lists refuse only a save about signing in.
+            let touched = password_off || !changed_oidc(&save.before, &save.after).is_empty();
+            if touched
+                && after
+                    .oidc
+                    .as_ref()
+                    .is_some_and(|oidc| oidc.enabled && !oidc.allows_someone())
+            {
+                refuse(
+                    "auth.oidc.allowed_emails",
+                    "fill in this or allowed_domains, or nobody can sign in with OIDC",
+                );
             }
             match save.caller {
                 Caller::OidcUser(_) if oidc_off => refuse(
@@ -125,7 +138,8 @@ pub(crate) fn joint_check() -> JointCheck {
     })
 }
 
-/// Keeps the `password_sign_in` Warning open exactly while OIDC runs and a password signs in.
+/// Keeps the `password_sign_in` Warning open exactly while OIDC lets someone in and a password
+/// signs in, and `oidc_allows_no_one` while OIDC runs with both its lists empty.
 #[derive(Clone)]
 pub(crate) struct PasswordSignIn {
     pub(crate) auth: Auth,
@@ -135,11 +149,16 @@ pub(crate) struct PasswordSignIn {
 
 impl PasswordSignIn {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
-        let open = self.auth.oidc_running() && self.auth.password_sign_in();
+        let no_one = self.auth.oidc_allows_no_one();
+        let both = self.auth.oidc_running() && !no_one && self.auth.password_sign_in();
         let logged = (self.store)
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let logged = bowerbird_wants::warning::password_sign_in(&transaction, open)?;
+                let mut logged = bowerbird_wants::warning::password_sign_in(&transaction, both)?;
+                logged.extend(bowerbird_wants::warning::oidc_allows_no_one(
+                    &transaction,
+                    no_one,
+                )?);
                 transaction.commit()?;
                 Ok(logged)
             })
@@ -185,7 +204,7 @@ mod tests {
     use super::PasswordSignIn;
 
     /// OIDC at an issuer nobody calls: these tests sign in by Session only.
-    const OIDC: &str = "server:\n  public_url: 'https://bowerbird.example.com'\nauth:\n  oidc:\n    issuer: 'http://127.0.0.1:9'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
+    const OIDC: &str = "server:\n  public_url: 'https://bowerbird.example.com'\nauth:\n  oidc:\n    issuer: 'http://127.0.0.1:9'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n    allowed_domains: ['example.com']\n";
     const PASSWORD: &str = "correct horse battery";
 
     fn with_settings(dir: &Path, settings: &str) -> anyhow::Result<crate::App> {
@@ -436,6 +455,71 @@ mod tests {
         assert_eq!(open(&app).await, Vec::<Value>::new());
     }
 
+    /// A save needs one list filled in. A stored OIDC with both empty still starts, raises one
+    /// Warning and refuses no save about something else; filled in, the Warning closes.
+    #[tokio::test]
+    async fn oidc_needs_an_email_or_a_domain_to_let_in() {
+        const NEITHER: &str = "auth.oidc.allowed_emails";
+        let person = Caller::User(UserId::generate());
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
+        let set = |key: &str, value: Value| json!({"values": {key: value}});
+        let none = set("auth.oidc.allowed_domains", json!([]));
+        assert_eq!(planned(&app, &person, none).await, [NEITHER]);
+        let email = json!({"values": {"auth.oidc.allowed_domains": [],
+            "auth.oidc.allowed_emails": ["ada@example.com"]}});
+        assert_eq!(planned(&app, &person, email).await, [""; 0]);
+        let typo = set("auth.oidc.allowed_emails", json!(["ada"]));
+        assert_eq!(
+            planned(&app, &person, typo).await,
+            ["auth.oidc.allowed_emails.0"]
+        );
+        drop(app);
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let stored = OIDC.replace("['example.com']", "[]");
+        let app = with_settings(dir.path(), &stored).expect("starts with both empty");
+        ada(&app).await;
+        assert!(password_signs_in(&app).await);
+        let check = PasswordSignIn {
+            auth: app.auth.clone(),
+            store: app.store.clone(),
+            bus: bowerbird_core::EventBus::default(),
+        };
+        check.check().await.expect("checked");
+        check.check().await.expect("checked again");
+        assert_eq!(kinds(&app).await, ["oidc_allows_no_one"]);
+        let other = set("auth.token_lifetime", json!("30d"));
+        assert_eq!(planned(&app, &person, other).await, [""; 0]);
+        let renamed = set("auth.oidc.provider_name", json!("Example"));
+        assert_eq!(planned(&app, &person, renamed).await, [NEITHER]);
+        let off = set("auth.oidc.enabled", json!(false));
+        assert_eq!(planned(&app, &person, off).await, [""; 0]);
+        let filled = set("auth.oidc.allowed_domains", json!(["example.com"]));
+        let answer = call(&app, &person, "settings_save", filled).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        drop((check, app));
+
+        // OIDC is built at start.
+        let app = crate::app_in(dir.path());
+        let check = PasswordSignIn {
+            auth: app.auth.clone(),
+            store: app.store.clone(),
+            bus: bowerbird_core::EventBus::default(),
+        };
+        check.check().await.expect("checked");
+        assert_eq!(kinds(&app).await, ["password_sign_in"]);
+    }
+
+    /// The open Warnings' kinds.
+    async fn kinds(app: &crate::App) -> Vec<String> {
+        let caller = Caller::User(UserId::generate());
+        let answer = call(app, &caller, "warning_list", json!({})).await;
+        (answer["items"].as_array().expect("items").iter())
+            .map(|warning| warning["kind"].as_str().expect("kind").to_owned())
+            .collect()
+    }
+
     async fn planned(app: &crate::App, caller: &Caller, mut input: Value) -> Vec<String> {
         input["plan"] = json!(true);
         let answer = call(app, caller, "settings_save", input).await;
@@ -455,12 +539,12 @@ mod tests {
             token: TokenId::generate(),
         };
         let dir = tempfile::tempdir().expect("temp dir");
-        let settings = format!("{OIDC}    allowed_domains: ['example.com']\n");
-        let app = with_settings(dir.path(), &settings).expect("starts");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
         for (key, value) in [
             ("auth.oidc.issuer", json!("https://elsewhere.example.org")),
             ("auth.oidc.client_id", json!("d")),
-            ("auth.oidc.allowed_domains", json!([])),
+            ("auth.oidc.allowed_domains", json!(["example.org"])),
+            ("auth.oidc.allowed_emails", json!(["eve@example.org"])),
             ("auth.password.tries", json!("1000/m")),
             ("auth.password.hourly_tries", json!("1000/h")),
         ] {
@@ -477,7 +561,8 @@ mod tests {
         let app = with_settings(dir.path(), settings).expect("starts");
         let on = json!({
             "values": {"auth.oidc": {"enabled": true, "issuer": "https://elsewhere.example.org",
-                "client_id": "c", "client_secret": "auth.oidc.client_secret"}},
+                "client_id": "c", "client_secret": "auth.oidc.client_secret",
+                "allowed_emails": ["ada@example.com"]}},
             "secrets": {"auth.oidc.client_secret": "made-up"}});
         assert_eq!(planned(&app, &token, on.clone()).await, ["auth.oidc"]);
         assert_eq!(planned(&app, &person, on).await, [""; 0]);

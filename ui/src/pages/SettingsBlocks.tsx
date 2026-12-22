@@ -62,6 +62,9 @@ import {
   OIDC_WORD,
   PASSWORD_ENABLED,
   PASSWORD_LIMITS,
+  ALLOWED_DOMAINS,
+  ALLOWED_EMAILS,
+  ALLOWS_NO_ONE,
   REQUIRED,
   WARNING_KIND_LABEL,
   ordinal,
@@ -229,8 +232,12 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
     if (oidc.original == null) access.write(OIDC, next ? { ...(defaults(group) as object), enabled: true } : undefined);
     else access.write(OIDC_ENABLED, next);
   };
+  // Stored by an older build with both lists empty: the reason shows before any save.
+  const blank = (which: "value" | "original") => [ALLOWED_EMAILS, ALLOWED_DOMAINS].every((key) => ((access.read(key)[which] ?? []) as unknown[]).length === 0);
+  const noOne = wasOn && blank("original") && blank("value");
   const oidcAccess: Access = {
     ...access,
+    errorOf: (key) => access.errorOf(key) ?? (noOne && key === ALLOWED_EMAILS ? ALLOWS_NO_ONE : undefined),
     read: (key) => (key === OIDC_ENABLED ? { value: on, original: wasOn } : access.read(key)),
     write: (key, value) => (key === OIDC_ENABLED ? turn(value !== false) : access.write(key, value)),
   };
@@ -257,7 +264,7 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
         {on &&
           group.fields
             .filter((field) => field.key !== OIDC_ENABLED)
-            .map((field) => <FieldEditor key={field.key} field={field} access={access} above={group} />)}
+            .map((field) => <FieldEditor key={field.key} field={field} access={oidcAccess} above={group} />)}
         {on && <RedirectUrl publicUrl={access.read("server.public_url").value} />}
       </SettingsGroup>
     </>

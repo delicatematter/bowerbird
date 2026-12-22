@@ -188,6 +188,11 @@ impl Auth {
         self.inner.oidc.is_some()
     }
 
+    /// OIDC runs and its lists let nobody in.
+    pub fn oidc_allows_no_one(&self) -> bool {
+        self.inner.oidc.as_ref().is_some_and(Oidc::allows_no_one)
+    }
+
     /// Refuses signing in with a password, and setting one: while it is off, none could
     /// sign in.
     pub(crate) fn passwords_on(&self) -> Result<(), AuthError> {

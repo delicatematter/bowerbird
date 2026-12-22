@@ -4,6 +4,8 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::user::Email;
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["password", "oidc", "token_lifetime"]))]
@@ -14,7 +16,7 @@ pub struct AuthSettings {
     pub password: PasswordSettings,
     /// Sign in with Google, Authentik or another OpenID provider.
     ///
-    /// Anyone it signs in from `allowed_domains` gets an account here the first time.
+    /// Anyone `allowed_emails` or `allowed_domains` lets in gets an account here the first time.
     pub oidc: Option<OidcSettings>,
 }
 
@@ -100,9 +102,19 @@ impl SettingsSection for AuthSettings {
         .into_iter()
         .filter(|(_, limit, per, _)| limit.count() == 0 || limit.per() != *per)
         .map(|(key, _, _, expects)| ValidationError::new(key, expects));
+        let emails = (self.oidc.iter())
+            .flat_map(|oidc| oidc.allowed_emails.iter().enumerate())
+            .filter(|(_, email)| email.parse::<Email>().is_err())
+            .map(|(index, _)| {
+                ValidationError::new(
+                    format!("auth.oidc.allowed_emails.{index}"),
+                    "a whole email, like ada@example.com",
+                )
+            });
         lifetime
             .into_iter()
             .chain(issuer)
+            .chain(emails)
             .chain(needs_oidc)
             .chain(attempts)
             .collect()
@@ -118,7 +130,7 @@ impl AuthSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["enabled", "issuer", "client_id", "client_secret", "provider_name", "allowed_domains"]))]
+#[schemars(extend("x-order" = ["enabled", "issuer", "client_id", "client_secret", "provider_name", "allowed_emails", "allowed_domains"]))]
 pub struct OidcSettings {
     /// Sign in with the provider below.
     ///
@@ -141,13 +153,41 @@ pub struct OidcSettings {
     #[serde(default = "default_provider_name")]
     #[schemars(example = "Google".to_owned())]
     pub provider_name: String,
-    /// Only emails at these domains may sign in.
+    /// The emails that may sign in, each written whole.
     ///
-    /// Like `example.com`. If empty, anyone the provider signs in may, so set it when the provider
-    /// is open to everyone, as Google is.
+    /// Someone signs in with an email listed here or at a domain in `allowed_domains`. With both
+    /// empty nobody does, so OIDC turns on only with one of them filled in.
+    #[serde(default)]
+    #[schemars(example = ["ada@example.com"])]
+    pub allowed_emails: Vec<String>,
+    /// The domains whose emails may all sign in.
+    ///
+    /// Like `example.com`. A public one, such as `gmail.com`, lets in anyone with an account there.
     #[serde(default)]
     #[schemars(example = ["example.com"])]
     pub allowed_domains: Vec<String>,
+}
+
+impl OidcSettings {
+    /// `allowed_emails` as sign-in compares them.
+    pub(crate) fn emails(&self) -> Vec<Email> {
+        (self.allowed_emails.iter())
+            .filter_map(|email| email.parse().ok())
+            .collect()
+    }
+
+    /// `allowed_domains` as sign-in compares them.
+    pub(crate) fn domains(&self) -> Vec<String> {
+        (self.allowed_domains.iter())
+            .map(|domain| domain.trim().trim_start_matches('@').to_lowercase())
+            .filter(|domain| !domain.is_empty())
+            .collect()
+    }
+
+    /// Whether either list names anyone.
+    pub fn allows_someone(&self) -> bool {
+        !self.emails().is_empty() || !self.domains().is_empty()
+    }
 }
 
 fn on() -> bool {

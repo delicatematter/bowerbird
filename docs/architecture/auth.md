@@ -77,11 +77,11 @@
 **Revisit if:** a provider gives users no stable verified email.
 
 ### OIDC adds its users, by verified email
-**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing with the `name` claim as display name. `auth.oidc.allowed_domains` limits which emails may. Adding one logs `user_added`. `user_remove` keeps the email in `removed_user`, and OIDC refuses it until `user_add` adds them. One removed before that table existed is added again.
-**Over:** linking each `sub` to a user by hand first.
-**Because:** the project wants OIDC users added automatically. The cost: with a public provider such as Google and no allowed domains, anyone with an account gets in; the provider's own access policy, or `allowed_domains`, is the gate.
+**Chose:** an OIDC sign-in needs `email` with `email_verified: true`. It signs in the user with that email, adding them if missing with the `name` claim as display name. It signs in only an email in `auth.oidc.allowed_emails` or at a domain in `auth.oidc.allowed_domains`. A save that leaves OIDC on with both empty is refused. An older build could store that: it still starts, OIDC then signs nobody in, and one `oidc_allows_no_one` Warning says what to fill in. Adding one logs `user_added`. `user_remove` keeps the email in `removed_user`, and OIDC refuses it until `user_add` adds them. One removed before that table existed is added again.
+**Over:** linking each `sub` to a user by hand first; both lists empty meaning anyone; stopping such a start.
+**Because:** the project wants OIDC users added automatically. A public provider such as Google vouches for anyone, so Bowerbird must hold the gate.
 Without the kept email a removed person was back at their next sign-in.
-**Revisit if:** a public provider is used without `allowed_domains`.
+**Revisit if:** a private provider's users share no domain and are too many to list.
 
 ### One table of credentials
 **Chose:** every Session and Token is a JWT under the Signing key plus a `credential` row (id, user, kind, a Token's name, added, expires, revoked). It is valid while its row is there, not revoked and not expired: one lookup by id on every request. Sign-out deletes the Session's row, a password change deletes the user's Session rows and revokes their Tokens, removing a user removes all theirs. Revoke marks a Token's row and keeps it, so Activity and `event_list`'s `callers` still name the Token. Retention forgets a Session's row once it expires, a Token's once it expired before the Event log's cutoff.
@@ -94,6 +94,12 @@ Without the kept email a removed person was back at their next sign-in.
 **Over:** the `openidconnect` crate; trusting TLS to the token endpoint instead of the signature (OIDC Core 3.1.3.7 allows it).
 **Because:** the project asked for the signature check. RS256 is the one algorithm every provider must offer, Google's included. `aws-lc-rs` is already linked as rustls's provider, so verifying adds no crate; a JOSE crate would bring algorithm choice and a second crypto stack.
 **Revisit if:** a provider signs only with ES256 or EdDSA, or needs `private_key_jwt`.
+
+### The provider's discovery answer is kept an hour
+**Chose:** in memory, with the OIDC settings it was read for: a save of them restarts. Starts that come together share one request. A failed one is kept 5 s. A sign-in whose keys or token request fail drops it, so the next asks again; a refused code (400) does not. The keys are read at each sign-in.
+**Over:** a request at each start and each finish.
+**Because:** anyone may start a sign-in, and a flood of them could get this install limited at the provider. A product decision.
+**Revisit if:** a provider moves its endpoints without keeping the old ones an hour.
 
 ### OIDC on its own reqwest client
 **Chose:** a client from `bowerbird_http::client_builder` with a 15 s timeout, also for MCP login's client documents.

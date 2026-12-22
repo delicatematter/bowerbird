@@ -1326,6 +1326,10 @@ export function ordinal(n: number): string {
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
 
 export const PASSWORD_ENABLED = "auth.password.enabled";
+export const ALLOWED_EMAILS = "auth.oidc.allowed_emails";
+/** The server's refusal, shown before a save where both lists were stored empty. */
+export const ALLOWS_NO_ONE = "fill in this or allowed_domains, or nobody can sign in with OIDC";
+export const ALLOWED_DOMAINS = "auth.oidc.allowed_domains";
 export const PASSWORD_LIMITS = ["auth.password.tries", "auth.password.hourly_tries"];
 export const OIDC = "auth.oidc";
 export const OIDC_ENABLED = "auth.oidc.enabled";
@@ -1574,6 +1578,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
   password_sign_in: "On",
+  oidc_allows_no_one: "No one allowed",
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
 };
@@ -1600,6 +1605,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   relay_too_old: "closed",
   save_path_overlap: "apart",
   password_sign_in: "closed",
+  oidc_allows_no_one: "closed",
   no_match: "matched",
   file_longer: "closed",
 };

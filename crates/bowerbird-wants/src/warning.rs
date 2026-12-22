@@ -1011,7 +1011,26 @@ pub fn password_sign_in(
     connection: &Connection,
     open: bool,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let kind = WarningKind::PasswordSignIn;
+    let message = "auth.password.enabled: on while OIDC is on";
+    about_sign_in(connection, WarningKind::PasswordSignIn, open, message)
+}
+
+/// Keeps one `oidc_allows_no_one` open exactly while `open`, as [`password_sign_in`] does.
+pub fn oidc_allows_no_one(
+    connection: &Connection,
+    open: bool,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let message = "auth.oidc: allowed_emails and allowed_domains are empty, so nobody can sign in \
+                   with OIDC";
+    about_sign_in(connection, WarningKind::OidcAllowsNoOne, open, message)
+}
+
+fn about_sign_in(
+    connection: &Connection,
+    kind: WarningKind,
+    open: bool,
+    message: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
     let ids = open_ids(connection, &Subject::Settings, kind)?;
     if !open {
         return ids.iter().map(|id| close(connection, id)).collect();
@@ -1029,7 +1048,7 @@ pub fn password_sign_in(
         client: None,
         release_id: None,
         release_name: None,
-        message: "auth.password.enabled: on while OIDC is on".to_owned(),
+        message: message.to_owned(),
     };
     Ok(vec![insert(connection, &new, Vec::new())?])
 }

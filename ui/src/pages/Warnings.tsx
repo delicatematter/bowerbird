@@ -37,6 +37,7 @@ import {
   DOWNLOAD_CLIENT_NAME,
   MATCH_BY_HAND_LABEL,
   METADATA_SOURCE_LABEL,
+  ALLOWED_EMAILS,
   PASSWORD_ENABLED,
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
@@ -233,8 +234,12 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>{PASSWORD_SIGN_IN}</Link>
     );
   }
+  if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
+
+/** An `oidc_allows_no_one`'s subject. */
+const OIDC_SIGN_IN = "OIDC sign-in";
 
 /** A `password_sign_in`'s subject: the switch it is about, in words. */
 const PASSWORD_SIGN_IN = "Password sign-in";
@@ -481,6 +486,7 @@ function pathsHead(warning: Warning): string {
 function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "client_unavailable" && warning.client === "off") return { label: CLIENT_SET_UP, to: "/settings/downloads" };
   if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
+  if (warning.kind === "oidc_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
   return undefined;
 }
 
@@ -677,6 +683,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
+  if (warning.kind === "oidc_allows_no_one") return OIDC_SIGN_IN;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

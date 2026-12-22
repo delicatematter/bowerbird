@@ -752,6 +752,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         "issuer": "https://id.example.com",
         "client_id": "bowerbird",
         "client_secret": "auth.oidc.client_secret",
+        "allowed_domains": ["example.com"],
     });
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());

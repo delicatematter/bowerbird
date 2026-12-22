@@ -1,12 +1,14 @@
 //! OpenID Connect sign-in: authorization code with PKCE, written by hand
 //! (docs/architecture/auth.md).
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use bowerbird_secrets::{SecretName, SecretUse, Secrets};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
+use tokio::sync::Mutex;
 use url::Url;
 use url::form_urlencoded;
 
@@ -20,6 +22,15 @@ pub const CALLBACK_PATH: &str = "/auth/oidc/callback";
 /// The provider redirects to the UI's sign-in page, which posts to [`CALLBACK_PATH`].
 pub const SIGN_IN_PAGE: &str = "/sign-in";
 
+/// Anyone may start a sign-in, so a flood of starts must not become one at the provider. The
+/// settings cannot change under it: a save of them restarts.
+const DISCOVERY_KEPT: Duration = Duration::from_secs(3600);
+/// Starts that waited on a failed one share its error, not a request each.
+const FAILURE_KEPT: Duration = Duration::from_secs(5);
+
+/// The last discovery answer and until when it is used.
+type Kept = Option<(Instant, Result<Arc<Discovery>, String>)>;
+
 #[derive(Debug)]
 pub struct Oidc {
     issuer: String,
@@ -27,9 +38,11 @@ pub struct Oidc {
     client_secret: SecretName,
     secrets: Secrets,
     provider_name: String,
+    allowed_emails: Vec<Email>,
     allowed_domains: Vec<String>,
     redirect_url: Url,
     client: reqwest::Client,
+    discovery: Mutex<Kept>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,18 +186,16 @@ impl Oidc {
         let redirect_url = Url::parse(&redirect)
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
         Ok(Self {
+            allowed_emails: settings.emails(),
+            allowed_domains: settings.domains(),
             issuer: settings.issuer,
             client_id: settings.client_id,
             client_secret: settings.client_secret,
             secrets,
             provider_name: settings.provider_name,
-            allowed_domains: settings
-                .allowed_domains
-                .iter()
-                .map(|domain| domain.trim().trim_start_matches('@').to_lowercase())
-                .collect(),
             redirect_url,
             client: http_client(|builder| builder).map_err(AuthError::Oidc)?,
+            discovery: Mutex::new(None),
         })
     }
 
@@ -192,14 +203,43 @@ impl Oidc {
         &self.provider_name
     }
 
+    /// Both lists are empty: nobody signs in through it.
+    pub(crate) fn allows_no_one(&self) -> bool {
+        self.allowed_emails.is_empty() && self.allowed_domains.is_empty()
+    }
+
     /// Its client secret is set: until then OIDC is not set up.
     pub(crate) fn ready(&self) -> bool {
         self.secrets.is_set(&self.client_secret)
     }
 
-    // Fetched on every sign-in rather than cached: three requests per sign-in cost nothing,
-    // and a provider that rotates endpoints or keys keeps working.
-    async fn discover(&self) -> Result<Discovery, AuthError> {
+    async fn discover(&self) -> Result<Arc<Discovery>, AuthError> {
+        let mut kept = self.discovery.lock().await;
+        if let Some((until, answer)) = &*kept
+            && Instant::now() < *until
+        {
+            return answer.clone().map_err(AuthError::Oidc);
+        }
+        let answer = self.fetch_discovery().await.map(Arc::new);
+        let answer = answer.map_err(|error| match error {
+            AuthError::Oidc(message) => message,
+            other => other.to_string(),
+        });
+        let length = if answer.is_ok() {
+            DISCOVERY_KEPT
+        } else {
+            FAILURE_KEPT
+        };
+        *kept = Some((Instant::now() + length, answer.clone()));
+        answer.map_err(AuthError::Oidc)
+    }
+
+    /// The next sign-in asks again: the provider may have moved its endpoints or keys.
+    async fn forget_discovery(&self) {
+        *self.discovery.lock().await = None;
+    }
+
+    async fn fetch_discovery(&self) -> Result<Discovery, AuthError> {
         let url = format!(
             "{}/.well-known/openid-configuration",
             self.issuer.trim_end_matches('/')
@@ -218,7 +258,7 @@ impl Oidc {
         let discovery = self.discover().await?;
         let pending = Pending::new()?;
         let challenge = base64url(&Sha256::digest(pending.verifier.as_bytes()));
-        let mut url = discovery.authorization_endpoint;
+        let mut url = discovery.authorization_endpoint.clone();
         url.query_pairs_mut()
             .append_pair("response_type", "code")
             .append_pair("client_id", &self.client_id)
@@ -231,7 +271,7 @@ impl Oidc {
         Ok(Started { url, pending })
     }
 
-    /// Redeems the code and returns who the provider vouched for, if their domain is allowed.
+    /// Redeems the code and returns who the provider vouched for, if either list lets them in.
     pub async fn finish(
         &self,
         pending: &Pending,
@@ -255,7 +295,7 @@ impl Oidc {
         let password: String = encode(secret.expose());
         let response = self
             .client
-            .post(discovery.token_endpoint)
+            .post(discovery.token_endpoint.clone())
             .basic_auth(user, Some(password))
             .header(
                 reqwest::header::CONTENT_TYPE,
@@ -264,11 +304,29 @@ impl Oidc {
             .body(body)
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| AuthError::Oidc(format!("token: {}", error.without_url())))?;
+            .and_then(reqwest::Response::error_for_status);
+        let response = match response {
+            Ok(response) => response,
+            Err(error) => {
+                // A refused code answers 400, and anyone can send one.
+                if error.status() != Some(reqwest::StatusCode::BAD_REQUEST) {
+                    self.forget_discovery().await;
+                }
+                let message = format!("token: {}", error.without_url());
+                return Err(AuthError::Oidc(message));
+            }
+        };
         let response: TokenResponse = read_json(response, "token").await?;
-        let jwks: Jwks = get_json(&self.client, discovery.jwks_uri.as_str(), "keys").await?;
-        let claims = verified_claims(&response.id_token, &jwks)?;
+        // Read at each sign-in, so new keys work at once.
+        let jwks = get_json(&self.client, discovery.jwks_uri.as_str(), "keys").await;
+        let claims = jwks.and_then(|jwks| verified_claims(&response.id_token, &jwks));
+        let claims = match claims {
+            Ok(claims) => claims,
+            Err(error) => {
+                self.forget_discovery().await;
+                return Err(error);
+            }
+        };
         self.check(&claims, pending, now)?;
         self.vouched(claims)
     }
@@ -285,11 +343,15 @@ impl Oidc {
         let email: Email = email
             .parse()
             .map_err(|error: crate::user::InvalidEmail| AuthError::Refused(error.to_string()))?;
-        let allowed = self.allowed_domains.is_empty()
-            || self
-                .allowed_domains
-                .iter()
-                .any(|domain| domain == email.domain());
+        if self.allows_no_one() {
+            return Err(AuthError::Refused(format!(
+                "No one may sign in with {} yet: auth.oidc.allowed_emails and \
+                 auth.oidc.allowed_domains are empty.",
+                self.provider_name
+            )));
+        }
+        let allowed = self.allowed_emails.contains(&email)
+            || (self.allowed_domains.iter()).any(|domain| domain == email.domain());
         if !allowed {
             return Err(AuthError::Refused(format!("{email} may not sign in here.")));
         }
@@ -421,6 +483,7 @@ mod tests {
             client_id: "bowerbird".into(),
             client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
             provider_name: "Example".into(),
+            allowed_emails: Vec::new(),
             allowed_domains: vec!["Example.com".into()],
         }
     }
@@ -452,6 +515,40 @@ mod tests {
             email: Some("Ada@example.com".into()),
             email_verified: true,
             name: Some(" Ada Lovelace ".into()),
+        }
+    }
+
+    #[test]
+    fn an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones() {
+        let lets_in = |emails: &[&str], domains: &[&str], email: &str| {
+            let owned = |list: &[&str]| list.iter().map(|&one| one.to_owned()).collect();
+            let settings = OidcSettings {
+                allowed_emails: owned(emails),
+                allowed_domains: owned(domains),
+                ..settings("https://id.example.com")
+            };
+            let (_dir, secrets) = bowerbird_secrets::testing::secrets();
+            let claims = IdTokenClaims {
+                email: Some(email.to_owned()),
+                ..good()
+            };
+            let oidc = Oidc::new(settings, &public_url(), secrets).unwrap();
+            oidc.vouched(claims).is_ok()
+        };
+        let (emails, domains) = (&[" Ada@Example.org"][..], &["@Example.com"][..]);
+        for (emails, domains, email, expected) in [
+            (emails, domains, "ada@example.org", true),
+            (emails, domains, "bob@example.com", true),
+            (emails, domains, "bob@example.org", false),
+            (emails, &[], "ada@example.org", true),
+            (emails, &[], "bob@example.com", false),
+            (&[], domains, "bob@example.com", true),
+            (&[], domains, "bob@sub.example.com", false),
+            (&[], &[], "ada@example.org", false),
+            (&[" "], &["", "@"], "ada@example.org", false),
+        ] {
+            let got = lets_in(emails, domains, email);
+            assert_eq!(got, expected, "{emails:?} {domains:?} {email}");
         }
     }
 

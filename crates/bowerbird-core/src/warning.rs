@@ -198,6 +198,10 @@ text_enum! {
         /// It takes no answer and stays dismissed once dismissed: password sign-in off, or OIDC
         /// gone, closes it.
         PasswordSignIn = "password_sign_in",
+        /// OIDC runs with `allowed_emails` and `allowed_domains` both empty, so nobody signs in
+        /// through it: one at a time. It takes no answer: one of them filled in, or OIDC off,
+        /// closes it.
+        OidcAllowsNoOne = "oidc_allows_no_one",
         /// A Want's ids found nothing at the Metadata source three tries in a row: one per Want,
         /// `reason` naming the ids tried. It takes no answer: a match closes it.
         NoMatch = "no_match",
@@ -251,6 +255,7 @@ impl WarningKind {
             | Self::RelayTooOld
             | Self::SavePathOverlap
             | Self::PasswordSignIn
+            | Self::OidcAllowsNoOne
             | Self::NoMatch
             | Self::FileLonger => &[],
         }
