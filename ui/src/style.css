@@ -295,7 +295,6 @@ h3,
 .card-note,
 .want-line > button,
 .title-preview dt,
-.title-preview thead th,
 .tag,
 .cell-note,
 .events .when,
@@ -1287,6 +1286,11 @@ main {
   gap: var(--space-4);
 }
 
+/* As far from the row's edge as the state word another row ends with. */
+.search-line > :last-child:not(.search-main) {
+  margin-right: var(--space-3);
+}
+
 .results {
   display: grid;
   gap: var(--space-2);
@@ -1772,7 +1776,8 @@ td .field-error {
   margin: var(--space-4) 0;
 }
 
-.download .bar {
+.download .bar,
+.release-download > .bar {
   flex: 1 1 12rem;
   height: 5px;
   padding: 0;
@@ -2152,9 +2157,11 @@ td .field-error {
   color: var(--faint);
 }
 
-/* Cut after the second line. The full name is the card's `title`. */
+/* Two lines' room whatever the name's length, and the bar last on the card, so the lines under the
+   name sit level across a row (#2010). The full name is the card's `title`. */
 .card .card-name {
   display: -webkit-box;
+  height: 2.6em;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2389,10 +2396,6 @@ td .field-error {
   background: var(--line);
 }
 
-.size-slider.small .size-slider-track::before {
-  background: var(--line-strong);
-}
-
 .size-slider-range {
   background: var(--line-bright);
 }
@@ -2481,15 +2484,10 @@ td .field-error {
 
 .setting-line select {
   width: 200px;
-  border-color: var(--line-strong);
 }
 
 .setting-line .profile-pick-line {
   column-gap: var(--space-7);
-}
-
-.setting-line.changed select {
-  border-color: var(--pending);
 }
 
 .setting-line-stack {
@@ -2505,22 +2503,6 @@ td .field-error {
   display: grid;
   gap: var(--space-4);
   width: 100%;
-}
-
-.release-download > .bar {
-  height: var(--space-3);
-  padding: 0;
-  border-radius: var(--radius-round);
-  background: var(--line);
-  box-shadow: none;
-}
-
-.release-download > .bar > .bar-fill {
-  background: var(--ink);
-}
-
-.release-download.stuck > .bar > .bar-fill {
-  background: var(--attention);
 }
 
 .locked-line,
@@ -2541,8 +2523,6 @@ td .field-error {
   min-width: 0;
   min-height: var(--control-s);
   padding-inline: var(--space-5);
-  border-color: var(--line-strong);
-  border-radius: var(--radius-s);
 }
 
 .setting-line .tags {
@@ -2581,9 +2561,6 @@ td .field-error {
   gap: var(--space-4);
   min-height: var(--control-s);
   padding-inline: var(--space-5);
-  border-color: var(--line-strong);
-  background: none;
-  color: var(--ink);
   line-height: 20px;
 }
 
@@ -2592,19 +2569,12 @@ td .field-error {
   position: relative;
   width: auto;
   height: auto;
-  color: var(--dim);
-  font-weight: 400;
 }
 
 .setting-line .tag button.link::after {
   content: "";
   position: absolute;
   inset: -6px -10px -6px -6px;
-}
-
-.setting-line .tag button.link:hover {
-  background: none;
-  color: var(--ink);
 }
 
 .setting-line .tag.edited,
@@ -2647,15 +2617,6 @@ td .field-error {
   font-weight: 500;
 }
 
-.file-gone code.path {
-  color: var(--dim);
-}
-
-.title-side-state > .tone-error > a,
-.file-gone a {
-  text-decoration: none;
-}
-
 .title-side-state > .tone-error > a {
   color: inherit;
 }
@@ -2675,12 +2636,12 @@ td .field-error {
 }
 
 .seasons th:nth-child(2) {
-  width: 30%;
+  width: 38%;
 }
 
 .seasons th:nth-child(3),
 .seasons th:nth-child(5) {
-  width: 9%;
+  width: 10%;
 }
 
 .seasons th:nth-child(4) {
@@ -2688,57 +2649,7 @@ td .field-error {
 }
 
 .seasons th:nth-child(6) {
-  width: 13%;
-}
-
-.seasons th:nth-child(7) {
-  width: 15%;
-}
-
-table.seasons:not(.rows) > tbody > tr:nth-child(n) {
-  --row-paint: var(--panel);
-}
-
-table.seasons:not(.rows) > tbody > tr.episode:nth-child(n) {
-  --row-paint: color-mix(in srgb, var(--panel) 65%, var(--black));
-}
-
-.seasons > tbody > tr:not(.episode):not(:first-child) > td {
-  border-top: 1px solid var(--line);
-}
-
-table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
-  --row-paint: var(--row-hover);
-}
-
-.seasons input {
-  display: grid;
-  place-items: center;
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1.5px solid var(--faint);
-  border-radius: var(--radius-s);
-  background: none;
-  cursor: pointer;
-}
-
-.seasons input:checked {
-  border-color: var(--selected);
-  background: var(--selected);
-}
-
-.seasons input:checked::after {
-  content: "";
-  width: 5px;
-  height: 9px;
-  margin-top: -2px;
-  border: solid var(--selected-ink);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  width: 18%;
 }
 
 .seasons tr.episode > td:nth-child(2) {
@@ -2748,18 +2659,6 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 .seasons > tbody > tr:not(.episode) > td {
   height: 56px;
   padding-block: var(--space-3);
-}
-
-.seasons tr.changed > td:first-child {
-  box-shadow: inset 2px 0 0 var(--pending);
-}
-
-.seasons tr.changed input {
-  border-color: var(--pending);
-}
-
-.seasons tr.changed input:checked {
-  background: var(--pending);
 }
 
 .seasons td:last-child {
@@ -2781,14 +2680,6 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 .episode-name > .figure {
   flex: none;
   min-width: 30px;
-}
-
-.seasons .episode .pill {
-  font-weight: 400;
-}
-
-.seasons .episode.missing .pill {
-  color: var(--dim);
 }
 
 .seasons > tbody > tr.episode > td {
@@ -3004,13 +2895,9 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
 
 .title-preview table {
   table-layout: fixed;
-  border: 0;
-  background: none;
 }
 
-.title-preview :is(th, td) {
-  height: auto;
-  padding: var(--space-3) var(--space-7) var(--space-3) 0;
+.title-preview td {
   overflow-wrap: anywhere;
 }
 
@@ -3018,27 +2905,8 @@ table.seasons:not(.rows) > tbody > tr:nth-child(n):hover {
   width: 24%;
 }
 
-.title-preview table > thead th {
-  padding-top: 0;
-  border: 0;
-  background: none;
-  color: var(--faint);
-  font-weight: 400;
-}
-
-.title-preview tbody td {
-  border-top: 1px solid var(--line-faint);
-  border-bottom: 0;
-  line-height: 20px;
-}
-
-.title-preview td:first-child,
 .title-preview p {
   color: var(--dim);
-}
-
-.title-preview table:not(.rows) > tbody > tr:nth-child(n) {
-  --row-paint: transparent;
 }
 
 .meta {
@@ -3308,7 +3176,7 @@ tbody:last-child > tr:last-child > :last-child {
   border-bottom-right-radius: calc(var(--radius) - 1px);
 }
 
-/* Alternating grays and one hover; selected, recommended and off over both. */
+/* Alternating grays and one hover; current, recommended and off over both. */
 table:not(.rows) > tbody > tr > * {
   background: var(--row-paint);
 }
@@ -3326,8 +3194,8 @@ table:not(.rows) > tbody > tr.highlighted {
   --row-paint: var(--row-hover);
 }
 
-/* Selected, current or held. */
-table:not(.rows) > tbody > tr.selected,
+/* Held, or picked. */
+table:not(.rows) > tbody > tr.current,
 table:not(.rows) > tbody > tr[aria-selected="true"] {
   --row-paint: var(--selected);
   color: var(--selected-ink);
@@ -3339,11 +3207,11 @@ table:not(.rows) > tbody > tr.recommended {
 }
 
 /* On a filled row every word reads the row's ink; the word itself still tells the state. */
-table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"], .recommended) * {
+table:not(.rows) > tbody > tr:is(.current, [aria-selected="true"], .recommended) * {
   color: inherit;
 }
 
-table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"], .recommended) .tag {
+table:not(.rows) > tbody > tr:is(.current, [aria-selected="true"], .recommended) .tag {
   border-color: color-mix(in srgb, currentColor 30%, transparent);
   background: transparent;
 }
@@ -5554,7 +5422,7 @@ table.account-list {
   }
 
   /* What a season's name, count and button leave no room for. */
-  .seasons :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) {
+  .seasons :is(th, td):is(:nth-child(3), :nth-child(5)) {
     display: none;
   }
 
@@ -5571,7 +5439,7 @@ table.account-list {
     white-space: nowrap;
   }
 
-  .seasons th:nth-child(7) {
+  .seasons th:nth-child(6) {
     width: 134px;
   }
 
@@ -7612,14 +7480,6 @@ button.bin-button:active {
 
 .saving-button > .checking {
   margin-inline: calc(-1 * var(--space-4));
-}
-
-/* While it runs it is at work, not off. */
-button.primary.saving-button.running:disabled {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--selected-ink);
-  opacity: 1;
 }
 
 .saving-button > .off {

@@ -49,7 +49,7 @@ Paths are under `ui/src/`.
 | Toggle | Every on/off value | `Switch` from `switch.tsx` | `--red` `--line-hover` `--line-bright` `--radius-round` |
 | Toggle saved on flip | An on/off that saves at once, outside a draft | `SavedSwitch` from `saved-switch.tsx` | as `Switch` |
 | Filter checkbox | An on/off list filter (Locked, Warning) | `Check` from `check.tsx` | `--control` `--dim` `--selected` |
-| Season checkbox | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | `--selected` `--pending` |
+| Season checkbox | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | `--selected` |
 | Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` | `--success` `--line` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
@@ -83,7 +83,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Table | Every table; a bare `<table>` gets the look. Rows: `selected` (also current, held), `recommended`, `off`, `more` (a row's expanded view, under it). A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
+| Table | Every table; a bare `<table>` gets the look. Rows: `current` (held), `aria-selected` (picked, the same look), `recommended`, `off`, `more` (a row's expanded view, under it). A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | as Table |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |

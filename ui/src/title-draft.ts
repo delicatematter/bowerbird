@@ -1,6 +1,6 @@
 // What a Title's page has changed and not saved: every edit, what `title_save` is asked, and what Preview says Save does.
 import { asks } from "./scope-adding.ts";
-import type { SavePart, Title, TitleFile, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
+import type { SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
 import { countOf, isShow, nameAndYear, seasonLabel } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
@@ -211,12 +211,6 @@ export function editName(edits: TitleEdits, key: EditKey): string {
 // ---- Preview: only what Save will do, by `title_save`'s plan.
 
 export type SettingChange = { name: string; now: string; after: string };
-
-/** The files of a season, as its Delete takes them. */
-export function seasonFiles(got: Pick<Got, "seasons" | "media_files">, season: number): TitleFile[] {
-  const ids = new Set(seasonAt(got, season)?.parts?.map((part) => part.id));
-  return got.media_files.filter((file) => ids.has(file.part_id));
-}
 
 /** A film's one file whole, else the Title's folder. */
 export const movedAs = (plan: Pick<TitleMoveOutput, "files" | "folder">, show: boolean): string => (!show && plan.files.length === 1 ? plan.files[0].path : plan.folder);

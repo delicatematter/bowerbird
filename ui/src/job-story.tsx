@@ -210,7 +210,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             tracker: <TrackerNames ids={o.trackers} />,
             sizeText: sizeWords(o.judged),
             seeders: o.judged.seeders,
-            selected: held.some((name) => sameRelease(name, o.name)),
+            current: held.some((name) => sameRelease(name, o.name)),
             recommended: o === picked,
             out: o !== picked && o.step.outcome !== "accepted",
             fewSeeders: rejects.includes("min_seeders"),

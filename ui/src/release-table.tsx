@@ -17,8 +17,10 @@ export type ReleaseRowView = {
   scoreWas?: number;
   /** What the row is, in a word, before its name. */
   state?: string;
-  /** Held, or picked in this list. */
-  selected: boolean;
+  /** Held. */
+  current: boolean;
+  /** Picked in this list, which reads as every selected row does. */
+  picked?: boolean;
   recommended: boolean;
   out: boolean;
   /** Ruled out for too few seeders: the count is red beside its reason. */
@@ -69,10 +71,10 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 }
 
 function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
-  const look = row.selected ? "selected" : row.recommended ? "recommended" : row.out ? "off" : undefined;
+  const look = row.current ? "current" : row.picked ? undefined : row.recommended ? "recommended" : row.out ? "off" : undefined;
   const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   return (
-    <tr className={look} data-release={row.name} onClick={row.onToggle}>
+    <tr className={look} aria-selected={row.picked || undefined} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
         {row.state && <strong className="release-state">{row.state}</strong>}
         {row.onToggle ? (
@@ -80,7 +82,7 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
             type="button"
             className="release-table-name"
             aria-expanded={row.expansion ? !!row.open : undefined}
-            aria-pressed={picks ? row.selected : undefined}
+            aria-pressed={picks ? !!row.picked : undefined}
             onClick={(event) => {
               event.stopPropagation();
               row.onToggle?.();

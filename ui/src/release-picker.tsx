@@ -54,7 +54,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutpu
   const rowOf = (release: ListedRelease) => {
     const { compared, name, pickable } = release;
     return listedRow(release, {
-      picked: picked === name || (picked === undefined && release.held),
+      picked: picked === name,
       open: open === name,
       onToggle: pickable || compared?.length ? () => {
         setOpen(open === name ? undefined : name);
@@ -62,7 +62,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutpu
       } : undefined,
     });
   };
-  const rows = [...releases.map(rowOf), ...(held ? [heldRow(held, picked === undefined)] : [])];
+  const rows = [...releases.map(rowOf), ...(held ? [heldRow(held)] : [])];
   const shown = topRows(rows, all);
   return (
     <div className="release-pick">
@@ -87,7 +87,8 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
     quality: release.quality,
     score: release.score,
     state: release.held ? RELEASE_ROW_LABEL.held : release.best ? RELEASE_ROW_LABEL.best : undefined,
-    selected: row.picked,
+    current: release.held,
+    picked: row.picked,
     recommended: release.best,
     out: isRuledOut(release),
     fewSeeders: release.rule === "min_seeders",
@@ -103,8 +104,7 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
   };
 }
 
-/** `lit`: chosen until another is picked, as the Tuner draws a held file. */
-const heldRow = (held: RankedRelease, lit: boolean): ReleaseRowView => ({
+const heldRow = (held: RankedRelease): ReleaseRowView => ({
   name: held.name,
   tracker: held.indexer_id && <TrackerName id={held.indexer_id} />,
   sizeText: held.bytes != null && sizeLabel(held.bytes),
@@ -112,7 +112,7 @@ const heldRow = (held: RankedRelease, lit: boolean): ReleaseRowView => ({
   quality: held.quality,
   score: held.score.total,
   state: RELEASE_ROW_LABEL.held,
-  selected: lit,
+  current: true,
   recommended: false,
   out: false,
   fewSeeders: false,

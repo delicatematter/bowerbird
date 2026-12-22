@@ -8,9 +8,7 @@ import { Help } from "./help";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { Link } from "./router";
-import { heldSizes } from "./size-scale";
-import { SliderOf } from "./size-slider";
-import { seasonEdited, seasonFiles, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
+import { seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
@@ -42,15 +40,13 @@ import {
 
 type Shared = {
   got: TitleGetOutput;
-  /** The Profile its sliders are drawn by: a drafted one too. */
-  profileId: string | null;
-  /** The largest episode held, by which every slider is scaled. */
-  most: number;
   /** Each Part's Warning of a file that never finished, answered by wanting it again. */
   again: Map<string, Warning>;
 };
 
 type TableProps = Shared & {
+  /** The drafted one too. */
+  profileId: string | null;
   edits: TitleEdits;
   refused: Partial<Record<EditKey, string>>;
   wantable: boolean;
@@ -58,8 +54,7 @@ type TableProps = Shared & {
   onPick: (season: number) => void;
 };
 
-export function SeasonTable(shared: Omit<TableProps, "most">) {
-  const props = { ...shared, most: Math.max(0, ...heldSizes(shared.got.media_files).map((one) => one.bytes)) };
+export function SeasonTable(props: TableProps) {
   return (
     <table className="seasons">
       <thead>
@@ -69,7 +64,6 @@ export function SeasonTable(shared: Omit<TableProps, "most">) {
           <th>Aired</th>
           <th>{PART_STATE_LABEL.available}</th>
           <th className="num">Size</th>
-          <th>To target</th>
           <th aria-label="Release" />
         </tr>
       </thead>
@@ -83,7 +77,7 @@ export function SeasonTable(shared: Omit<TableProps, "most">) {
 }
 
 function SeasonRow(props: TableProps & { group: TitleSeason }) {
-  const { group, got, edits, profileId, most, refused, wantable, onEdits, onPick, again } = props;
+  const { group, got, edits, profileId, refused, wantable, onEdits, onPick, again } = props;
   const [open, setOpen] = useState(false);
   const { season } = group;
   const name = season === null ? "Episodes" : seasonLabel(season);
@@ -113,7 +107,6 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
           {group.parts_available} of {group.parts_out_all || group.parts_total}
         </td>
         <td className="num">{group.bytes > 0 && sizeLabel(group.bytes)}</td>
-        <td>{season !== null && group.bytes > 0 && <SliderOf files={seasonFiles(got, season)} most={most} profileId={profileId} own={got.title.profile_id} />}</td>
         <td>
           {season !== null &&
             (wanted
@@ -132,9 +125,9 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
       </tr>
       {open &&
         (group.parts ? (
-          <Episodes parts={group.parts} files={got.media_files} got={got} profileId={profileId} most={most} again={again} />
+          <Episodes parts={group.parts} files={got.media_files} got={got} again={again} />
         ) : (
-          season !== null && <SeasonParts season={season} got={got} profileId={profileId} most={most} again={again} />
+          season !== null && <SeasonParts season={season} got={got} again={again} />
         ))}
     </>
   );
@@ -146,14 +139,14 @@ function SeasonParts({ season, ...rest }: Shared & { season: number }) {
   if (loaded.status !== "ready") {
     return (
       <tr>
-        <td colSpan={7}>{loaded.status === "failed" ? <ErrorBox error={loaded.error} /> : <Loading />}</td>
+        <td colSpan={6}>{loaded.status === "failed" ? <ErrorBox error={loaded.error} /> : <Loading />}</td>
       </tr>
     );
   }
   return <Episodes {...rest} parts={partsOf(loaded.value, season)} files={loaded.value?.media_files ?? []} />;
 }
 
-function Episodes({ parts, files, got, profileId, most, again }: Shared & { parts: DatedPart[]; files: TitleFile[] }) {
+function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; files: TitleFile[] }) {
   const names = useNames();
   const gone = new Map(got.file_gone.flatMap((warning) => warning.parts.map((part) => [part.id, warning.id] as const)));
   const jobs = new Map(got.jobs.map((job) => [job.id, job] as const));
@@ -177,7 +170,7 @@ function Episodes({ parts, files, got, profileId, most, again }: Shared & { part
       if (download) canceling.add(download.client_download_id);
       const job = first ? got.jobs.find((one) => one.client_download_id === download.client_download_id) : undefined;
       return (
-        <tr key={part.id} className={`episode${part.state === "missing" ? " missing" : its.length > 0 || part.state !== "skipped" ? "" : " off"}`}>
+        <tr key={part.id} className={`episode${its.length > 0 || part.state !== "skipped" ? "" : " off"}`}>
           <td />
           <td>
             <div className="episode-name">
@@ -198,7 +191,6 @@ function Episodes({ parts, files, got, profileId, most, again }: Shared & { part
             {warning && <WantFileAgain warning={warning} about={code} />}
           </td>
           <td className="num">{its.length > 0 ? sizeLabel(its.reduce((sum, file) => sum + file.bytes, 0)) : download && <InClient download={download} />}</td>
-          <td>{its.length > 0 && <SliderOf files={its} most={most} profileId={profileId} own={got.title.profile_id} />}</td>
           <td>
             {job && download && <CancelDownload jobId={job.id} titleId={got.title.id} download={liveDownload(download)} />}
             {its.map((file) => (

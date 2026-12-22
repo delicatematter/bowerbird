@@ -114,7 +114,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
     seeders: held ? null : release.seeders,
     score: release.score.total,
     state: held ? RELEASE_ROW_LABEL.held : RELEASE_ROW_LABEL.best,
-    selected: held,
+    current: held,
     recommended: !held,
     out: false,
     fewSeeders: false,

@@ -48,7 +48,7 @@ const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small
 const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number }[] = [
   { name: "Ember Road", seeders: 55, bytes: 8e9 },
   { name: "Quiet Meadow", look: "highlighted", seeders: 41, bytes: 3e9 },
-  { name: "Glass Harbour", look: "selected", seeders: 12, bytes: 11e9 },
+  { name: "Glass Harbour", look: "current", seeders: 12, bytes: 11e9 },
   { name: "Paper Lanterns", look: "recommended", seeders: 30, bytes: 2e9 },
   { name: "Salt Meridian", look: "off", seeders: 1, bytes: 5e9 },
 ];
@@ -92,11 +92,11 @@ const TITLE_SAVE = {
 };
 
 const RELEASES: ReleaseRowView[] = [
-  { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, selected: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Existing", selected: true, recommended: false, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, selected: false, recommended: false, out: false, fewSeeders: false },
-  { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, selected: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
-  { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, selected: false, recommended: false, out: true, fewSeeders: true },
+  { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, scoreWas: 700, current: false, state: "Recommended", recommended: true, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, state: "Existing", current: true, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, current: false, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, current: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
+  { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, current: false, recommended: false, out: true, fewSeeders: true },
 ];
 
 
@@ -395,7 +395,7 @@ export function Components() {
                     <td className={row.look === "off" ? "num tone-bad" : "num"}>{row.seeders}</td>
                     <td className="num">{sizeLabel(row.bytes)}</td>
                   </tr>
-                  {row.look === "selected" && (
+                  {row.look === "current" && (
                     <tr className="more">
                       <td colSpan={5}>
                         <table className="comparison-table">

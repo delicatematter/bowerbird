@@ -77,7 +77,7 @@ export function SaveButton(props: {
       {now && typeof now === "object" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
       <button
         type={onSave ? "button" : "submit"}
-        className={`primary saving-button${doing === "running" ? " running" : ""}`}
+        className="primary saving-button"
         disabled={props.disabled || held || props.idle || !!doing}
         aria-busy={!!doing || undefined}
         onClick={onSave && (() => void saving.run(onSave, props.before))}

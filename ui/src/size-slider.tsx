@@ -1,26 +1,26 @@
 // A file's size against its Profile's target and allowed range (docs/components.md, Size slider).
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
-import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes, rowScale } from "./size-scale";
-import type { ProfileSummary, TitleFile, TitleGetOutput } from "./types";
+import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
+import type { ProfileSummary, TitleGetOutput } from "./types";
 import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
 
 const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}%`, width: `${to - from}%` });
 
-/** `scale` is where the track ends, in bytes (`scaleTo`); `label` stands over the dot. `small` is a table row's: the target and the dot alone. */
-export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; label?: string; small?: boolean }) {
-  const { sizes, scale, held, label, small } = props;
+/** `scale` is where the track ends, in bytes (`scaleTo`); `label` stands over the dot. */
+export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; label?: string }) {
+  const { sizes, scale, held, label } = props;
   const { range, target, at } = placedOn(scale, sizes, held);
   const said = [held !== undefined && sizeLabel(held), sizes.target !== null && `Target ${sizeLabel(sizes.target)}`].filter(Boolean).join(", ");
   return (
-    <span className={`size-slider${small ? " small" : ""}`} role="img" aria-label={said}>
+    <span className="size-slider" role="img" aria-label={said}>
       {label && at !== null && (
         <span className="size-slider-label type-control" style={{ "--at": `${at}%` } as CSSProperties}>
           {label}
         </span>
       )}
       <span className="size-slider-track">
-        {!small && <span className="size-slider-range" style={across(range)} />}
+        <span className="size-slider-range" style={across(range)} />
         {target && <span className="size-slider-target" style={across(target)} />}
         {at !== null && <span className="size-slider-dot" style={{ left: `${at}%` }} />}
       </span>
@@ -110,15 +110,4 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; pr
       label={size === undefined ? undefined : `${show ? "Average episode" : "This file"}, ${sizeLabel(size)}`}
     />
   );
-}
-
-/** A table row's slider: its file, or a season's average episode, under the Profile `profileId`; `own` is the one its files were judged by. */
-export function SliderOf({ files, most, profileId, own }: { files: TitleFile[]; /** The largest file of its table. */ most: number; profileId: string | null; own: string | null }) {
-  const choices = useChoices();
-  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
-  const held = averageOf(heldSizes(files));
-  const level = profile && held && levelOf(profile.levels, profileId === own ? held : undefined);
-  if (!level || !held) return null;
-  const sizes = sizesAt(level, held.seconds);
-  return <SizeSlider small sizes={sizes} scale={rowScale(sizes, most)} held={held.bytes} />;
 }

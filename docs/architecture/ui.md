@@ -454,10 +454,10 @@ A list of groups with one choice that must be given adds the same way, its other
 **Because:** #2010: a year was mono on a card and sans in search, a running time mono in one place and sans in another, and the kind mark orange on a card but gray in search. Off-step sizes read as mistakes, and a scale gives the next page no size to invent.
 **Revisit if:** a page needs a size between two steps for a reason the scale cannot meet; then a step joins the scale.
 
-### A card's lines follow its name
-**Chose:** a card's name takes the one or two lines it needs, cut after the second with the full name as its `title`; the genre line comes right under it, and the bar sits last.
-**Over:** two lines' height for every name, which kept the lines level across a row (#2010) and left most cards an empty line.
-**Because:** most names take one line, and the gap read as something missing.
+### A card's lines sit level across a row
+**Chose:** a card's name keeps two lines' height, cut after the second with the full name as its `title`; the state line follows the year, and the bar sits last.
+**Over:** the state line pushed to the card's foot, which a bar or a note under it raised.
+**Because:** #2010: a show held in part, or a name of two lines, set its card's lines apart from its neighbors'.
 **Revisit if:** names of three lines are common enough that the cut hides what tells two Titles apart.
 
 ### Activity folds runs of Title Events, and hides none

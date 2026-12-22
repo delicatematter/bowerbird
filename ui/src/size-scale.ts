@@ -29,9 +29,6 @@ const ROOM = 1.12;
 export const scaleTo = (sizes: Sizes[], held: number[] = []): number =>
   Math.max(0, ...sizes.flatMap(({ max, target, onTarget }) => [max ?? 0, target ?? 0, onTarget?.to ?? 0]), ...held) * ROOM;
 
-/** A row's slider: `most`, the largest file any row holds, stands at the same place on each, so rows read against each other. */
-export const rowScale = (sizes: Sizes, most: number): number => Math.max(sizes.target ?? sizes.max ?? 0, most) * 1.35;
-
 /** Whether a file at `held` bytes is over, under or on its Level's target. */
 export const against = ({ min, max, onTarget }: Sizes, held: number): "over" | "under" | "on" =>
   held > (onTarget?.to ?? max ?? Infinity) ? "over" : held < (onTarget?.from ?? min ?? 0) ? "under" : "on";
@@ -73,12 +70,4 @@ export function averageOf(held: HeldSize[]): HeldSize | undefined {
   for (const { level } of held) levels.set(level, (levels.get(level) ?? 0) + 1);
   const [level] = [...levels].sort((a, b) => b[1] - a[1])[0];
   return { bytes: mean((one) => one.bytes), seconds: mean((one) => one.seconds), level };
-}
-
-/** Whether its files are, on average, larger than their Level aims for. */
-export function overTarget(levels: LevelSummary[], files: TitleFile[]): boolean {
-  const held = averageOf(heldSizes(files));
-  const level = levelOf(levels, held);
-  const target = held && level && sizesAt(level, held.seconds).target;
-  return !!target && held.bytes > target;
 }

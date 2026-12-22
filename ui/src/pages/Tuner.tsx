@@ -1025,7 +1025,7 @@ function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: R
           score: release.score.total,
           scoreWas: was.find((one) => one.name === release.name)?.score.total,
           state: rowLabel(release),
-          selected: release.held,
+          current: release.held,
           recommended: release.best,
           out: refused(release),
           fewSeeders: release.rule === "min_seeders",

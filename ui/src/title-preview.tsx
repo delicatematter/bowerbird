@@ -126,7 +126,7 @@ function Settings({ rows }: { rows: SettingChange[] }) {
         {rows.map(({ name, now, after }) => (
           <tr key={name}>
             <td>{name}</td>
-            <td className="tone-info">{now}</td>
+            <td>{now}</td>
             <td>{after}</td>
           </tr>
         ))}

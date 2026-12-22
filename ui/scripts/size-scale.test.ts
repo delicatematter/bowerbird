@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { against, averageOf, heldSizes, levelOf, placedOn, rowScale, scaleTo, sizesAt } from "../src/size-scale.ts";
+import { against, averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt } from "../src/size-scale.ts";
 import type { LevelSummary, TitleFile } from "../src/types.ts";
 
 const G = 1e9;
@@ -51,12 +51,6 @@ test("a show's average episode takes the Level most files meet", () => {
   const one = (bytes: number, level: number | null) => ({ bytes, seconds: 1800, level });
   assert.deepEqual(averageOf([one(2 * G, 2), one(4 * G, 1), one(3 * G, 1)]), { bytes: 3 * G, seconds: 1800, level: 1 });
   assert.equal(averageOf([]), undefined);
-});
-
-test("a season table's sliders share one scale, set by its largest file", () => {
-  const sizes = { min: 1 * G, max: 7 * G, target: 2 * G, onTarget: { from: 1.8 * G, to: 2.2 * G } };
-  assert.equal(rowScale(sizes, 4 * G), 5.4 * G);
-  assert.equal(rowScale(sizes, 1 * G), 2.7 * G);
 });
 
 test("a file is over, under or on its target", () => {
