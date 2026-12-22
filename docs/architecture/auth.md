@@ -155,7 +155,7 @@ Without the kept email a removed person was back at their next sign-in.
 **Revisit if:** a provider cannot redirect to a page that runs script.
 
 ### A new password revokes the user's Tokens
-**Chose:** a password change revokes every Token of that user, each logged as `token_revoked`; agents log in again.
+**Chose:** a password change revokes every agent's Token of that user, each logged as `token_revoked`; agents log in again.
 **Over:** Tokens surviving it, revoked by hand under Account.
 **Because:** a person changing a password after a leak expects every way in to end, and a Token minted by whoever had the password is one.
 **Revisit if:** routine password changes make re-logging agents a chore.
@@ -192,6 +192,12 @@ Without the kept email a removed person was back at their next sign-in.
 **Over:** a Token made on a page; refresh tokens; scopes.
 **Because:** the project's call (#521): agents log in like people, every `auth.token_lifetime` (`90d`). When a Token ends the client gets the 401 again and repeats the flow, so there is nothing to refresh. Every caller may call everything, so there is no scope to ask for.
 **Revisit if:** an agent needs less than everything.
+
+### A metrics Token only reads `/metrics`
+**Chose:** `token_add`, from a person's Session only, makes a named Token whose JWT has `aud` `metrics` and no `exp`. `Auth::verify` answers no Caller for it, so REST, the Live stream and MCP refuse it; `authenticate_metrics`, on `/metrics` alone, takes it. Its row is a `token` ending 9999-12-31, which reads back as no end; Revoke sets the end to now, so retention forgets it. It needs no `server.public_url`, and a new password leaves it.
+**Over:** a scraper on an agent's Token, which ends at `auth.token_lifetime` and may call every operation; a role on every Token; a new `credential` kind, which the stored table's CHECK refuses.
+**Because:** the project's call: a named Token that can only read `/metrics`, is shown once, and never expires until it is removed. It signs nobody in, so a leaked one reads counts and Tracker ids.
+**Revisit if:** something else needs a Token of its own.
 
 ### Agents named by Client ID Metadata Documents alone
 **Chose:** `client_id` is the https address of the agent's metadata document, fetched (5 KiB at most) at each authorization; `client_name` names the Token, as one line of at most 64 characters without control, zero-width or text-direction ones, and `redirect_uri` must be in `redirect_uris`, exactly, except a loopback address may use any port (RFC 8252 7.3). Public clients only. The document is on the public internet: its host is resolved once and only a public address is connected to. While `server.public_url` is on loopback, so may the document be, over plain http too.

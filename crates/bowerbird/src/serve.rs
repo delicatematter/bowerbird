@@ -153,7 +153,7 @@ pub(crate) fn router(
 ) -> Router {
     let metrics = metrics.layer(middleware::from_fn_with_state(
         auth.clone(),
-        bowerbird_auth::authenticate,
+        bowerbird_auth::authenticate_metrics,
     ));
     surfaces(
         registry,
@@ -354,6 +354,76 @@ pub(crate) mod tests {
                 "/auth/token",
             ]
         );
+    }
+
+    /// A scraper's Token reads `/metrics` and nothing else, until a person removes it. Only
+    /// a person makes one.
+    #[tokio::test]
+    async fn a_metrics_token_reads_the_metrics_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, registry) = router(&dir);
+        let session = session_of(&router, "ada@example.com").await;
+        let agent = token_of(&router, &session).await;
+        let call = |name: &str, bearer: &str, input: serde_json::Value| {
+            let request =
+                Request::post(format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH))
+                    .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(input.to_string()))
+                    .unwrap();
+            send(&router, request)
+        };
+        let scrape = |bearer: &str| {
+            let request = Request::get("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+                .body(Body::empty())
+                .unwrap();
+            send(&router, request)
+        };
+
+        let input = json!({"name": "Prometheus"});
+        let (status, body) = call("token_add", &agent, input.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let (status, body) = call("token_add", &session, json!({"name": " "})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (status, body) = call("token_add", &session, input).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let metrics = made["value"].as_str().unwrap();
+        assert_eq!(made["token"]["expires_at"], json!(null));
+        assert_eq!(made["token"]["metrics_only"], json!(true));
+
+        assert_eq!(
+            scrape(metrics).await,
+            (StatusCode::OK, "the metrics".into())
+        );
+        for spec in registry.iter() {
+            let (status, body) = send(&router, operation(spec.name, Some(metrics))).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{}: {body}", spec.name);
+            let (status, body) = send(&router, mcp_call(spec.name, Some(metrics))).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{}: {body}", spec.name);
+        }
+        for path in [
+            bowerbird_http::rest::OPERATIONS_PATH,
+            bowerbird::events::LIVE_PATH,
+        ] {
+            let request = Request::get(path)
+                .header(header::AUTHORIZATION, format!("Bearer {metrics}"))
+                .body(Body::empty())
+                .unwrap();
+            let (status, body) = send(&router, request).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+        }
+
+        let (_, listed) = call("token_list", &session, json!({})).await;
+        assert!(listed.contains("Prometheus"), "{listed}");
+        assert!(!listed.contains(metrics), "its value is answered once");
+        let id = json!({"token_id": made["token"]["id"]});
+        let (status, body) = call("token_remove", &session, id).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(scrape(metrics).await.0, StatusCode::UNAUTHORIZED);
+        let (_, listed) = call("token_list", &session, json!({})).await;
+        assert!(!listed.contains("Prometheus"), "{listed}");
     }
 
     #[tokio::test]

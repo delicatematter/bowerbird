@@ -33,6 +33,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
             "schedule_run",
             "task_add",
             "title_refresh",
+            "token_add",
             "want_search",
         ],
     ),

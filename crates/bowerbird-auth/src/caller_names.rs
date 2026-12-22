@@ -126,7 +126,7 @@ mod tests {
                 token::add(connection, &agent_id, &ada, "claude", 0, 86_400).unwrap();
                 let revoked_id = TokenId::generate();
                 token::add(connection, &revoked_id, &ada, "old claude", 0, 86_400).unwrap();
-                token::revoke(connection, &revoked_id, &Caller::User(ada.clone())).unwrap();
+                token::revoke(connection, &revoked_id, &Caller::User(ada.clone()), 0).unwrap();
                 let bys = [
                     ada.as_str(),
                     bob.as_str(),

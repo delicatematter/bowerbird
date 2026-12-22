@@ -642,7 +642,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Credential | `Claims` | `credential`, `aud`, `kind` | A Session or a Token: a JWT under the Signing key plus its `credential` row. |
 | Session | `SessionId` | `session` | One sign-in to the UI, for 30 days. |
 | Signing key | `SigningKey` | `auth.session_signing_key` | The HMAC key every Session and Token is signed with, a Secret. |
-| Token | `Token`, `TokenId` | `token`, `token_id`, `token_list`, `token_remove`, `token_added`, `token_revoked` | An agent's sign-in, made by MCP login, as the User who allowed it. |
+| Token | `Token`, `TokenId` | `token`, `token_id`, `token_list`, `token_add`, `token_remove`, `token_added`, `token_revoked` | An agent's sign-in, made by MCP login, as the User who allowed it. A metrics Token (`metrics_only`), made by `token_add`, only reads `/metrics`. |
 | Token value | `TokenValue` | | A presented bearer JWT before it is verified. Never logged. |
 | MCP login | `McpLogin`, `Agent`, `authenticate_agent` | `server.public_url`, `auth.token_lifetime`, `/authorize`, `/auth/consent`, `/auth/token`, `mcp_url` | How an agent gets a Token: MCP's authorization flow, Bowerbird its own authorization server. |
 

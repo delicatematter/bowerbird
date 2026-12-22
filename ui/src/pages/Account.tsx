@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { session, signIn } from "../auth";
 import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft } from "../fields";
 import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
+import { Modal } from "../modal";
 import { useRefusal } from "../form-hold";
 import { followSession, type LiveMessage } from "../live";
-import type { Token, TokenListOutput, User, UserListOutput } from "../types";
+import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
 import { displayNameProblem, emailProblem, NOT_SET_UP, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
@@ -17,7 +18,7 @@ import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
 const TOKEN_LIFETIME = "auth.token_lifetime";
 
-/** Your Username and password, how people sign in and who can, and the Tokens agents got through MCP login. */
+/** Your Username and password, how people sign in and who can, and the Tokens agents and scrapers hold. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   const methods = useLoad("session:methods", session, false);
   return (
@@ -299,12 +300,15 @@ function Tokens() {
   const action = useAction();
   // `token_list` lists valid Tokens only, so the revoked one is named here.
   const [revoked, setRevoked] = useState<Token>();
+  const [adding, setAdding] = useState(false);
+  const [made, setMade] = useState<TokenAddOutput>();
 
   return (
     <>
       <SettingValues
         page="account"
         only={[TOKEN_LIFETIME]}
+        add={<ButtonPrimary label="Add metrics Token" onClick={() => setAdding(true)}>Add</ButtonPrimary>}
         title={
           <>
             Tokens <Help tip="tokens" about="Tokens" />
@@ -330,6 +334,7 @@ function Tokens() {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>For</th>
                 <th>User</th>
                 <th>Added</th>
                 <th>Ends</th>
@@ -340,12 +345,13 @@ function Tokens() {
               {loaded.value.tokens.map((token) => (
                 <tr key={token.id}>
                   <td>{token.name}</td>
+                  <td data-label="For">{token.metrics_only ? "Metrics" : "Agent"}</td>
                   <td data-label="User">{token.user}</td>
                   <td className="muted" data-label="Added">
                     <When at={token.added_at} />
                   </td>
                   <td className="muted" data-label="Ends">
-                    <When at={token.expires_at} />
+                    {token.expires_at ? <When at={token.expires_at} /> : "Never"}
                   </td>
                   <td className="row-actions">
                     <BinButton word="Revoke" what={`Token ${token.name}`} onDelete={() => call<Token>("token_remove", { token_id: token.id }).then(setRevoked)} />
@@ -355,7 +361,56 @@ function Tokens() {
             </tbody>
           </table>
         ))}
+      {adding && <AddTokenDialog onAdded={setMade} onClose={() => setAdding(false)} />}
+      {made && <NewTokenDialog made={made} onClose={() => setMade(undefined)} />}
     </>
+  );
+}
+
+function AddTokenDialog({ onAdded, onClose }: { onAdded: (made: TokenAddOutput) => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const { pending, error, run } = useAction();
+  const add = () => call<TokenAddOutput>("token_add", { name }).then(onAdded);
+  return (
+    <Dialog
+      label="Add metrics Token"
+      submit="Add"
+      dirty={name !== ""}
+      busy={pending}
+      actions={error && <ErrorBox error={error} />}
+      onSubmit={() => run(add, onClose).then((worked) => worked && { name })}
+      onClose={onClose}
+    >
+      <Row id="token-name" label="Name" typed={name} required refusal={displayNameProblem(name)}>
+        <input id="token-name" autoFocus required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+      </Row>
+    </Dialog>
+  );
+}
+
+/** The one time a metrics Token's value is shown. Selected, as Copy needs https. */
+function NewTokenDialog({ made, onClose }: { made: TokenAddOutput; onClose: () => void }) {
+  const [copied, copy] = useCopy();
+  return (
+    <Modal label={`Token ${made.token.name}`} className="instructions-dialog token-dialog" onClose={onClose}>
+      <div className="dialog-head">
+        <h2>Token {made.token.name}</h2>
+      </div>
+      <p>Shown once, copy it now</p>
+      <textarea aria-label="Token" readOnly autoFocus spellCheck={false} value={made.value} onFocus={(e) => e.target.select()} />
+      <div className="actions">
+        <button type="button" className="primary saving-button" onClick={() => copy(() => made.value)}>
+          {/* Both words hold the width, so Close never moves (rule 34). */}
+          <span className={copied && "off"}>Copy</span>
+          <span className={copied ? undefined : "off"} role="status">
+            {copied ?? "Copied"}
+          </span>
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
   );
 }
 

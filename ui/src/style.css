@@ -376,6 +376,7 @@ button.fold,
 .secret input,
 .map-row input:not(.map-key),
 .pinned-value,
+.token-dialog textarea,
 .map-key,
 .import-step .field-value > input,
 .compare-connection .field-value > input,
@@ -4644,6 +4645,16 @@ table.account-list {
   height: 60vh;
   min-height: 0;
   resize: none;
+}
+
+.dialog.token-dialog {
+  width: min(36rem, 100%);
+}
+
+.token-dialog textarea {
+  height: auto;
+  field-sizing: content;
+  overflow-wrap: anywhere;
 }
 
 .dialog-head {

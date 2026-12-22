@@ -203,12 +203,12 @@ pub enum Event {
         by: String,
         secret: String,
     },
-    /// MCP login made a Token; the Event never holds its value.
+    /// MCP login or `token_add` made a Token; the Event never holds its value.
     TokenAdded {
-        /// The User who allowed it, as `Caller` displays.
+        /// The User who allowed or made it, as `Caller` displays.
         by: String,
         token_id: TokenId,
-        /// The Token's name: the agent's.
+        /// The Token's name: the agent's, or as typed.
         token: String,
         /// The email of the User it signs in as.
         user: String,

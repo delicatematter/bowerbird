@@ -18,6 +18,7 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
         .register(UserSet { auth: auth.clone() })?
         .register(UserRemove { auth: auth.clone() })?
         .register(TokenList { auth: auth.clone() })?
+        .register(TokenAdd { auth: auth.clone() })?
         .register(TokenRemove { auth: auth.clone() })?;
     Ok(())
 }
@@ -81,11 +82,15 @@ pub(crate) fn non_empty(field: &str, text: &str) -> Result<String, OperationErro
 
 /// A display name as given, trimmed: refused empty or longer than [`DISPLAY_NAME_MAX`].
 pub(crate) fn display_name(text: &str) -> Result<String, OperationError> {
-    let name = non_empty("display_name", text)?;
+    short_name("display_name", text)
+}
+
+fn short_name(field: &str, text: &str) -> Result<String, OperationError> {
+    let name = non_empty(field, text)?;
     if name.chars().count() > DISPLAY_NAME_MAX {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            format!("display_name is longer than {DISPLAY_NAME_MAX} characters"),
+            format!("{field} is longer than {DISPLAY_NAME_MAX} characters"),
         ));
     }
     Ok(name)
@@ -386,8 +391,9 @@ pub struct TokenList {
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
     const DESCRIPTION: &'static str = "Every valid Token: its agent, the user it signs in as, \
-        and when it ends; and `mcp_url`, the MCP address. A Token comes only from MCP login, \
-        which a signed-in person allows in a browser; REST also takes a Session from POST \
+        and when it ends; and `mcp_url`, the MCP address. An agent's Token comes only from MCP \
+        login, which a signed-in person allows in a browser. A `metrics_only` one is a \
+        scraper's: it only reads /metrics. REST also takes a Session from POST \
         /auth/sign-in.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -405,6 +411,49 @@ impl Operation for TokenList {
             .mcp_login()
             .map(|login| login.resource().to_owned());
         Ok(TokenListOutput { tokens, mcp_url })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TokenAddInput {
+    /// What the list and Activity call it, like the scraper's name.
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TokenAddOutput {
+    pub token: Token,
+    /// The Token to send as `Authorization: Bearer`. Answered this once; Bowerbird keeps no
+    /// copy.
+    pub value: String,
+}
+
+pub struct TokenAdd {
+    auth: Auth,
+}
+
+impl Operation for TokenAdd {
+    const NAME: &'static str = "token_add";
+    const DESCRIPTION: &'static str = "Make a Token that only reads /metrics, for a Prometheus \
+        scraper. It lasts until token_remove. `value` is answered this once. A person's \
+        Session only: an agent's Token is refused.";
+    type Input = TokenAddInput;
+    type Output = TokenAddOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TokenAddInput,
+    ) -> Result<TokenAddOutput, OperationError> {
+        by_a_person(&context, "make a Token")?;
+        let name = short_name("name", &input.name)?;
+        let user = context.caller.user_id().clone();
+        let (token, value) = self.auth.start_metrics_token(user, name).await?;
+        Ok(TokenAddOutput {
+            token,
+            value: value.into_exposed(),
+        })
     }
 }
 
@@ -431,10 +480,13 @@ impl Operation for TokenRemove {
         input: TokenRemoveInput,
     ) -> Result<Token, OperationError> {
         by_a_person(&context, "revoke a Token")?;
+        let now = self.auth.now();
         let (token, logged) = self
             .auth
             .store()
-            .call(move |connection| token::revoke(connection, &input.token_id, &context.caller))
+            .call(move |connection| {
+                token::revoke(connection, &input.token_id, &context.caller, now)
+            })
             .await?;
         self.auth.bus().publish(logged);
         Ok(token)

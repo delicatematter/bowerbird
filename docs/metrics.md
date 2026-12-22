@@ -2,7 +2,19 @@
 
 `/metrics` serves Prometheus text to a signed-in caller, while `server.metrics` is on (the default). Off, it answers 404. Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
 
-A scraper sends a Token as `Authorization: Bearer <token>`: in Prometheus, `authorization: {credentials_file: /path/to/token}`. A Token comes from [MCP login](architecture/auth.md) and lasts `auth.token_lifetime`; the scraper needs a new one after that. Without one the answer is 401.
+A scraper signs in with a metrics Token. Make one on Settings > Sign-in and Tokens: Add, under Tokens. It only reads `/metrics`, is shown once, and lasts until you revoke it there. Save it in a file that Prometheus can read:
+
+```yaml
+scrape_configs:
+  - job_name: bowerbird
+    scheme: https
+    authorization:
+      credentials_file: /etc/prometheus/bowerbird-token
+    static_configs:
+      - targets: [bowerbird.example.com]
+```
+
+A Session or an agent's Token works too, until it ends. Without one the answer is 401.
 
 | Metric | Labels | Answers |
 |---|---|---|

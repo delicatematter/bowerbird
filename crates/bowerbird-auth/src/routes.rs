@@ -182,6 +182,23 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
     next.run(request).await
 }
 
+/// [`authenticate`] for `/metrics`, which also takes a metrics Token. That one signs nobody in,
+/// so it puts no [`Caller`] in the request.
+pub async fn authenticate_metrics(
+    State(auth): State<Auth>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(value) = bearer(request.headers()) {
+        match auth.metrics_token(&value).await {
+            Ok(true) => return next.run(request).await,
+            Ok(false) => {}
+            Err(error) => return failure(error.into()),
+        }
+    }
+    authenticate(State(auth), request, next).await
+}
+
 /// [`authenticate`] for the MCP endpoint, which takes a Token only: a Session was not issued
 /// for it. A refusal points the client at MCP login.
 pub async fn authenticate_agent(
@@ -1427,6 +1444,14 @@ mod tests {
                         authenticate_agent,
                     )),
             )
+            .merge(
+                Router::new()
+                    .route("/metrics", get(|| async { "the metrics" }))
+                    .layer(middleware::from_fn_with_state(
+                        auth.clone(),
+                        authenticate_metrics,
+                    )),
+            )
             .merge(router(auth.clone()));
         let input = json!({"email": ADA, "password": "correct horse"});
         let session = send(&app, "POST", SETUP_PATH, None, Some(input))
@@ -1732,6 +1757,53 @@ mod tests {
             .session();
         let reply = login.operation("user_list", &after, json!({})).await;
         assert_eq!(reply.status, StatusCode::OK, "a sign-in right after");
+    }
+
+    /// It lasts until it is removed, through a password change and with no end date.
+    #[tokio::test]
+    async fn a_metrics_token_lasts_until_it_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let made = login
+            .operation("token_add", &login.session, json!({"name": "Prometheus"}))
+            .await;
+        assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+        let value = made.json()["value"].as_str().unwrap().to_owned();
+        let changed = login
+            .operation(
+                "user_set",
+                &login.session,
+                json!({"password": "new white horse"}),
+            )
+            .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+        login.clock.fetch_add(100 * 365 * 86_400, Ordering::Relaxed);
+        let scrape = || send(&login.app, "GET", "/metrics", Some(&value), None);
+        assert_eq!(scrape().await.status, StatusCode::OK);
+
+        let input = json!({"email": ADA, "password": "new white horse"});
+        let session = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
+            .await
+            .session();
+        let id = json!({"token_id": made.json()["token"]["id"]});
+        let removed = login.operation("token_remove", &session, id).await;
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        assert_eq!(scrape().await.status, StatusCode::UNAUTHORIZED);
+        let ends: i64 = store(&dir)
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT max(expires_at) FROM credential WHERE revoked",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            ends,
+            login.clock.load(Ordering::Relaxed),
+            "retention forgets it in time"
+        );
     }
 
     #[tokio::test]

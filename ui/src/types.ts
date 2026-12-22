@@ -2258,10 +2258,10 @@ export type LoggedEvent = {
   name: "secret_removed";
   secret: string;
 } | {
-  /** The User who allowed it, as `Caller` displays. */
+  /** The User who allowed or made it, as `Caller` displays. */
   by: string;
   name: "token_added";
-  /** The Token's name: the agent's. */
+  /** The Token's name: the agent's, or as typed. */
   token: string;
   token_id: TokenId;
   /** The email of the User it signs in as. */
@@ -4495,10 +4495,15 @@ export type TitleTasks = {
 export type Token = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /** RFC 3339, UTC. MCP login runs again after it. */
-  expires_at: string;
+  /**
+   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token, which lasts
+   * until it is removed.
+   */
+  expires_at: string | null;
   id: TokenId;
-  /** The agent's name, from its client metadata. */
+  /** It only reads `/metrics`; no operation takes it. */
+  metrics_only: boolean;
+  /** The agent's name, from its client metadata; a metrics Token's, as typed. */
   name: string;
   /** The user it signs in as, who allowed it. */
   user: Email;
@@ -6118,6 +6123,15 @@ export type TitleSetOutput = {
   want_added: WantId | null;
 };
 
+export type TokenAddOutput = {
+  token: Token;
+  /**
+   * The Token to send as `Authorization: Bearer`. Answered this once; Bowerbird keeps no
+   * copy.
+   */
+  value: string;
+};
+
 export type TokenListOutput = {
   /** The MCP address an agent connects to; none without `server.public_url`. */
   mcp_url: string | null;
@@ -6127,10 +6141,15 @@ export type TokenListOutput = {
 export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /** RFC 3339, UTC. MCP login runs again after it. */
-  expires_at: string;
+  /**
+   * RFC 3339, UTC. MCP login runs again after it. None for a metrics Token, which lasts
+   * until it is removed.
+   */
+  expires_at: string | null;
   id: TokenId;
-  /** The agent's name, from its client metadata. */
+  /** It only reads `/metrics`; no operation takes it. */
+  metrics_only: boolean;
+  /** The agent's name, from its client metadata; a metrics Token's, as typed. */
   name: string;
   /** The user it signs in as, who allowed it. */
   user: Email;
@@ -7078,6 +7097,11 @@ export type TitleSetInput = {
    */
   profile_id?: ProfileId | null;
   title_id: TitleId;
+};
+
+export type TokenAddInput = {
+  /** What the list and Activity call it, like the scraper's name. */
+  name: string;
 };
 
 export type TokenListInput = Record<string, never>;

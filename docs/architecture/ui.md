@@ -175,7 +175,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
 
 ### A Settings subpage reads one way
-**Chose:** a subpage's one heading is its name in the side list. Every heading under it names what it holds, a list or a group of keys, never "Settings", and no two share a name: Sign-in and Tokens has Account, Password, OIDC, Users and Tokens (#2944).
+**Chose:** a subpage's one heading is its name in the side list. Every heading under it names what it holds, a list or a group of keys, never "Settings", and no two share a name: Sign-in and Tokens has Account, OIDC, Users and Tokens (#2944).
 **Over:** a "Settings" heading above a subpage's keys; Account's buttons in one column at a set x (#2007).
 **Because:** #2201: inside Settings, the heading said Settings twice. Edit sat 250 px from the name it changes, so it read as a control of its own.
 

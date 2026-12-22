@@ -221,7 +221,7 @@ impl Auth {
         Ok(!any)
     }
 
-    /// Who a bearer Session or Token signs in as; `None` if it is neither, or ended.
+    /// Who a bearer Session or agent's Token signs in as; `None` if it is neither, or ended.
     pub async fn verify(&self, value: &TokenValue) -> Result<Option<Caller>, AuthError> {
         let Some(claims) = self.valid(value).await? else {
             return Ok(None);
@@ -235,11 +235,18 @@ impl Auth {
                 user: sub,
                 token: jti,
             },
+            Claims::Metrics { .. } => return Ok(None),
         }))
     }
 
-    /// The claims of a Session or Token this key signed whose row says it is valid. A Token
-    /// also needs MCP login on.
+    /// Whether it is a valid Token that only reads `/metrics`.
+    pub(crate) async fn metrics_token(&self, value: &TokenValue) -> Result<bool, AuthError> {
+        let claims = self.valid(value).await?;
+        Ok(matches!(claims, Some(Claims::Metrics { .. })))
+    }
+
+    /// The claims of a Session or Token this key signed whose row says it is valid. An
+    /// agent's Token also needs MCP login on.
     async fn valid(&self, value: &TokenValue) -> Result<Option<Claims>, AuthError> {
         let now = self.now();
         let Some(claims) = self.key().read(value.expose(), now) else {
@@ -481,6 +488,26 @@ impl Auth {
         };
         self.bus().publish(logged);
         Ok(Some((TokenValue::new(jwt), lifetime)))
+    }
+
+    /// A new Token that only reads `/metrics`, and its JWT.
+    pub(crate) async fn start_metrics_token(
+        &self,
+        user: UserId,
+        name: String,
+    ) -> Result<(token::Token, TokenValue), AuthError> {
+        let now = self.now();
+        let id = TokenId::generate();
+        let jwt = self.key().mint(&Claims::Metrics {
+            sub: user.clone(),
+            jti: id.clone(),
+        })?;
+        let (token, logged) = self
+            .store()
+            .call(move |connection| token::add_metrics(connection, &id, &user, &name, now))
+            .await?;
+        self.bus().publish(logged);
+        Ok((token, TokenValue::new(jwt)))
     }
 
     /// Sign-out: the Session's row goes. Anything but a valid Session is ignored.

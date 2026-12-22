@@ -1,5 +1,5 @@
-//! Who may call: users who sign in by password or OIDC, their Sessions, and Tokens agents
-//! get through MCP login. [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller)
+//! Who may call: users who sign in by password or OIDC, their Sessions, Tokens agents get
+//! through MCP login, and Tokens that only read `/metrics`. [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller)
 //! for every HTTP request; nothing over HTTP goes without one.
 
 mod auth;
@@ -26,7 +26,7 @@ pub use mcp_login::{Agent, MCP_PATH};
 pub use operations::register;
 pub use routes::{
     ANONYMOUS_PATHS, AUTH_PATH, Consented, OidcStarted, SETUP_PATH, SessionState, SignedIn,
-    authenticate, authenticate_agent, page_takes_get, router,
+    authenticate, authenticate_agent, authenticate_metrics, page_takes_get, router,
 };
 pub use session::{SESSION_USE, session_key};
 pub use token::Token;

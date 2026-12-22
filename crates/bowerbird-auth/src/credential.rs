@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 /// The claims of every Session and Token. `aud` says which: `ui` for a Session (stored as
-/// `kind` `session`), `mcp` for an agent's Token (`kind` `token`). The ids check their
+/// `kind` `session`), `mcp` for an agent's Token and `metrics` for one that only reads
+/// `/metrics` (both `kind` `token`). The ids check their
 /// prefix, so a Session's `jti` never reads as a Token's. Unknown fields are refused.
 /// A Session from before `by_oidc` reads as made with a password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,25 +28,34 @@ pub enum Claims {
         jti: TokenId,
         exp: i64,
     },
+    /// Has no end: its row's is [`NEVER`].
+    Metrics {
+        sub: UserId,
+        jti: TokenId,
+    },
 }
+
+/// The `expires_at` of a Token that never ends, 9999-12-31T23:59:59Z: the column takes no NULL.
+pub const NEVER: i64 = 253_402_300_799;
 
 impl Claims {
     pub fn sub(&self) -> &UserId {
         match self {
-            Self::Ui { sub, .. } | Self::Mcp { sub, .. } => sub,
+            Self::Ui { sub, .. } | Self::Mcp { sub, .. } | Self::Metrics { sub, .. } => sub,
         }
     }
 
     fn jti(&self) -> &str {
         match self {
             Self::Ui { jti, .. } => jti.as_str(),
-            Self::Mcp { jti, .. } => jti.as_str(),
+            Self::Mcp { jti, .. } | Self::Metrics { jti, .. } => jti.as_str(),
         }
     }
 
     pub fn exp(&self) -> i64 {
         match self {
             Self::Ui { exp, .. } | Self::Mcp { exp, .. } => *exp,
+            Self::Metrics { .. } => NEVER,
         }
     }
 
@@ -53,7 +63,7 @@ impl Claims {
     fn kind(&self) -> &'static str {
         match self {
             Self::Ui { .. } => "session",
-            Self::Mcp { .. } => "token",
+            Self::Mcp { .. } | Self::Metrics { .. } => "token",
         }
     }
 }

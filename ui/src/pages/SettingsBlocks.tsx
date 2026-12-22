@@ -128,9 +128,9 @@ const APART = ["server", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. */
-export function SettingValues({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
+export function SettingValues({ page, only, title, add, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} after={after} />;
+  return <Values page={page} only={only} title={title} add={add} after={after} />;
 }
 
 /** `?key=server.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
@@ -144,7 +144,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
+function Values({ page, only, title, add, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; add?: ReactNode; after?: ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
   const library = useLibraryConfig();
@@ -155,7 +155,7 @@ function Values({ page, only, title, after }: { page: SettingsPage; only?: strin
   const access = settingsAccess(loaded.value, draft, page);
   if (only) {
     return (
-      <SettingsGroup title={title}>
+      <SettingsGroup title={title} add={add}>
         {only.flatMap((key) => {
           const field = fieldAt(fields, key);
           return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
