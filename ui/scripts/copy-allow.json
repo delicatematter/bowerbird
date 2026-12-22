@@ -116,8 +116,8 @@
   },
   {
     "file": "src/pages/MediaPathsStep.tsx",
-    "text": "Pick x . They can be the same folder. Bowerbird files new downloads into them.",
-    "reason": "#2107: this step explains more than a page does (#2519)."
+    "text": "Pick x . They can be the same folder. Bowerbird files new downloads into them. Keep qBittorrent's downloads outside them.",
+    "reason": "#2107: this step explains more than a page does (#2519), and to be clear that downloads stay outside the Library."
   },
   {
     "file": "src/pages/MediaPathsStep.tsx",

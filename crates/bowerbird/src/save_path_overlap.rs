@@ -12,7 +12,7 @@ use bowerbird_core::{
     ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, OperationError,
 };
 use bowerbird_indexers::qbittorrent::QbittorrentSettings;
-use bowerbird_library::{LibraryConfig, Overlap};
+use bowerbird_library::{LibraryConfig, Overlap, save_path_refusal, save_path_warning};
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_settings::{Live, SettingsSection};
 use serde_json::{Map, Value};
@@ -81,17 +81,17 @@ fn overlaps(
                 None,
                 None,
                 field,
-                overlap.turned().takes(&media_path),
+                save_path_refusal(overlap.turned(), &media_path),
             ));
         }
         if let Some(change) = saved.filter(|_| moved) {
             let folder = (!folder_moved).then_some(folder.as_path());
-            let save_path = format!("the save path{}", shown(folder));
+            let save_path = format!("qBittorrent's save path{}", shown(folder));
             errors.push(SaveFieldError::new(
                 Some(change.kind.clone()),
                 Some(change.id.clone()),
                 format!("media_paths.{id}.path"),
-                overlap.takes(&save_path),
+                save_path_refusal(overlap, &save_path),
             ));
         }
     }
@@ -103,14 +103,10 @@ fn shown(path: Option<&Path>) -> String {
     path.map_or(String::new(), |p| format!(" ({})", p.display()))
 }
 
-/// The Warning's reason: "Media path films (/films) holds the save path (/films/incoming)".
 fn why(id: &MediaPathId, path: Option<&Path>, overlap: Overlap, folder: &Path) -> String {
-    format!(
-        "Media path {id}{} {} the save path{}",
-        shown(path),
-        overlap.words(),
-        shown(Some(folder))
-    )
+    let media_path = format!("Media path {id}{}", shown(path));
+    let save_path = format!("qBittorrent's save path{}", shown(Some(folder)));
+    save_path_warning(&media_path, overlap, &save_path)
 }
 
 /// Keeps the `save_path_overlap` Warnings to what the disk and settings say now.
@@ -268,7 +264,7 @@ mod tests {
 
         let answer = call(&app, "settings_save", library(&[("all", &library_folder)])).await;
         let why = format!(
-            "A folder that does not hold the save path ({})",
+            "This folder holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
             downloads.display()
         );
         assert_eq!(
@@ -279,7 +275,10 @@ mod tests {
 
         let inside = folder(&base, "library/downloads/films");
         let answer = call(&app, "settings_save", library(&[("films", &inside)])).await;
-        let why = format!("A folder outside the save path ({})", downloads.display());
+        let why = format!(
+            "This folder is inside qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            downloads.display()
+        );
         assert_eq!(
             refusals(&answer),
             [("media_paths.films.path".to_owned(), why)],
@@ -289,6 +288,43 @@ mod tests {
         let apart = folder(&base, "films");
         let answer = call(&app, "settings_save", library(&[("films", &apart)])).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
+    }
+
+    /// The folder check, which onboarding asks before any Library exists, says it in the words
+    /// of the save's refusal.
+    #[tokio::test]
+    async fn the_folder_check_names_the_save_path_before_a_library_exists() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let downloads = folder(&base, "library/downloads");
+        settings_file(
+            &base,
+            &format!(
+                "qbittorrent:\n  url: http://127.0.0.1:1\n  save_path: {}\n",
+                downloads.display()
+            ),
+        );
+        let app = crate::app_in(&base);
+        let typed = [
+            folder(&base, "library"),
+            downloads.clone(),
+            folder(&base, "library/downloads/films"),
+        ];
+        for path in typed {
+            let checked = call(&app, "media_path_check", json!({"path": path})).await;
+            let saved = call(&app, "settings_save", library(&[("films", &path)])).await;
+            assert_eq!(
+                [(
+                    "media_paths.films.path".to_owned(),
+                    checked["overlaps"].as_str().unwrap_or("").to_owned()
+                )],
+                refusals(&saved)[..],
+                "{checked}"
+            );
+        }
+        let apart = folder(&base, "films");
+        let checked = call(&app, "media_path_check", json!({"path": apart})).await;
+        assert_eq!(checked.get("overlaps"), None, "{checked}");
     }
 
     /// #2206: a save path inside a Media path, once `path_mappings` makes it Bowerbird's, is
@@ -310,7 +346,10 @@ mod tests {
             }})
         };
         let answer = call(&app, "settings_save", save("/downloads")).await;
-        let why = format!("A folder outside Media path films ({})", films.display());
+        let why = format!(
+            "This folder is inside Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
+            films.display()
+        );
         assert_eq!(
             refusals(&answer),
             [("qbittorrent.save_path".to_owned(), why)],
@@ -327,7 +366,7 @@ mod tests {
         assert_eq!(answer["errors"], json!([]), "{answer}");
     }
 
-    /// #2435: a refusal says what its field takes and names the folder in the way, unless
+    /// #2435: a refusal says what is wrong and names the folder in the way, unless
     /// that folder was typed in the same save.
     #[tokio::test]
     async fn a_refused_folder_says_what_it_takes_and_names_the_folder_in_the_way() {
@@ -342,7 +381,7 @@ mod tests {
         let values = json!({"values": {"qbittorrent.save_path": downloads}});
         let answer = call(&app, "settings_save", values).await;
         let why = format!(
-            "A folder that does not hold Media path films ({})",
+            "This folder holds Media path films ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
             films.display()
         );
         assert_eq!(
@@ -357,7 +396,7 @@ mod tests {
         assert_eq!(answer["errors"], json!([]), "{answer}");
         let answer = call(&app, "settings_save", library(&[("films", &elsewhere)])).await;
         let why = format!(
-            "A folder apart from the save path ({})",
+            "This folder is qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
             elsewhere.display()
         );
         assert_eq!(
@@ -375,11 +414,11 @@ mod tests {
             [
                 (
                     "qbittorrent.save_path".to_owned(),
-                    "A folder apart from Media path films".to_owned()
+                    "This folder is Media path films, so removing a download there could remove a Library file. Give downloads their own folder.".to_owned()
                 ),
                 (
                     "media_paths.films.path".to_owned(),
-                    "A folder apart from the save path".to_owned()
+                    "This folder is qBittorrent's save path, so removing a download there could remove a Library file. Give downloads their own folder.".to_owned()
                 ),
             ],
             "{answer}"
@@ -406,7 +445,7 @@ mod tests {
         );
         std::fs::write(config.join("library.yaml"), yaml).expect("library.yaml");
         let why = format!(
-            "Media path all ({}) holds the save path ({})",
+            "Media path all ({}) holds qBittorrent's save path ({}), so removing a download there could remove a Library file. Give downloads their own folder.",
             library_folder.display(),
             downloads.display()
         );

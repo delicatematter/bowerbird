@@ -193,7 +193,7 @@ impl Overlap {
     }
 
     /// What a refused folder's field takes (#2435), given `other` in the way:
-    /// "A folder that does not hold the save path (/films/incoming)".
+    /// "A folder that does not hold the state folder (/state)".
     pub fn takes(self, other: &str) -> String {
         let apart = match self {
             Self::Holds => "that does not hold",
@@ -214,6 +214,40 @@ pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPat
             Overlap::of(&media_path, &folder, false).map(|overlap| (id.clone(), overlap))
         })
         .collect()
+}
+
+/// Why the client's save path and a Media path stay apart, and what to do.
+const DOWNLOADS_APART: &str = "so removing a download there could remove a Library file. \
+     Give downloads their own folder.";
+
+/// A refused field's words, `other` being the save path or the Media path in the way.
+pub fn save_path_refusal(overlap: Overlap, other: &str) -> String {
+    let stands = match overlap {
+        Overlap::Same => "is",
+        Overlap::Holds | Overlap::Inside => overlap.words(),
+    };
+    format!("This folder {stands} {other}, {DOWNLOADS_APART}")
+}
+
+/// The `save_path_overlap` Warning's reason: "Media path films (/films) holds qBittorrent's
+/// save path (/films/incoming): …".
+pub fn save_path_warning(media_path: &str, overlap: Overlap, save_path: &str) -> String {
+    format!(
+        "{media_path} {} {save_path}, {DOWNLOADS_APART}",
+        overlap.words()
+    )
+}
+
+/// The refusal a Media path at `path` gets for the client's save path (`folder`), before it is
+/// one. Blocks on file I/O.
+pub fn save_path_in_the_way(path: &Path, folder: &Path) -> Option<String> {
+    let folder = Resolved::new(folder);
+    Overlap::of(&Resolved::new(path), &folder, false).map(|overlap| {
+        save_path_refusal(
+            overlap,
+            &format!("qBittorrent's save path ({})", folder.path.display()),
+        )
+    })
 }
 
 fn resolved(library: &Library) -> Vec<(&MediaPathId, Resolved)> {

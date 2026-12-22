@@ -643,6 +643,10 @@ impl DownloadClient for Qbittorrent {
         }
         .boxed()
     }
+
+    fn save_path(&self) -> Option<PathBuf> {
+        self.settings.local_save_path()
+    }
 }
 
 #[cfg(test)]

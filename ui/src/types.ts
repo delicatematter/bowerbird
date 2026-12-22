@@ -5382,8 +5382,8 @@ export type MediaPathCheckOutput = {
    */
   found?: StorageProbe | null;
   /**
-   * What a Media path there would overlap, as its field takes it: another Media path or one of
-   * Bowerbird's own folders. Nothing is probed there.
+   * What a Media path there would overlap, as its field takes it: another Media path, one of
+   * Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
    */
   overlaps?: string | null;
 };

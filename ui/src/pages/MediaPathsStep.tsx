@@ -4,6 +4,7 @@ import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { FieldError, RequiredMark } from "../fields";
+import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { Switch } from "../switch";
@@ -73,7 +74,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
         <h2>Where your {listWords(plural)} live</h2>
         <p>
           Pick {listWords(plural.map((kind, at) => `${at === 0 ? "the folder" : "the one"} that holds your ${kind}`))}. They can be the same folder. Bowerbird
-          files new downloads into them.
+          files new downloads into them. Keep qBittorrent's downloads outside them. <Help tip="storage.downloads_apart" about="downloads outside them" />
         </p>
         <ol className="placement-order">
           <li>A {listWords(kinds, "or")} is added</li>

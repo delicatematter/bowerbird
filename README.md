@@ -37,6 +37,8 @@ services:
       # Your films and shows. Bowerbird scans, names and organizes them here.
       # qBittorrent must see this folder at the same path, so both find the same files.
       # Keep it one mount, so a file can be linked and not copied.
+      # Give downloads a folder of their own in it, like /media/downloads, outside the
+      # library folders: removing a download there could remove a library file.
       - /path/to/media:/media
 
 volumes:

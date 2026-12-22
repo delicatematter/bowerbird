@@ -55,6 +55,12 @@ pub trait DownloadClient: Send + Sync {
         &'a self,
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
+
+    /// The folder its settings save Downloads in, as Bowerbird sees it; `None` when they leave
+    /// that to the client.
+    fn save_path(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// One Download as the client reports it. Only these fields: the client's own record can

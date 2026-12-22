@@ -348,8 +348,8 @@ pub struct FolderCheck {
     /// Why there is no folder, or why the probe could not write there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// What a Media path there would overlap, as its field takes it: another Media path or one of
-    /// Bowerbird's own folders. Nothing is probed there.
+    /// What a Media path there would overlap, as its field takes it: another Media path, one of
+    /// Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
     /// The filesystem kind there, read without writing, in Shadow too. Absent with no folder
@@ -824,15 +824,21 @@ impl Engine {
         }
     }
 
-    /// What a Media path at `path` would overlap: the Library's other Media paths and Bowerbird's own folders.
+    /// What a Media path at `path` would overlap: the Library's other Media paths, Bowerbird's
+    /// own folders and the download client's save path.
     async fn overlaps(&self, path: &Path, moving: Option<MediaPathId>) -> Option<String> {
         let library_config = self.inner.library_config.clone();
+        let save_path =
+            (self.inner.plugins.download_client)().and_then(|client| client.save_path());
         let path = path.to_owned();
         tokio::task::spawn_blocking(move || {
-            let library = library_config.library()?;
-            library_config
-                .own_folders()
-                .refusal(&library, &path, moving.as_ref())
+            let clash = library_config.library().and_then(|library| {
+                library_config
+                    .own_folders()
+                    .refusal(&library, &path, moving.as_ref())
+            });
+            // Asked without a Library too: onboarding's first Media path has none.
+            clash.or_else(|| bowerbird_library::save_path_in_the_way(&path, &save_path?))
         })
         .await
         .ok()
