@@ -156,8 +156,8 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
     });
     let engine = engine_with(&h.world, indexers);
     let scrape = || async {
-        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-        let handle = recorder.handle();
+        let recorder = bowerbird_core::prometheus::PrometheusRecorder::default();
+        let handle = recorder.clone();
         engine.set_gauges(Arc::new(recorder)).await.unwrap();
         handle.render()
     };
@@ -189,8 +189,8 @@ async fn a_running_job_ages_in_its_stage() {
     h.engine.tick().await.unwrap();
     assert_eq!(h.client.added().len(), 1, "grabbed");
 
-    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-    let handle = recorder.handle();
+    let recorder = bowerbird_core::prometheus::PrometheusRecorder::default();
+    let handle = recorder.clone();
     h.engine.set_gauges(Arc::new(recorder)).await.unwrap();
     let rendered = handle.render();
     let value = |series: &str| -> f64 {
@@ -457,8 +457,7 @@ async fn with_a_working_feed_a_missing_search_run_searches_nothing() {
 /// #1436: a failed search counts for its Tracker; one that answers, even with nothing, does not.
 #[tokio::test]
 async fn a_failed_search_counts_for_its_tracker_only() {
-    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-    let counters = recorder.handle();
+    let recorder = bowerbird_core::prometheus::PrometheusRecorder::default();
     let _recorder = metrics::set_default_local_recorder(&recorder);
     let world = World::new();
     let (good, down) = (FakeFeed::new(false), FakeFeed::new(false));
@@ -475,7 +474,7 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     engine.tick().await.unwrap();
 
     assert_eq!((good.searches(), down.searches()), (1, 1));
-    let scrape = counters.render();
+    let scrape = recorder.render();
     assert!(
         scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="down"} 1"#),
         "{scrape}"

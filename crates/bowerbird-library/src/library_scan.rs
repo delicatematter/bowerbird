@@ -5421,8 +5421,8 @@ mod tests {
     /// scan with its duration, and a refused Media path's refusal.
     #[tokio::test]
     async fn a_restart_keeps_the_last_scans_and_refusals() {
+        use bowerbird_core::prometheus::PrometheusRecorder;
         use bowerbird_core::{CallContext, Caller, NoInput};
-        use metrics_exporter_prometheus::PrometheusBuilder;
 
         use crate::media_path_storage::MediaPathList;
 
@@ -5449,8 +5449,8 @@ mod tests {
                 };
                 let listed = list.call(caller, NoInput {}).await.unwrap();
                 let library = scan.library_config.library();
-                let recorder = PrometheusBuilder::new().build_recorder();
-                let handle = recorder.handle();
+                let recorder = PrometheusRecorder::default();
+                let handle = recorder.clone();
                 store
                     .call(move |c| {
                         metrics::with_local_recorder(&recorder, || {

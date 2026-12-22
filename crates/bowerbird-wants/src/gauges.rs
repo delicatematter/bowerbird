@@ -141,8 +141,8 @@ fn counts(connection: &Connection, sql: &str) -> Result<HashMap<String, i64>, St
 mod tests {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::{MetadataSourceName, PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::prometheus::PrometheusRecorder;
     use bowerbird_core::{EventBus, ExternalIds, Scope};
-    use metrics_exporter_prometheus::PrometheusBuilder;
 
     use super::*;
     use crate::testing;
@@ -192,8 +192,8 @@ mod tests {
     async fn a_scrape_counts_wants_and_parts_by_state() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
-        let recorder = PrometheusBuilder::new().build_recorder();
-        let handle = recorder.handle();
+        let recorder = PrometheusRecorder::default();
+        let handle = recorder.clone();
         let events: i64 = store
             .call(move |connection| {
                 let bus = EventBus::default();
@@ -281,8 +281,8 @@ mod tests {
     async fn dismissed_warnings_are_not_counted() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
-        let recorder = PrometheusBuilder::new().build_recorder();
-        let handle = recorder.handle();
+        let recorder = PrometheusRecorder::default();
+        let handle = recorder.clone();
         store
             .call(move |connection| {
                 let bus = EventBus::default();
@@ -315,8 +315,8 @@ mod tests {
     async fn a_fulfilled_want_records_its_wait() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
-        let recorder = PrometheusBuilder::new().build_recorder();
-        let handle = recorder.handle();
+        let recorder = PrometheusRecorder::default();
+        let handle = recorder.clone();
         store
             .call(move |connection| {
                 let bus = EventBus::default();

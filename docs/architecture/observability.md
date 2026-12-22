@@ -8,7 +8,7 @@
 
 ### Durations are histograms, one for every operation
 **Chose:** `bowerbird_operation_duration_seconds` and the HTTP duration as Prometheus histograms with fixed buckets set on the global recorder; the operation duration has no `operation` label (the call counter keeps it).
-**Over:** the exporter's default summaries; a histogram per operation.
+**Over:** summaries; a histogram per operation.
 **Because:** summary quantiles cannot be added up or compared across restarts; one per operation is 15 series (13 buckets, sum and count) for each of some 80 operations, about 1,200, for a number nobody alerts on. A slow operation shows in its log span.
 **Revisit if:** someone needs one operation's latency on a graph.
 
@@ -60,6 +60,12 @@ A panic while the hook formats aborts with no line.
 **Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
 **Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a removed Tracker's series forever and needs a label set remembered per area.
 **Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
+
+### `/metrics` is rendered by our own recorder
+**Chose:** `bowerbird_core::prometheus::PrometheusRecorder` keeps what the `metrics` macros record and writes the text format. The binary installs it, and tests render the same one.
+**Over:** `metrics-exporter-prometheus`.
+**Because:** we use counters, gauges and fixed buckets, about 150 lines; the crate brought ten more for summaries, idle timeouts and a push gateway we never used.
+**Revisit if:** we need native histograms or the protobuf format.
 
 ### Labels are fixed sets or Config names
 **Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, request outcomes) or a Config item's name (`indexer`, `media_path`, `sink`, `service`), and `version`. `every_label_is_a_fixed_word_or_a_config_name` holds it on a served scrape.

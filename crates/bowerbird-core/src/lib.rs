@@ -26,6 +26,7 @@ pub mod path_mapping;
 pub mod plugin;
 pub mod points;
 pub mod profile;
+pub mod prometheus;
 mod reached;
 pub mod reading;
 mod refusal_cause;

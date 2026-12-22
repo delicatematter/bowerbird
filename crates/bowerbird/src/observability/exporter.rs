@@ -10,8 +10,8 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
+use bowerbird_core::prometheus::{Buckets, PrometheusRecorder};
 use bowerbird_settings::Live;
-use metrics_exporter_prometheus::{BuildError, Matcher, PrometheusBuilder, PrometheusHandle};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
@@ -26,7 +26,7 @@ pub enum ObservabilityError {
     #[error("installing the log subscriber: {0}")]
     Subscriber(#[from] TryInitError),
     #[error("installing the metrics recorder: {0}")]
-    Metrics(#[from] BuildError),
+    Metrics(#[from] metrics::SetRecorderError<PrometheusRecorder>),
 }
 
 /// Where a read of the gauges sets them: a recorder made fresh for each read, so a series
@@ -39,9 +39,8 @@ pub type ScrapeRecorder = Arc<dyn metrics::Recorder + Send + Sync>;
 pub type SetGauges =
     Arc<dyn Fn(ScrapeRecorder) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
-/// Every histogram and its buckets, in seconds. One that is not here would render as a
-/// summary, which cannot be added up across processes.
-const HISTOGRAMS: [(&str, &[f64]); 3] = [
+/// Every histogram and its buckets, in seconds.
+const HISTOGRAMS: [Buckets; 3] = [
     ("bowerbird_operation_duration_seconds", &DURATION),
     ("bowerbird_http_request_duration_seconds", &DURATION),
     // 1h, 6h, 1d, 3d, 7d, 30d, 90d.
@@ -64,23 +63,13 @@ const DURATION: [f64; 12] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0, 60.0, 300.0,
 ];
 
-/// The global recorder, knowing [`HISTOGRAMS`]' buckets. A scrape's recorder holds gauges
-/// alone, so needs none.
-fn builder() -> Result<PrometheusBuilder, BuildError> {
-    HISTOGRAMS
-        .iter()
-        .try_fold(PrometheusBuilder::new(), |builder, (name, buckets)| {
-            builder.set_buckets_for_metric(Matcher::Full((*name).to_owned()), buckets)
-        })
-}
-
 /// Gauges are this stale at most. Each read holds the store's one connection, and
 /// several scrapers may each scrape every few seconds.
 const GAUGES_EVERY: Duration = Duration::from_secs(10);
 
-/// Holds the metrics handle `/metrics` renders and the live settings that switch it.
+/// Holds the recorder `/metrics` renders and the live settings that switch it.
 pub struct Observability {
-    metrics: PrometheusHandle,
+    metrics: PrometheusRecorder,
     settings: Live<ServerSettings>,
 }
 
@@ -100,7 +89,8 @@ impl Observability {
             .try_init()?;
         log_panics();
         tokio::spawn(follow(settings.clone(), handle));
-        let metrics = builder()?.install_recorder()?;
+        let metrics = PrometheusRecorder::new(&HISTOGRAMS);
+        metrics::set_global_recorder(metrics.clone())?;
         // Registered, so they render empty before their first sample. Not the HTTP one: its
         // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
@@ -149,7 +139,7 @@ struct Gauges {
 }
 
 fn metrics_router(
-    metrics: PrometheusHandle,
+    metrics: PrometheusRecorder,
     settings: Live<ServerSettings>,
     set_gauges: SetGauges,
     every: Duration,
@@ -166,20 +156,14 @@ fn metrics_router(
                 // Held while setting, so scrapes arriving together read the store once.
                 let mut gauges = gauges.lock().await;
                 if gauges.at.is_none_or(|at| at.elapsed() >= every) {
-                    let recorder = PrometheusBuilder::new().build_recorder();
-                    let handle = recorder.handle();
-                    set_gauges(Arc::new(recorder)).await;
-                    gauges.rendered = handle.render();
+                    let recorder = PrometheusRecorder::default();
+                    set_gauges(Arc::new(recorder.clone())).await;
+                    gauges.rendered = recorder.render();
                     gauges.at = Some(Instant::now());
                 }
                 gauges.rendered.clone()
             };
-            // Drains histogram samples; without it they grow until rendered.
-            metrics.run_upkeep();
             let mut text = metrics.render();
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
             // Valid only while no metric name is set on both recorders: a second `# TYPE`
             // line for one name makes the exposition invalid.
             text.push_str(&rendered);
@@ -336,8 +320,12 @@ mod tests {
                 });
             })
         });
-        let handle = PrometheusBuilder::new().build_recorder().handle();
-        let router = metrics_router(handle, live, set_gauges, Duration::ZERO);
+        let router = metrics_router(
+            PrometheusRecorder::default(),
+            live,
+            set_gauges,
+            Duration::ZERO,
+        );
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
 
         bowerbird_settings::testing::save(&saved, serde_json::json!({"server.metrics": false}));
@@ -354,13 +342,12 @@ mod tests {
     /// #742: durations and the wait for a Want render as buckets, not as a summary.
     #[test]
     fn histograms_render_their_buckets() {
-        let recorder = builder().unwrap().build_recorder();
-        let handle = recorder.handle();
+        let recorder = PrometheusRecorder::new(&HISTOGRAMS);
         metrics::with_local_recorder(&recorder, || {
             metrics::histogram!("bowerbird_want_placed_seconds").record(7_200.0);
             metrics::histogram!("bowerbird_operation_duration_seconds").record(0.02);
         });
-        let rendered = handle.render();
+        let rendered = recorder.render();
         for line in [
             r#"bowerbird_want_placed_seconds_bucket{le="3600"} 0"#,
             r#"bowerbird_want_placed_seconds_bucket{le="21600"} 1"#,
@@ -385,9 +372,13 @@ mod tests {
                 });
             })
         });
-        let handle = PrometheusBuilder::new().build_recorder().handle();
         let on = Live::fixed(ServerSettings::default());
-        let router = metrics_router(handle, on, set_gauges, Duration::ZERO);
+        let router = metrics_router(
+            PrometheusRecorder::default(),
+            on,
+            set_gauges,
+            Duration::ZERO,
+        );
 
         let before = scrape(&router).await;
         assert!(

@@ -53,7 +53,6 @@ instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-
 # Script dates; bowerbird-indexers bundles the zone database (script.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
-metrics-exporter-prometheus = { version = "0.19", default-features = false }
 # Reads RAR archives; process.md. Exact: it changes fast. No features: `write`, `recovery`, `encryption` and
 # `parallel` are code we do not need on files from the internet.
 rars = { version = "=0.13.5", default-features = false }

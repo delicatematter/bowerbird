@@ -45,7 +45,6 @@ bowerbird-files.workspace = true
 futures.workspace = true
 url.workspace = true
 thiserror.workspace = true
-metrics-exporter-prometheus.workspace = true
 bowerbird-upstream.workspace = true
 rmcp.workspace = true
 

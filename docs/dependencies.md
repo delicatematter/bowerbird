@@ -6,7 +6,7 @@ The reason behind each direct dependency. Taking one on adds risk in return for 
 
 **Do not rebuild what a clean, well-kept library does.** Drop what no code uses, what repeats std or another dependency, and what is not core. A row that says **unjustified: remove?** has no good reason we could find.
 
-The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 293 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `cargo machete`. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
+The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 282 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `cargo machete`. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
 
 ## Rust crates
 
@@ -31,7 +31,6 @@ The Risk column says who can publish it and how many other crates or packages it
 | `jiff` | Dates and time zones in Adapters | Time zone rules change and are easy to get wrong | One maintainer (BurntSushi). 4 |
 | `markup5ever_rcdom` | The tree `html5ever` builds | It is widely used and follows `html5ever`'s releases. We looked at `scraper`: a net 9 more crates, and 4 license exceptions (MPL-2.0) | One publisher. Upstream made it for its own tests and gives no support. We copy its tree at once, and refuse very deep pages before it sees them. 31 |
 | `metrics` | Counters, gauges and histograms | Every crate records through it without knowing the exporter | Two maintainers. 2 |
-| `metrics-exporter-prometheus` | Serves `/metrics` as Prometheus text | Histograms and escaping must match what Prometheus reads | One maintainer. 38, of which 10 are its own |
 | `rars` | Unpacks RAR archives | RAR decoding is large, and it reads files from the internet | **High.** One maintainer, and releases come often, so the version is exact. About 200,000 lines, with unsafe code for SIMD. We set every limit on reading. 12, of which 4 come only with it |
 | `rcgen` | The Let's Encrypt key, its request and the check's answer. The relay's test certificates | Certificates are DER, painful to write by hand | rustls team. 52 |
 | `regex` | Parses release names and folder names | Safe on hostile input: its time is bounded | Rust project. 4 |

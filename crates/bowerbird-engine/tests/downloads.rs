@@ -702,8 +702,7 @@ fn sample(rendered: &str, series: &str) -> Option<f64> {
 /// recorder the round runs under, the gauges into each scrape's.
 #[tokio::test]
 async fn a_scrape_shows_what_the_category_moved() {
-    let global = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-    let counters = global.handle();
+    let global = bowerbird_core::prometheus::PrometheusRecorder::default();
     let _global = metrics::set_default_local_recorder(&global);
     let (world, engine, _) = downloading(1, unmanaged()).await;
     let figures = |downloaded, uploaded| DownloadFigures {
@@ -714,10 +713,10 @@ async fn a_scrape_shows_what_the_category_moved() {
         ..DownloadFigures::default()
     };
     let scrape = || async {
-        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-        let handle = recorder.handle();
+        let recorder = bowerbird_core::prometheus::PrometheusRecorder::default();
+        let handle = recorder.clone();
         engine.set_gauges(Arc::new(recorder)).await.unwrap();
-        format!("{}{}", counters.render(), handle.render())
+        format!("{}{}", global.render(), handle.render())
     };
     let start = common::now();
     world
