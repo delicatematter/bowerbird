@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, PartState, Release};
+use bowerbird_core::{CallContext, Caller, Mode, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_rules::Profiles;
@@ -79,6 +79,16 @@ impl Library {
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
         }}));
+        world.storage.delete_files_of_removed_titles = delete_files;
+        let engine = Self::engine(&world, &profiles, releases);
+        Self {
+            world,
+            engine,
+            profiles,
+        }
+    }
+
+    fn engine(world: &World, profiles: &Profiles, releases: Vec<Release>) -> Engine {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
             profiles: profiles.clone(),
@@ -86,13 +96,13 @@ impl Library {
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
-        world.storage.delete_files_of_removed_titles = delete_files;
-        let engine = world.engine(world.settings(), plugins);
-        Self {
-            world,
-            engine,
-            profiles,
-        }
+        world.engine(world.settings(), plugins)
+    }
+
+    /// A restart in Shadow, over the same store and files.
+    fn restart_in_shadow(&mut self) {
+        self.world.mode = Mode::Shadow;
+        self.engine = Self::engine(&self.world, &self.profiles, Vec::new());
     }
 
     fn on_disk(&self, relative: &str) -> bool {
@@ -725,6 +735,31 @@ async fn a_keep_checks_the_file_again_when_its_task_runs() {
     library.engine.run_tasks().await;
     assert_eq!(library.held(&title_id).await, [json!(TIDE)]);
     assert!(library.on_disk(TIDE));
+}
+
+/// Invariant 7: with deleting on, Shadow refuses a keep, and one queued while Active fails when
+/// it runs after a restart in Shadow. Both files stay.
+#[tokio::test(start_paused = true)]
+async fn in_shadow_a_keep_that_deletes_files_is_refused() {
+    let mut library = Library::deleting(Vec::new(), true);
+    let title_id = tide_and_timber(&library).await;
+    let changes = json!({ "changes": keep(TIDE, TIDE_DVD) });
+    let queued = library.call("task_add", changes).await;
+    assert_eq!(queued["items"][0]["refused"], Value::Null, "{queued:#}");
+
+    library.restart_in_shadow();
+    library.engine.run_tasks().await;
+    let tasks = library.call("task_list", json!({})).await;
+    assert!(
+        tasks.to_string().contains("Shadow deletes no files"),
+        "the queued keep ran and failed: {tasks:#}"
+    );
+    let added = library.apply(keep(TIDE, TIDE_DVD)).await;
+    let refused = added["items"][0]["refused"].to_string();
+    assert!(refused.contains("Shadow deletes no files"), "{added:#}");
+
+    assert_eq!(library.held(&title_id).await, [json!(TIDE)]);
+    assert!(library.on_disk(TIDE) && library.on_disk(TIDE_DVD));
 }
 
 /// A film held as cd1 and cd2: keeping one never drops the other.
