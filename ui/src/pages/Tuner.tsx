@@ -25,6 +25,7 @@ import { refusedFields, saveSettings } from "../settings-save";
 import { LibrarySearchLine, searchActive, useLibrarySearch } from "../library-search";
 import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
+import { TOP, topRows } from "../release-pick";
 import { ReleaseTable } from "../release-table";
 import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
 import { Checkbox } from "../checkbox";
@@ -44,8 +45,6 @@ import {
   savedOf,
   signed,
   levelRefusals,
-  TOP,
-  topReleases,
   type Draft,
   type Engine,
   type Saved,
@@ -1008,7 +1007,7 @@ function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: R
       <ReleaseTable
         quality
         score
-        rows={topReleases(releases).map((release) => ({
+        rows={topRows(releases.map((release) => ({
           name: release.name,
           tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
           sizeText: release.bytes != null && sizeLabel(release.bytes),
@@ -1025,7 +1024,7 @@ function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: R
           open: shown === release.name,
           onToggle: () => setShown((now) => (now === release.name ? undefined : release.name)),
           expansion: <Why release={release} target={release.level === null ? undefined : levels[release.level - 1]?.target} />,
-        }))}
+        })))}
       />
     </div>
   );

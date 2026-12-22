@@ -52,13 +52,14 @@ export function openingSeason(seasons: number[], wanted: { season: number | null
   return [...seasons.filter((season) => season !== 0), ...seasons.filter((season) => season === 0)].find(gap) ?? seasons[0];
 }
 
-/** How many Releases Pick Release lists before Show all, as the Tuner does. */
-const TOP = 10;
+/** How many Releases a list shows at first. */
+export const TOP = 10;
 
-/** The recommended first, as its Tracker's points may not count in its score; then the highest score, the held and the recommended always among them; `all`: every one. */
-export function topRows<T extends { score?: number; state?: string; recommended?: boolean }>(rows: T[], all: boolean): T[] {
-  let room = TOP - rows.filter((row) => row.state).length;
-  return [...rows].sort((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false) || (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || !!row.state || room-- > 0);
+/** The highest score first, a tie in the order given; the held and the recommended always among them. `all`: every one. */
+export function topRows<T extends { score?: number; current: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
+  const marked = (row: T) => row.current || row.recommended;
+  let room = TOP - rows.filter(marked).length;
+  return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || marked(row) || room-- > 0);
 }
 
 /** A whole season is picked as a season pack: a list for one drops the Releases of single episodes, and says it did. */

@@ -4,7 +4,6 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { type Loaded, sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
-import { Help } from "./help";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, RankedRelease, ReleaseListOutput, Tag } from "./types";
 import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_ROW_LABEL, sizeLabel, sizeTextLabel } from "./words";
@@ -34,6 +33,9 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
 
 const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
 
+/** Ruled out by the rules, not only no better than the held file, which alone comes with its comparison: the Tuner's line. */
+const isRefused = (release: ListedRelease) => isRuledOut(release) && !release.compared?.length;
+
 /** Pick Release's head in a word or two: nothing out, nothing found, or none that fits. */
 export function headWords(list: ReleaseList): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
@@ -46,17 +48,17 @@ export function headWords(list: ReleaseList): string | null {
   return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
-/** The Releases to pick from, the recommended first and then by score, the held file among them. A click picks one and opens how it compares. */
+/** The Releases to pick from, by score, the held file among them. A click picks one and opens how it compares. */
 export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutput; picked?: string; onPick: (release: ListedRelease) => void }) {
   const { releases, unsearched, terms, held_file: held } = list;
   const [open, setOpen] = useState<string>();
   const [all, setAll] = useState(false);
   const rowOf = (release: ListedRelease) => {
-    const { compared, name, pickable } = release;
+    const { compared, name, pickable, reason } = release;
     return listedRow(release, {
       picked: picked === name,
       open: open === name,
-      onToggle: pickable || compared?.length ? () => {
+      onToggle: pickable || compared?.length || reason ? () => {
         setOpen(open === name ? undefined : name);
         if (pickable) onPick(release);
       } : undefined,
@@ -65,7 +67,7 @@ export function ReleasePicker({ list, picked, onPick }: { list: ReleaseListOutpu
   const rows = [...releases.map(rowOf), ...(held ? [heldRow(held)] : [])];
   const shown = topRows(rows, all);
   return (
-    <div>
+    <div className="release-pick">
       {releases.length > 0 && <ReleaseTable quality score picks rows={shown} />}
       {shown.length < rows.length && <ButtonSecondary onClick={() => setAll(true)}>Show all {rows.length}</ButtonSecondary>}
       {releases.length === 0 && terms.length > 0 && (
@@ -86,20 +88,15 @@ function listedRow(release: ListedRelease, row: { picked: boolean; open: boolean
     seeders: release.seeders,
     quality: release.quality,
     score: release.score,
-    state: release.held ? RELEASE_ROW_LABEL.held : release.best ? RELEASE_ROW_LABEL.best : undefined,
+    state: release.held ? RELEASE_ROW_LABEL.held : release.ruled_out === RELEASE_ROW_LABEL.maybe ? RELEASE_ROW_LABEL.maybe : release.best ? RELEASE_ROW_LABEL.best : undefined,
     current: release.held,
     picked: row.picked,
     recommended: release.best,
-    out: isRuledOut(release),
+    out: isRefused(release),
     fewSeeders: release.rule === "min_seeders",
-    reason: release.ruled_out ? (
-      <>
-        {release.ruled_out}
-        {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
-      </>
-    ) : undefined,
+    reason: release.ruled_out,
     open: row.open,
-    expansion: release.compared?.length ? <Comparisons compared={release.compared} worded /> : undefined,
+    expansion: release.compared?.length ? <Comparisons compared={release.compared} worded /> : release.reason && <p className="muted">{release.reason}</p>,
     onToggle: row.onToggle,
   };
 }

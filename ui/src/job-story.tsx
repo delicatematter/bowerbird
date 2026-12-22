@@ -216,7 +216,8 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             out: o !== picked && o.step.outcome !== "accepted",
             fewSeeders: rejects.includes("min_seeders"),
             reason: o.judged.ruled_out_words,
-            extra: o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : undefined,
+            open: true,
+            expansion: o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : undefined,
           };
         })}
       />

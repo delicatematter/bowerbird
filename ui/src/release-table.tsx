@@ -74,10 +74,16 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean; picks?: boolean }) {
   const look = row.current || row.picked ? "current" : row.recommended ? "recommended" : row.out ? "off" : "plain";
   const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
+  // One run of text: a name that wraps starts beside its word, inside the button too.
+  const named = (
+    <>
+      {row.state && <strong className="release-state">{row.state}</strong>}
+      <ReleaseName name={row.name} />
+    </>
+  );
   return (
     <TableRow rowStyle={look} aria-selected={row.picked || undefined} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
-        {row.state && <strong className="release-state">{row.state}</strong>}
         {row.onToggle ? (
           <button
             type="button"
@@ -89,10 +95,10 @@ function Row({ row, quality, score, action, picks }: { row: ReleaseRowView; qual
               row.onToggle?.();
             }}
           >
-            <ReleaseName name={row.name} />
+            {named}
           </button>
         ) : (
-          <ReleaseName name={row.name} />
+          named
         )}
         {!quality && reason}
       </td>

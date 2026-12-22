@@ -62,10 +62,12 @@ test("Add waits only while Releases are listed, or coming, and none is picked", 
   assert.equal(canAdd("best", loading, undefined), true);
 });
 
-test("Pick Release lists ten by score, and the held and recommended wherever they stand", () => {
-  const rows = [...Array(30)].map((_, at) => ({ score: at, state: at === 2 ? "Current" : at === 20 ? "Recommended" : undefined, recommended: at === 20 }));
-  const shown = topRows(rows, false).map((row) => row.score);
-  assert.deepEqual(shown, [20, 29, 28, 27, 26, 25, 24, 23, 22, 2]);
+test("a list shows ten by score, the held and the recommended among them where their scores put them", () => {
+  const rows = [...Array(30)].map((_, at) => ({ score: at, current: at === 2, recommended: at === 20 }));
+  const shown = topRows(rows).map((row) => row.score);
+  assert.deepEqual(shown, [29, 28, 27, 26, 25, 24, 23, 22, 20, 2]);
+  const tied = ["a", "b"].map((name) => ({ name, score: 5, current: false, recommended: false }));
+  assert.deepEqual(topRows(tied).map((row) => row.name), ["a", "b"]);
   assert.equal(topRows(rows, true).length, 30);
 });
 
