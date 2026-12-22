@@ -223,6 +223,118 @@ fn behavior_faults_are_found() {
     assert!(test_names().contains("behavior_faults_are_found"));
 }
 
+/// The crates a `Cargo.toml` names in any dependency table, target ones too, but our own.
+fn crates_in(manifest: &toml::Table, found: &mut BTreeSet<String>) {
+    for (key, value) in manifest {
+        let Some(table) = value.as_table() else {
+            continue;
+        };
+        if key.ends_with("dependencies") {
+            found.extend(table.iter().map(|(name, entry)| {
+                let renamed = entry.get("package").and_then(toml::Value::as_str);
+                renamed.unwrap_or(name).to_owned()
+            }));
+        } else {
+            crates_in(table, found);
+        }
+    }
+    found.retain(|name| name != "bowerbird" && !name.starts_with("bowerbird-"));
+}
+
+/// The packages a `package.json` names in any dependency table.
+fn packages_in(manifest: &serde_json::Value) -> BTreeSet<String> {
+    let tables = manifest.as_object().unwrap().iter();
+    tables
+        .filter(|(key, _)| key.to_lowercase().ends_with("dependencies"))
+        .filter_map(|(_, table)| table.as_object())
+        .flat_map(|table| table.keys().cloned())
+        .collect()
+}
+
+/// What is wrong with the table under `## <heading>`: a declared dependency without a row, a
+/// row for one no manifest declares, a second row, or a row with an empty cell.
+fn dependency_faults(doc: &str, heading: &str, declared: &BTreeSet<String>) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut rows = BTreeSet::new();
+    let section = doc
+        .split("\n## ")
+        .find_map(|section| section.strip_prefix(heading)?.strip_prefix('\n'));
+    for line in section.unwrap_or_default().lines() {
+        let Some((name, rest)) = line
+            .strip_prefix("| `")
+            .and_then(|line| line.split_once('`'))
+        else {
+            continue;
+        };
+        let cells: Vec<&str> = rest.split('|').map(str::trim).collect();
+        if cells.len() != 5 || cells[1..4].iter().any(|cell| cell.is_empty()) {
+            faults.push(format!("{name}: its row does not fill every column"));
+        }
+        if !declared.contains(name) {
+            faults.push(format!("{name}: has a row, but no manifest declares it"));
+        }
+        if !rows.insert(name.to_owned()) {
+            faults.push(format!("{name}: has two rows"));
+        }
+    }
+    let missing = declared.difference(&rows);
+    faults.extend(missing.map(|name| format!("{name}: has no row")));
+    faults
+}
+
+/// Invariant 11: every direct dependency is written down with why it is worth its risk.
+#[test]
+fn every_dependency_is_justified() {
+    let workspace = workspace();
+    let mut manifests = vec![workspace.join("Cargo.toml")];
+    for entry in fs::read_dir(workspace.join("crates")).unwrap() {
+        manifests.push(entry.unwrap().path().join("Cargo.toml"));
+    }
+    let mut crates = BTreeSet::new();
+    for path in manifests.iter().filter(|path| path.is_file()) {
+        let text = fs::read_to_string(path).unwrap();
+        crates_in(&toml::from_str(&text).unwrap(), &mut crates);
+    }
+    let mut packages = BTreeSet::new();
+    for path in ["ui/package.json", "deploy/relay/package.json"] {
+        let text = fs::read_to_string(workspace.join(path)).unwrap();
+        packages.append(&mut packages_in(&serde_json::from_str(&text).unwrap()));
+    }
+    let doc = fs::read_to_string(workspace.join("docs/dependencies.md")).unwrap();
+    let mut faults = dependency_faults(&doc, "Rust crates", &crates);
+    faults.append(&mut dependency_faults(&doc, "npm packages", &packages));
+    assert!(faults.is_empty(), "docs/dependencies.md: {faults:#?}");
+}
+
+#[test]
+fn dependency_faults_are_found() {
+    let mut crates = BTreeSet::new();
+    let manifest = "[dependencies]\nkept = \"1\"\nbowerbird-core.workspace = true\n\
+        [dev-dependencies]\nshort = { package = \"renamed\", version = \"1\" }\n\
+        [workspace.dependencies]\nbare = \"1\"\n\
+        [target.'cfg(unix)'.build-dependencies]\nmissing = \"1\"\n";
+    crates_in(&toml::from_str(manifest).unwrap(), &mut crates);
+    let package = serde_json::json!({
+        "name": "ui", "dependencies": {"react": "1"}, "devDependencies": {"vite": "1"}
+    });
+    assert_eq!(
+        packages_in(&package),
+        BTreeSet::from(["react".to_owned(), "vite".to_owned()])
+    );
+    let doc = "# D\n\n## Rust crates\n\n| Crate | For | Why | Risk |\n|---|---|---|---|\n\
+        | `kept` | a | b | c |\n| `renamed` | a | b | c |\n| `kept` | a | b | c |\n\
+        | `bare` | a |  | c |\n| `gone` | a | b | c |\n\n## Other\n\n| `missing` | a | b | c |\n";
+    assert_eq!(
+        dependency_faults(doc, "Rust crates", &crates),
+        [
+            "kept: has two rows",
+            "bare: its row does not fill every column",
+            "gone: has a row, but no manifest declares it",
+            "missing: has no row",
+        ]
+    );
+}
+
 #[test]
 fn test_code_is_found() {
     let module = "fn product() {}\n#[cfg(test)]\nmod tests {\n    fn t() { sleep(); }\n}\n";

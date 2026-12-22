@@ -1,6 +1,6 @@
 # Invariants against their tests
 
-Each invariant in [`INVARIANTS.md`](../INVARIANTS.md), and the Aims, with the code that makes it true and the test that fails when it breaks. Audited on main at caa8ec1 (#307).
+Each invariant in [`INVARIANTS.md`](../INVARIANTS.md), and the Aims, with the code that makes it true and the test that fails when it breaks. On 22 December 2026 rows 8 to 11 were added, and every test named here existed.
 
 A change that moves one of these updates its row. Behavior statements and their tests are in [`BEHAVIORS.md`](../BEHAVIORS.md).
 
@@ -23,6 +23,10 @@ A change that moves one of these updates its row. Behavior statements and their 
 | 7 Shadow is one switch: nothing Shadow starts writes into a Media path | `Engine::start` spawns no Probe loop; `Engine::remove_title` refuses a removal that deletes files | `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`; `in_shadow_a_removal_that_deletes_files_is_refused` |
 | 7 Shadow is one switch: switching cancels or converts nothing | `Engine::start` asks the mode only to skip the Probe loop, so a download added while Active runs as in Active; a waiting Shadow choice goes back to Search only when its Job reaches the Fetch arm in Active | `shadow_then_active_then_shadow_leaves_what_the_switch_table_says`; `a_restart_in_active_decides_afresh_and_adds`; `the_mode_is_asked_only_where_listed`; `a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice`, `a_cancel_in_shadow_removes_only_a_download_added_while_active`, `a_download_from_active_seeds_out_in_shadow_and_its_file_stays` (`bowerbird-engine/tests/shadow_client.rs`) |
 | 7 Shadow is one switch: asked only where listed | `MODE_ASKED` (`bowerbird/tests/source_rules.rs`) | `the_mode_is_asked_only_where_listed` |
+| 8 A failed upgrade never costs the held file | `guard::replace` (`bowerbird-library/src/guard.rs`), called by `Placer` (`bowerbird-files/src/placer/placement.rs`) | `a_failed_upgrade_under_the_same_name_keeps_the_held_file`; `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`, `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point` (`bowerbird-engine/tests/file_safety.rs`); `a_pick_that_fails_verify_keeps_the_held_file`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `removals_are_allowed_only_in_the_guards_and_tests` |
+| 9 No secret comes from the environment | `Settings::build` (`bowerbird-settings/src/settings.rs`) takes no variable for a Secret field; a save seals a typed value (`SavedSettings::prepare`) | `the_environment_sets_no_secret_and_one_sealed_before_keeps_working` (`bowerbird/tests/sessions.rs`); `the_environment_sets_no_secret_field_and_a_save_still_can` |
+| 10 An unknown setting stops the start | `refuse_unknown` (`bowerbird-settings/src/settings.rs`) and `refuse_unknown_keys` (`bowerbird-settings/src/config/items.rs`) | `an_unknown_key_in_the_file_refuses_naming_file_key_and_the_closest`; `an_unknown_variable_refuses_naming_it_and_the_closest`; `an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest`; `an_old_name_refuses_the_start_and_is_not_ignored` |
+| 11 Every dependency is justified | [`dependencies.md`](dependencies.md) | `every_dependency_is_justified`: Rust crates and npm packages. None for the CI table |
 
 ## Aims
 

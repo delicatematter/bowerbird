@@ -73,7 +73,6 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled", 
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustix = { version = "1", features = ["fs", "process", "termios"] }
 schemars = "1.2"
-# No default transport: it links native-tls (hard rule 1).
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 serde_json = "1"
