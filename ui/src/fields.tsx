@@ -377,16 +377,6 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
 
   const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} submit={edits?.submit} before={edits?.before} onSave={savePage} onCancel={cancel} />;
 
-  // Escape in a Field or a Schedule's row cancels, as in a form; Enter saves nothing (rule 62). A key in a form of
-  // its own, or an Add box, is not ours.
-  const keys = (event: KeyboardEvent) => {
-    const input = event.target;
-    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
-    event.preventDefault();
-    cancel();
-  };
-
   return (
     <DraftContext.Provider
       value={{
@@ -417,7 +407,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
         {onSaved ? (
           children
         ) : (
-          <div className="draft" onKeyDown={keys}>
+          <div className="draft">
             {!inHead && bar("top")}
             {children}
             {/* Under the rows: above them it moved the page and lay under the top bar. A refused save scrolls to it. */}
