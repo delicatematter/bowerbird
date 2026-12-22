@@ -339,6 +339,9 @@ fn vint(bytes: &[u8], longest: usize) -> Option<(u64, usize)> {
     Some((value, length))
 }
 
+/// Most children one element may have; each takes more memory than its two bytes in the file.
+const MAX_CHILDREN: usize = 100_000;
+
 /// The child elements of a body read into memory; each must fit inside it.
 fn children(mut body: &[u8]) -> Result<Vec<(u32, &[u8])>, String> {
     let mut found = Vec::new();
@@ -350,6 +353,9 @@ fn children(mut body: &[u8]) -> Result<Vec<(u32, &[u8])>, String> {
             .ok()
             .and_then(|size| rest.get(..size))
             .ok_or_else(|| format!("element {id:X} runs past its parent"))?;
+        if found.len() == MAX_CHILDREN {
+            return Err(format!("more than {MAX_CHILDREN} elements in one"));
+        }
         found.push((id, child));
         body = rest.get(child.len()..).unwrap_or_default();
     }
@@ -776,4 +782,17 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .trim_end_matches('\0')
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_element_of_too_many_children_is_refused() {
+        // Void elements of no bytes.
+        let body = [0xEC, 0x80].repeat(MAX_CHILDREN + 1);
+        assert_eq!(children(&body[2..]).unwrap().len(), MAX_CHILDREN);
+        assert!(children(&body).is_err());
+    }
 }

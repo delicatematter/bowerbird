@@ -57,7 +57,7 @@ pub(crate) fn ignored(
 }
 
 /// A path inside the Media path, as a scan records it: relative, `/`-separated, no `..`.
-fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
+pub(crate) fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
     let inside = !path.as_str().is_empty()
         && Path::new(path.as_str())
             .components()

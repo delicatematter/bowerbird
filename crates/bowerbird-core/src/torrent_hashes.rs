@@ -57,16 +57,21 @@ impl TorrentHashes {
 }
 
 /// The files a torrent holds, each path under its `name`: v1's `files` or `length`, else
-/// v2's `file tree`. `None` when it is not a torrent or a file entry does not read.
+/// v2's `file tree`. `None` when it is not a torrent, a file entry does not read, or the paths
+/// come to more than [`MAX_PATH_BYTES`].
 pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
     let info = dict_value(torrent, b"info")?;
     let name = PathBuf::from(text(dict_value(info, b"name")?)?);
+    let mut room = MAX_PATH_BYTES;
     if let Some(files) = dict_value(info, b"files") {
         let mut found = Vec::new();
         for file in items(files)? {
+            room = room.checked_sub(name.as_os_str().len())?;
             let mut path = name.clone();
             for piece in items(dict_value(file, b"path")?)? {
-                path.push(text(piece)?);
+                let piece = text(piece)?;
+                room = room.checked_sub(piece.len() + 1)?;
+                path.push(piece);
             }
             let bytes = int(dict_value(file, b"length")?)?;
             found.push(DownloadFile { path, bytes });
@@ -78,7 +83,13 @@ pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
         return Some(vec![DownloadFile { path: name, bytes }]);
     }
     let mut found = Vec::new();
-    tree_files(dict_value(info, b"file tree")?, &name, 0, &mut found)?;
+    tree_files(
+        dict_value(info, b"file tree")?,
+        &name,
+        0,
+        &mut room,
+        &mut found,
+    )?;
     Some(found)
 }
 
@@ -87,23 +98,30 @@ fn tree_files(
     tree: &[u8],
     path: &std::path::Path,
     depth: usize,
+    room: &mut usize,
     found: &mut Vec<DownloadFile>,
 ) -> Option<()> {
     if depth > MAX_DEPTH {
         return None;
     }
     for (key, value) in entries(tree)? {
+        // Each entry copies the path so far, a folder's too.
+        *room = room.checked_sub(path.as_os_str().len() + key.len() + 1)?;
         if key.is_empty() {
             let bytes = int(dict_value(value, b"length")?)?;
             let path = path.to_path_buf();
             found.push(DownloadFile { path, bytes });
         } else {
             let name = String::from_utf8_lossy(key);
-            tree_files(value, &path.join(name.as_ref()), depth + 1, found)?;
+            tree_files(value, &path.join(name.as_ref()), depth + 1, room, found)?;
         }
     }
     Some(())
 }
+
+/// Every path repeats the torrent's name, so a long name times many files is far more than
+/// the torrent file itself. A pack of 20,000 files at 200 bytes each needs a quarter of it.
+const MAX_PATH_BYTES: usize = 16_000_000;
 
 /// Deep enough for any real torrent, shallow enough that a hostile file cannot overflow
 /// the stack.
@@ -284,6 +302,27 @@ mod tests {
         assert_eq!(torrent_files(b"d4:infod4:name1:ae"), None);
         let deep = format!("d4:infod4:name1:a9:file tree{}", "d1:a".repeat(100));
         assert_eq!(torrent_files(deep.as_bytes()), None);
+    }
+
+    /// Under 1 MB of torrent whose paths would come to 100 MB, in v1 and in v2.
+    #[test]
+    fn a_file_list_past_the_path_cap_is_not_read() {
+        let name = "a".repeat(100_000);
+        for (count, read) in [(50, true), (1_000, false)] {
+            let v1 = format!(
+                "d4:infod5:filesl{}e4:name{}:{name}ee",
+                "d6:lengthi1e4:pathl1:aee".repeat(count),
+                name.len()
+            );
+            let tree: String = (0..count)
+                .map(|n| format!("4:{n:04}d0:d6:lengthi1eee"))
+                .collect();
+            let v2 = format!("d4:infod9:file treed{tree}e4:name{}:{name}ee", name.len());
+            for torrent in [v1, v2] {
+                let files = torrent_files(torrent.as_bytes()).map(|files| files.len());
+                assert_eq!(files, read.then_some(count));
+            }
+        }
     }
 
     #[test]

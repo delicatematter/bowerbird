@@ -3,23 +3,27 @@
 //! judgment of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::Metadata;
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::Parser;
-use bowerbird_core::store::StoreError;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
     Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, PartState, Resolution,
     text_enum,
 };
 use bowerbird_rules::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{want, warning};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension as _};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::guard::{self, Clearance, Cleared, Guard};
+use crate::film_matcher::Unmatchable;
+use crate::guard::{self, Clearance, Cleared, Guard, Identity};
+use crate::library_scan::MediaPathUnmatched;
 use crate::media_file::{self, MediaFile, NewMediaFile};
+use crate::unmatched::check_path;
 
 text_enum! {
     /// What is wrong with a held file.
@@ -431,7 +435,8 @@ pub struct Kept {
 /// A video the Library did not hold, kept, is recorded for the dropped files' Parts. A Part
 /// of another Title that loses its file is skipped, so nothing searches for it; a Title left
 /// with no file is removed, and the `not_merged` of the two closes. `Err` names a refusal;
-/// nothing changes then.
+/// nothing changes then: `kept` is not on disk or is one of `dropped` under another
+/// spelling, or a dropped file is not known as a copy of what `kept` holds.
 pub fn keep(
     connection: &Connection,
     library: &Library,
@@ -442,6 +447,25 @@ pub fn keep(
 ) -> Result<Result<Kept, String>, StoreError> {
     if dropped.is_empty() || dropped.contains(kept) {
         return Ok(Err("drops no other file".to_owned()));
+    }
+    for at in std::iter::once(kept).chain(dropped) {
+        if let Err(error) = check_path(&at.path) {
+            return Ok(Err(error.message));
+        }
+    }
+    let on_disk = match kept_on_disk(library, kept) {
+        Ok(metadata) => metadata,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    for at in dropped {
+        match metadata(library, at) {
+            // Hard links too: dropping one frees nothing, and a mount can show one name twice.
+            Ok(Some(found)) if Identity::from(&found) == Identity::from(&on_disk) => {
+                return Ok(Err(format!("{} and {} are one file", kept.path, at.path)));
+            }
+            Ok(_) => {}
+            Err(error) => return Ok(Err(format!("{}: {error}", at.path))),
+        }
     }
     let kept_rows = media_file::live_rows_at(connection, &kept.media_path_id, &kept.path)?;
     let mut dropped_rows = Vec::new();
@@ -456,11 +480,35 @@ pub fn keep(
     let Some(first) = kept_rows.first().or(dropped_rows.first()) else {
         return Ok(Err("neither file is in the Library".to_owned()));
     };
-    let title_id = want::part(connection, &first.part_id)?.title_id;
-    let spot = Spot::of(&want::part(connection, &first.part_id)?);
+    let part = want::part(connection, &first.part_id)?;
+    let (title_id, spot) = (part.title_id.clone(), Spot::of(&part));
+    // The Parts each second video was listed beside.
+    let mut listed: Vec<Vec<PartId>> = Vec::new();
+    for at in (unrecorded.iter().copied()).chain(kept_rows.is_empty().then_some(kept)) {
+        let beside = listed_beside(connection, at)?;
+        if !beside.contains(&part.id) {
+            return Ok(Err(format!(
+                "{} is not listed as a second video of the same film or episode; scan again",
+                at.path
+            )));
+        }
+        listed.push(beside);
+    }
+    let pairs = warning::not_merged_pairs(connection)?;
     for row in &dropped_rows {
-        if Spot::of(&want::part(connection, &row.part_id)?) != spot {
+        let other = want::part(connection, &row.part_id)?;
+        // Every film sits at one spot, so another Title's file must be a known duplicate.
+        let duplicate = other.title_id == title_id
+            || listed.iter().any(|beside| beside.contains(&other.id))
+            || pairs.iter().any(|(one, two)| {
+                (one == &title_id && *two == other.title_id)
+                    || (two == &title_id && *one == other.title_id)
+            });
+        if Spot::of(&other) != spot || !duplicate {
             return Ok(Err(format!("{} is not the same film or episode", row.path)));
+        }
+        if row.piece.is_some() && kept_rows.iter().any(|held| held.part_id == row.part_id) {
+            return Ok(Err(format!("{} is a piece of the same film", row.path)));
         }
     }
     let mut done = Kept {
@@ -506,7 +554,10 @@ pub fn keep(
         let mut parts: Vec<&PartId> = dropped_rows.iter().map(|row| &row.part_id).collect();
         parts.dedup();
         for part_id in parts {
-            media_file::record(connection, &beside(connection, library, part_id, kept)?)?;
+            media_file::record(
+                connection,
+                &beside_file(connection, part_id, kept, on_disk.len())?,
+            )?;
         }
         connection.execute(
             "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
@@ -537,18 +588,50 @@ pub fn keep(
     Ok(Ok(done))
 }
 
-/// The kept video as a new file of `part_id`: its size off disk, its quality from its name.
-/// Its headers are read by the next scan, as an adopted file's are.
-fn beside(
-    connection: &Connection,
-    library: &Library,
-    part_id: &PartId,
-    kept: &FileAt,
-) -> Result<NewMediaFile, StoreError> {
-    let bytes = (library.media_path(&kept.media_path_id))
-        .and_then(|media_path| std::fs::metadata(media_path.path.join(kept.path.as_str())).ok())
-        .map_or(0, |metadata| metadata.len());
-    beside_file(connection, part_id, kept, bytes)
+/// What is at `at`, its symlinks followed; `None` when nothing is, or its Media path left the
+/// Config.
+fn metadata(library: &Library, at: &FileAt) -> std::io::Result<Option<Metadata>> {
+    let Some(media_path) = library.media_path(&at.media_path_id) else {
+        return Ok(None);
+    };
+    match std::fs::metadata(media_path.path.join(at.path.as_str())) {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The file to keep, or why nothing may be dropped for it.
+fn kept_on_disk(library: &Library, kept: &FileAt) -> Result<Metadata, String> {
+    let path = &kept.path;
+    match metadata(library, kept) {
+        Ok(Some(found)) if !found.is_file() => Err(format!("{path} is not a file")),
+        Ok(Some(found)) if found.len() == 0 => Err(format!("{path} is empty")),
+        Ok(Some(found)) => Ok(found),
+        Ok(None) => Err(format!("{path} is not on disk")),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
+}
+
+/// The Parts holding the film or episode `at` was listed a second video of; empty when the
+/// last scan did not list it as one.
+fn listed_beside(connection: &Connection, at: &FileAt) -> Result<Vec<PartId>, StoreError> {
+    let body: Option<String> = connection
+        .query_row(
+            "SELECT body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+            (at.media_path_id.as_str(), at.path.as_str()),
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(body) = body else {
+        return Ok(Vec::new());
+    };
+    let listed: MediaPathUnmatched = record::decode("library_unmatched", at.path.as_str(), &body)?;
+    Ok(if listed.reason == Unmatchable::ExtraVideo {
+        listed.held_parts
+    } else {
+        Vec::new()
+    })
 }
 
 /// A video beside `part_id`'s file as that Part's, its quality from its name.

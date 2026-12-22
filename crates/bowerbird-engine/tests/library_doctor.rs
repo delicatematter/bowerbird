@@ -13,6 +13,7 @@
 
 mod common;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
@@ -622,4 +623,110 @@ async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
             .unwrap();
         assert_eq!(open, Vec::new(), "{deleting}");
     }
+}
+
+const PARASITE: &str = "Parasite (2019)/Parasite (2019).mkv";
+
+/// What happens to the second video first, the paths kept and dropped, and the refusal.
+type Case<'a> = (&'a dyn Fn(&Path), &'a str, &'a str, String);
+
+/// Keep this changes nothing unless the file to keep is there and each dropped file is another
+/// copy of what it holds.
+#[tokio::test(start_paused = true)]
+async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
+    const SPELLED: &str = "Tide and Timber (2003)/./Tide and Timber (2003).mkv";
+    const NOTES: &str = "Tide and Timber (2003)/notes.txt";
+    const NOT_LISTED: &str =
+        "is not listed as a second video of the same film or episode; scan again";
+    let remove = |second: &Path| std::fs::remove_file(second).unwrap();
+    let empty = |second: &Path| std::fs::write(second, b"").unwrap();
+    let symlink = |second: &Path| {
+        std::fs::remove_file(second).unwrap();
+        let held = second.with_file_name("Tide and Timber (2003).mkv");
+        std::os::unix::fs::symlink(held, second).unwrap();
+    };
+    let hard_link = |second: &Path| {
+        std::fs::remove_file(second).unwrap();
+        let held = second.with_file_name("Tide and Timber (2003).mkv");
+        std::fs::hard_link(held, second).unwrap();
+    };
+    let nothing = |_: &Path| {};
+    let one_file = format!("{TIDE_DVD} and {TIDE} are one file");
+    let cases: [Case; 8] = [
+        (
+            &remove,
+            TIDE_DVD,
+            TIDE,
+            format!("{TIDE_DVD} is not on disk"),
+        ),
+        (
+            &empty,
+            TIDE_DVD,
+            TIDE,
+            format!("{TIDE_DVD} is empty"),
+        ),
+        (&symlink, TIDE_DVD, TIDE, one_file.clone()),
+        (&hard_link, TIDE_DVD, TIDE, one_file),
+        (
+            &nothing,
+            SPELLED,
+            TIDE,
+            format!("{SPELLED} and {TIDE} are one file"),
+        ),
+        (&nothing, NOTES, TIDE, format!("{NOTES} {NOT_LISTED}")),
+        (&nothing, TIDE, NOTES, format!("{NOTES} {NOT_LISTED}")),
+        (
+            &nothing,
+            TIDE,
+            PARASITE,
+            format!("{PARASITE} is not the same film or episode"),
+        ),
+    ];
+    for (change, kept, dropped, why) in cases {
+        for deleting in [true, false] {
+            let library = Library::deleting(Vec::new(), deleting);
+            let other = (library.film("Parasite", 2019, 132, PARASITE, mkv(132 * MINUTE))).await;
+            let title_id = tide_and_timber(&library).await;
+            library.write(NOTES, b"mine".to_vec());
+            change(&library.world.path("films").join(TIDE_DVD));
+            let added = library.apply(keep(kept, dropped)).await;
+            let refused = added["items"][0]["refused"].to_string();
+            assert!(refused.contains(&why), "{why}: {added:#}");
+            assert_eq!(library.held(&title_id).await, [json!(TIDE)], "{why}");
+            assert_eq!(library.held(&other).await, [json!(PARASITE)], "{why}");
+            for path in [TIDE, NOTES, PARASITE] {
+                assert!(library.on_disk(path), "{why}: {path}");
+            }
+        }
+    }
+}
+
+/// The file to keep goes after the Task was planned: the Task fails and the held file stays.
+#[tokio::test(start_paused = true)]
+async fn a_keep_checks_the_file_again_when_its_task_runs() {
+    let library = Library::deleting(Vec::new(), true);
+    let title_id = tide_and_timber(&library).await;
+    let changes = json!({ "changes": keep(TIDE_DVD, TIDE) });
+    let added = library.call("task_add", changes).await;
+    assert_eq!(added["items"][0]["refused"], Value::Null, "{added:#}");
+    std::fs::remove_file(library.world.path("films").join(TIDE_DVD)).unwrap();
+    library.engine.run_tasks().await;
+    assert_eq!(library.held(&title_id).await, [json!(TIDE)]);
+    assert!(library.on_disk(TIDE));
+}
+
+/// A film held as cd1 and cd2: keeping one never drops the other.
+#[tokio::test(start_paused = true)]
+async fn keeping_one_piece_of_a_film_never_drops_another() {
+    const ONE: &str = "12 Angry Men (1957)/12 Angry Men (1957) - cd1.mkv";
+    const TWO: &str = "12 Angry Men (1957)/12 Angry Men (1957) - cd2.mkv";
+    let library = Library::deleting(Vec::new(), true);
+    let title_id = (library.film("12 Angry Men", 1957, 96, ONE, mkv(48 * MINUTE))).await;
+    library.write(TWO, mkv(48 * MINUTE));
+    library.scan().await;
+    assert_eq!(library.held(&title_id).await.len(), 2, "both pieces held");
+    let added = library.apply(keep(ONE, TWO)).await;
+    let refused = added["items"][0]["refused"].to_string();
+    assert!(refused.contains("is a piece of the same film"), "{added:#}");
+    assert!(library.on_disk(ONE) && library.on_disk(TWO));
 }
