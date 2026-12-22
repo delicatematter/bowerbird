@@ -36,41 +36,16 @@ export const COMPARE_PATH = "/compare";
 
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 
-/** `since` is a local day, `YYYY-MM-DD`; none is compare_list's default, a week back. */
-export type CompareFilter = { since: string | null; outcome: CompareOutcome | null };
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The page's only filter (#3080). The rows go as far back as compare_list's default, a week. */
+export type CompareFilter = { outcome: CompareOutcome | null };
 
 export function filterOf(query: URLSearchParams): CompareFilter {
-  const since = query.get("since");
-  return {
-    since: since && DAY.test(since) && !Number.isNaN(new Date(`${since}T00:00:00`).getTime()) ? since : null,
-    outcome: OUTCOMES.find((outcome) => outcome === query.get("outcome")) ?? null,
-  };
+  return { outcome: OUTCOMES.find((outcome) => outcome === query.get("outcome")) ?? null };
 }
 
 /** The first page's address; defaults stay out of it. */
 export function addressOf(filter: CompareFilter): string {
-  const query = new URLSearchParams();
-  if (filter.since) query.set("since", filter.since);
-  if (filter.outcome) query.set("outcome", filter.outcome);
-  const search = query.toString();
-  return search ? `${COMPARE_PATH}?${search}` : COMPARE_PATH;
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** The day the window starts, as the date field shows it. */
-export function sinceDay(filter: CompareFilter, now: number): string {
-  if (filter.since) return filter.since;
-  const day = new Date(now - 7 * 86_400_000);
-  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-}
-
-/** compare_list's `since`: the local day's midnight in UTC. */
-export function sinceInput(since: string | null): string | undefined {
-  if (!since) return undefined;
-  return new Date(`${since}T00:00:00`).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return filter.outcome ? `${COMPARE_PATH}?outcome=${filter.outcome}` : COMPARE_PATH;
 }
 
 /** A line of each side, either absent. */

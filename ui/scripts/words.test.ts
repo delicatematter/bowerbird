@@ -149,7 +149,23 @@ test("a Library card reads its Want's word, a film's too", () => {
   assert.equal(titleState({ ...card, want_state: "available" }).word, STATES.available.word);
   assert.equal(titleState({ ...card, want_state: "off_target" }).word, STATES.off_target.word);
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, STATES.canceled.word);
-  assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, STATES.may_return.word);
+});
+
+test("a show with everything out held reads In Library, and on Wants why it is still there", () => {
+  const show = {
+    title: { kind: "show" } as Title,
+    parts_out: 9,
+    parts_available: 9,
+    parts_unreleased: 1,
+    downloads: [],
+    upgrading: false,
+    unchecked: null,
+  };
+  for (const want_state of ["may_return", "unreleased"] as const) {
+    assert.deepEqual(titleState({ ...show, want_state }), STATES.available);
+    assert.deepEqual(titleState({ ...show, want_state }, "wants"), STATES[want_state]);
+  }
+  assert.equal(titleState({ ...show, parts_out: 0, parts_available: 0, want_state: "unreleased" }).word, STATES.unreleased.word, "nothing held");
 });
 
 test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {

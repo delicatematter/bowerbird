@@ -159,7 +159,7 @@ export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const
 export const everyOther = (kind: string) => `Every other ${kind}`;
 
 /** A Media path with no rule that is no default: it takes nothing new until it is dragged into a Kind's column. */
-export const UNSORTED_LABEL = "Unsorted";
+export const UNSORTED_LABEL = "Media placement not configured";
 
 /** The Media path editor's Probe of its folder's filesystem (#2946), each result one word. */
 export const PROBE_LABEL = {
@@ -1965,7 +1965,9 @@ export function saveRefusalWords({ cause, reason }: { cause: string; reason: str
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the
- * Want's state or what is held.
+ * Want's state or what is held. A show that holds everything out reads In Library, but on Wants
+ * why it is still listed, May return or Not out yet (BEHAVIORS.md 1.6). Only a Library card says
+ * a Download's percent here: the others show it beside the state.
  */
 export function titleState(
   summary: Pick<
@@ -1979,10 +1981,10 @@ export function titleState(
     | "upgrading"
     | "unchecked"
   >,
-  withPercent = true,
+  on: "library" | "wants" | "page" = "library",
 ): Said {
   const { parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
-  const downloading = downloadsLabel(summary.downloads, withPercent);
+  const downloading = downloadsLabel(summary.downloads, on === "library");
   // A matched show may list no Part yet (#1777).
   if (out === 0 && unreleased === 0 && summary.want_state == null) return STATES.skipped;
   // Client down comes before any Download's word, as in the Want's order.
@@ -1990,6 +1992,8 @@ export function titleState(
     const worded = summary.downloads.find((d) => !d.stopping && downloadWord(d) === downloading);
     return { word: downloading, tone: worded && STATES[downloadState(worded)].tone };
   }
+  const waits = summary.want_state === "may_return" || (summary.want_state === "unreleased" && available > 0);
+  if (waits && on !== "wants") return STATES.available;
   if (summary.want_state) return STATES[summary.want_state];
   if (out === 0) return STATES.unreleased;
   if (available >= out) {

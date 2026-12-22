@@ -94,7 +94,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Two kinds of episode do not keep a request open. One is an episode the metadata source no longer lists. The other is an episode of an ended show with no air date, unless 6.1 counts it as out. A done show's request opens again when new episodes join it.
 
-  A request that holds everything it asks for reads In Library, even while it looks for better files. While later episodes may still join, its card reads May return, or Not out yet when one is already listed. The show's own page reads In Library in both cases.
+  A request that holds everything it asks for reads In Library, even while it looks for better files. So does a show while later episodes may still join, on its Library card and on its own page. Only its card on Wants says why it is still there: May return, or Not out yet when a later episode is already listed.
 
   The Wants page gives one reason when a request looks for better files. When its files have different reasons, it shows the first of these:
   - `below_top_level`: a file is below the profile's top level.
@@ -155,7 +155,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **1.12** Each request shows one word for where it stands, such as Stalled, Downloading, Choosing or Missing. While a better file downloads, the word is the download's, and a done request stays done.
 
   Pages use the same word for a request, with these exceptions:
-  - A film's or show's own page reads In Library while only better files download, with a note under it. It also does for a show that waits for later episodes (1.6).
+  - A film's or show's own page reads In Library while only better files download, with a note under it.
+  - A show that waits for later episodes gives that reason only on Wants (1.6).
   - A search result does not say No Tracker. It reads In Library when you hold a file, and Wanted when you do not.
 
   Wants starts with the open requests, those that need you first. In Library and Canceled requests are left out until you ask for them. A request with a file off target is one of those under In Library (3.3).
@@ -1383,7 +1384,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Bowerbird's choice shows its level, its size and its comparison with the held file (4.54). Where Bowerbird chose nothing, its side shows the file held at their grab. On a Differed row only the parts that differ are marked, on the latest choice of each side (5.12).
 
-  You can filter the rows by All, Matched or Differed, each with its count, and by a Since date. Since starts a week back.
+  You can filter the rows by All, Matched or Differed, each with its count. There is no other filter. The rows go back a week.
 
   The page follows new choices as they come and reads again after each poll of Sonarr and Radarr. For each of the two that is stored, it says how far its history is read and when, like `Sonarr read to 06:30, 4 min ago`. One not read for over two polls reads Late, on an open page too. A poll that fails keeps the times of the last one that answered.
   - Tests: `ui/scripts/compare.test.ts`; `every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails`; `compare_list_serves_how_far_each_source_is_read_and_which_is_late`; `a_source_that_never_answered_is_late_from_its_first_poll`
@@ -1435,7 +1436,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The last entry is the default, named Every other film or Every other show. Change on it picks another media path and saves at once. In that list, a media path that takes only the other kind says so. Escape closes the list.
 
-  A media path that has no rule and is no default stands under the columns, in red, as Unsorted. You can drag it onto a column. Its editor then opens with one rule for that column, and Save waits until the rule has a tag. Cancel leaves it Unsorted.
+  A media path that has no rule and is no default stands under the columns, in red, under Media placement not configured. You can drag it onto a column. Its editor then opens with one rule for that column, and Save waits until the rule has a tag. Cancel leaves it there.
 
   In the editor, each rule is a row with a kind and tags. Add makes a row and the bin removes it. A rule saved with no kind is refused in its own row.
 

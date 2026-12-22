@@ -1,6 +1,6 @@
 // Shadow's Compare: a row per film or episode, what Sonarr or Radarr did beside what Bowerbird did, and why.
 import { Segment, Segmented } from "../segmented";
-import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { ButtonPrimary } from "../button";
 import { PageHead } from "../page-head";
@@ -19,8 +19,6 @@ import {
   pairLines,
   readLines,
   rowKey,
-  sinceDay,
-  sinceInput,
   theirHead,
   theirSides,
   theirWhy,
@@ -59,7 +57,6 @@ import {
   compareVerdictWords,
   pillClass,
   momentLabel,
-  dateLabel,
   levelName,
   sizeLabel,
   withoutYear,
@@ -72,11 +69,10 @@ export function Compare() {
   const filter = filterOf(query);
   const [going, setGoing] = useState(false);
   const list = usePagedList<CompareRow, CompareListOutput>({
-    key: `compare_list:${filter.since ?? ""}:${filter.outcome ?? ""}`,
+    key: `compare_list:${filter.outcome ?? ""}`,
     page: PAGE,
     read: (offset, limit) =>
       call<CompareListOutput>("compare_list", {
-        since: sinceInput(filter.since),
         outcome: filter.outcome,
         offset,
         limit,
@@ -86,52 +82,23 @@ export function Compare() {
       (change.kind === "nudge" && change.nudge.name === "compare"),
     idOf: rowKey,
   });
-  const set = (next: Partial<CompareFilter>) => redirect(addressOf({ ...filter, ...next }));
   return (
     <section className="compare">
       <PageHead
         title="Compare"
         actions={
-          <>
-            <SinceField day={sinceDay(filter, Date.now())} onDay={(since) => set({ since })} />
-            <ButtonPrimary onClick={() => setGoing(true)}>
-              {GO_ACTIVE_WORDS.title}…
-            </ButtonPrimary>
-          </>
+          <ButtonPrimary onClick={() => setGoing(true)}>
+            {GO_ACTIVE_WORDS.title}…
+          </ButtonPrimary>
         }
       />
       {going && <GoActive onClose={() => setGoing(false)} onSwitched={() => navigate("/")} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.last && list.loading && <Loading />}
       {list.last && list.items && (
-        <Listed list={list.last} rows={list.items} scroll={list.scroll} filter={filter} onFilter={set} />
+        <Listed list={list.last} rows={list.items} scroll={list.scroll} filter={filter} onFilter={(next) => redirect(addressOf(next))} />
       )}
     </section>
-  );
-}
-
-/**
- * Since, read as the page writes a date (`14 Dec 2026`, #3108): the native date field draws the browser's locale
- * format, so it stays hidden and its picker opens from the button.
- */
-function SinceField({ day, onDay }: { day: string; onDay: (since: string | null) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <span className="compare-since">
-      Since
-      <button type="button" aria-label={`Since ${dateLabel(day)}`} onClick={() => input.current?.showPicker()}>
-        {dateLabel(day)}
-      </button>
-      <input
-        ref={input}
-        type="date"
-        className="visually-hidden"
-        tabIndex={-1}
-        aria-hidden="true"
-        value={day}
-        onChange={(event) => onDay(event.target.value || null)}
-      />
-    </span>
   );
 }
 
@@ -141,7 +108,7 @@ function Listed(props: {
   rows: CompareRow[];
   scroll: MoreList;
   filter: CompareFilter;
-  onFilter: (next: Partial<CompareFilter>) => void;
+  onFilter: (next: CompareFilter) => void;
 }) {
   const { list, rows, scroll, filter, onFilter } = props;
   const { counts } = list;

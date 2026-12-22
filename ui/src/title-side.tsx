@@ -58,15 +58,13 @@ export function TitleSide({ got }: { got: TitleGetOutput }) {
   );
 }
 
-/** The card's word for it. Everything out is held while a show waits for new episodes, so it reads In Library. */
+/** The card's word for it, but In Library while only better files download. */
 function State({ got, part }: { got: TitleGetOutput; part?: DatedPart }) {
   const now = useNow();
   const gone = part?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === part.id)) : undefined;
   const downloads = got.downloads.map(liveDownload);
   const { word, tone } =
-    got.want_state === "may_return" || (got.want_state === "unreleased" && got.parts_available > 0) || upgradesOnly({ ...got, downloads })
-      ? { word: STATES.available.word }
-      : titleState({ ...got, downloads }, false);
+    upgradesOnly({ ...got, downloads }) ? STATES.available : titleState({ ...got, downloads }, "page");
   const trouble = !!gone || tone === "trouble";
   const stalled = !trouble && downloads.some((download) => download.stuck) && word === STATES.stalled.word;
   const note = !trouble && stateNote({ ...got, downloads }, got.seasons.flatMap((group) => group.parts ?? []), now);

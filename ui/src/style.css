@@ -5940,13 +5940,6 @@ td.row-actions {
   align-items: center;
 }
 
-.compare-since {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--dim);
-}
-
 .compare-read {
   display: flex;
   flex-wrap: wrap;

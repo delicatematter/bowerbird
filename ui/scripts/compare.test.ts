@@ -109,14 +109,13 @@ test("in Shadow the header shows Compare and not Activity; in Active the reverse
 
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
-  assert.deepEqual(read("/compare?outcome=differed"), { since: null, outcome: "differed" });
-  assert.deepEqual(read("/compare?outcome=missed"), { since: null, outcome: null }, "no old word");
+  assert.deepEqual(read("/compare?outcome=differed"), { outcome: "differed" });
+  assert.deepEqual(read("/compare?outcome=missed"), { outcome: null }, "no old word");
   assert.equal(addressOf(read("/compare?differs=their_nothing")), "/compare", "#3080: an old differs filter shows All");
-  assert.equal(addressOf({ ...read("/compare?outcome=matched&since=2026-12-07"), outcome: null }), "/compare?since=2026-12-07");
-  for (const address of ["/compare", "/compare?since=2026-12-07&outcome=matched"]) {
+  assert.equal(addressOf(read("/compare?since=2026-12-07")), "/compare", "an old Since date too");
+  for (const address of ["/compare", "/compare?outcome=matched"]) {
     assert.equal(addressOf(read(address)), address);
   }
-  assert.equal(read("/compare?since=7%20Dec").since, null, "only a day is a since");
 });
 
 test("a pick and a grab within an hour share a line; later lines stand alone", () => {
