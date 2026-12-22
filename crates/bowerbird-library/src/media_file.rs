@@ -30,6 +30,11 @@ use crate::library_scan::Unmatched;
 use crate::naming::ExistingFolder;
 use crate::unmatched;
 
+mod headers_read;
+
+use headers_read::take_read;
+pub use headers_read::{HeadersRead, READER};
+
 pub const TABLES: Tables = Tables {
     area: "library",
     sql: include_str!("../tables.sql"),
@@ -1250,23 +1255,6 @@ pub fn replaced_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// A read of a file's headers that did not fail (#2394).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeadersRead {
-    /// The build that read them, as `bowerbird_core::build::identity` gives it: version and
-    /// commit, not the version number alone.
-    pub version: String,
-    /// The file's modified time then, in nanoseconds since the Unix epoch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modified: Option<u64>,
-    /// They stated a color fact, so a recorded absence of HDR is proven. Without one, the
-    /// name's HDR word stands, and with no word its HDR is not known (#2408). None: a read
-    /// stored before it, which [`to_read`] reads again; not a bool, which any rewrite of
-    /// such a record would store as false.
-    #[serde(default)]
-    pub color_stated: Option<bool>,
-}
-
 /// A file's modified time, in nanoseconds since the Unix epoch.
 pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
     let since = metadata.modified().ok()?;
@@ -1274,8 +1262,8 @@ pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
     u64::try_from(since.as_nanos()).ok()
 }
 
-/// Live paths of the Media path whose headers a scan reads: never read by this build, read
-/// before `color_stated` was stored, or changed since their read by their time in
+/// Live paths of the Media path whose headers a scan reads: never read by this [`READER`],
+/// read before `color_stated` was stored, or changed since their read by their time in
 /// `modified` (a new size is a new file). A failed read leaves a file unread. A container
 /// Bowerbird does not read is left out.
 pub fn to_read(
@@ -1299,11 +1287,10 @@ pub fn to_read(
             row.get::<_, bool>(3)?,
         ))
     })?;
-    let build = bowerbird_core::build::identity();
     let mut to_read = HashSet::new();
     for row in rows {
         let (path, version, was, color) = row?;
-        let read = version.as_deref() == Some(build)
+        let read = version.as_deref() == Some(READER)
             && color
             && was.and_then(|was| u64::try_from(was).ok()) == modified.get(&path).copied();
         if !read && unchecked_on_disk(&path).is_none() {
@@ -1335,7 +1322,7 @@ pub fn fill_resolution(
     Ok(())
 }
 
-/// Gives the live files at `path` what this build's read of their headers found, the
+/// Gives the live files at `path` what a read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
 /// recorded as such, a cut-short one with the HDR its headers state. A read that fails
@@ -1362,68 +1349,6 @@ pub fn fill_read(
         }
     }
     Ok(())
-}
-
-/// [`fill_read`]'s change to one file.
-fn take_read(
-    file: &mut MediaFile,
-    found: &Result<Option<Container>, ReadFailure>,
-    modified: Option<u64>,
-) {
-    match found {
-        Err(failure) if matches!(failure.why, Unchecked::CannotOpen | Unchecked::Unreadable) => {
-            if file.read_failed {
-                file.unchecked = Some(failure.why);
-                file.declared_bytes = None;
-            }
-            file.read_failed = true;
-            file.headers_read = None;
-        }
-        found => {
-            let color = match found {
-                Ok(Some(container)) => container.color,
-                Ok(None) => None,
-                Err(failure) => failure.color,
-            };
-            file.read_failed = false;
-            file.headers_read = Some(HeadersRead {
-                version: bowerbird_core::build::identity().to_owned(),
-                modified,
-                color_stated: Some(color.is_some()),
-            });
-            if let Some(color) = color
-                && !file.verified()
-            {
-                file.quality.hdr = color.over(file.quality.hdr);
-                // Its headers stated a color, so they, not a source, give its HDR.
-                file.quality.hdr_from = None;
-            }
-            match found {
-                Ok(Some(container)) => {
-                    file.tracks = Some(container.tracks.clone());
-                    let read = Header::from(container);
-                    let header = &mut file.header;
-                    header.running_seconds = read.running_seconds.or(header.running_seconds);
-                    header.width = read.width.or(header.width);
-                    header.height = read.height.or(header.height);
-                    file.unchecked = None;
-                    file.declared_bytes = None;
-                }
-                Ok(None) => {
-                    if matches!(
-                        file.unchecked,
-                        Some(Unchecked::CannotOpen | Unchecked::Unreadable)
-                    ) {
-                        file.unchecked = None;
-                    }
-                }
-                Err(failure) => {
-                    file.unchecked = Some(failure.why);
-                    file.declared_bytes = failure.declared_bytes;
-                }
-            }
-        }
-    }
 }
 
 /// Marks the files at `paths` gone and returns each Part they held, with its path. Part

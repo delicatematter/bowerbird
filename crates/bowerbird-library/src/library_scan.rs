@@ -4823,7 +4823,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2394: a file read by this version is read again once its size or its modified time
+    /// #2394: a file read is read again once its size or its modified time
     /// changes, and only then.
     #[tokio::test]
     async fn a_held_file_is_read_again_only_when_its_size_or_modified_time_changed() {
@@ -4893,52 +4893,55 @@ mod tests {
         assert_eq!(read, [Some("hdr10".to_owned()), None]);
     }
 
-    /// #2394: the first scan by another version reads every held file once; the next, none.
-    #[tokio::test]
-    async fn the_first_scan_by_another_version_reads_every_held_file_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, media_path) = held_needing_headers(dir.path()).await;
-        let reader = Counted::default();
-        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+    /// Records every read as made by `read_by`.
+    async fn set_read_by(store: &Store, read_by: &str) {
+        let read_by = read_by.to_owned();
         store
-            .call(|connection| {
+            .call(move |connection| {
                 connection.execute(
-                    "UPDATE media_file
-                     SET body = json_set(body, '$.headers_read.version', '0.0.1')",
-                    [],
+                    "UPDATE media_file SET body = json_set(body, '$.headers_read.version', ?1)",
+                    [read_by],
                 )?;
                 Ok(())
             })
             .await
             .unwrap();
-        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
-        assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2414: a file read by a build of this version number and another commit is read again
-    /// once, and so is one read by a build that recorded only the version number.
+    /// #2394, #2414: a file another header reader read is read again once, and so is one an
+    /// earlier build recorded with its version and commit.
     #[tokio::test]
-    async fn the_first_scan_by_another_build_of_this_version_reads_every_held_file_once() {
-        let other_commit = format!("{} (0000000)", bowerbird_core::build::version());
-        for read_by in [other_commit.as_str(), bowerbird_core::build::version()] {
-            let dir = tempfile::tempdir().unwrap();
-            let (store, media_path) = held_needing_headers(dir.path()).await;
-            let reader = Counted::default();
-            assert_eq!(opens(&store, &media_path, &reader).await, HELD);
-            let read_by = read_by.to_owned();
-            store
-                .call(move |connection| {
-                    connection.execute(
-                        "UPDATE media_file SET body = json_set(body, '$.headers_read.version', ?1)",
-                        [read_by],
-                    )?;
-                    Ok(())
-                })
-                .await
-                .unwrap();
-            assert_eq!(opens(&store, &media_path, &reader).await, HELD);
-            assert_eq!(opens(&store, &media_path, &reader).await, 0);
+    async fn the_first_scan_by_another_header_reader_reads_every_held_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        for read_by in ["0000000000000000", bowerbird_core::build::identity()] {
+            set_read_by(&store, read_by).await;
+            assert_eq!(opens(&store, &media_path, &reader).await, HELD, "{read_by}");
+            assert_eq!(opens(&store, &media_path, &reader).await, 0, "{read_by}");
         }
+    }
+
+    /// Every deploy read the whole Library again while the record named the build.
+    #[tokio::test]
+    async fn a_new_build_with_the_same_header_reader_reads_no_held_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        opens(&store, &media_path, &Counted::default()).await;
+        let versions = store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT DISTINCT json_extract(body, '$.headers_read.version') FROM media_file",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(versions, [media_file::READER]);
+        assert!(!versions[0].contains(bowerbird_core::build::version()));
+        assert!(!versions[0].contains(bowerbird_core::build::commit()));
     }
 
     /// Never ends a read once `hangs_at` reads began, as when Bowerbird stops part way
