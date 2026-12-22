@@ -14,7 +14,7 @@ How they were made:
 
 - **Video.** ffmpeg encodes SMPTE bars with libx264 into Matroska. The film or episode has one frame a minute and one second of silent audio, so a full running time fits in a few KB and a video has the audio track Verify asks for.
 - **Archives.** `make.py` writes them itself. No free tool writes RAR, and RAR 7 cannot write RAR 4. Every member is stored (`-m0`), as in scene archives. Volumes are 4000 bytes; real ones are 15 to 100 MB.
-- **RAR 4 layout.** Copied field by field from the WinRAR-made stored volumes in libarchive's test suite (`test_rar_multivolume_uncompressed_files`, bundled with rar-reader). Main header flags: volume, first volume, and new numbering for `.partNN`. Each piece carries the CRC of its own bytes; the last piece carries the whole file's.
+- **RAR 4 layout.** Copied field by field from the WinRAR-made stored volumes in libarchive's test suite (`test_rar_multivolume_uncompressed_files`). Main header flags: volume, first volume, and new numbering for `.partNN`. Each piece carries the CRC of its own bytes; the last piece carries the whole file's.
 - **RAR 5 layout.** Copied from the RAR 7.11 volumes in `bowerbird-files/tests/fixtures/process/rar`. The one difference: no quick-open locator.
 
 How they were checked:

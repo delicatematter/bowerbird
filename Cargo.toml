@@ -57,8 +57,9 @@ instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
-# Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
-rar-reader = "0.1"
+# Reads RAR archives; process.md. Exact: it changes fast. No features: `write`, `recovery`, `encryption` and
+# `parallel` are code we do not need on files from the internet.
+rars = { version = "=0.13.5", default-features = false }
 regex = "1"
 # Members add http2, json and gzip; the relay leaves them out to keep its binary small.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
@@ -114,8 +115,8 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
-# Why: docs/architecture/build.md, "rar-reader optimized in dev".
-[profile.dev.package.rar-reader]
+# Why: docs/architecture/build.md, "rars optimized in dev".
+[profile.dev.package.rars]
 opt-level = 3
 
 # Why: docs/architecture/build.md, "No cross-crate LTO in release".

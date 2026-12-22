@@ -1,16 +1,28 @@
 # Process
 
-### RAR through rar-reader
-**Chose:** `rar-reader` (BSD-2, a safe-Rust port of libarchive's RAR readers, no dependencies) for RAR 2.9 to 5, stored and compressed, multi-volume in both namings; `zip` with only pure-Rust deflate for zip.
-**Over:** the unRAR C++ library (`unrar`, `unrar_sys`); `rars` (Apache-2.0, every RAR version and decryption, but about 200k lines with `unsafe`, self-described as an experiment).
-**Because:** hard rule 1 rules out a C++ build on musl, and the unRAR license is not one deny.toml allows. Archives come from the internet, so `forbid(unsafe)`, decode limits and libarchive lineage weigh more than adoption; at 8k lines it can be vendored if abandoned.
-**Revisit if:** real release archives fail in it; `rars` is the drop-in fallback.
+### RAR through rars
+**Chose:** `rars` (Apache-2.0, Rust only) for every RAR version, stored and compressed, multi-volume in both namings; `zip` with only pure-Rust deflate for zip. rars is pinned to an exact version and built with no features, so its writer, repair, decryption and threads are left out. `rar_limits` sets each limit on reading, since rars has none by default: headers, dictionary, working memory and output. The small programs a RAR 3 archive can carry never run.
+**Over:** `rar-reader` (BSD-2, 8,000 lines without `unsafe`, but one release and almost no users), used until December 2026; the unRAR C++ library (`unrar`, `unrar_sys`); reading stored sets only.
+**Because:** rars has more users and regular releases, and it reads every RAR version. Hard rule 1 rules out a C++ build on musl, and the unRAR license is not one deny.toml allows. Most video sets are stored, but compressed ones exist, so a stored-only reader would refuse good Releases. The price is size: about 200,000 lines, with `unsafe` in its SIMD code.
+**Revisit if:** real release archives fail in it, or it is abandoned.
+
+### A RAR set is read in one pass
+**Chose:** a thread reads the set from start to end and sends the wanted members' bytes over a small channel. It stops after the last one.
+**Over:** a pass for each member; holding a member in memory.
+**Because:** rars reads a member split over volumes only as part of its whole set, into writers it owns. A pass for each episode would read a season's set once per episode, and a video does not fit in memory. The channel also tells a failed read from a failed write, which rars reports alike.
+**Revisit if:** rars can read one member of a volume set as a stream.
 
 ### What is refused, and why
-**Chose:** these leave an archive unread, with a reason naming the archive and member: encrypted archives (no password to give), 7z, a missing volume, a checksum mismatch, and any RAR feature rar-reader does not read (`rar_reason` words them). An unread archive refuses the Release only when it may hold a wanted video (next section).
+**Chose:** these leave an archive unread, with a reason naming the archive and member: encrypted archives (no password to give), 7z, a missing volume, a checksum mismatch, and any RAR feature or size rars does not read within our limits (`rar_reason` words them). An unread archive refuses the Release only when it may hold a wanted video (next section).
 **Over:** needs_help, or a second unpacker for the rare formats.
-**Because:** scene video sets are stored RAR, which every reader handles; the rest is close to absent from video releases, and a password-protected "release" is the common spam pattern. Another Release is the fix, not a person.
+**Because:** scene video sets are nearly all stored and not encrypted, and a password-protected "release" is the common spam pattern. Another Release is the fix, not a person.
 **Revisit if:** refusals of one kind show up for Releases people want.
+
+### An archive's own claims are checked
+**Chose:** an archive is left unread when its headers claim more than ten times its size (`MAX_GROWTH`; 16 MiB is always allowed), counted over both nesting levels; when a member is longer or shorter than its header says; or when a member's name cannot be a file below the Unpack folder. Bowerbird checks these itself, for RAR and zip alike.
+**Over:** the archive crates' own limits; a failure for a person.
+**Because:** archives come from the internet, and a claim must not fill the disk or stop a Want. Video barely compresses, so ten times is far from any real Release. These are the archive's fault, so the next Release is tried. The crates differ in what they check.
+**Revisit if:** a good Release is refused for its size.
 
 ### Read archives where they seed, extract only videos
 **Chose:** Unpack reads the volumes in the Download (`Processor::takes`) and writes only video members and nested archives into the Unpack folder ([engine.md](engine.md#unpack-into-the-media-path-then-move)); one nested level. Free space there is checked against the headers' sizes plus as much again, up to 1 GiB, before anything is written; with nothing to write there is no check. Too little is a failure for a person, not a refusal.

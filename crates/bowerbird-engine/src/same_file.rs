@@ -117,7 +117,8 @@ pub(crate) fn parts(
     });
     let listed_in = |file: &Held| {
         (videos.as_ref()).is_some_and(|videos| {
-            videos.contains(&file.bytes) || videos.iter().sum::<u64>() == file.bytes
+            videos.contains(&file.bytes)
+                || videos.iter().copied().fold(0, u64::saturating_add) == file.bytes
         })
     };
     let held_as = |file: &Held| match &file.placed_from {

@@ -10873,7 +10873,7 @@ fn ended_on(stop: Stop) -> Transition {
 /// some count extras, so only a quarter or less counts.
 fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
     let said = release.bytes?;
-    let got: u64 = files.iter().map(|file| file.bytes).sum();
+    let got = (files.iter()).fold(0u64, |sum, file| sum.saturating_add(file.bytes));
     (got.saturating_mul(4) < said)
         .then(|| format!("{} of {}", Size::measured(got), Size::measured(said)))
 }
