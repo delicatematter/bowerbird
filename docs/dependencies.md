@@ -6,13 +6,13 @@ The reason behind each direct dependency. Taking one on adds risk in return for 
 
 **Do not rebuild what a clean, well-kept library does.** Drop what no code uses, what repeats std or another dependency, and what is not core. A row that says **unjustified: remove?** has no good reason we could find.
 
-The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 282 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `cargo machete`. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
+The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 282 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `no_declared_crate_is_unused`, beside that test. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
 
 ## Rust crates
 
 | Crate | For | Why not our own | Risk |
 |---|---|---|---|
-| `anyhow` | Errors with context when a binary starts | A hand-written error type for every startup step | One maintainer (dtolnay), used everywhere. Pulls in 0 |
+| `anyhow` | Errors with context when a binary starts | A hand-written error type for every startup step | One maintainer (dtolnay), who also writes `serde`. Used everywhere. Pulls in 0 |
 | `argon2` | Hashes passwords | Never write our own password hashing | RustCrypto team. 17 |
 | `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets | Never write our own cryptography | AWS. C and assembly inside, built from source. 16 |
 | `axum` | The HTTP server | REST, MCP and the UI all sit on it | Tokio team. 63, most shared with `reqwest` |
@@ -42,7 +42,7 @@ The Risk column says who can publish it and how many other crates or packages it
 | `rustls` | TLS for Bowerbird's own certificate and for the relay | Never write our own TLS | rustls team. 26 |
 | `schemars` | JSON Schemas of every operation, for agents and the UI's types | Schemas written by hand drift from the code | One maintainer. 16 |
 | `serde` | Reads and writes every stored and sent type | Everything rests on it | dtolnay and the serde team. 6. Runs code at build time |
-| `serde-saphyr` | Reads and writes YAML: `settings.yaml` and Config files | YAML is a large, tricky format | One maintainer, first released September 2025. 26, of which 10 are its own |
+| `serde-saphyr` | Reads and writes YAML: `settings.yaml` and Config files | YAML is a large, tricky format | One maintainer, first released September 2025; [settings.md](architecture/settings.md#yaml-through-serde-saphyr) says when to change. 26, of which 10 are its own |
 | `serde_json` | JSON on the wire and in the store | Everything on the wire uses it | dtolnay and the serde team. 4 |
 | `serde_path_to_error` | Names the bad field in what was sent | serde's own errors do not say where | One maintainer (dtolnay). 2 |
 | `sha1` | v1 torrent info hashes | Never write our own hashes. A crate made for it is clearer than going through the TLS library | RustCrypto team. 10 |
@@ -83,9 +83,8 @@ Actions are pinned to a commit. Downloaded tools are pinned to a version and a c
 | Name | For | Why not our own | Risk |
 |---|---|---|---|
 | `actions/checkout` | Gets the source in each job | Tokens and refs handled by hand leak easily | GitHub. Sees the job's token |
-| `Swatinem/rust-cache` | Keeps compiled crates between runs | Knowing what to keep and prune is most of the work | **One maintainer.** What it restores goes into the build |
+| `Swatinem/rust-cache` | Keeps compiled crates between runs | Knowing what to keep and prune is most of the work | **One maintainer.** What it restores goes into the build. Pinned to a commit, so a new version comes only through a pull request |
 | `cargo-deny` | Checks advisories, licenses and banned crates | It reads the RustSec database | Embark Studios |
-| `cargo-machete` | Finds crates no code uses | A plain text search misses renames and macros | One maintainer |
 | `actions/upload-artifact`, `actions/download-artifact` | Hand each architecture's binary to the job that joins them | GitHub's artifact API is only for its actions | GitHub. See the binaries that ship |
 | `crane` | Builds and pushes images without Docker | Registry protocols and image formats | Google. Sees the registry token |
 | `node`, `pnpm` | Run and install the UI's build | They are the npm toolchain | OpenJS Foundation; pnpm team |

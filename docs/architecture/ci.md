@@ -22,7 +22,7 @@
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### The toolchain is baked into the CI image
-**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, cargo-machete, crane, uidmap with file capabilities, moby's seccomp profile and, on arm64, the cross tools and QEMU. `ci-image.yml` builds it for amd64 and arm64 from `.github/ci-image/`. The other workflows pin it by tag and digest; ci.yml fails if they differ.
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, crane, uidmap with file capabilities, moby's seccomp profile and, on arm64, the cross tools and QEMU. `ci-image.yml` builds it for amd64 and arm64 from `.github/ci-image/`. The other workflows pin it by tag and digest; ci.yml fails if they differ.
 **Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
 **Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The amd64 half is built under QEMU: no label asks for x86_64 with Docker.
 **Still from the network:** the image itself (an ephemeral VM pulls it for every job), crates from crates.io, npm packages, the advisory database cargo-deny fetches.

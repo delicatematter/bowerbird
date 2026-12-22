@@ -40,14 +40,6 @@
     },
     {
       "customType": "regex",
-      "description": "cargo-machete in the CI image",
-      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
-      "matchStrings": ["MACHETE_VERSION=(?<currentValue>\\S+)"],
-      "depNameTemplate": "bnjbvr/cargo-machete",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
       "description": "crane in the CI image",
       "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
       "matchStrings": ["CRANE_VERSION=(?<currentValue>\\S+)"],

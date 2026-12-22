@@ -7,7 +7,6 @@ repo=$1
 NODE_VERSION=26.15.1
 RUSTUP_VERSION=1.29.4
 DENY_VERSION=0.22.3
-MACHETE_VERSION=v0.10.1
 # Assembles and pushes images without Docker (image.yml, release.sh).
 CRANE_VERSION=v0.22.1
 ZIG_VERSION=0.17.1
@@ -22,7 +21,6 @@ case $arch in
     NODE_SHA256=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd
     RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
     DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
-    MACHETE_SHA256=785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5
     CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
     ;;
   aarch64)
@@ -30,7 +28,6 @@ case $arch in
     NODE_SHA256=445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5
     RUSTUP_SHA256=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125
     DENY_SHA256=7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d
-    MACHETE_SHA256=32271da65eee1b52af60aad7ed34c0466d05b58988fbaeadda510bcef5765282
     CRANE_SHA256=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
     ZIG_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
     ;;
@@ -84,10 +81,6 @@ rm -rf "${RUSTUP_HOME:?}/downloads" "${RUSTUP_HOME:?}/tmp"
 fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/cargo-deny-$DENY_VERSION-$arch-unknown-linux-musl.tar.gz" "$DENY_SHA256" "$tmp/deny.tgz"
 tar -xzf "$tmp/deny.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-owner \
   "cargo-deny-$DENY_VERSION-$arch-unknown-linux-musl/cargo-deny"
-
-fetch "https://github.com/bnjbvr/cargo-machete/releases/download/$MACHETE_VERSION/cargo-machete-$MACHETE_VERSION-$arch-unknown-linux-musl.tar.gz" "$MACHETE_SHA256" "$tmp/machete.tgz"
-tar -xzf "$tmp/machete.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-owner \
-  "cargo-machete-$MACHETE_VERSION-$arch-unknown-linux-musl/cargo-machete"
 
 fetch "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_$crane_arch.tar.gz" "$CRANE_SHA256" "$tmp/crane.tgz"
 tar -xzf "$tmp/crane.tgz" -C /usr/local/bin --no-same-owner crane

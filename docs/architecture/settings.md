@@ -224,9 +224,9 @@ Every key below needs a restart or is pinned; every other key applies live. A ke
 
 ### YAML through serde-saphyr
 **Chose:** `serde-saphyr`.
-**Over:** `serde_yaml` (deprecated), `serde_yml` (unsound, abandoned), `serde_yaml_ng` and `serde_norway` (forks still on `unsafe-libyaml`, a C-to-Rust translation).
+**Over:** `serde_yaml` (deprecated), `serde_yml` (unsound, abandoned), `serde_yaml_ng` and `serde_norway` (forks still on `unsafe-libyaml`, a C-to-Rust translation), `yaml_serde` (the same translation, one author), `noyalib` (one author, new), `saphyr` (a team, but no serde support yet).
 **Because:** pure safe Rust, actively maintained, and its syntax errors carry line and column.
-**Revisit if:** it stops being maintained.
+**Revisit if:** `saphyr` gains serde support ([#153](https://github.com/saphyr-rs/saphyr/pull/153)), since `serde-saphyr` is one person; or it stops being maintained.
 
 ### The download client is rebuilt at its first use after a save
 **Chose:** each use asks for the client the `qbittorrent` section names now. A section changed since the last build builds a new client, which logs in again; a call holding the old one finishes on it. Downloads already added under the old `url` or `category` stay there, as after a restart; a Fetch running across the save adds under the new values.

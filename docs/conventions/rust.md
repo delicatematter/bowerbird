@@ -28,7 +28,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - Lints live in root `[workspace.lints]`; members set `lints.workspace = true`. Relax with `#[allow(lint, reason = "...")]`, never by weakening the workspace entry.
 - `cargo deny check` in CI: a dependency with a bad license or a known advisory fails the build.
 - A new dependency needs its row in [dependencies.md](../dependencies.md): what it is for, why not our own, and its risk. A test checks it.
-- `cargo machete` in CI: a declared dependency no code uses fails the build. One used only through a macro goes in that crate's `[package.metadata.cargo-machete] ignored`, with a reason.
+- No declared crate is unused: `no_declared_crate_is_unused` (`crates/bowerbird/tests/source_rules.rs`) looks for `name::` or `use name` in the crate that declares it.
 - Stable Rust only, no `#![feature]`: the pinned stable toolchain must build it.
 
 ## Errors and panics

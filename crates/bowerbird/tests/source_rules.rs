@@ -241,6 +241,114 @@ fn crates_in(manifest: &toml::Table, found: &mut BTreeSet<String>) {
     found.retain(|name| name != "bowerbird" && !name.starts_with("bowerbird-"));
 }
 
+/// Whether `code` uses the crate `name`: `name::` or `use name`, outside a comment. A local
+/// module of the same name counts too.
+fn uses_crate(code: &str, name: &str) -> bool {
+    let lines = code.lines().map(str::trim_start);
+    let mut lines = lines.filter(|line| !line.starts_with("//"));
+    lines.any(|line| {
+        line.match_indices(name).any(|(at, _)| {
+            let (before, after) = (&line[..at], &line[at + name.len()..]);
+            let part_of_path = |c: char| c.is_alphanumeric() || c == '_' || c == ':';
+            let starts = !before.ends_with(part_of_path) || before.ends_with(" ::");
+            let imported = before.ends_with("use ") && after.starts_with([';', ' ']);
+            starts && (after.starts_with("::") || imported)
+        })
+    })
+}
+
+/// The names in any dependency table of `manifest`, our own crates' too, as code spells them.
+fn names_in(manifest: &toml::Table) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for (key, value) in manifest {
+        let Some(table) = value.as_table() else {
+            continue;
+        };
+        if key.ends_with("dependencies") {
+            names.extend(table.keys().map(|name| name.replace('-', "_")));
+        } else {
+            names.append(&mut names_in(table));
+        }
+    }
+    names
+}
+
+/// A crate no code uses is a risk for nothing: each one a member declares is in its code, and
+/// each one the workspace declares is in a member's manifest.
+#[test]
+fn no_declared_crate_is_unused() {
+    let read = |path: PathBuf| -> toml::Table {
+        toml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let workspace = workspace();
+    let mut declared = BTreeSet::new();
+    let mut unused = Vec::new();
+    for entry in fs::read_dir(workspace.join("crates")).unwrap() {
+        let folder = entry.unwrap().path();
+        if !folder.join("Cargo.toml").is_file() {
+            continue;
+        }
+        let own = folder.file_name().unwrap().to_string_lossy().into_owned();
+        let mut files = Vec::new();
+        walk(
+            &folder,
+            |path| path.extension().is_some_and(|e| e == "rs"),
+            &mut files,
+        );
+        let code = with_text(files);
+        let mut names = names_in(&read(folder.join("Cargo.toml")));
+        for name in &names {
+            // A crate that depends on itself turns a feature on for its tests.
+            let itself = *name == own.replace('-', "_");
+            if !itself && !code.iter().any(|(_, text)| uses_crate(text, name)) {
+                unused.push(format!("{own}: {name}"));
+            }
+        }
+        declared.append(&mut names);
+    }
+    let workspaces = names_in(&read(workspace.join("Cargo.toml")));
+    let unnamed = workspaces.difference(&declared);
+    unused.extend(unnamed.map(|name| format!("the workspace: {name}")));
+    assert!(
+        unused.is_empty(),
+        "declared, but no code uses it: {unused:#?}"
+    );
+}
+
+#[test]
+fn crate_uses_are_found() {
+    for code in [
+        "use sha2::Digest;",
+        "    let hash = sha2::Sha256::new();",
+        "use sha2;",
+        "pub use sha2 as hashes;",
+        "#[derive(sha2::Digest)]",
+        "use {hmac::Mac, sha2::Digest};",
+        "type A = ::sha2::Sha256;",
+    ] {
+        assert!(uses_crate(code, "sha2"), "{code}");
+    }
+    for code in [
+        "// sha2::Sha256 hashes it",
+        "/// [`sha2::Sha256`]",
+        "let sha2 = 1;",
+        "use crate::sha2::Digest;",
+        "my_sha2::hash()",
+        "use sha256::Digest;",
+        "// use sha2;",
+    ] {
+        assert!(!uses_crate(code, "sha2"), "{code}");
+    }
+    let manifest = "[dependencies]\naws-lc-rs = \"1\"\n[dev-dependencies]\nbowerbird-core = \"1\"\n\
+        [target.'cfg(unix)'.build-dependencies]\nshort = { package = \"long\", version = \"1\" }\n";
+    assert_eq!(
+        names_in(&toml::from_str(manifest).unwrap()),
+        ["aws_lc_rs", "bowerbird_core", "short"]
+            .map(str::to_owned)
+            .into()
+    );
+}
+
 /// The packages a `package.json` names in any dependency table.
 fn packages_in(manifest: &serde_json::Value) -> BTreeSet<String> {
     let tables = manifest.as_object().unwrap().iter();
