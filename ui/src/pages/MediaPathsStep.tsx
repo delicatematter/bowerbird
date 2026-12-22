@@ -29,11 +29,11 @@ export function MediaPathsStep({ onNext, kinds = RULE_KINDS }: { onNext: () => v
   if (library.status === "failed") return <ErrorBox error={library.error} />;
   if (library.status !== "ready") return <Loading />;
   const file = library.value.kinds[0]?.items.find((entry) => entry.id === "library");
-  const item = (file?.item ?? {}) as Record<string, unknown>;
-  return <Slots item={item} kinds={kinds} onNext={onNext} />;
+  return <Slots saved={file?.item} kinds={kinds} onNext={onNext} />;
 }
 
-function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: readonly string[]; onNext: () => void }) {
+function Slots({ saved, kinds, onNext }: { saved: unknown; kinds: readonly string[]; onNext: () => void }) {
+  const item = (saved ?? {}) as Record<string, unknown>;
   const entries = entriesOf(item);
   const savedPath = (kind: string) => entries.find((entry) => entry.id === item[defaultKey(kind)])?.path ?? "";
   const first = kinds[0] ?? "";
@@ -57,7 +57,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
     const saving = { ...item, media_paths: [...(Array.isArray(item.media_paths) ? item.media_paths : []), ...added], ...defaults };
     setRefused([]);
     void save.run(
-      () => saveSettings({ config: [{ kind: "library", id: "library", item: saving }] }).catch(atFields(setRefused)),
+      () => saveSettings({ config: [{ kind: "library", id: "library", item: saving, was: saved }] }).catch(atFields(setRefused)),
       onNext,
     );
   };

@@ -90,7 +90,7 @@ export const rowSet = (rows: unknown[], index: number, next: unknown) => rows.ma
 export const rowRemoved = (rows: unknown[], index: number) => rows.filter((_, i) => i !== index);
 export const rowAdded = (rows: unknown[], item: Field) => [...rows, defaults(item)];
 
-/** `original`: the item as saved, undefined for a new one; the save sends only `item`. */
+/** `original`: the item as it was when its edits began, undefined for a new one. The save changes only what differs from it. */
 export type ItemDraft = { kind: string; id: string; item: unknown; original?: unknown };
 
 /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
@@ -123,14 +123,26 @@ export function settingChanges(settings: SettingsDraft, secrets: Record<string, 
   return rows.size + Object.keys(secrets).filter((name) => !named.has(name)).length;
 }
 
-/** `items` with one Config item drafted whole; one back at `original` drops out. */
-export function draftItem(items: ItemsDraft, kind: string, id: string, item: unknown, original: unknown): ItemsDraft {
+/**
+ * `items` with one Config item drafted whole; one back at `original` drops out. One already drafted keeps the original
+ * its edits began on: a newer one holds what somebody else saved since, which the draft would undo.
+ */
+export function draftItem(items: ItemsDraft, kind: string, id: string, item: unknown, saved: unknown): ItemsDraft {
   const next = { ...items };
   const name = `${kind}/${id}`;
+  const original = items[name]?.original ?? saved;
   if (original !== undefined && same(item, original)) delete next[name];
   else next[name] = { kind, id, item, original };
   return next;
 }
+
+/** `items` once `sent` is saved: what was edited again meanwhile stays, now an edit of what was sent. */
+export const itemsLeft = (items: ItemsDraft, sent: ItemsDraft): ItemsDraft =>
+  Object.fromEntries(
+    Object.entries(items)
+      .filter(([name, edit]) => edit !== sent[name])
+      .map(([name, edit]) => [name, name in sent ? { ...edit, original: sent[name].item ?? undefined } : edit]),
+  );
 
 /** How many rows an item's edit marks: one per top-level key that differs, one for an added or removed item. */
 export function itemChanges({ item, original }: ItemDraft): number {
@@ -159,7 +171,7 @@ export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: R
   return {
     values: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
     reset: Object.keys(settings).filter((key) => settings[key] === undefined),
-    config: Object.values(items).map(({ kind, id, item }) => ({ kind, id, item })),
+    config: Object.values(items).map(({ kind, id, item, original }) => ({ kind, id, item, ...(original != null && { was: original }) })),
     secrets,
   };
 }

@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
+use crate::config::merge::{CHANGED_SINCE, merge};
 use crate::config::operations::SaveNote;
 use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
@@ -124,6 +125,10 @@ pub struct Change {
     pub id: ConfigItemId,
     /// The whole item. Null deletes it.
     pub item: Option<Value>,
+    /// The item as you read it, before your edits: only they are saved, onto the item as it is
+    /// now, and one of a part changed since is refused. Without it, `item` replaces the whole.
+    #[serde(default)]
+    pub was: Option<Value>,
     /// The Profile's id until now: its Titles move to `id`.
     #[serde(default)]
     pub renamed_from: Option<ConfigItemId>,
@@ -488,6 +493,56 @@ impl Config {
         Ok(item(any.as_ref(), id, file))
     }
 
+    /// The item as [`Self::list`] answers it; `None` without a file, or with one that is not
+    /// valid YAML.
+    fn current(&self, any: &dyn AnyKind, id: &ConfigItemId) -> Result<Option<Value>, ConfigError> {
+        Ok(read_file(&self.path(any, id))?.and_then(|mut file| {
+            file.settle(any);
+            item(any, id.clone(), file).item
+        }))
+    }
+
+    /// `changes` with each one that says what it `was` read as put onto the item as it is now,
+    /// and an error for each part changed since. Blocks on file I/O.
+    pub(crate) fn onto_current(
+        &self,
+        mut changes: Vec<Change>,
+    ) -> Result<(Vec<Change>, Vec<ItemError>), ConfigError> {
+        let mut errors = Vec::new();
+        for change in &mut changes {
+            let Ok(any) = self.lookup(&change.kind) else {
+                continue;
+            };
+            let Some(was) = change.was.take() else {
+                continue;
+            };
+            let builtin =
+                (self.builtins.iter()).any(|(kind, id)| *kind == change.kind && *id == change.id);
+            let clashes = match (self.current(any.as_ref(), &change.id)?, &change.item) {
+                // Over a built-in, which has no file to have changed.
+                (None, _) if builtin => continue,
+                (None, _) => vec![String::new()],
+                (Some(now), None) if now == was => Vec::new(),
+                (Some(_), None) => vec![String::new()],
+                (Some(now), Some(item)) => match merge(&was, item, &now) {
+                    Ok(merged) => {
+                        change.item = Some(merged);
+                        change.was = Some(now);
+                        Vec::new()
+                    }
+                    Err(clashes) => clashes,
+                },
+            };
+            errors.extend(clashes.into_iter().map(|field| ItemError {
+                kind: change.kind.clone(),
+                id: change.id.clone(),
+                field,
+                message: CHANGED_SINCE.to_owned(),
+            }));
+        }
+        Ok((changes, errors))
+    }
+
     /// Validates `changes` against the files and answers what a save would write, and
     /// every error; writes nothing. A key no field names is an error here, where a load
     /// leaves it out; so is a field newly naming a Secret that is neither set nor among
@@ -508,6 +563,7 @@ impl Config {
                     kind: change.kind.clone(),
                     id: from.clone(),
                     item: None,
+                    was: None,
                     renamed_from: None,
                 };
                 changes.push(old);
@@ -554,6 +610,14 @@ impl Config {
                 && let Some(message) = any.refuse_delete()
             {
                 errors.push(error("", message));
+                save_items.insert(key, &change.id, InSave::Refused);
+                continue;
+            }
+            // Changed after `onto_current` read it, by a save that came between.
+            if let Some(was) = &change.was
+                && self.current(any.as_ref(), &change.id)?.as_ref() != Some(was)
+            {
+                errors.push(error("", CHANGED_SINCE.to_owned()));
                 save_items.insert(key, &change.id, InSave::Refused);
                 continue;
             }
@@ -739,6 +803,7 @@ impl Config {
                 kind: K::KEY.to_owned(),
                 id: id.clone().into(),
                 item: None,
+                was: None,
                 renamed_from: None,
             };
             let messages = self.refused(delete).await?;
@@ -762,6 +827,7 @@ impl Config {
             item: Some(
                 serde_json::to_value(item).map_err(|e| ConfigError::Serialize(e.to_string()))?,
             ),
+            was: None,
             renamed_from: None,
         };
         self.refused(replace).await
@@ -1647,6 +1713,7 @@ mod tests {
             kind: "library".into(),
             id: ConfigItemId::try_new(id).unwrap(),
             item,
+            was: None,
             renamed_from: None,
         }
     }
@@ -1723,6 +1790,7 @@ mod tests {
                     kind: "nope".into(),
                     id: ConfigItemId::try_new("a").unwrap(),
                     item: Some(json!({})),
+                    was: None,
                     renamed_from: None,
                 },
             ],
@@ -2134,6 +2202,7 @@ mod tests {
                 kind: "library".into(),
                 id: ConfigItemId::try_new(id).unwrap(),
                 item: Some(item.clone()),
+                was: None,
                 renamed_from: None,
             }]
         };
@@ -2167,6 +2236,7 @@ mod tests {
             kind: "library".into(),
             id: ConfigItemId::try_new("library").unwrap(),
             item: None,
+            was: None,
             renamed_from: None,
         }];
         let Err(ConfigError::Invalid(refused)) = save(&config, delete).await else {

@@ -23,7 +23,7 @@ test("a Level moves one place, in any order of resolutions, and is a change like
 test("a rename sends the Profile as it is saved, the Library follows it, and unsaved edits move", () => {
   assert.deepEqual(renameChanges("mine", "ours", saved), [
     { kind: "profile", id: "ours", item: draft.profiles.mine, renamed_from: "mine" },
-    { kind: "library", id: "library", item: { profile_for_files_found_on_disk: "ours", paths: [] } },
+    { kind: "library", id: "library", item: { profile_for_files_found_on_disk: "ours", paths: [] }, was: saved.library?.item },
   ]);
   assert.equal(renameChanges("other", "ours", saved).length, 1, "the Library names another");
   const edited = renamed({ ...draft, profiles: { ...draft.profiles, mine: profile("sd") } }, "mine", "ours");

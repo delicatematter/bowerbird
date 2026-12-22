@@ -536,8 +536,8 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
   const { kind, id, file, seed, input, base } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
-  // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
-  const original = file ? (file.item ?? null) : seed ? seed.item : undefined;
+  // As its edits began. Not on disk: a built-in it would replace, or a new one with nothing to go back to.
+  const original = drafted?.original !== undefined ? drafted.original : file ? (file.item ?? null) : seed ? seed.item : undefined;
   const item = drafted ? drafted.item : original;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
   const replace = (next: unknown) => draft.setItem(kind, id, next, file || seed ? original : undefined);
@@ -911,15 +911,6 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
     if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
   }, [shown, ready]);
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
-  // A page edit of the Library item holds the Media paths and Defaults of when it began: a save here puts the new
-  // ones in it. A save returns after later renders: read the Draft as it is then, and compare against what was saved.
-  const latest = useRef(page);
-  latest.current = page;
-  const rebase = (next: Record<string, unknown>) => {
-    const drafted = latest.current.items[`${LIBRARY}/${LIBRARY}`];
-    const own = Object.fromEntries(["media_paths", ...kinds.map(defaultKey)].filter((key) => key in next).map((key) => [key, next[key]]));
-    if (drafted?.item) latest.current.setItem(LIBRARY, LIBRARY, { ...mapping(drafted.item), ...own }, { ...mapping(savedItem?.item), ...own });
-  };
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
     if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
@@ -941,15 +932,15 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
         editable: entry !== undefined && mediaPathField !== undefined,
       };
     });
+    // Only what `next` changes: a move saves the order, a new Default its key.
     const save = (next: Record<string, unknown>, onSaved?: () => void) => {
       setSent(next);
       setRefused(undefined);
       queue.current.waiting++;
       queue.current.last = queue.current.last
-        .then(() => saveSettings({ config: [{ kind: LIBRARY, id: LIBRARY, item: next }] }))
+        .then(() => saveSettings({ config: [{ kind: LIBRARY, id: LIBRARY, item: next, was: item }] }))
         .then(
           () => {
-            rebase(next);
             announceChange();
             onSaved?.();
           },
@@ -961,8 +952,10 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
         .finally(() => queue.current.waiting--);
     };
     const columns = columnsOf(kinds, placed, item);
+    // The page's own save judged the Default its edits began on: a new one since answers it.
+    const judged = page.items[`${LIBRARY}/${LIBRARY}`]?.item;
     const defaultError = (kind: string) =>
-      [...page.errors.filter((error) => error.kind === LIBRARY), ...(savedItem?.errors ?? [])].find((error) => error.field === defaultKey(kind))?.message;
+      [...page.errors.filter((error) => error.kind === LIBRARY && same(at(judged, defaultKey(kind)), at(item, defaultKey(kind)))), ...(savedItem?.errors ?? [])].find((error) => error.field === defaultKey(kind))?.message;
     const move = (kind: string, cards: Placed[], index: number, by: -1 | 1) => {
       const entries = media_paths ?? [];
       const find = (id: string) => entries.find((entry) => idOf(entry) === id);
@@ -1094,12 +1087,10 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             defaults={(schema.value.fields.library ?? []).filter((child) => DEFAULT_KEYS.includes(child.key))}
             file={savedItem}
             tags={loaded.value.tags}
-            onDone={(next) => {
+            onDone={(saved) => {
               setOpen(undefined);
-              if (!next) return;
-              rebase({ media_paths: next });
               // A saved list answers what a refused Remove or move said of the one before.
-              setRefused(undefined);
+              if (saved) setRefused(undefined);
             }}
           />
         )}
@@ -1471,8 +1462,8 @@ function ProbeMark({ probed }: { probed?: Probed }) {
 }
 
 /**
- * Add (no `id`) or edit one Media path: it saves the Library item with it where `put` puts it. `onDone` has
- * the Media paths saved, or nothing on Cancel.
+ * Add (no `id`) or edit one Media path, where `put` puts it: the save changes that one, not the others. `onDone` says
+ * whether it saved.
  */
 function MediaPathDialog(props: {
   id?: string;
@@ -1483,25 +1474,25 @@ function MediaPathDialog(props: {
   defaults: Field[];
   file?: Item;
   tags: string[];
-  onDone: (saved?: Record<string, unknown>[]) => void;
+  onDone: (saved: boolean) => void;
 }) {
-  const latest = useRef<Record<string, unknown>[] | undefined>(undefined);
   return (
-    <DraftProvider onSaved={() => props.onDone(latest.current)}>
-      <MediaPathFields {...props} latest={latest} />
+    <DraftProvider onSaved={() => props.onDone(true)}>
+      <MediaPathFields {...props} />
     </DraftProvider>
   );
 }
 
-function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest: { current?: Record<string, unknown>[] } }) {
+function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const { field, file } = props;
   const draft = useDraft();
   const adding = props.id === undefined;
-  // None saved yet: the first Media path makes the Library item.
-  const base = mapping(file?.item) ?? { media_paths: [] };
+  // As the edits began. None saved yet: the first Media path makes the Library item.
+  const edited = draft.items[`${LIBRARY}/${LIBRARY}`];
+  const base = mapping(edited?.original) ?? mapping(file?.item) ?? { media_paths: [] };
   const was = mediaPathList(at(base, "media_paths")) ?? [];
-  const current = mapping(draft.items[`${LIBRARY}/${LIBRARY}`]?.item) ?? base;
-  const drafted = mediaPathList(at(draft.items[`${LIBRARY}/${LIBRARY}`]?.item, "media_paths"));
+  const current = mapping(edited?.item) ?? base;
+  const drafted = mediaPathList(at(edited?.item, "media_paths"));
   // No placement: what a save with only an id and a folder makes, a Media path that takes nothing new (#2604).
   const [added, setAdded] = useState<Record<string, unknown>>(BLANK_MEDIA_PATH);
   const id = adding ? idOf(added) : (props.id ?? "");
@@ -1512,9 +1503,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const [nameRefused, leave] = useRefusal(!adding ? undefined : id === "" ? REQUIRED : taken ? "taken" : undefined, id);
   const write = (next: Record<string, unknown>) => {
     if (adding) setAdded(next);
-    const media_paths = put(was, next);
-    props.latest.current = media_paths;
-    draft.setItem(LIBRARY, LIBRARY, { ...current, media_paths }, file ? base : undefined);
+    draft.setItem(LIBRARY, LIBRARY, { ...current, media_paths: put(was, next) }, file ? base : undefined);
   };
   const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
   const own = `media_paths.${id}`;
@@ -1611,7 +1600,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
       ready={id !== "" && folderReady}
-      onClose={() => props.onDone()}
+      onClose={() => props.onDone(false)}
     >
       <HintScope value="library.media_paths.">
         <ItemErrors errors={elsewhere} fields={[]} />

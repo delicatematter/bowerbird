@@ -160,7 +160,7 @@ function OnSwitch({ file, name, disabled }: { file: Item; name: string; disabled
       on={switchedOn(item)}
       disabled={disabled}
       label={`${name} on`}
-      onSet={(on) => saveSettings({ config: [{ kind: "tracker", id: file.id, item: withAt(item, "on", on) }] })}
+      onSet={(on) => saveSettings({ config: [{ kind: "tracker", id: file.id, item: withAt(item, "on", on), was: item }] })}
     />
   );
 }

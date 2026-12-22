@@ -418,7 +418,7 @@ impl Operation for SettingsSave {
     async fn call(
         &self,
         context: CallContext,
-        input: SettingsSaveInput,
+        mut input: SettingsSaveInput,
     ) -> Result<SettingsSaveOutput, OperationError> {
         let Uses {
             config,
@@ -427,6 +427,9 @@ impl Operation for SettingsSave {
             joints,
         } = &self.0;
         let mut errors = Vec::new();
+        let (items, changes) = (config.clone(), std::mem::take(&mut input.config));
+        let (changes, changed_since) = blocking(move || items.onto_current(changes)).await?;
+        input.config = changes;
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
         let named = secret_fields(&Value::Object(view.values.clone()), &schema);
@@ -501,7 +504,8 @@ impl Operation for SettingsSave {
                 })
             };
             let moved: Vec<ItemError> = moved.into_iter().filter(|error| !told(error)).collect();
-            errors.extend(refused.into_iter().chain(moved).map(|error| {
+            let refused = changed_since.into_iter().chain(refused).chain(moved);
+            errors.extend(refused.map(|error| {
                 SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
@@ -630,6 +634,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::config::merge::CHANGED_SINCE;
 
     /// A kind that sends its Secrets to an address the caller picks.
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -651,6 +656,8 @@ mod tests {
     #[serde(deny_unknown_fields)]
     struct Note {
         text: String,
+        #[serde(default)]
+        color: Option<String>,
     }
 
     impl ConfigKind for Note {
@@ -864,6 +871,39 @@ mod tests {
             let saved = call(&fixture, &caller, json!({"config": [note(id)]})).await;
             assert!(saved.errors.is_empty(), "{:?}", saved.errors);
         }
+    }
+
+    /// Two pages open on one item: the later save keeps the earlier one's change, and is
+    /// refused where both changed the same part.
+    #[tokio::test]
+    async fn a_save_never_undoes_a_change_made_since_the_item_was_read() {
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let note = |item: Value, was: Value| json!({"config": [{"kind": "note", "id": "one", "item": item, "was": was}]});
+        let read = json!({"text": "a", "color": "red"});
+        let saved = call(&fixture, &caller, note(read.clone(), Value::Null)).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+
+        let first = json!({"text": "b", "color": "red"});
+        let saved = call(&fixture, &caller, note(first, read.clone())).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        let second = json!({"text": "a", "color": "blue"});
+        let saved = call(&fixture, &caller, note(second, read.clone())).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        let both = json!({"text": "b", "color": "blue"});
+        let held = || fixture.config.get("note", "one").unwrap().item;
+        assert_eq!(held(), Some(both.clone()));
+
+        for item in [json!({"text": "c", "color": "red"}), Value::Null] {
+            let messages = refused(&fixture, &caller, note(item, read.clone())).await;
+            assert_eq!(messages, [CHANGED_SINCE]);
+        }
+        // One that comes between the check and the write is refused by the write itself.
+        let change = json!({"kind": "note", "id": "one", "item": {"text": "c"}, "was": read});
+        let changes = vec![serde_json::from_value(change).unwrap()];
+        let late = (fixture.config).save(changes, None, BTreeMap::new(), &caller);
+        assert!(matches!(late.await, Err(ConfigError::Invalid(_))));
+        assert_eq!(held(), Some(both));
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@
 //! [`ConfigKind`]: bowerbird_core::ConfigKind
 
 mod items;
+mod merge;
 mod operations;
 mod schema_walk;
 mod secret_address;

@@ -593,6 +593,11 @@ export type Change = {
   kind: string;
   /** The Profile's id until now: its Titles move to `id`. */
   renamed_from?: ConfigItemId | null;
+  /**
+   * The item as you read it, before your edits: only they are saved, onto the item as it is
+   * now, and one of a part changed since is refused. Without it, `item` replaces the whole.
+   */
+  was?: unknown;
 };
 
 /** A field a save changed, with its value before and after; null where it was or is unset. */

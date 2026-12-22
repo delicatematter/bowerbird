@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, itemsLeft, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -16,8 +16,24 @@ const items = (draft: ItemsDraft) => saveInput({}, draft, {});
 test("an item edit drafts its item whole, and editing it back drafts nothing", () => {
   const tracker = { url: "https://tracker.example/", adapter: "made-up", feed: true };
   const off = draftItem({}, "tracker", "made-up", withAt(tracker, "feed", false), tracker);
-  assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false } }]);
+  assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false }, was: tracker }]);
   assert.deepEqual(items(draftItem(off, "tracker", "made-up", tracker, tracker)).config, []);
+});
+
+test("a draft is saved as an edit of the item it began on, whatever was saved since", () => {
+  const read = { on: true, feed: true };
+  const mine = draftItem({}, "tracker", "one", { on: true, feed: false }, read);
+  const more = draftItem(mine, "tracker", "one", { on: true, feed: false, rss: 1 }, { on: false, feed: true });
+  assert.deepEqual(items(more).config[0].was, read);
+  // Edited again while `mine` was being saved: what is left is an edit of `mine`.
+  assert.deepEqual(items(itemsLeft(more, mine)).config[0].was, { on: true, feed: false });
+  assert.deepEqual(itemsLeft(mine, mine), {});
+});
+
+test("a new item renamed as it is typed leaves nothing under its old name", () => {
+  const typed = draftItem({}, "tracker", "o", { on: true }, undefined);
+  assert.deepEqual(draftItem(typed, "tracker", "o", null, null), {});
+  assert.deepEqual(items(typed).config, [{ kind: "tracker", id: "o", item: { on: true } }]);
 });
 
 test("an item edit counts one change per row it marks; a new item counts one", () => {
@@ -68,7 +84,7 @@ test("a size per hour in a new list row drafts the Profile whole", () => {
   const levels = rowSet(added, 1, withAt(withAt(added[1], "resolution", chosen("1080p")), "target", fromText(target, "4GB/h")));
   const drafted = draftItem({}, "profile", "mine", { ...profile, levels }, profile);
   assert.deepEqual(items(drafted).config, [
-    { kind: "profile", id: "mine", item: { levels: [{ resolution: "720p" }, { resolution: "1080p", target: "4GB/h" }] } },
+    { kind: "profile", id: "mine", item: { levels: [{ resolution: "720p" }, { resolution: "1080p", target: "4GB/h" }] }, was: profile },
   ]);
 });
 

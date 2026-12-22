@@ -29,6 +29,7 @@ import {
   defaults,
   draftItem,
   itemChanges,
+  itemsLeft,
   draftSchedule,
   draftSetting,
   lastKey,
@@ -308,7 +309,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     // One edited again while its save was out keeps the newer edit.
     const newer = <T,>(sent: Record<string, T>) => (now: Record<string, T>) => Object.fromEntries(Object.entries(now).filter(([key, edit]) => !(key in sent) || edit !== sent[key]));
     setSettings(newer(settings));
-    setItems(newer(items));
+    setItems((now) => itemsLeft(now, items));
     setSecrets(newer(secrets));
     setForgotten([]);
     const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();

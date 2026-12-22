@@ -59,7 +59,7 @@ export function renameChanges(from: string, to: string, saved: Saved): Change[] 
   const changes: Change[] = [{ kind: "profile", id: to, item: saved.draft.profiles[from], renamed_from: from }];
   const library = saved.library?.item as NamesAProfile | undefined;
   if (saved.library && library?.profile_for_files_found_on_disk === from) {
-    changes.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: to } });
+    changes.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: to }, was: library });
   }
   return changes;
 }

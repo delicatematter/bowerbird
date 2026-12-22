@@ -280,6 +280,7 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
                     kind: kind.to_owned(),
                     id: ConfigItemId::try_new(id).unwrap(),
                     item: Some(item),
+                    was: None,
                     renamed_from: None,
                 }],
                 None,
