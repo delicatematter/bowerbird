@@ -33,11 +33,12 @@ import {
   rankInput,
   refusalKey,
   refusalLine,
+  removalOf,
   renameChanges,
   renamed,
   savedOf,
   signed,
-  sizeRefusals,
+  levelRefusals,
   TOP,
   topReleases,
   type Draft,
@@ -108,11 +109,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
   const leaving = useLeaveGuard(changes > 0);
-  const outOfOrder = sizeRefusals(draft);
-  const refused = Object.keys(outOfOrder).length > 0;
-  // Fitting keeps the last draft whose sizes were in order.
-  const inOrder = useRef(draft);
-  if (!refused) inOrder.current = draft;
+  const levelsRefused = levelRefusals(draft);
+  const refused = Object.keys(levelsRefused).length > 0;
+  // Fitting keeps the last draft whose Levels stood.
+  const standing = useRef(draft);
+  if (!refused) standing.current = draft;
 
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
@@ -180,7 +181,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setFailed(undefined);
   };
 
-  const refusalAt = (key: string) => outOfOrder[key] ?? refusals.find((refusal) => refusalKey(refusal) === key)?.message;
+  const refusalAt = (key: string) => levelsRefused[key] ?? refusals.find((refusal) => refusalKey(refusal) === key)?.message;
   // The count covers the Titles whose Releases are known: a Title never searched has no pick to compare.
   const known = Object.values(ranked).filter((one) => one.known);
   const differing = known.filter((one) => one.differs).length;
@@ -220,7 +221,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
       {sections}
       <Fitting
-        draft={inOrder.current}
+        draft={standing.current}
         saved={saved}
         // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
         bar={
@@ -480,9 +481,8 @@ function Profiles({
             onRename={(name) => onRename(id, name)}
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
-            isDefault={draft.default === id || saved.draft.default === id}
             origin={saved.origins[id]}
-            removeRefused={removeRefused[id] ?? []}
+            removal={removalOf(id, draft, saved, removeRefused[id] ?? [])}
             builtinBand={builtinBand}
             ranges={profile ? rangesOf(profile) : []}
             refusalAt={refusalAt}
@@ -511,20 +511,19 @@ function ProfilePanel(props: {
   onRename: (name: string) => Promise<string | undefined>;
   profile: Profile | null;
   was: Profile | null;
-  /** The default, as saved or as picked: it is not removed. */
-  isDefault: boolean;
   /** Undefined for one not saved yet. */
   origin: ItemOrigin | undefined;
-  removeRefused: string[];
+  removal: ReturnType<typeof removalOf>;
   builtinBand: string | undefined;
   ranges: LevelRange[];
   refusalAt: RefusalAt;
   onRemove: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, profile, was, origin, refusalAt, edit } = props;
+  const { id, profile, was, origin, removal, refusalAt, edit } = props;
   const key = (field: string) => `profile/${id}/${field}`;
-  const whole = refusalAt(key("")) ?? refusalAt(key("levels"));
+  const whole = refusalAt(key(""));
+  const levelsRefused = refusalAt(key("levels"));
   const headChanged = (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
   const bandRefused = refusalAt(key("tolerance"));
   // The Level last moved, so its arrow keeps focus on the row it went to.
@@ -559,15 +558,9 @@ function ProfilePanel(props: {
           </span>
         )}
         <span className="tuner-profile-actions">
-          {/* A built-in is never gone: Reset takes back what replaced it. */}
-          {origin === "replaces_builtin" ? (
-            <ResetIconButton disabled={profile === null} onClick={props.onRemove} />
-          ) : (
-            <>
-              {origin !== "builtin" && props.removeRefused.length > 0 && <Help text={refusalWords(props.removeRefused)} about={`Remove ${id}`} />}
-              <BinButton label={`Remove ${id}`} disabled={profile === null || origin === "builtin" || props.isDefault || props.removeRefused.length > 0} onClick={props.onRemove} />
-            </>
-          )}
+          {removal === "reset" && <ResetIconButton onClick={props.onRemove} />}
+          {typeof removal === "object" && <Help text={refusalWords(removal.why)} about={`Remove ${id}`} />}
+          {(removal === "remove" || typeof removal === "object") && <BinButton label={`Remove ${id}`} disabled={removal !== "remove"} onClick={props.onRemove} />}
         </span>
       </div>
       {headRefused.map((message) => (
@@ -584,7 +577,7 @@ function ProfilePanel(props: {
               <th>Largest</th>
               <th>{PREFER_HDR_WORD}</th>
               <th>
-                Range <span className="type-tiny tone-info">GB/h</span>
+                <span className="visually-hidden">Range, GB/h</span>
                 <RangeScale />
               </th>
               {LENGTHS.map(([minutes, label]) => (
@@ -619,6 +612,11 @@ function ProfilePanel(props: {
             ))}
           </tbody>
         </table>
+      )}
+      {levelsRefused && (
+        <p className="tuner-no-level">
+          <FieldError>{levelsRefused}</FieldError>
+        </p>
       )}
     </section>
   );

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed, sizeRefusals, topReleases, type Draft, type Saved } from "../src/tuner.ts";
+import { changeCount, changesOf, moveLevel, levelRefusals, nameRefusal, removalOf, renameChanges, renamed, topReleases, type Draft, type Saved } from "../src/tuner.ts";
 import type { Profile, RankedRelease } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
@@ -37,13 +37,32 @@ test("the default is a change of its own", () => {
 
 test("sizes out of order are refused as the engine refuses them, whatever their units", () => {
   const refusals = (...levels: Omit<Profile["levels"][number], "resolution">[]) =>
-    sizeRefusals({ ...draft, profiles: { mine: { levels: levels.map((level) => ({ resolution: "1080p", ...level })) }, gone: null } });
+    levelRefusals({ ...draft, profiles: { mine: { levels: levels.map((level) => ({ resolution: "1080p", ...level })) }, gone: null } });
   assert.deepEqual(refusals({}, { min: "2GB/h", target: "2GB/h", max: "2000MB/h" }, { min: "900MB/h", max: "1GB/h" }, { min: "3GB/h" }, { target: "1GB/h" }), {});
   assert.deepEqual(refusals({ min: "10GB/h", target: "5GB/h", max: "3GB/h" }, { min: "1500MB/h", target: "1GB/h" }, { target: "11GB/h", max: "10GB/h" }), {
     "profile/mine/levels.0.min": "over the largest",
     "profile/mine/levels.1.target": "under the smallest",
     "profile/mine/levels.2.target": "over the largest",
   });
+});
+
+test("a Profile with no Level is refused as the engine refuses it; a removed one is not", () => {
+  assert.deepEqual(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } }), { "profile/mine/levels": "at least one Level" });
+});
+
+test("a Profile offers Remove only where it works: a built-in has none, and one in use says why", () => {
+  const profiles = { "4k": profile("2160p"), "1080p": profile("1080p"), mine: profile("sd"), other: profile("sd"), gone: null };
+  const now: Draft = { ...draft, profiles, default: "mine" };
+  const origins: Saved["origins"] = { "4k": "builtin", "1080p": "replaces_builtin", mine: "added", other: "added", gone: "added" };
+  const removal = (id: string, refused: string[] = [], tried = now) => removalOf(id, tried, { ...saved, draft: now, origins }, refused);
+  assert.equal(removal("4k"), "nothing");
+  assert.equal(removal("1080p"), "reset");
+  assert.equal(removal("other"), "remove");
+  assert.equal(removal("gone"), "nothing", "one already removed");
+  assert.equal(removal("new", [], { ...now, profiles: { ...profiles, new: profile("sd") } }), "remove", "one not saved yet");
+  assert.deepEqual(removal("mine"), { why: ["the default Profile"] });
+  assert.deepEqual(removal("other", ["a film uses it"]), { why: ["a film uses it"] });
+  assert.deepEqual(removal("other", [], { ...now, default: "other" }), { why: ["the default Profile"] }, "picked, not applied");
 });
 
 test("a name is refused when empty or a Profile's already here", () => {

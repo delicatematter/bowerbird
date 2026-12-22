@@ -6792,6 +6792,11 @@ table.file-copies .file-copies-path {
   width: calc(var(--priority) + var(--resolution) - var(--space-6));
 }
 
+.tuner-no-level {
+  margin: 0;
+  padding: var(--space-4) var(--space-4) 0;
+}
+
 .tuner-removed .editable-title {
   text-decoration: line-through;
 }
@@ -6851,7 +6856,6 @@ table.file-copies .file-copies-path {
 
 .tuner-levels th {
   height: 36px;
-  vertical-align: bottom;
 }
 
 /* The scale's lines run the height of the row, however tall a refusal makes it. */
@@ -7039,16 +7043,16 @@ table.file-copies .file-copies-path {
 }
 
 /* The scale over the tracks: its numbers in the head, its lines down the rows. */
+/* Each number stands in the line, at no width, so it shares the baseline of the heads beside it. */
 .range-scale {
-  position: relative;
   display: block;
-  height: 1em;
-  margin-top: var(--space-1);
 }
 
 .range-scale > span {
-  position: absolute;
-  transform: translateX(-50%);
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  width: 0;
 }
 
 .range-track > .range-measure {

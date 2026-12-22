@@ -141,14 +141,15 @@ export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind
 /** A refusal no field shows, led by what it is about: `tracker.one.url: required`. */
 export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
 
-/** The draft's sizes out of order, by refusal key: `Profile::validate`'s rule and words, before the server is asked. */
-export function sizeRefusals(draft: Draft): Record<string, string> {
+/** The draft's Profiles with no Level and sizes out of order, by refusal key: `Profile::validate`'s rules and words, before the server is asked. */
+export function levelRefusals(draft: Draft): Record<string, string> {
   const over = (low: string | null | undefined, high: string | null | undefined) => {
     const [least, most] = [low, high].map((rate) => (rate == null ? null : rateBytes(rate)));
     return least !== null && most !== null && least > most;
   };
   const refused: Record<string, string> = {};
   for (const [id, profile] of Object.entries(draft.profiles)) {
+    if (profile?.levels.length === 0) refused[`profile/${id}/levels`] = "at least one Level";
     profile?.levels.forEach(({ min, target, max }, index) => {
       const at = `profile/${id}/levels.${index}`;
       if (over(min, max)) refused[`${at}.min`] = "over the largest";
@@ -157,6 +158,16 @@ export function sizeRefusals(draft: Draft): Record<string, string> {
     });
   }
   return refused;
+}
+
+/** What a Profile's head offers: a built-in has nothing to remove, a saved one over it is reset, and one in use says why it stays. */
+export function removalOf(id: string, draft: Draft, saved: Saved, refused: string[]): "nothing" | "reset" | "remove" | { why: string[] } {
+  const origin = saved.origins[id];
+  if (draft.profiles[id] === null || origin === "builtin") return "nothing";
+  if (origin === "replaces_builtin") return "reset";
+  const isDefault = draft.default === id || saved.draft.default === id;
+  const why = [...(isDefault ? ["the default Profile"] : []), ...refused];
+  return why.length > 0 ? { why } : "remove";
 }
 
 /** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here. */

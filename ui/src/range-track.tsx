@@ -8,9 +8,9 @@ const across = ({ from, to }: { from: number; to: number }) => ({ left: `${from}
 /** The scale's numbers, for the head of a column of tracks. */
 export function RangeScale() {
   return (
-    <span className="range-scale type-tiny tone-info" aria-hidden="true">
+    <span className="range-scale" aria-hidden="true">
       {MEASURES.map(({ gb, at }) => (
-        <span key={gb} style={{ left: `${at}%` }}>
+        <span key={gb} className="type-tiny tone-info" style={{ left: `${at}%` }}>
           {gb}
         </span>
       ))}
