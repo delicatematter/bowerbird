@@ -1212,12 +1212,17 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It tests at the start, when you add a media path or change its path, and at once when a media path refuses a file. So one that turns read-only while Bowerbird runs is known without a restart.
 
-  The first time a file is copied because the system refused Bowerbird a hard link to it, you get one Warning. It is one for all media paths, and it says how to fix it: run the download client as the same user as Bowerbird, or in the same group with umask 002, and change the files it already has too. Later copies raise no second one. It closes by itself once a hard link works. If you dismiss it, it never comes back, even if copies go on. A copy to another mount, or to a filesystem without hard links, raises none.
+  The first time a download is copied because no hard link could be made, you get one Warning. It is one for all media paths. It names the media path and says how to fix the cause:
+  - The system refused Bowerbird the link: run the download client as the same user as Bowerbird, or in the same group with umask 002, and change the files it already has too.
+  - The download and the media path are on separate mounts: keep both in one folder on one disk, and mount that folder once.
+  - The filesystem has no hard links: use one that has them.
+
+  Later copies raise no second one. It closes by itself once a file placed in that media path is linked or shares disk blocks. If you dismiss it, it never comes back, even if copies go on.
 
   A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. If you set it aside, it returns for a larger file, or when the path fills up again.
 
   In Shadow, Bowerbird does not test for writing and counts no media path as read-only. A film or show there is searched and chosen for like any other.
-  - Tests: `a_refused_hardlink_warns_once_and_never_again_once_dismissed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `an_unset_kind_places_by_plain`, `a_saved_kind_places_by_its_own`, `only_known_filesystems_name_a_preset`, `the_folder_check_names_the_filesystem_and_in_shadow_writes_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+  - Tests: `a_refused_hardlink_warns_once_and_never_again_once_dismissed`; `only_the_media_path_that_raised_a_refused_hardlink_changes_it`; `a_copy_says_why_it_is_no_hardlink`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `an_unset_kind_places_by_plain`, `a_saved_kind_places_by_its_own`, `only_known_filesystems_name_a_preset`, `the_folder_check_names_the_filesystem_and_in_shadow_writes_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** Bowerbird tags every film and show on its own: film or show, genres, original language and decade.
   - A show is also tagged when it is a miniseries, talk show, news, reality or documentary.
   - A genre or keyword that names stand-up, documentary, animation or kids gives that tag. A close word counts too, such as `family` for kids or `animated` for animation.
@@ -1915,9 +1920,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Missing: what a tracker you add next is searched for.
   - Download client: the address and sign-in from Settings > Downloads. Once the client answers, Bowerbird tries a hard link from a file it finished into each media path, and removes the link. The client's file is not changed. Each media path then reads one of these:
     - Works.
-    - Refused: the step says how to fix it, in the words of the Warning (5.6). Next waits until Check again finds it fixed. Skip goes on.
+    - Refused: files would be copied. The step says how to fix each cause, in the words of the Warning (5.6). Next waits until Check again finds it fixed. Skip goes on.
     - Unchecked: the client has no finished file Bowerbird can see, or Bowerbird runs in Shadow. The reason is behind its question mark. The step stays open once to show it, and Next goes on.
-    - Copied: the media path is another mount or filesystem, so files are copied.
     - Shared: files there share disk blocks (5.6).
   - Tracker: the Site part of Settings > Trackers' add page. Next adds the tracker you picked. With none picked, Next waits for a saved tracker. Each tracker listed has Test and Remove.
   - Setup complete: Finish setup, which ends setup and opens the Library. It cannot be opened until every other step is done or skipped.

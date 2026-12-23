@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use bowerbird_core::fake::{FakeFeed, magnet_link};
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadClient as _, DownloadFile, LinkTried, Placed,
-    PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadClient as _, DownloadFile, LinkRefusal, LinkTried,
+    Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{Mode, OperationError, PartState, WarningKind};
 use bowerbird_files::placer::FilePlacer;
@@ -46,7 +46,7 @@ impl Placer for Refusing {
         async move {
             let placed = FilePlacer.place(source, destination, &job, &[method], retire);
             Ok(Placed {
-                link_refused: refused,
+                copied_because: refused.then_some(LinkRefusal::Mount),
                 ..placed.await?
             })
         }
@@ -57,11 +57,16 @@ impl Placer for Refusing {
         FilePlacer.probe(dir)
     }
 
-    fn try_hardlink(&self, file: &Path, dir: &Path) -> std::io::Result<LinkTried> {
+    fn try_hardlink(
+        &self,
+        file: &Path,
+        dir: &Path,
+        methods: &[PlacementMethod],
+    ) -> std::io::Result<LinkTried> {
         self.tries.fetch_add(1, Ordering::SeqCst);
         match self.refuses.load(Ordering::SeqCst) {
-            true => Ok(LinkTried::Refused),
-            false => FilePlacer.try_hardlink(file, dir),
+            true => Ok(LinkTried::Refused(LinkRefusal::Mount)),
+            false => FilePlacer.try_hardlink(file, dir, methods),
         }
     }
 }

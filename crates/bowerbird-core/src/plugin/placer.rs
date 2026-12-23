@@ -50,11 +50,16 @@ pub trait Placer: Send + Sync {
         self.same_filesystem(a, b).unwrap_or(false)
     }
 
-    /// Whether `file` can be hard linked into `dir`, tried for real under a throwaway name that
-    /// is removed again; `file` is only read. An error when the try says nothing, as with no
-    /// such file. Blocks: call it off the runtime.
-    fn try_hardlink(&self, _file: &Path, _dir: &Path) -> std::io::Result<LinkTried> {
-        Ok(LinkTried::Impossible)
+    /// Whether placing `file` into `dir` by `methods` takes no second copy, tried for real under
+    /// a throwaway name that is removed again; `file` is only read. An error when the try says
+    /// nothing, as with no such file. Blocks: call it off the runtime.
+    fn try_hardlink(
+        &self,
+        _file: &Path,
+        _dir: &Path,
+        _methods: &[PlacementMethod],
+    ) -> std::io::Result<LinkTried> {
+        Err(std::io::ErrorKind::Unsupported.into())
     }
 
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
@@ -73,11 +78,22 @@ pub type Retire = Box<dyn FnOnce(&std::path::Path) -> std::io::Result<bool> + Se
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkTried {
     Works,
-    /// The kernel refused this file alone: `fs.protected_hardlinks` lets a process link only a
-    /// file it owns, or may both read and write.
-    Refused,
-    /// No file can be linked there: another mount, or a filesystem without hard links.
-    Impossible,
+    /// A method before the hard link shares the file's blocks, so none is needed.
+    Shares,
+    Refused(LinkRefusal),
+}
+
+/// Why a hard link was refused, each with its own fix: [`LinkRefusal::fix`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkRefusal {
+    /// This file alone: `fs.protected_hardlinks` lets a process link only a file it owns, or
+    /// may both read and write.
+    Owner,
+    /// The two are on separate mounts, of one filesystem or of two.
+    Mount,
+    /// The filesystem has no hard links.
+    Filesystem,
 }
 
 /// What a probe of a directory found.
@@ -210,7 +226,7 @@ pub struct Placed {
     pub method: PlacementMethod,
     pub bytes: u64,
     pub fell_back: Vec<Fallback>,
-    /// Its hard link was [`LinkTried::Refused`], so another method placed it.
+    /// Why it is a second copy, when a hard link was tried before.
     #[serde(default)]
-    pub link_refused: bool,
+    pub copied_because: Option<LinkRefusal>,
 }

@@ -6,7 +6,7 @@ import type { LiveMessage } from "../live";
 import { DraftProvider, SecretNamesUnder, useDraft } from "../fields";
 import { SubmitButton } from "../form-hold";
 import { Refusals } from "../form";
-import { hardlinkRefusal, hardlinksSettled } from "../hardlink-check";
+import { hardlinkRefusals, hardlinksSettled } from "../hardlink-check";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
 import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, importDone, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
@@ -298,10 +298,10 @@ function ClientFields(props: { onNext: () => void; skip: ReactNode; ready: boole
   const refused = draft.errors.some((error) => error.field === SAVE_PATH);
   const [asksFolder, setAsksFolder] = useState(false);
   if (refused && !asksFolder) setAsksFolder(true);
-  const refusal = props.ready && hardlinks.found ? hardlinkRefusal(hardlinks.found.checks) : undefined;
+  const linkRefused = props.ready && hardlinks.found !== undefined && hardlinkRefusals(hardlinks.found.checks).length > 0;
   // An edited address or sign-in is saved and checked by Next, so a refusal does not hold it.
   const edited = draft.changes > 0;
-  const held = hardlinks.running || (refusal !== undefined && !edited);
+  const held = hardlinks.running || (linkRefused && !edited);
   const next = (event: FormEvent) => {
     event.preventDefault();
     if (held) return;

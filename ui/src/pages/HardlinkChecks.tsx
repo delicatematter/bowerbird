@@ -5,7 +5,7 @@ import { ButtonSecondary, type Asked } from "../button";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Loading, toOperationError } from "../common";
 import { type Check, HardlinkWord } from "../folder-check";
-import { hardlinkReason, hardlinkRefusal, hardlinksSettled } from "../hardlink-check";
+import { hardlinkReason, hardlinkRefusals, hardlinksSettled } from "../hardlink-check";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { TableRow } from "../table-row";
@@ -64,7 +64,7 @@ export function HardlinkChecks({ hardlinks, edited }: { hardlinks: ReturnType<ty
       ({ checks }) => (hardlinksSettled(checks) ? { ok: true } : { ok: false, reason: hardlinkReason(checks) }),
       (error: unknown) => ({ ok: false, reason: toOperationError(error).message }),
     );
-  const refusal = found && hardlinkRefusal(found.checks);
+  const refusals = found ? hardlinkRefusals(found.checks) : [];
   const head = (
     <>
       Hardlinks <Help tip="storage.hardlinks" about="Hardlinks" />
@@ -108,9 +108,11 @@ export function HardlinkChecks({ hardlinks, edited }: { hardlinks: ReturnType<ty
       )}
       {running && <Loading />}
       {error && !running && <ErrorBox error={error} />}
-      {refusal && !running && (
+      {refusals.length > 0 && !running && (
         <ErrorBox>
-          <p>{refusal}</p>
+          {refusals.map((fix) => (
+            <p key={fix}>{fix}</p>
+          ))}
         </ErrorBox>
       )}
     </>

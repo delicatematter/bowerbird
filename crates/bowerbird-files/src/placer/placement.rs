@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    DestinationPath, Fallback, LinkTried, Placed, PlacementMethod, Placer, Retire, SourcePath,
-    StorageProbe,
+    DestinationPath, Fallback, LinkRefusal, LinkTried, Placed, PlacementMethod, Placer, Retire,
+    SourcePath, StorageProbe,
 };
 use bowerbird_core::{DiskFault, ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
@@ -45,8 +45,13 @@ impl Placer for FilePlacer {
             || zfs_pool_of(a).is_some_and(|pool| zfs_pool_of(b) == Some(pool))
     }
 
-    fn try_hardlink(&self, file: &Path, dir: &Path) -> io::Result<LinkTried> {
-        try_hardlink(file, dir, link)
+    fn try_hardlink(
+        &self,
+        file: &Path,
+        dir: &Path,
+        methods: &[PlacementMethod],
+    ) -> io::Result<LinkTried> {
+        try_hardlink(file, dir, methods, write_temp)
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
@@ -160,47 +165,78 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     })
 }
 
-/// Links `file` into `dir` under a probe's name, so the next probe removes one a crash left.
-/// Removing a link leaves the file and its other names.
+/// Puts `file` into `dir` under a probe's name, so the next probe removes one a crash left, by
+/// the first of `methods` that takes no second copy. Removing a link leaves the file and its
+/// other names.
 fn try_hardlink(
     file: &Path,
     dir: &Path,
-    link: impl Fn(&Path, &Path) -> io::Result<()>,
+    methods: &[PlacementMethod],
+    attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
 ) -> io::Result<LinkTried> {
+    use crate::placer::filesystem::zfs_pool_of;
     // The file, not a symlink to it, as a placement resolves it.
     let file = fs::canonicalize(file)?;
     if !file.is_file() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "not a file"));
     }
     let name = probe_path(dir);
-    let linked = link(&file, &name);
-    match linked {
-        Ok(()) => {
+    for &method in methods {
+        let works = match method {
+            // Never tried: where it does not share it copies the whole file, and says nothing.
+            PlacementMethod::BlockShare => {
+                if zfs_pool_of(&file).is_some_and(|pool| zfs_pool_of(dir) == Some(pool)) {
+                    return Ok(LinkTried::Shares);
+                }
+                continue;
+            }
+            PlacementMethod::Reflink => LinkTried::Shares,
+            PlacementMethod::Hardlink => LinkTried::Works,
+            PlacementMethod::Copy | PlacementMethod::Move => continue,
+        };
+        let tried = attempt(method, &file, &name);
+        if tried.is_ok() || method == PlacementMethod::Reflink {
             confined::remove_file(dir, &name)?;
-            Ok(LinkTried::Works)
         }
-        Err(error) if link_refused(&error, dir, &link) => Ok(LinkTried::Refused),
-        Err(error) if falls_back(PlacementMethod::Hardlink, &error) => Ok(LinkTried::Impossible),
-        Err(error) => Err(error),
+        match tried {
+            Ok(()) => return Ok(works),
+            Err(error) if !falls_back(method, &error) => return Err(error),
+            Err(error) if method == PlacementMethod::Hardlink => {
+                let link = |from: &Path, to: &Path| attempt(method, from, to);
+                return match link_refusal(&error, dir, link) {
+                    Some(refusal) => Ok(LinkTried::Refused(refusal)),
+                    None => Err(error),
+                };
+            }
+            Err(_) => {}
+        }
     }
+    Err(io::ErrorKind::Unsupported.into())
 }
 
-/// Whether a hard link into `dir` that failed with `error` was refused for its source alone.
-/// A filesystem without hard links gives the same `EPERM`, so a file of our own is tried too.
-fn link_refused(
+/// Why a hard link into `dir` failed with `error`; `None` for a file with too many links. The
+/// kernel gives one `EPERM` for a file it guards and for a filesystem without hard links, so a
+/// file of our own is tried too.
+fn link_refusal(
     error: &io::Error,
     dir: &Path,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> bool {
-    if error.kind() != io::ErrorKind::PermissionDenied {
-        return false;
+) -> Option<LinkRefusal> {
+    match error.kind() {
+        io::ErrorKind::CrossesDevices => return Some(LinkRefusal::Mount),
+        io::ErrorKind::TooManyLinks => return None,
+        io::ErrorKind::PermissionDenied => {}
+        _ => return Some(LinkRefusal::Filesystem),
     }
     let (own, name) = (probe_path(dir), probe_path(dir));
     let made = OpenOptions::new().write(true).create_new(true).open(&own);
     let linked = made.and_then(|_| link(&own, &name)).is_ok();
     let _ = confined::remove_file(dir, &name);
     let _ = confined::remove_file(dir, &own);
-    linked
+    Some(match linked {
+        true => LinkRefusal::Owner,
+        false => LinkRefusal::Filesystem,
+    })
 }
 
 const PROBE_PREFIX: &str = ".bowerbird-probe-";
@@ -418,7 +454,7 @@ impl Placement {
         fs::create_dir_all(directory).map_err(io_error(directory))?;
 
         let mut fell_back = Vec::new();
-        let mut refused = false;
+        let mut refusal = None;
         for &method in &self.methods {
             if method == PlacementMethod::BlockShare
                 && let Some(error) = across_pools(&zfs_pool, &source, directory)
@@ -470,7 +506,7 @@ impl Placement {
                         method,
                         bytes: metadata.len(),
                         fell_back,
-                        link_refused: refused,
+                        copied_because: refusal.filter(|_| method == PlacementMethod::Copy),
                     });
                 }
                 Err(error) => {
@@ -481,8 +517,10 @@ impl Placement {
                             source: error,
                         });
                     }
-                    refused |= method == PlacementMethod::Hardlink
-                        && link_refused(&error, directory, link);
+                    if method == PlacementMethod::Hardlink {
+                        let link = |from: &Path, to: &Path| attempt(method, from, to);
+                        refusal = link_refusal(&error, directory, link);
+                    }
                     fell_back.push(Fallback {
                         method,
                         error: error.to_string(),
@@ -893,6 +931,22 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_says_why_it_is_no_hardlink() {
+        let across = |method, source: &Path, temp: &Path| match method {
+            PlacementMethod::Copy => write_temp(method, source, temp),
+            _ => Err(os_error(io::ErrorKind::CrossesDevices)),
+        };
+        for (methods, because) in [
+            (FilesystemPreset::Plain.methods(), Some(LinkRefusal::Mount)),
+            (FilesystemPreset::Btrfs.methods(), Some(LinkRefusal::Mount)),
+            (&[PlacementMethod::Move, PlacementMethod::Copy][..], None),
+        ] {
+            let placed = Dir::new().placement(methods).place_by(across).unwrap();
+            assert_eq!(placed.copied_because, because, "{methods:?}");
+        }
+    }
+
+    #[test]
     fn reflink_across_devices_falls_back_to_hardlink() {
         let dir = Dir::new();
         let placed = dir
@@ -1292,34 +1346,46 @@ mod tests {
             }
             link(from, to)
         };
+        let hardlink = [PlacementMethod::Hardlink, PlacementMethod::Copy];
+        let by_link = |link: &dyn Fn(&Path, &Path) -> io::Result<()>| {
+            try_hardlink(&file, &library, &hardlink, |_, from, to| link(from, to))
+        };
+        let apart = |_: &Path, _: &Path| Err(os_error(io::ErrorKind::CrossesDevices));
+        let reflink = [PlacementMethod::Reflink, PlacementMethod::Hardlink];
         let tried = [
-            (
-                "ours",
-                try_hardlink(&file, &library, link),
-                LinkTried::Works,
-            ),
+            ("ours", by_link(&link), LinkTried::Works),
             (
                 "theirs",
-                try_hardlink(&file, &library, theirs),
-                LinkTried::Refused,
+                by_link(&theirs),
+                LinkTried::Refused(LinkRefusal::Owner),
             ),
             (
                 "a filesystem without links",
-                try_hardlink(&file, &library, |_, _| Err(denied())),
-                LinkTried::Impossible,
+                by_link(&|_, _| Err(denied())),
+                LinkTried::Refused(LinkRefusal::Filesystem),
             ),
             (
                 "another mount",
-                try_hardlink(&file, &library, |_, _| {
-                    Err(os_error(io::ErrorKind::CrossesDevices))
+                by_link(&apart),
+                LinkTried::Refused(LinkRefusal::Mount),
+            ),
+            (
+                "shared blocks",
+                try_hardlink(&file, &library, &reflink, |_, from, to| {
+                    fs::copy(from, to).map(|_| ())
                 }),
-                LinkTried::Impossible,
+                LinkTried::Shares,
+            ),
+            (
+                "blocks not shared across filesystems",
+                try_hardlink(&file, &library, &reflink, |_, from, to| apart(from, to)),
+                LinkTried::Refused(LinkRefusal::Mount),
             ),
         ];
         for (case, tried, expected) in tried {
             assert_eq!(tried.unwrap(), expected, "{case}");
         }
-        assert!(try_hardlink(&dir.path("gone.mkv"), &library, link).is_err());
+        assert!(try_hardlink(&dir.path("gone.mkv"), &library, &hardlink, write_temp).is_err());
         assert_eq!(dir.library(), Vec::<String>::new());
         assert_eq!(fs::read(&file).unwrap(), b"film");
         assert_eq!(fs::metadata(&file).unwrap().nlink(), 1);

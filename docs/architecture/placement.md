@@ -77,10 +77,9 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### A refused hardlink is found by making one
-**Chose:** `media_path_check` with `hardlink` links a file the download client finished into the Media path, under a throwaway name, and removes it. A placement that copied because its link was refused sets `Placed::link_refused`, which raises the one `hardlink_refused` Warning.
+**Chose:** `media_path_check` with `hardlink` links a file the download client finished into the Media path, under a throwaway name, and removes it. A placement that copied sets `Placed::copied_because`, which raises the one `hardlink_refused` Warning.
 **Over:** comparing user ids, groups and modes.
-**Because:** Linux's `protected_hardlinks` refuses a link to a file this user neither owns nor may write, and the kernel's answer also covers ACLs and mapped ids. The refusal is `EPERM`, which a filesystem without hardlinks gives too, so a file of Bowerbird's own is linked beside it to tell them apart. `EXDEV`, another mount, is `impossible`: no change of user fixes it.
-**Revisit if:** people often mount downloads and media apart; those copies raise no Warning.
+**Because:** Linux's `protected_hardlinks` refuses a link to a file this user neither owns nor may write, and the kernel's answer also covers ACLs and mapped ids. The refusal is `EPERM`, which a filesystem without hardlinks gives too, so a file of Bowerbird's own is linked beside it to tell them apart. `EXDEV` is another mount, even of the same filesystem. Each cause has its own fix, `LinkRefusal::fix`.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
 **Chose:** the `zfs` preset uses `copy_file_range` in rounds that follow ZFS's records; `btrfs` and `xfs` use `FICLONE`.
