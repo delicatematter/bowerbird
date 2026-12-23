@@ -4341,7 +4341,11 @@ td .download {
     min-height: 0;
   }
 
-  .settings-page:has(.fill-window) {
+  .onboarding:has(.fill-window) {
+    flex: 1;
+  }
+
+  :is(.settings-page, .onboarding):has(.fill-window) {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -8082,6 +8086,11 @@ button.bin-button:active {
 .import-table :is(select, input) {
   width: 100%;
 }
+/* One line under the seasons, with nothing below to part it from. */
+.import-table .setting-line {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 .import-match {
   display: flex;
   align-items: center;
@@ -8097,6 +8106,25 @@ button.bin-button:active {
   padding: var(--space-6) 0;
   background: var(--page);
 }
+/* Setup's Import step fills the window: the list scrolls between its band and the buttons. */
+@media (width > 64rem) {
+  .import-screen.fill-window {
+    display: flex;
+    flex-direction: column;
+  }
+  .import-screen.fill-window > .import-list {
+    flex: 1;
+    min-height: calc(3 * var(--row-height));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-hover) transparent;
+  }
+  .import-screen.fill-window .import-table > thead th {
+    position: sticky;
+    top: 0;
+    z-index: var(--layer-raised);
+  }
+}
 .import-table td .cell-note code {
   color: inherit;
 }
@@ -8105,6 +8133,7 @@ button.bin-button:active {
 }
 .import-state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
 }

@@ -59,6 +59,12 @@ export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
   return [...rest.slice(0, at), item, ...rest.slice(at)];
 }
 
+/** The Library without one Media path; `defaults` names the next default for each Kind it was the default for. */
+export function libraryWithout(item: Record<string, unknown>, id: string, defaults: Record<string, string>): Record<string, unknown> {
+  const has = (Array.isArray(item.media_paths) ? item.media_paths : []) as { id?: unknown }[];
+  return { ...item, ...defaults, media_paths: has.filter((one) => one.id !== id) };
+}
+
 /** Whether a Media path's rules name `kind`. */
 const names = (mediaPath: { placement?: unknown }, kind: RuleKind) =>
   Array.isArray(mediaPath.placement) && mediaPath.placement.some((rule: PlacementRule) => rule.kind === kind);

@@ -7,6 +7,7 @@ import type {
   LibraryUnmatchedOutput,
   MediaPathUnmatched,
   PartNumber,
+  SeasonOnDisk,
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
@@ -65,6 +66,12 @@ export const needsMatch = (match: Match) => match.sure === "no" || match.sure ==
 /** A sure or chosen match starts ticked; one a person has to look at does not. */
 export const startsTicked = (match: Match) => match.sure === "yes" || match.sure === "picked";
 
+/** Rows that wait on a person first: with no sure suggestion, or whose import failed. Each part keeps its order. */
+export function waitingFirst<T extends Listed>(rows: T[], suggested: (row: T) => Match, failed: (row: T) => boolean): T[] {
+  const waits = (row: T) => failed(row) || !startsTicked(suggested(row));
+  return [...rows.filter(waits), ...rows.filter((row) => !waits(row))];
+}
+
 /** Why a match is not sure, against what the names on disk say. */
 export function unsureWords(row: Listed, title: TitleMetadata): string {
   const year = row.found?.year;
@@ -72,7 +79,10 @@ export function unsureWords(row: Listed, title: TitleMetadata): string {
   return title.year === year ? "Other name" : `${year} on disk`;
 }
 
-export function adoptInput(row: Listed, match: Match, profile: string): LibraryAdoptInput | undefined {
+/** What a person changed of what a show's row asks for: `seasons` in full. With neither, each season on disk and New episodes. */
+export type Ask = { seasons?: number[]; newEpisodes?: boolean };
+
+export function adoptInput(row: Listed, match: Match, profile: string, ask: Ask = {}): LibraryAdoptInput | undefined {
   const { title, episode } = match;
   if (!title) return undefined;
   return {
@@ -84,6 +94,8 @@ export function adoptInput(row: Listed, match: Match, profile: string): LibraryA
     year: title.year ?? undefined,
     ids: title.ids,
     episode: isShow(title.kind) ? episode : undefined,
+    seasons: isShow(title.kind) ? ask.seasons : undefined,
+    new_episodes: isShow(title.kind) ? ask.newEpisodes : undefined,
   };
 }
 
@@ -91,11 +103,75 @@ export function adoptInput(row: Listed, match: Match, profile: string): LibraryA
 export const ignoredPaths = (listed: Pick<LibraryUnmatchedOutput, "ignored">): { media_path_id: string; path: string }[] =>
   Object.entries(listed.ignored).flatMap(([media_path_id, paths]) => paths.map((path) => ({ media_path_id, path })));
 
-/** A season's episodes out by now, against those on disk. */
-export function seasonAired(parts: TitleMetadata["parts"], out: boolean[], season: number): { out: number; year?: string } {
-  const own = parts.map((part, at) => ({ part, out: out[at] })).filter(({ part }) => part.season === season);
-  const first = own.map(({ part }) => part.release_dates.air).find((air) => !!air);
-  return { out: own.filter((one) => one.out).length, year: first?.slice(0, 4) };
+type Known = { title: Pick<TitleMetadata, "parts" | "status">; out: boolean[] };
+
+export type SeasonAsk = {
+  season: number;
+  /** Episodes on disk. */
+  held: number;
+  /** Of its files, where their names say the season. */
+  disk?: SeasonOnDisk;
+  /** Episodes out by now, once the show is looked up. */
+  out?: number;
+  year?: string;
+  /** Not all out, and no later season listed: as `season_airing` says it. */
+  airing: boolean;
+};
+
+/** Each season on disk, and once the show is looked up each season it has, newest first. */
+export function seasonAsks(row: Listed, match: Match, known?: Known): SeasonAsk[] {
+  const parts = known?.title.parts ?? [];
+  const held = new Map<number, number>(Object.entries(row.found?.seasons ?? {}).map(([season, { episodes }]) => [Number(season), episodes]));
+  const add = (season: number | null | undefined) => season != null && held.set(season, (held.get(season) ?? 0) + 1);
+  const { aired = [], absolute = [] } = row.found ?? {};
+  aired.forEach((day) => add(parts.find((part) => part.release_dates.air === day)?.season));
+  if (absolute.length > 0) {
+    const seasons = absoluteSeasons(parts);
+    absolute.forEach((number) => add(seasons.get(number)));
+  }
+  if (!row.found) add(match.episode?.season ?? seasonNamed(row.path));
+  const listed = parts.map((part) => part.season).filter((season) => season !== null);
+  const last = Math.max(...listed);
+  return [...new Set([...held.keys(), ...listed])]
+    .sort((a, b) => b - a)
+    .map((season) => {
+      const own = parts.map((part, at) => ({ part, out: known?.out[at] })).filter(({ part }) => part.season === season);
+      const out = own.filter((one) => one.out).length;
+      return {
+        season,
+        held: held.get(season) ?? 0,
+        disk: row.found?.seasons[season],
+        out: known && out,
+        year: own.map(({ part }) => part.release_dates.air).find((air) => !!air)?.slice(0, 4),
+        airing: season > 0 && season === last && known?.title.status !== "ended" && out < own.length,
+      };
+    });
+}
+
+/** The season of each Absolute number, as the server's `AbsoluteNumbers` has it: the source's own, else counted. */
+function absoluteSeasons(parts: TitleMetadata["parts"]): Map<number, number> {
+  const own = parts.flatMap(({ absolute, season }) => (absolute != null && season !== null ? [[absolute, season] as const] : []));
+  if (own.length > 0) return new Map(own);
+  const counted = parts.flatMap(({ season, number }) => (season && number !== null ? [{ season, number }] : [])).sort((a, b) => a.season - b.season || a.number - b.number);
+  return new Map(counted.map(({ season }, at) => [at + 1, season]));
+}
+
+function seasonNamed(path: string): number | undefined {
+  const named = /\bS(\d{1,2})E\d|\b(\d{1,2})x\d{2}\b/i.exec(path);
+  return named ? Number(named[1] ?? named[2]) : undefined;
+}
+
+/** Whether what is on disk says its seasons: without that, no tick could be trusted. */
+export const saysSeasons = (row: Listed, match: Match) =>
+  row.found ? isShow(row.found.kind) : !!match.title && isShow(match.title.kind) && (match.episode?.season ?? seasonNamed(row.path)) !== undefined;
+
+/** Wanted whole: what a person chose, else each season with a file, the specials like any other. */
+export const seasonAsked = (ask: Ask, { season, held }: SeasonAsk) => ask.seasons?.includes(season) ?? held > 0;
+
+/** A season ticked or not. One still airing takes New episodes off with it and gives them back, as on the show's page. */
+export function withSeason(ask: Ask, seasons: SeasonAsk[], one: SeasonAsk, on: boolean): Ask {
+  const wanted = seasons.filter((other) => (other === one ? on : seasonAsked(ask, other))).map(({ season }) => season);
+  return { seasons: wanted, newEpisodes: one.airing ? (on ? undefined : false) : ask.newEpisodes };
 }
 
 /** A name and year to search by, from what the path says before release words begin. */

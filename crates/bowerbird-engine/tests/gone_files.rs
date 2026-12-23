@@ -22,7 +22,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    ExternalIds, Kind, Library, Part, PartState, Percent, Want, WantState, WarningKind,
+    Announced, ExternalIds, Kind, Library, Part, PartState, Percent, Scope, Want, WantState,
+    WarningKind,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
@@ -310,6 +311,16 @@ impl Harness {
     /// `library_adopt` of the row a scan lists at `listed`, as `metadata`'s Title under `two`,
     /// then the match the worker makes: its Parts.
     async fn import(&self, listed: &str, metadata: TitleMetadata) -> Vec<Part> {
+        self.import_wanting(listed, metadata, json!({})).await.1
+    }
+
+    /// [`Self::import`] with what a person chose on its row: its Want's Scope too.
+    async fn import_wanting(
+        &self,
+        listed: &str,
+        metadata: TitleMetadata,
+        chosen: serde_json::Value,
+    ) -> (Scope, Vec<Part>) {
         let scan = self.engine.library_scan();
         scan.scan(LibraryScanInput::default()).await.unwrap();
         let mut registry = self.rig.registry();
@@ -325,9 +336,11 @@ impl Harness {
             &self.engine.facts_of(),
         )
         .unwrap();
-        let input = json!({"media_path_id": "films", "path": listed, "kind": metadata.kind,
+        let mut input = json!({"media_path_id": "films", "path": listed, "kind": metadata.kind,
             "name": metadata.name, "year": metadata.year, "ids": metadata.ids,
             "profile_id": "two"});
+        let chosen = chosen.as_object().unwrap().clone();
+        input.as_object_mut().unwrap().extend(chosen);
         common::call(&registry, "library_adopt", input).await;
         let (bus, today) = (self.bus.clone(), bowerbird_core::date::today());
         self.store
@@ -336,8 +349,10 @@ impl Harness {
                 let title = found.unwrap();
                 let want = want::of_title(c, &title.id)?.unwrap();
                 let (none, now) = (want::adopts_nothing(), now());
-                want::match_title(c, &bus, &want.id, &metadata, None, &today, now, &none, None)?;
-                want::parts(c, &title.id)
+                let matched = want::match_title(
+                    c, &bus, &want.id, &metadata, None, &today, now, &none, None,
+                )?;
+                Ok((matched.scope, want::parts(c, &title.id)?))
             })
             .await
             .unwrap()
@@ -398,8 +413,8 @@ async fn an_imported_film_is_never_searched_and_a_feed_upgrades_it() {
 }
 
 /// An imported show is wanted by season, each one it has a file of whole, whether the files are
-/// numbered or named by air date. Its specials and other seasons are not, and what is missing
-/// is not searched (BEHAVIORS.md 8.8).
+/// numbered or named by air date, its specials like any other. Other seasons are not, and what
+/// is missing is not searched (BEHAVIORS.md 8.8).
 #[tokio::test(start_paused = true)]
 async fn an_imported_show_wants_whole_each_season_it_has_a_file_of() {
     use PartState::{Available, Missing, Skipped};
@@ -427,7 +442,7 @@ async fn an_imported_show_wants_whole_each_season_it_has_a_file_of() {
             numbered,
             "Copper Street",
             &numbered_episodes[..],
-            vec![Skipped, Skipped, Available, Missing, Skipped],
+            vec![Available, Missing, Available, Missing, Skipped],
         ),
         (
             dated,
@@ -454,6 +469,56 @@ async fn an_imported_show_wants_whole_each_season_it_has_a_file_of() {
         assert_eq!(h.indexer.searches(), 0, "{name}");
     }
 }
+
+/// The seasons a person chose on the row are what is wanted, whatever is on disk, and New
+/// episodes is on unless it was turned off (BEHAVIORS.md 8.8).
+#[tokio::test(start_paused = true)]
+async fn an_imported_show_wants_the_seasons_a_person_chose() {
+    use PartState::{Available, Missing, Skipped};
+    let folder = "Copper Street (2019)";
+    let dated = "Harbor Nightly (2019)";
+    let episodes = [
+        (0, 1, "2019-01-01"),
+        (1, 1, "2019-01-08"),
+        (2, 1, "2020-01-01"),
+    ];
+    let held = vec![Skipped, Available, Skipped];
+    for (folder, chosen, future, wanted) in [
+        (folder, json!({}), true, held.clone()),
+        (folder, json!({"new_episodes": false}), false, held.clone()),
+        (dated, json!({"new_episodes": false}), false, held),
+        (
+            folder,
+            json!({"seasons": [0, 2]}),
+            true,
+            vec![Missing, Skipped, Missing],
+        ),
+        (
+            dated,
+            json!({"seasons": [2]}),
+            true,
+            vec![Skipped, Skipped, Missing],
+        ),
+    ] {
+        let h = Harness::new();
+        h.engine.follow(now()).await;
+        h.write("Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv");
+        h.write("Harbor Nightly (2019)/Harbor Nightly - 2019-01-08 1080p WEB-DL.mkv");
+        let name = folder.trim_end_matches(" (2019)");
+        let metadata = show_metadata(name, 2019, &episodes);
+        let (scope, mut parts) = h.import_wanting(folder, metadata, chosen.clone()).await;
+        parts.sort_by_key(|part| part.season);
+        // A held episode of a season left out still reads In Library.
+        let states: Vec<_> = (parts.iter())
+            .map(|part| match scope.includes(part, Announced::Before) {
+                true => part.state,
+                false => Skipped,
+            })
+            .collect();
+        assert_eq!((scope.future, states), (future, wanted), "{name} {chosen}");
+    }
+}
+
 /// A film an older build's scan took in has no Want: a day of rounds and a
 /// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
 /// deleted.

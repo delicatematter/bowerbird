@@ -6457,6 +6457,8 @@ mod tests {
             year: Some(2021),
             ids: ExternalIds::default(),
             episode: None,
+            seasons: None,
+            new_episodes: None,
         };
         let refused = adopt.call(context(), input).await.unwrap_err();
         assert!(refused.message.contains("leads out"), "{refused:?}");
@@ -6570,6 +6572,8 @@ mod tests {
                 year: Some(2009),
                 ids: ExternalIds::default(),
                 episode: None,
+                seasons: None,
+                new_episodes: None,
             };
             let operation = LibraryAdopt {
                 store: store.clone(),
@@ -6668,6 +6672,8 @@ mod tests {
                         ..Default::default()
                     },
                     episode: None,
+                    seasons: None,
+                    new_episodes: None,
                 },
             )
             .await
@@ -6749,6 +6755,8 @@ mod tests {
                         year: Some(2009),
                         ids: ExternalIds::default(),
                         episode,
+                        seasons: None,
+                        new_episodes: None,
                     },
                 )
                 .await
@@ -6807,6 +6815,8 @@ mod tests {
                 ..Default::default()
             },
             episode,
+            seasons: None,
+            new_episodes: None,
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),

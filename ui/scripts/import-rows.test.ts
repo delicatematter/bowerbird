@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adoptInput, asked, matchOf, needsMatch, seasonAired, shortPaths, startsTicked, unsureWords, type Listed } from "../src/import-rows.ts";
+import { adoptInput, asked, matchOf, needsMatch, saysSeasons, seasonAsked, seasonAsks, shortPaths, startsTicked, unsureWords, waitingFirst, withSeason, type Ask, type Listed, type Match, type SeasonAsk } from "../src/import-rows.ts";
 import type { TitleMetadata, TitleSearchOutput } from "../src/types.ts";
 
 const title = (kind: TitleMetadata["kind"], name: string, year: number, tmdb_id: number) => ({ kind, name, year, ids: { tmdb_id }, parts: [] }) as unknown as TitleMetadata;
@@ -24,6 +24,14 @@ test("only a sure match starts ticked; an unsure one, several or none wait on a 
   assert.deepEqual([sure, unsure, several, none].map(needsMatch), [false, true, true, true]);
   assert.deepEqual([startsTicked({}), needsMatch({})], [false, false], "not answered yet");
   assert.equal(several.title, undefined, "nothing is taken as the first of several");
+});
+
+test("rows that wait on a person come first, each part in its order", () => {
+  const suggested: Record<string, Match> = { A: { sure: "yes" }, B: { sure: "none" }, C: { sure: "yes" }, D: { sure: "several" }, E: { sure: "no" }, F: {} };
+  const rows = Object.keys(suggested).map((name) => row(name));
+  const order = (failed: string[]) => waitingFirst(rows, (one) => suggested[one.path[0] ?? ""] ?? {}, (one) => failed.includes(one.path[0] ?? "")).map((one) => one.path[0]).join("");
+  assert.equal(order([]), "BDEFAC", "one never answered waits too");
+  assert.equal(order(["C"]), "BCDEFA", "a sure one whose import failed");
 });
 
 test("an unsure match says what differs from disk", () => {
@@ -53,9 +61,47 @@ test("a row reads as its folder only while no other row lies in it", () => {
   assert.deepEqual(rows.map(read), ["Heat (1995)", "Box/one.mkv", "Box/two.mkv", "loose.mkv", "Severance (2022)"]);
 });
 
-test("a season counts what is out by now, from its own first air date", () => {
-  const part = (season: number, air?: string) => ({ season, release_dates: { air } }) as unknown as TitleMetadata["parts"][number];
-  const parts = [part(0, "2016-05-01"), part(1), part(1, "2017-12-01"), part(2, "2026-12-30")];
-  assert.deepEqual(seasonAired(parts, [true, true, true, false], 1), { out: 2, year: "2017" });
-  assert.deepEqual(seasonAired(parts, [true, true, true, false], 2), { out: 0, year: "2026" });
+const part = (season: number | null, number: number, air?: string, absolute?: number) => ({ season, number, absolute, release_dates: { air } }) as unknown as TitleMetadata["parts"][number];
+const show = (found: object) => ({ ...row("Dark"), found: { ...row("Dark").found, kind: "show", ...found } }) as Listed;
+const matched: Match = { sure: "yes", title: title("show", "Dark", 2017, 70523) };
+const parts = [part(0, 1, "2016-05-01"), part(1, 1), part(1, 2, "2017-12-01"), part(2, 1, "2026-12-01"), part(2, 2, "2026-12-30")];
+const running = { title: { parts, status: "continuing" as const }, out: [true, true, true, true, false] };
+
+test("each season on disk starts wanted, the specials like any other, and one with no file does not", () => {
+  const held = show({ seasons: { 0: { episodes: 1 }, 1: { episodes: 1 } } });
+  const wanted = (known?: typeof running) => seasonAsks(held, matched, known).map((one) => [one.season, seasonAsked({}, one)]);
+  assert.deepEqual(wanted(running), [[2, false], [1, true], [0, true]]);
+  assert.deepEqual(wanted(), [[1, true], [0, true]], "not looked up yet: those on disk");
+  assert.deepEqual(seasonAsks(held, matched, running).map(({ out, year }) => [out, year]), [[1, "2026"], [2, "2017"], [1, "2016"]]);
+});
+
+test("files named by air date, Absolute number or a lone video's name put their season on disk", () => {
+  const held = (one: Listed, match = matched, known = running) => seasonAsks(one, match, known).filter((season) => season.held > 0).map(({ season }) => season);
+  assert.deepEqual(held(show({ aired: ["2026-12-01"] })), [2]);
+  assert.deepEqual(held(show({ absolute: [3] })), [2], "counted without the specials");
+  const own = { ...running, title: { ...running.title, parts: [part(1, 1, undefined, 7), part(2, 1, undefined, 3)] } };
+  assert.deepEqual(held(show({ absolute: [7] }), matched, own), [1], "the source's own number");
+  const lone = { ...row("Dark"), path: "Dark.S01E02.mkv", found: undefined };
+  assert.deepEqual([held(lone), held(lone, { ...matched, episode: { season: 2, number: 1 } })], [[1], [2]]);
+  assert.deepEqual([saysSeasons(lone, matched), saysSeasons({ ...lone, path: "Dark.mkv" }, matched), saysSeasons(row("Heat"), matched)], [true, false, false]);
+});
+
+test("a person's seasons and New episodes are what the import asks for", () => {
+  const held = show({ seasons: { 0: { episodes: 1 }, 1: { episodes: 1 } } });
+  const seasons = seasonAsks(held, matched, running);
+  const [second, first] = seasons as [SeasonAsk, SeasonAsk];
+  const asks = (ask: Ask) => {
+    const input = adoptInput(held, matched, "any", ask);
+    return [input?.seasons, input?.new_episodes];
+  };
+  assert.deepEqual(asks({}), [undefined, undefined], "untouched: the server's own, each season on disk and New episodes");
+  assert.deepEqual(asks({ newEpisodes: false }), [undefined, false]);
+  const added = withSeason({}, seasons, second, true);
+  assert.deepEqual(asks(added), [[2, 1, 0], undefined]);
+  assert.deepEqual(asks(withSeason(added, seasons, first, false)), [[2, 0], undefined], "a finished season leaves New episodes");
+  const without = withSeason(added, seasons, second, false);
+  assert.deepEqual(asks(without), [[1, 0], false], "one still airing takes New episodes with it");
+  assert.deepEqual(asks(withSeason(without, seasons, second, true)), [[2, 1, 0], undefined]);
+  const film = adoptInput(row("Heat", 1995), { sure: "yes", title: heat }, "any", { seasons: [1], newEpisodes: true });
+  assert.deepEqual([film?.seasons, film?.new_episodes], [undefined, undefined]);
 });

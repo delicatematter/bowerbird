@@ -1,23 +1,26 @@
 // The Media paths step once they are saved: each one's scan, beside the import from Radarr and Sonarr.
-import { call, type OperationError } from "../api";
+import type { OperationError } from "../api";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, Loading, Spinner, useAction, useLoad, useMediaPaths } from "../common";
 import { Help } from "../help";
 import { IMPORTABLE } from "../import-rows";
 import { Progress, everyListed, importChanged } from "../import-screen";
-import { refusalWords } from "../scan";
-import { scanEnded } from "../setup-arr";
+import { libraryWithout } from "../placement-rules";
+import { ScanButton, refusalWords } from "../scan";
+import { saveSettings } from "../settings-save";
+import { allScanned, scanSucceeded } from "../setup-arr";
 import { TableRow } from "../table-row";
-import type { LibraryScanOutput } from "../types";
 import { SCANNED_LABEL, WARNING_KIND_LABEL } from "../words";
 import { ImportRan, importRunChanged, loadImport } from "./ArrStep";
+import { entriesOf } from "./MediaPathsStep";
+import { RemovePath } from "./SettingsBlocks";
 
-const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "190px"] };
-const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "190px"] };
+const COLUMNS: Columns = { name: "setup-scans", widths: [null, "150px", "190px", "170px", "240px", "72px"] };
+const ALONE: Columns = { name: "setup-scans-alone", widths: [null, "150px", "170px", "240px", "72px"] };
 
-/** `names`: the Media paths whose scans Next waits for. `onImport`: there is a Radarr or Sonarr to import from again. */
-export function ScansStep(props: { names: string[]; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {
+/** `names`: the Media paths just saved, waited for until they are listed. `saved`: the Library item. `onImport`: there is a Radarr or Sonarr to import from again. */
+export function ScansStep(props: { names: string[]; saved: unknown; onRemoved: (id: string) => void; error?: OperationError; onImport?: () => Promise<void>; onNext: () => void; onBack: () => void }) {
   const { names, onImport } = props;
   const media = useMediaPaths();
   const run = useLoad("import_get", loadImport, (change) => importRunChanged(change) || importChanged(change));
@@ -30,7 +33,12 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
   const paths = media.value.media_paths;
   const { running, counts, compared } = run.value;
   const waiting = listed.value.rows.filter((row) => IMPORTABLE.includes(row.reason));
-  const ended = !running && !again.pending && names.every((name) => paths.some((one) => one.media_path_id === name && scanEnded(one)));
+  const busy = running || again.pending;
+  const item = (props.saved ?? {}) as Record<string, unknown>;
+  const remove = async (id: string, defaults: Record<string, string>) => {
+    await saveSettings({ config: [{ kind: "library", id: "library", item: libraryWithout(item, id, defaults), was: item }] });
+    props.onRemoved(id);
+  };
   const count = (n: number | undefined) => n?.toLocaleString("en-US");
   const error = props.error ?? run.value.error;
   return (
@@ -50,13 +58,14 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
               To import
             </Th>
             <th>State</th>
+            <th />
           </TableRow>
         </thead>
         <tbody>
           {paths.map((one) => {
             const found = waiting.filter((row) => row.media_path_id === one.media_path_id);
             const theirs = compared?.media_paths.find((row) => row.media_path_id === one.media_path_id)?.theirs;
-            const done = scanEnded(one);
+            const done = scanSucceeded(one);
             return (
               <TableRow key={one.media_path_id} rowStyle="plain">
                 <td>
@@ -68,7 +77,7 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
                   </span>
                 </td>
                 <td className="num" data-label="Files">
-                  {done && !one.refused && count(one.held.files + found.reduce((sum, row) => sum + (row.found?.files ?? 1), 0))}
+                  {done && count(one.held.files + found.reduce((sum, row) => sum + (row.found?.files ?? 1), 0))}
                 </td>
                 {onImport && (
                   <td className="num" data-label="In Radarr and Sonarr">
@@ -76,7 +85,7 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
                   </td>
                 )}
                 <td className="num" data-label="To import">
-                  {done && !one.refused && count(found.length)}
+                  {done && count(found.length)}
                 </td>
                 <td data-label="State">
                   <span className="import-state">
@@ -89,9 +98,7 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
                         <span className="tone-error">
                           {WARNING_KIND_LABEL.scan_refused} <Help text={refusalWords(one.refused)} about={WARNING_KIND_LABEL.scan_refused} />
                         </span>
-                        <ButtonSecondary disabled={again.pending} label={`Scan ${one.media_path_id}`} onClick={() => void again.run(() => call<LibraryScanOutput>("library_scan", { media_path_id: one.media_path_id }))}>
-                          Scan
-                        </ButtonSecondary>
+                        <ScanButton mediaPath={one.media_path_id} />
                       </>
                     ) : done ? (
                       SCANNED_LABEL
@@ -99,6 +106,16 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
                       <span className="tone-info">Queued</span>
                     )}
                   </span>
+                </td>
+                <td className="row-actions">
+                  <RemovePath
+                    id={one.media_path_id}
+                    named=""
+                    others={entriesOf(item).filter((other) => other.id !== one.media_path_id)}
+                    defaultOf={one.default_for}
+                    status={one}
+                    onRemove={(defaults) => remove(one.media_path_id, defaults)}
+                  />
                 </td>
               </TableRow>
             );
@@ -111,10 +128,10 @@ export function ScansStep(props: { names: string[]; error?: OperationError; onIm
       {again.error && <ErrorBox error={again.error} />}
       {onImport && !running && <ImportRan state={run.value} />}
       <p className="actions">
-        <ButtonPrimary disabled={!ended} onClick={props.onNext}>
+        <ButtonPrimary disabled={busy || !allScanned(paths, names)} onClick={props.onNext}>
           Next
         </ButtonPrimary>
-        <ButtonSecondary disabled={!ended} onClick={props.onBack}>
+        <ButtonSecondary disabled={busy || paths.some((one) => !scanSucceeded(one) && !one.refused)} onClick={props.onBack}>
           Change paths
         </ButtonSecondary>
       </p>

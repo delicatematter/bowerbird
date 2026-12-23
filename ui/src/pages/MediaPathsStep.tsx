@@ -9,7 +9,7 @@ import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
-import { arrInput, type Arr, type SavedPath } from "../setup-arr";
+import { arrInput, foldersWithout, type Arr, type SavedPath } from "../setup-arr";
 import { FilledPaths } from "./FilledPaths";
 import { ScansStep } from "./ScansStep";
 import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
@@ -40,7 +40,12 @@ export function MediaPathsStep({ arr, onArr, onNext, kinds = RULE_KINDS }: { arr
     setError(undefined);
     await call("import_run", arrInput(from, choices.value.new_want_profile_id)).catch((failed: unknown) => setError(toOperationError(failed)));
   };
-  if (scanned) return <ScansStep names={scanned} error={error} onImport={arr.found && (() => bringIn(arr))} onNext={onNext} onBack={() => setScanned(undefined)} />;
+  const removed = (id: string) => {
+    setScanned((names) => names?.filter((name) => name !== id));
+    onArr((now) => ({ ...now, folders: foldersWithout(now.folders, id) }));
+  };
+  if (scanned)
+    return <ScansStep names={scanned} saved={file?.item} onRemoved={removed} error={error} onImport={arr.found && (() => bringIn(arr))} onNext={onNext} onBack={() => setScanned(undefined)} />;
   if (!arr.found) return <Slots saved={file?.item} kinds={kinds} onSaved={setScanned} />;
   return (
     <FilledPaths

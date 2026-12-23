@@ -1,7 +1,8 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ARR, arrInput, folderNames, folderRows, foldersConfirmed, libraryWith, missingHere, muchMore, scanEnded, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { libraryWithout } from "../src/placement-rules.ts";
+import { NO_ARR, allScanned, arrInput, folderNames, folderRows, foldersConfirmed, foldersWithout, libraryWith, missingHere, muchMore, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -69,10 +70,27 @@ test("what is missing is summed over the Media paths, and a large difference sta
   assert.deepEqual([[12, 2], [13, 2], [1100, 1000], [1101, 1000]].map(([here, there]) => muchMore(here ?? 0, there ?? 0)), [false, true, false, true]);
 });
 
-test("a Media path saved a moment ago is not scanned yet", () => {
-  const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0 };
-  assert.equal(scanEnded({ scanning: false }), false);
-  assert.equal(scanEnded({ scanning: true, last_scan }), false);
-  assert.equal(scanEnded({ scanning: false, last_scan }), true);
-  assert.equal(scanEnded({ scanning: false, refused: { cause: "missing", at: "2026-12-23T10:00:00Z" } }), true);
+test("Next on the scans waits until every Media path's scan succeeded", () => {
+  const at = "2026-12-23T10:00:00Z";
+  const last_scan = { at, adopted: 0, known: 0, unmatched: 0, gone: 0 };
+  const refused = { cause: "unreadable" as const, reason: "permission denied", at };
+  const films = { media_path_id: "films", scanning: false, last_scan };
+  const shows = { media_path_id: "shows", scanning: false };
+  const cases: [string, Parameters<typeof allScanned>, boolean][] = [
+    ["all succeeded", [[films, { ...shows, last_scan }], ["films", "shows"]], true],
+    ["one refused", [[films, { ...shows, refused }], ["films", "shows"]], false],
+    ["one refused after a good scan", [[films, { ...shows, last_scan, refused }], ["films", "shows"]], false],
+    ["the refused one removed", [[films], ["films"]], true],
+    ["one scanning again", [[films, { ...shows, last_scan, scanning: true }], ["films", "shows"]], false],
+    ["one not scanned yet", [[films, shows], ["films", "shows"]], false],
+    ["one just saved, not listed yet", [[films], ["films", "shows"]], false],
+    ["no Media path", [[], []], false],
+  ];
+  for (const [name, given, next] of cases) assert.equal(allScanned(...given), next, name);
+});
+
+test("a removed Media path leaves the Library and the confirmed root folders", () => {
+  const item = { media_paths: [{ id: "films", path: "/a" }, { id: "shows", path: "/b" }], default_for_films: "films", default_for_shows: "shows", keep: 1 };
+  assert.deepEqual(libraryWithout(item, "shows", { default_for_shows: "films" }), { media_paths: [{ id: "films", path: "/a" }], default_for_films: "films", default_for_shows: "films", keep: 1 });
+  assert.deepEqual(foldersWithout({ radarr: { "/data/movies": "films", "/data/docs": "shows" }, sonarr: { "/data/tv": "shows" } }, "shows"), { radarr: { "/data/movies": "films" }, sonarr: {} });
 });

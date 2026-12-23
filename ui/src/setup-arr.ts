@@ -94,6 +94,12 @@ export function foldersConfirmed(rows: FolderRow[], names: Map<string, string>):
   return folders;
 }
 
+/** The confirmed root folders once a Media path is removed: an import that still named it would be refused. */
+export function foldersWithout(folders: Arr["folders"], id: string): Arr["folders"] {
+  const kept = (source: Source) => Object.fromEntries(Object.entries(folders[source]).filter(([, to]) => to !== id));
+  return { radarr: kept("radarr"), sonarr: kept("sonarr") };
+}
+
 /** What is missing in all, how much of it Radarr and Sonarr miss too, and how many of their files are not found here. */
 export function missingHere({ media_paths }: LibraryCompared): { missing: number; there: number; notFound: number } {
   const sum = (of: (row: LibraryCompared["media_paths"][number]) => number) => media_paths.reduce((total, row) => total + of(row), 0);
@@ -103,5 +109,11 @@ export function missingHere({ media_paths }: LibraryCompared): { missing: number
 /** A tenth more than is missing there, and more than ten, reads as a problem. */
 export const muchMore = (missing: number, there: number) => missing - there > Math.max(10, there / 10);
 
-/** Whether a Media path's scan has ended, taken in or refused; one saved a moment ago waits for its first. */
-export const scanEnded = ({ scanning, last_scan, refused }: Pick<MediaPathStatus, "scanning" | "last_scan" | "refused">) => !scanning && (!!last_scan || !!refused);
+type Scan = Pick<MediaPathStatus, "media_path_id" | "scanning" | "last_scan" | "refused">;
+
+/** Whether a Media path's last scan succeeded. A refusal is kept beside the last good scan. */
+export const scanSucceeded = ({ scanning, last_scan, refused }: Scan) => !scanning && !!last_scan && !refused;
+
+/** Whether every Media path's scan succeeded. One of `saved` not listed yet is waited for; with none at all nothing was scanned. */
+export const allScanned = (paths: Scan[], saved: string[] = []) =>
+  paths.length > 0 && paths.every(scanSucceeded) && saved.every((id) => paths.some((one) => one.media_path_id === id));

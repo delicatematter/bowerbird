@@ -11,14 +11,16 @@ import { keepChange } from "./file-keep";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { useMatches } from "./import-matches";
-import { adoptInput, IMPORTABLE, ignoredPaths, needsMatch, rowId, seasonAired, shortPaths, startsTicked, unsureWords, type Match } from "./import-rows";
+import { adoptInput, IMPORTABLE, ignoredPaths, needsMatch, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, startsTicked, unsureWords, waitingFirst, withSeason, type Ask, type Match } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll } from "./paged-list";
 import { Link } from "./router";
+import { offersNewEpisodes } from "./scope";
 import { Segment, Segmented } from "./segmented";
+import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
-import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, TitleMetadata, Unmatchable } from "./types";
-import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT } from "./words";
+import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, TitleLookupOutput, Unmatchable } from "./types";
+import { countOf, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "35%", "210px"] };
 const PATH_COLUMNS: Columns = { name: "import-paths", widths: [null, "160px", "110px"] };
@@ -46,8 +48,6 @@ export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignor
   return { rows: [...rows.values()], ignored };
 }
 
-const without = (map: ReadonlyMap<string, string>, id: string) => new Map([...map].filter(([key]) => key !== id));
-
 /**
  * `onDone`: setup's next step, once everything ticked is in. `also`: what waits for a match besides files, under the
  * Needs a match tab, and how many.
@@ -62,8 +62,10 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState<ReadonlyMap<string, Match>>(new Map());
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
+  const [asks, setAsks] = useState<ReadonlyMap<string, Ask>>(new Map());
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
+  // Why each row's import failed; undefined once a person chose again, so the row keeps its place.
+  const [refused, setRefused] = useState<ReadonlyMap<string, string | undefined>>(new Map());
   const [open, setOpen] = useState<string>();
   const [changing, setChanging] = useState<MediaPathUnmatched>();
   const [drawn, setDrawn] = useState(DRAWN);
@@ -84,9 +86,8 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const typed = name.trim().toLowerCase();
   const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
   const waiting = rows.filter((row) => needsMatch(match(row)));
-  // Once every suggestion is in, what waits on a person stands first; a row a person settles keeps its place.
-  const unsettled = (row: MediaPathUnmatched) => needsMatch(suggested.of(row));
-  const ordered = suggested.left > 0 ? rows : [...rows.filter(unsettled), ...rows.filter((row) => !unsettled(row))];
+  // Not while suggestions come in, so no row moves under the pointer. By the suggestion, so a row a person settles keeps its place.
+  const ordered = suggested.left > 0 && !suggested.error ? rows : waitingFirst(rows, suggested.of, (row) => refused.has(rowId(row)));
   const shown = (tab === "match" ? ordered.filter((row) => needsMatch(match(row))) : ordered).filter(named);
   const taking = rows.filter(ticked);
   const ignored = ignoredPaths(listed.value);
@@ -106,7 +107,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
     };
     for (const [done, row] of taking.entries()) {
       setRun({ done, total: taking.length, path: row.path });
-      await each(row, () => call("library_adopt", adoptInput(row, match(row), profile(row))));
+      await each(row, () => call("library_adopt", adoptInput(row, match(row), profile(row), asks.get(rowId(row)))));
     }
     for (const row of leaving) {
       setRun({ done: taking.length, total: taking.length, path: row.path });
@@ -127,7 +128,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
     ["left", "Cannot import", left.length],
   ];
   return (
-    <div className="import-screen">
+    <div className={onDone ? "import-screen fill-window" : "import-screen"}>
       <div className="toolbar">
         <input type="search" aria-label="Filter by name" placeholder="Filter by name" value={name} onChange={(event) => setName(event.target.value)} />
         <Segmented label="Show">
@@ -144,9 +145,13 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
         </ErrorBox>
       )}
       {tab === "ignored" ? (
-        <Ignored paths={ignored.filter(named)} />
+        <div className="import-list">
+          <Ignored paths={ignored.filter(named)} />
+        </div>
       ) : tab === "left" ? (
-        <Left rows={left.filter(named)} />
+        <div className="import-list">
+          <Left rows={left.filter(named)} />
+        </div>
       ) : (
         <>
           {rows.length === 0 && !(tab === "match" && also?.count) && <Empty title="Nothing to import" />}
@@ -178,47 +183,51 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
                   </>
                 )}
               </div>
-              <ColumnTable columns={COLUMNS} className="stack import-table">
-                <thead>
-                  <TableRow rowStyle="head">
-                    <th aria-label="Import" />
-                    <th>On disk</th>
-                    <th className="num">Files</th>
-                    <th className="num">Size</th>
-                    <th>Res</th>
-                    <Th tip="import.match">Match</Th>
-                    <th>Profile</th>
-                  </TableRow>
-                </thead>
-                <tbody>
-                  {shown.slice(0, drawn).map((row) => {
-                    const id = rowId(row);
-                    return (
-                      <Row
-                        key={id}
-                        row={row}
-                        name={shortPath(row)}
-                        match={match(row)}
-                        on={ticked(row)}
-                        busy={busy}
-                        taking={run?.path === row.path}
-                        refused={refused.get(id)}
-                        open={open === id}
-                        profile={profile(row)}
-                        profiles={profiles}
-                        onTick={(on) => setTicks(new Map(ticks).set(id, on))}
-                        onOpen={() => setOpen(open === id ? undefined : id)}
-                        onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
-                        onChange={() => setChanging(row)}
-                      />
-                    );
-                  })}
-                </tbody>
-              </ColumnTable>
-              {shown.length === 0 && <Empty title="Nothing matches" />}
-              <MoreOnScroll
-                list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
-              />
+              <div className="import-list">
+                <ColumnTable columns={COLUMNS} className="stack import-table">
+                  <thead>
+                    <TableRow rowStyle="head">
+                      <th aria-label="Import" />
+                      <th>On disk</th>
+                      <th className="num">Files</th>
+                      <th className="num">Size</th>
+                      <th>Res</th>
+                      <Th tip="import.match">Match</Th>
+                      <th>Profile</th>
+                    </TableRow>
+                  </thead>
+                  <tbody>
+                    {shown.slice(0, drawn).map((row) => {
+                      const id = rowId(row);
+                      return (
+                        <Row
+                          key={id}
+                          row={row}
+                          name={shortPath(row)}
+                          match={match(row)}
+                          on={ticked(row)}
+                          busy={busy}
+                          taking={run?.path === row.path}
+                          refused={refused.get(id)}
+                          open={open === id}
+                          profile={profile(row)}
+                          profiles={profiles}
+                          ask={asks.get(id) ?? {}}
+                          onAsk={(ask) => setAsks(new Map(asks).set(id, ask))}
+                          onTick={(on) => setTicks(new Map(ticks).set(id, on))}
+                          onOpen={() => setOpen(open === id ? undefined : id)}
+                          onProfile={(profileId) => setPicked(new Map(picked).set(id, profileId))}
+                          onChange={() => setChanging(row)}
+                        />
+                      );
+                    })}
+                  </tbody>
+                </ColumnTable>
+                {shown.length === 0 && <Empty title="Nothing matches" />}
+                <MoreOnScroll
+                  list={{ count: Math.min(drawn, shown.length), left: Math.max(0, shown.length - drawn), loading: false, more: () => setDrawn(drawn + DRAWN) }}
+                />
+              </div>
             </>
           )}
           {tab === "match" && also?.list}
@@ -249,7 +258,9 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
             const id = rowId(changing);
             setChosen(new Map(chosen).set(id, { sure: "picked", title, episode }));
             setTicks(new Map(ticks).set(id, true));
-            setRefused(without(refused, id));
+            // Another show has other seasons.
+            setAsks(new Map(asks).set(id, {}));
+            if (refused.has(id)) setRefused(new Map(refused).set(id, undefined));
             setChanging(undefined);
           }}
         />
@@ -296,6 +307,8 @@ function Row(props: {
   open: boolean;
   profile: string;
   profiles: string[];
+  ask: Ask;
+  onAsk: (ask: Ask) => void;
   onTick: (on: boolean) => void;
   onOpen: () => void;
   onProfile: (id: string) => void;
@@ -304,7 +317,7 @@ function Row(props: {
   const { row, match, on, busy } = props;
   const { found } = row;
   const path = props.name;
-  const seasons = found && Object.keys(found.seasons).length > 0 ? found.seasons : undefined;
+  const seasons = saysSeasons(row, match);
   return (
     <>
       <TableRow rowStyle={on ? "plain" : "off"} data-entry>
@@ -352,7 +365,7 @@ function Row(props: {
         <TableRow rowStyle="more">
           <td />
           <td colSpan={6}>
-            <Seasons seasons={seasons} title={match.title} />
+            <Seasons row={row} match={match} ask={props.ask} busy={busy} onAsk={props.onAsk} />
           </td>
         </TableRow>
       )}
@@ -378,20 +391,24 @@ function Matched({ row, match }: { row: MediaPathUnmatched; match: Match }) {
   );
 }
 
-/** The seasons on disk; once matched, against what is out. */
-function Seasons({ seasons, title }: { seasons: NonNullable<MediaPathUnmatched["found"]>["seasons"]; title?: TitleMetadata }) {
-  const ids = title?.ids;
+/** Which seasons the show is wanted in, and New episodes. Every season is known once it is looked up, and can be chosen from then. */
+function Seasons({ row, match, ask, busy, onAsk }: { row: MediaPathUnmatched; match: Match; ask: Ask; busy: boolean; onAsk: (ask: Ask) => void }) {
+  const ids = match.title?.ids;
   const whole = useLoad(
     `title_lookup:import:${JSON.stringify(ids)}`,
     () => (ids ? call<TitleLookupOutput>("title_lookup", { kind: "show", ids }) : Promise.resolve(undefined)),
     false,
   );
   const known = whole.status === "ready" ? whole.value : undefined;
+  const seasons = seasonAsks(row, match, known);
+  // A show asked for already keeps what it asks for.
+  const asks = !known?.known?.want_state;
   return (
     <>
       <table>
         <thead>
           <TableRow rowStyle="head">
+            {asks && <th>{WANTED_LABEL}</th>}
             <th>Season</th>
             <th>Aired</th>
             <th>On disk</th>
@@ -401,33 +418,50 @@ function Seasons({ seasons, title }: { seasons: NonNullable<MediaPathUnmatched["
           </TableRow>
         </thead>
         <tbody>
-          {Object.entries(seasons)
-            .map(([season, held]) => ({ season: Number(season), held, aired: known && seasonAired(known.title.parts, known.out, Number(season)) }))
-            .sort((a, b) => b.season - a.season)
-            .map(({ season, held, aired }) => {
-              // Specials are never wanted by themselves.
-              const missing = aired && season > 0 ? Math.max(0, aired.out - held.episodes) : undefined;
-              return (
-                <TableRow key={season} rowStyle="plain">
-                  <td>{seasonLabel(season)}</td>
-                  <td className="tone-info" data-label="Aired">
-                    {aired?.year}
+          {seasons.map((one) => {
+            const { season, held, disk, out } = one;
+            const name = seasonLabel(season);
+            const wanted = seasonAsked(ask, one);
+            const missing = asks && wanted && out !== undefined ? Math.max(0, out - held) : undefined;
+            return (
+              <TableRow key={season} rowStyle="plain">
+                {asks && (
+                  <td data-label={WANTED_LABEL}>
+                    <Checkbox type="inside-table-row" label={`${name} wanted`} on={wanted} disabled={!known || busy} onChange={(on) => onAsk(withSeason(ask, seasons, one, on))} />
                   </td>
-                  <td data-label="On disk">{aired ? `${held.episodes} of ${Math.max(aired.out, held.episodes)}` : held.episodes}</td>
-                  <td className={missing ? "tone-attention" : "tone-info"} data-label="Missing">
-                    {missing}
-                  </td>
-                  <td className="num" data-label="Size">
-                    {sizeLabel(held.bytes)}
-                  </td>
-                  <td data-label="Res">{resolutionWords(held.resolutions)}</td>
-                </TableRow>
-              );
-            })}
+                )}
+                <td>{name}</td>
+                <td className="tone-info" data-label="Aired">
+                  {one.year}
+                </td>
+                <td className={held > 0 ? undefined : "tone-info"} data-label="On disk">
+                  {out === undefined ? held : `${held} of ${Math.max(out, held)}`}
+                </td>
+                <td className={missing ? "tone-attention" : "tone-info"} data-label="Missing">
+                  {missing}
+                </td>
+                <td className="num" data-label="Size">
+                  {disk && sizeLabel(disk.bytes)}
+                </td>
+                <td data-label="Res">{resolutionWords(disk?.resolutions)}</td>
+              </TableRow>
+            );
+          })}
         </tbody>
       </table>
       {whole.status === "loading" && <Loading />}
       {whole.status === "failed" && <ErrorBox error={whole.error} />}
+      {asks && match.title && offersNewEpisodes(known?.title.status) && (
+        <SettingLine
+          label={
+            <>
+              New episodes <Help about="New episodes" tip="title.new_episodes" />
+            </>
+          }
+        >
+          <Checkbox type="switch" label="New episodes" on={ask.newEpisodes ?? true} disabled={busy} onChange={(newEpisodes) => onAsk({ ...ask, newEpisodes })} />
+        </SettingLine>
+      )}
     </>
   );
 }

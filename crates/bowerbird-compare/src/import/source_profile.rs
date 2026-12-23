@@ -60,12 +60,17 @@ fn named(name: &str) -> [&'static str; 2] {
     let says = |any: &[&str]| any.iter().any(|one| spaced.contains(one));
     let four_k = says(&["2160", "4k", "uhd", "ultra hd", "ultrahd"]);
     // A word of its own: a name may say Discovery.
-    let disc = says(&["bluray", "blu ray", "remux"])
-        || words.iter().any(|word| ["disc", "discs"].contains(word));
+    let word = |any: &[&str]| words.iter().any(|word| any.contains(word));
+    let remux = says(&["remux"]);
+    let disc = remux || says(&["bluray", "blu ray"]) || word(&["disc", "discs"]);
+    let lower = says(&["1080", "720", "576", "540", "480"]) || word(&["fhd", "hd", "sd"]);
     match (four_k, disc) {
         (true, true) => ["2160p-lossless", "4k-web"],
         (true, false) => ["2160p-compressed", "4k-web"],
         (false, true) if says(&["1080"]) => ["1080p-lossless", "1080p-web"],
+        // No resolution in the name: a remux is meant lossless, another disc is not.
+        (false, true) if !lower && remux => ["2160p-lossless", "4k-web"],
+        (false, true) if !lower => ["2160p-compressed", "4k-web"],
         (false, _) => ["1080p-compressed", "1080p-web"],
     }
 }
@@ -145,7 +150,14 @@ mod tests {
             ("1080p Discovery", "1080p-compressed"),
             ("SD", "1080p-compressed"),
             ("Any", "1080p-compressed"),
-            ("Bluray", "1080p-compressed"),
+            ("Bluray-720p", "1080p-compressed"),
+            ("Remux 720p", "1080p-compressed"),
+            ("HD Bluray", "1080p-compressed"),
+            ("Remux", "2160p-lossless"),
+            ("Remux + Bluray", "2160p-lossless"),
+            ("Bluray", "2160p-compressed"),
+            ("Blu-ray", "2160p-compressed"),
+            ("Full disc", "2160p-compressed"),
         ] {
             assert_eq!(mapped(name, &[], &shipped), profile, "{name}");
         }

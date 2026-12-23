@@ -1340,6 +1340,10 @@ export type Found = {
 
 /** What the names on disk say a `not_imported` path is, as library_unmatched serves it. */
 export type FoundOnDisk = {
+  /** The Absolute numbers episodes are named by. */
+  absolute: number[];
+  /** The air dates episodes are named by. */
+  aired: string[];
   bytes: number;
   files: number;
   /** Read from the folder's name, or in or beside the file. */
@@ -6991,6 +6995,8 @@ export type LibraryAdoptInput = {
   media_path_id: MediaPathId;
   /** The film's or show's name. */
   name: string;
+  /** Whether seasons announced later are wanted. Default: true for a show. */
+  new_episodes?: boolean | null;
   /**
    * A video file, or the folder of a `not_imported` show, relative to the Media path as
    * library_unmatched lists it.
@@ -6998,6 +7004,11 @@ export type LibraryAdoptInput = {
   path: LibraryPath;
   /** What it is looked for and upgraded with. A Title already asked for keeps its own. */
   profile_id: ProfileId;
+  /**
+   * Seasons of a show to want whole, 0 the specials. Default: each one with a file here. A
+   * Title already asked for keeps its own.
+   */
+  seasons?: number[] | null;
   /** Required for a film. */
   year?: number | null;
 };
