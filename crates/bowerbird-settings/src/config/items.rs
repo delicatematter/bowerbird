@@ -381,6 +381,7 @@ impl Config {
                 let Ok(mut content) = file.content else {
                     continue;
                 };
+                any.rename_old_keys(&mut content);
                 for key in any.drop_unknown(&mut content) {
                     let file = format!("{}/{id}.{EXTENSION}", any.folder());
                     found.push((self.dir.join(file), key));
@@ -1186,6 +1187,9 @@ trait AnyKind: Send + Sync {
     /// [`ConfigKind::settle`], for an item that parses; any other keeps its shape, so an error
     /// names the entry as it was given.
     fn settle(&self, item: &mut Value);
+
+    /// [`ConfigKind::rename_old_keys`].
+    fn rename_old_keys(&self, item: &mut Value);
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
     fn check_save(
@@ -1321,6 +1325,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secrets_first(&self) -> bool {
         K::SECRETS_FIRST
+    }
+
+    fn rename_old_keys(&self, item: &mut Value) {
+        K::rename_old_keys(item);
     }
 
     fn settle(&self, item: &mut Value) {
@@ -1608,6 +1616,7 @@ struct File {
 impl File {
     fn settle(&mut self, any: &dyn AnyKind) {
         if let Ok(content) = &mut self.content {
+            any.rename_old_keys(content);
             any.settle(content);
         }
     }

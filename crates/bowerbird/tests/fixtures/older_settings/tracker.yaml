@@ -1,0 +1,7 @@
+adapter: tracker_one
+must_finish_at: 10%
+seeding:
+  managed: true
+  ratio: 2
+  seed_time: 5d
+url: https://tracker.example/

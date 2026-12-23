@@ -14,7 +14,7 @@ pub(crate) fn removal(
     ratio: Option<f64>,
     seeded: Duration,
 ) -> Option<String> {
-    if !seeding.managed {
+    if !seeding.enabled {
         return None;
     }
     let by_ratio = seeding.ratio.map(|limit| match ratio {
@@ -75,7 +75,7 @@ mod tests {
 
     fn managed(ratio: Option<f64>, days: Option<u32>, when: RemoveWhen) -> SeedingRule {
         SeedingRule {
-            managed: true,
+            enabled: true,
             ratio,
             seed_time: days.map(Span::days),
             remove_when: when,
@@ -87,7 +87,7 @@ mod tests {
         let unmanaged = SeedingRule::UNMANAGED;
         assert_eq!(removal(&unmanaged, Some(50.0), DAY * 365), None);
         let off = SeedingRule {
-            managed: false,
+            enabled: false,
             ..managed(Some(1.0), Some(1), RemoveWhen::Any)
         };
         assert_eq!(removal(&off, Some(50.0), DAY * 365), None);

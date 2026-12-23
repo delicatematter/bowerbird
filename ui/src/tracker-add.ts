@@ -48,7 +48,7 @@ export function variableRows(fields: Field[], variables: Variable[], item: unkno
 
 /** Whether `key` is a value of a Tracker that no variable names. */
 export const isUnread = (key: string, variables: Variable[]) =>
-  (key.startsWith(PLAIN) || !OWN_KEYS.includes(key)) && !variables.some(({ name, secret }) => key === (secret ? name : PLAIN + name));
+  (key.startsWith(PLAIN) || !OWN_KEYS.includes(key.split(".")[0])) && !variables.some(({ name, secret }) => key === (secret ? name : PLAIN + name));
 
 /** What an edit of `key` writes: a variable emptied is left out, so its default or its absence holds. */
 export const variableValue = (key: string, value: unknown, variables: Variable[]) =>

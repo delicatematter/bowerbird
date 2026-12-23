@@ -11,11 +11,11 @@ const rule = (seeding: unknown): SeedingRule => (seeding !== null && typeof seed
 /** A checked condition holds its key, even with no value yet. */
 export const checked = (seeding: unknown, condition: Condition) => rule(seeding)[condition] !== undefined;
 
-export const managed = (seeding: unknown) => rule(seeding).managed === true;
+export const enabled = (seeding: unknown) => rule(seeding).enabled === true;
 
 /** Off keeps the conditions, so on brings them back. Off with nothing else is no rule at all: Unmanaged. */
-export function withManaged(seeding: unknown, on: boolean): SeedingRule | undefined {
-  const next = { ...rule(seeding), managed: on };
+export function withEnabled(seeding: unknown, on: boolean): SeedingRule | undefined {
+  const next = { ...rule(seeding), enabled: on };
   if (!on && Object.keys(next).length === 1) return undefined;
   return next;
 }
@@ -31,4 +31,4 @@ export function withChecked(seeding: unknown, condition: Condition, on: boolean)
 export const NEEDS_CONDITION = "needs a ratio or a seed_time";
 
 /** Managed with no condition set: the save refuses it (#1217). */
-export const needsCondition = (seeding: unknown) => managed(seeding) && !CONDITIONS.some((c) => rule(seeding)[c] != null);
+export const needsCondition = (seeding: unknown) => enabled(seeding) && !CONDITIONS.some((c) => rule(seeding)[c] != null);

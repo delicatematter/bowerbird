@@ -193,7 +193,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### A seeding condition is turned on with a Switch
 **Chose:** `seeding.ratio` and `seeding.seed_time` each have a Switch before their value. `seeding.remove_when` shows only when both are on.
 **Over:** a checkbox per condition.
-**Because:** every on or off outside a table row is a Switch (#959), and it reads the same as `seeding.managed` above it.
+**Because:** every on or off outside a table row is a Switch (#959), and it reads the same as `seeding.enabled` above it.
 
 ### Adapters are one table under the Trackers
 **Chose:** every Adapter has a row under the Adapters heading of Settings > Trackers (#1820, #2659). `/settings/adapters` goes to `/settings/trackers#adapters`; one Adapter's page is `/settings/adapters/<id>`. The bin works only on an Adapter no Tracker uses. Add lists the shipped Adapters that are missing. A file the load refused has a row of its own.

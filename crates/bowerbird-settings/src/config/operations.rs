@@ -420,8 +420,8 @@ impl Operation for SettingsSave {
         under its section (`qbittorrent.`). An address that moves to another scheme, host or \
         port needs its Secrets given again in `secrets`. A Secret the save leaves unnamed is \
         deleted. Only a person's Session changes who signs in \
-        or where: a Token is refused the keys and Secrets of `auth`, `server.public_url` and \
-        `server.lets_encrypt_email`. A save that changes nothing answers `change` null.";
+        or where: a Token is refused the keys and Secrets of `auth`, `server.public_url`, \
+        `server.lets_encrypt` and `server.lets_encrypt_email`. A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 

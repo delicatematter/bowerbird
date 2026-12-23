@@ -6,7 +6,7 @@ use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use bowerbird_core::{PlacementRule, SeedingRule};
 
@@ -120,7 +120,7 @@ impl Tracker {
     /// under Unmanaged are dropped.
     pub fn seeding_rule(&self) -> SeedingRule {
         (self.seeding.clone())
-            .filter(|rule| rule.managed)
+            .filter(|rule| rule.enabled)
             .unwrap_or(SeedingRule::UNMANAGED)
     }
 
@@ -172,6 +172,16 @@ impl ConfigKind for Tracker {
     const FOLDER: &'static str = "trackers";
     type Id = IndexerId;
     const SECRETS_FIRST: bool = true;
+
+    /// `seeding.managed` became `seeding.enabled`.
+    fn rename_old_keys(item: &mut Value) {
+        let Some(seeding) = item.get_mut("seeding").and_then(Value::as_object_mut) else {
+            return;
+        };
+        if let Some(managed) = seeding.remove("managed") {
+            seeding.entry("enabled").or_insert(managed);
+        }
+    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -316,13 +326,13 @@ mod tests {
     fn unmanaged_is_the_default_and_ignores_what_was_saved_under_it() {
         assert_eq!(tracker(json!({})).seeding_rule(), SeedingRule::UNMANAGED);
         let unmanaged =
-            tracker(json!({"seeding": {"managed": false, "ratio": 2, "seed_time": "3d"}}));
+            tracker(json!({"seeding": {"enabled": false, "ratio": 2, "seed_time": "3d"}}));
         assert_eq!(unmanaged.seeding_rule(), SeedingRule::UNMANAGED);
         let managed = tracker(json!({"seeding": {
-            "managed": true, "ratio": 2, "seed_time": "3d", "remove_when": "all",
+            "enabled": true, "ratio": 2, "seed_time": "3d", "remove_when": "all",
         }}));
         let rule = SeedingRule {
-            managed: true,
+            enabled: true,
             ratio: Some(2.0),
             seed_time: Some(bowerbird_core::Span::days(3)),
             remove_when: bowerbird_core::RemoveWhen::All,

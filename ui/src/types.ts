@@ -3785,7 +3785,7 @@ export type SeedingRule = {
    * 
    * Off, Unmanaged: the client's own limits apply.
    */
-  managed: boolean;
+  enabled: boolean;
   /** Removed once its upload ratio reaches this. */
   ratio?: number | null;
   /** Remove when any condition is met, or only when all are. */
@@ -5945,7 +5945,7 @@ export type SinkListOutput = {
 };
 
 export type SystemInfoOutput = {
-  /** Let's Encrypt's state, as `server.lets_encrypt_email` shows it. */
+  /** Let's Encrypt's state, as its settings show it. */
   certificate: CertificateState;
   /**
    * Git commit this binary was built from, or `unknown` when the build was not given

@@ -7,7 +7,7 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
   <img src="../diagrams/lets-encrypt-light.svg" alt="The certificate Schedule asks when no certificate is served or a third of its life is left, unless a failure's back-off still runs. Let's Encrypt checks the name on port 443. Success stores the certificate; failure stores a longer back-off. On the same port, the first byte tells plain HTTP from TLS, and a TLS hello for the check gets the challenge certificate. Plain HTTP is redirected to HTTPS once there is a certificate.">
 </picture>
 
-It is on while `server.lets_encrypt_email` is set. `server.public_url` must then be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
+`server.lets_encrypt.enabled` turns it on. With none stored, it is on while `server.lets_encrypt_email` is set, since an older build stored the email alone. On, it needs the email, and `server.public_url` must be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
 
 ### The check is answered on Bowerbird's own port
 **Chose:** TLS-ALPN-01, answered on `server.listen`. The listener reads each connection's first byte. A TLS hello is served TLS, and anything else is plain HTTP. A hello that offers `acme-tls/1` gets the challenge certificate and is then closed.

@@ -704,7 +704,7 @@ fn down() -> OperationError {
 #[tokio::test(start_paused = true)]
 async fn a_client_down_at_each_call_is_waited_out_and_loses_nothing() {
     let an_hour = SeedingRule {
-        managed: true,
+        enabled: true,
         ratio: None,
         seed_time: Some(Span::from_seconds(3600)),
         remove_when: RemoveWhen::Any,

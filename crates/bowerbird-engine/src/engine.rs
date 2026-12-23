@@ -1773,7 +1773,7 @@ impl Engine {
             let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
             seeding::removal(&rule, None, Duration::ZERO)
                 .is_none()
-                .then_some((rule.managed, release))
+                .then_some((rule.enabled, release))
         });
         tracing::debug!(
             %job_id,
@@ -1822,7 +1822,7 @@ impl Engine {
         let mut steps = ended.steps;
         // The last step says why the Job ended.
         let at = steps.len().saturating_sub(1);
-        steps.insert(at, Self::kept_step(ended.stage, rule.managed));
+        steps.insert(at, Self::kept_step(ended.stage, rule.enabled));
         Transition {
             steps,
             seed_out: Some(NewSeedingOut {

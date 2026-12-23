@@ -1821,7 +1821,7 @@ export function adapterSavedWords(adapter: Pick<ListedAdapter, "by" | "saved_at"
  * (`ratio 2 · 5 d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
  */
 export function seedingWords(rule: SeedingRule): string {
-  if (!rule.managed) return "Unmanaged";
+  if (!rule.enabled) return "Unmanaged";
   const all = rule.remove_when === "all";
   const atOnce = rule.seed_time != null && spanSeconds(rule.seed_time) === 0;
   if (atOnce && (!all || rule.ratio == null)) return "At once";

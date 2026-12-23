@@ -213,7 +213,6 @@ export function TextFilter(props: {
   onChange: (value: string) => void;
   /** Offered under the box for what is typed so far. */
   suggest?: (typed: string) => string[];
-  className?: string;
 } & (
   | { read?: never; takes?: never }
   | {
@@ -253,7 +252,7 @@ export function TextFilter(props: {
   const offered = props.suggest?.(typed) ?? [];
   const refused = judged === typed && readOf(typed) === undefined;
   return (
-    <span className={props.className ? `text-filter ${props.className}` : "text-filter"}>
+    <span className="text-filter">
       <input
         type="search"
         aria-label={props.label}

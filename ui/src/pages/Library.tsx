@@ -188,7 +188,6 @@ export function Library() {
               <TextFilter
                 label="Tag"
                 placeholder="Any Tag"
-                className="tag-filter"
                 value={tagsText(filters.tags)}
                 onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
                 read={(text) => (whole ? knownTagsOf(text, knownTags) : tagsText(tagsOf(text)))}
@@ -210,7 +209,6 @@ export function Library() {
               <TextFilter
                 label="Year"
                 placeholder="Any year"
-                className="year-filter"
                 value={filters.year}
                 onChange={(year) => setFilters({ year })}
                 read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}

@@ -7,12 +7,12 @@ use crate::{Span, ValidationError};
 // The type has no doc, to keep `tools/list` small; the field docs are for agents.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["managed", "ratio", "seed_time", "remove_when"]))]
+#[schemars(extend("x-order" = ["enabled", "ratio", "seed_time", "remove_when"]))]
 pub struct SeedingRule {
     /// Bowerbird removes this Tracker's downloads.
     ///
     /// Off, Unmanaged: the client's own limits apply.
-    pub managed: bool,
+    pub enabled: bool,
     /// Removed once its upload ratio reaches this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = 2.0)]
@@ -42,7 +42,7 @@ impl RemoveWhen {
 
 impl SeedingRule {
     pub const UNMANAGED: Self = Self {
-        managed: false,
+        enabled: false,
         ratio: None,
         seed_time: None,
         remove_when: RemoveWhen::Any,
@@ -60,9 +60,9 @@ impl SeedingRule {
         }
         // #1217: Managed with nothing checked would remove every
         // download at once; who wants that says `seed_time: 0s`.
-        if self.managed && self.ratio.is_none() && self.seed_time.is_none() {
+        if self.enabled && self.ratio.is_none() && self.seed_time.is_none() {
             errors.push(ValidationError::new(
-                "seeding.managed",
+                "seeding.enabled",
                 "needs a ratio or a seed_time",
             ));
         }

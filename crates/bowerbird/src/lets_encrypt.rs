@@ -76,7 +76,7 @@ pub struct CertificateState {
 bowerbird_core::text_enum! {
     /// Where Let's Encrypt stands.
     pub enum CertificateWord ("certificate state") {
-        /// `server.lets_encrypt_email` is not set.
+        /// `server.lets_encrypt` is off.
         Off = "off",
         /// Asking, or about to ask for the first certificate.
         Requesting = "requesting",
@@ -554,7 +554,7 @@ fn gone(error: &instant_acme::Error) -> bool {
         if problem.r#type.as_deref() == Some("urn:ietf:params:acme:error:accountDoesNotExist"))
 }
 
-/// `certificate`'s outcome while `server.lets_encrypt_email` is not set.
+/// `certificate`'s outcome while `server.lets_encrypt` is off.
 pub(crate) const OFF_OUTCOME: &str = "off";
 
 fn secret(name: &str) -> Option<SecretName> {
@@ -619,7 +619,7 @@ fn answer(name: &str, digest: &[u8]) -> Result<Arc<CertifiedKey>, String> {
     )))
 }
 
-/// Calls `run` at start while `server.lets_encrypt_email` is set, and each time a save sets it.
+/// Calls `run` at start while `server.lets_encrypt` is on, and each time a save turns it on.
 pub(crate) async fn run_when_on<F: Future<Output = ()>>(
     mut settings: Live<ServerSettings>,
     run: impl Fn() -> F,

@@ -1573,11 +1573,6 @@ td .field-error {
   margin: -8px 0 var(--space-8);
 }
 
-.toolbar .text-filter.year-filter {
-  flex: 0 0 8rem;
-  min-width: 0;
-}
-
 /* ---- A state's one word; trouble and off in the word's own color. */
 
 /* A state word takes the size of its line. */
@@ -1952,10 +1947,6 @@ td .field-error {
   color: var(--dim);
 }
 
-.toolbar .text-filter.tag-filter {
-  flex-basis: 200px;
-}
-
 /* `TextFilter`: the box, and what it takes under it (#2320). While one shows, the row aligns to the tops of its boxes. */
 .toolbar .text-filter {
   display: flex;
@@ -1994,6 +1985,12 @@ td .field-error {
 
 .filters-open {
   gap: var(--space-3);
+}
+
+/* One width for every text filter (rule 44), so nine filters fit one row at 1400 px (rule 33). */
+.filter-fields .text-filter {
+  flex: 0 0 8rem;
+  min-width: 0;
 }
 
 /* An empty text filter reads "Any Tag" as its neighbor menus read "Any quality". */

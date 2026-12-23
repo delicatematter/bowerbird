@@ -31,7 +31,7 @@ text_enum! {
         WatchSyncOn = "watch_sync_on",
         /// A player's `sync_watch_data` turned off: `watch_sync` runs at once and drops its plays.
         WatchSyncOff = "watch_sync_off",
-        /// `server.lets_encrypt_email` set: `certificate` runs at once.
+        /// `server.lets_encrypt` turned on: `certificate` runs at once.
         LetsEncryptOn = "lets_encrypt_on",
     }
 }

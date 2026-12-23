@@ -28,7 +28,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Chose:** `password_sign_in::joint_check` refuses a Token's save of:
 - any `auth` key, or a Secret under `auth.`
 - `server.public_url`
-- `server.lets_encrypt_email`
+- `server.lets_encrypt.enabled` and `server.lets_encrypt_email`
 
 **Over:** refusing the OIDC and password keys alone.
 **Because:** `token_lifetime` decides how long an agent stays let in. The address and its certificate decide where people type their password and where the OIDC provider sends them. `server.metrics`, `server.mode` and `server.log_level` let nobody in, so agents may change them. No save at all changes `server.listen`.

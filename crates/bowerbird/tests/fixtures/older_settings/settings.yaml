@@ -73,6 +73,8 @@ scoring:
   upscaled: -900
   wait_for_better: 2h
 server:
+  lets_encrypt:
+    enabled: true
   lets_encrypt_email: you@example.com
   listen: 127.0.0.1:7980
   log_level: debug

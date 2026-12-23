@@ -50,6 +50,10 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
         Vec::new()
     }
 
+    /// Gives an item read from disk the key names of now, where an older build wrote others,
+    /// before anything checks it. A save takes only those of now.
+    fn rename_old_keys(_item: &mut serde_json::Value) {}
+
     /// Puts an item that parses into the one shape this kind keeps, on every load and save, so
     /// no reader meets another. The file on disk keeps its own until the next save.
     fn settle(_item: &mut serde_json::Value) {}

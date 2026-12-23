@@ -52,7 +52,7 @@ test("a Tracker has a row for each variable, then one for each value its Adapter
 });
 
 test("only a value the Adapter does not name is unread", () => {
-  assert.deepEqual(["url", "adapter", "api_key", "variables.path", "cookie", "variables.api_key"].filter((key) => isUnread(key, KEY.variables)), ["cookie", "variables.api_key"]);
+  assert.deepEqual(["url", "adapter", "seeding.enabled", "rate_limit.calls", "api_key", "variables.path", "cookie", "variables.api_key"].filter((key) => isUnread(key, KEY.variables)), ["cookie", "variables.api_key"]);
 });
 
 test("a removed Tracker's id is not given again while its Secret is kept", () => {

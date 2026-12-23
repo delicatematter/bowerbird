@@ -708,7 +708,7 @@ pub fn managed(
     when: bowerbird_core::RemoveWhen,
 ) -> bowerbird_core::SeedingRule {
     bowerbird_core::SeedingRule {
-        managed: true,
+        enabled: true,
         ratio,
         seed_time: days.map(bowerbird_core::Span::days),
         remove_when: when,

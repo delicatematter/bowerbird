@@ -402,7 +402,7 @@ export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId
   return (
     <>
       {trackerId ? <Link to={`/settings/trackers/${encodeURIComponent(trackerId)}`}>{words}</Link> : words}
-      {!rule.managed && <Help tip="seeding.unmanaged" about={words} />}
+      {!rule.enabled && <Help tip="seeding.unmanaged" about={words} />}
     </>
   );
 }

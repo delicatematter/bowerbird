@@ -3,7 +3,8 @@
 // name. No entry, no question mark. The page fills in `{name}`. The schema's descriptions stay as agents read them.
 export const HINTS: Record<string, string> = {
   // Settings
-  "server.lets_encrypt_email": "Your email, to get an HTTPS certificate from Let's Encrypt.",
+  "server.lets_encrypt.enabled": "Gets an HTTPS certificate from Let's Encrypt.",
+  "server.lets_encrypt_email": "The email of your Let's Encrypt account.",
   "auth.password.enabled": "Sign in with an email and password.",
   "auth.password.tries": "Password sign-ins a minute, right or wrong, for everyone.",
   "auth.password.hourly_tries": "Password sign-ins an hour, right or wrong, for everyone.",
@@ -71,7 +72,7 @@ export const HINTS: Record<string, string> = {
   "schedules.ask_if_still_wanted_after": "Asks if you still want something not found for this long.",
 
   // Schedules
-  "schedule.certificate": "Renews the certificate. On while `lets_encrypt_email` is set.",
+  "schedule.certificate": "Renews the certificate. On while Let's Encrypt is on.",
   "schedule.new_releases": "Checks each Tracker's newest Releases for what you want.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule.needs_upgrading": "Searches again once a download that had to finish is done.",
@@ -94,7 +95,7 @@ export const HINTS: Record<string, string> = {
   "tracker.show_points": "Extra points for this site's show Releases.",
   "tracker.search_for": "Its Feed counts only for these too.",
   "tracker.seeding": "When to remove this site's finished downloads.",
-  "tracker.seeding.managed": "Lets Bowerbird remove this site's downloads once seeded.",
+  "tracker.seeding.enabled": "Lets Bowerbird remove this site's downloads once seeded.",
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker.seeding.seed_time": "Removes a download once it has seeded this long.",

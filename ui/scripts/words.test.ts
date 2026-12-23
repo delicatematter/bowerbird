@@ -540,9 +540,9 @@ test("an Adapter says who saved it and when; one placed at setup does not (#923)
 });
 
 test("a Tracker's seeding rule reads as #1217's decision table decides it", () => {
-  const unmanaged = seedingWords({ managed: false });
-  assert.equal(seedingWords({ managed: false, ratio: 2, seed_time: "5d" }), unmanaged, "conditions saved under Unmanaged are not followed");
-  const rule = (more: object) => seedingWords({ managed: true, ...more });
+  const unmanaged = seedingWords({ enabled: false });
+  assert.equal(seedingWords({ enabled: false, ratio: 2, seed_time: "5d" }), unmanaged, "conditions saved under Unmanaged are not followed");
+  const rule = (more: object) => seedingWords({ enabled: true, ...more });
   assert.deepEqual(numbersIn(rule({ ratio: 2, seed_time: "5d", remove_when: "any" })), ["2", "5"]);
   assert.notEqual(rule({ ratio: 2, seed_time: "5d", remove_when: "any" }), rule({ ratio: 2, seed_time: "5d", remove_when: "all" }));
   for (const one of [{ ratio: 1.5 }, { seed_time: "1d12h" }]) {

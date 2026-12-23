@@ -39,7 +39,10 @@ pub(crate) fn rewrite(folders: &Folders) -> anyhow::Result<Rewritten> {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::UserId;
+    use bowerbird_core::{CallContext, Caller};
     use bowerbird_settings::{Field, Origin, SETTINGS_FILE};
+    use serde_json::json;
 
     use super::*;
 
@@ -73,5 +76,45 @@ mod tests {
             "not set by tests/fixtures/older_settings/settings.yaml: add a new setting there; a \
              renamed one lost its value at the start: {all:?}"
         );
+    }
+
+    /// What an older build stored under other names, and the file it is in stays as it was.
+    #[tokio::test]
+    async fn an_older_trackers_seeding_and_an_email_without_a_switch_read_as_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = Folders::under(dir.path());
+        let trackers = folders.state.join("config/trackers");
+        std::fs::create_dir_all(&trackers).unwrap();
+        let settings = include_str!("../tests/fixtures/older_settings/settings.yaml");
+        let switch = "  lets_encrypt:\n    enabled: true\n";
+        assert!(settings.contains(switch));
+        std::fs::write(
+            folders.state.join(SETTINGS_FILE),
+            settings.replace(switch, ""),
+        )
+        .unwrap();
+        let tracker = include_str!("../tests/fixtures/older_settings/tracker.yaml");
+        let file = trackers.join("older.yaml");
+        std::fs::write(&file, tracker).unwrap();
+        rewrite(&folders).unwrap();
+
+        let app = crate::try_app_in(dir.path(), crate::SourceConstants::default()).unwrap();
+        let server = app.saved.view().unwrap().values["server"].clone();
+        let server: crate::ServerSettings = serde_json::from_value(server).unwrap();
+        assert!(server.lets_encrypt_name().is_some(), "Let's Encrypt");
+
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input = json!({"kind": "tracker"});
+        let listed = app.registry.call(context, "config_list", input).await;
+        let listed = listed.unwrap();
+        let item = &listed["kinds"][0]["items"][0]["item"];
+        assert_eq!(
+            item["seeding"],
+            json!({"enabled": true, "ratio": 2, "seed_time": "5d"}),
+            "{listed}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), tracker);
     }
 }

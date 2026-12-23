@@ -236,7 +236,7 @@ const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
   title_list: (): TitleListOutput => ({ all: 0, items: [], media_paths: [], next_offset: null, total: 0 }),
   token_list: (): TokenListOutput => ({ mcp_url: "https://bowerbird.example.com/mcp", tokens: [{ id: "token_1", name: "Agent", user: USER.email, added_at: AGO, expires_at: LATER, metrics_only: false }] }),
   tracker_list: (): TrackerListOutput => ({
-    trackers: [{ id: "example", name: "Example", rate_limit: RATE, seeding: { managed: false }, standing: "working" }],
+    trackers: [{ id: "example", name: "Example", rate_limit: RATE, seeding: { enabled: false }, standing: "working" }],
   }),
   user_list: (): UserListOutput => ({ users: [USER] }),
   warning_list: (): WarningListOutput => ({ items: WARNINGS, next_offset: null, total: WARNINGS.length }),

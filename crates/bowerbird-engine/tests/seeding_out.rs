@@ -29,7 +29,7 @@ const HOUR: i64 = 3600;
 
 fn hours(hours: u64) -> SeedingRule {
     SeedingRule {
-        managed: true,
+        enabled: true,
         ratio: None,
         seed_time: Some(Span::from_seconds(hours * 3600)),
         remove_when: RemoveWhen::Any,
@@ -248,10 +248,10 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
 /// named by the Release its refusal names and not by the client's name for it (#2443).
 #[tokio::test]
 async fn a_refused_download_shows_seeding_until_removed() {
-    let hours_72_served = json!({"managed": true, "seed_time": "3d"});
+    let hours_72_served = json!({"enabled": true, "seed_time": "3d"});
     for (rules, served, removed) in [
         (hours_72(), hours_72_served, true),
-        (unmanaged(), json!({"managed": false}), false),
+        (unmanaged(), json!({"enabled": false}), false),
     ] {
         let (rig, want_id) = fetching(World::new(), Setup::new(1, rules)).await;
         rig.client.complete(&id(), sample());

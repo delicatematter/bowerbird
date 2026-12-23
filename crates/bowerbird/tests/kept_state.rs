@@ -1599,22 +1599,22 @@ async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker(
         ("after_placing: keep\n", None),
         (
             "after_placing: remove\n  remove_at_ratio: 2\n",
-            Some(json!({"managed": true, "seed_time": "0s"})),
+            Some(json!({"enabled": true, "seed_time": "0s"})),
         ),
         (
             "remove_at_ratio: 2\n",
-            Some(json!({"managed": true, "ratio": 2.0})),
+            Some(json!({"enabled": true, "ratio": 2.0})),
         ),
         (
             "remove_after_days: 1.5\n",
-            Some(json!({"managed": true, "seed_time": "1d12h"})),
+            Some(json!({"enabled": true, "seed_time": "1d12h"})),
         ),
         (
             "after_placing: keep\n  remove_at_ratio: 2\n  remove_after_days: 3\n",
-            Some(json!({"managed": true, "ratio": 2.0, "seed_time": "3d"})),
+            Some(json!({"enabled": true, "ratio": 2.0, "seed_time": "3d"})),
         ),
     ];
-    let own = json!({"managed": true, "ratio": 5.0});
+    let own = json!({"enabled": true, "ratio": 5.0});
     for (keys, seeding) in rows {
         let dir = fixture_copy();
         let settings = dir.path().join("state/settings.yaml");

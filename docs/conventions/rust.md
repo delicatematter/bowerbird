@@ -96,6 +96,8 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 Never take a key out of that file or change it there. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
 
+A key of a Config item that is renamed: its kind's `ConfigKind::rename_old_keys` gives an item read from disk the new name, so the file waits for its next save.
+
 ## Code shape
 
 - One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`. One exception: `Secrets::get`, `is_set` and `names` read a file under 1 KB or list one folder. That takes microseconds, and sync code calls them too ([secrets.md](../architecture/secrets.md)).

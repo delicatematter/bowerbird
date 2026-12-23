@@ -108,7 +108,7 @@ async fn removed_after_placing(method: PlacementMethod, managed: bool) {
         plugins.processor = Some(Arc::new(Unpack));
         plugins.placer = Arc::new(Only(method));
         plugins.seeding_rules = fixed(SeedingRule {
-            managed,
+            enabled: managed,
             ratio: None,
             seed_time: Some(Span::from_seconds(0)),
             remove_when: RemoveWhen::Any,

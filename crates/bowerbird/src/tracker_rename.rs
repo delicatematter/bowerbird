@@ -112,7 +112,7 @@ fn seeding_said(held: &Map<String, Value>) -> anyhow::Result<Option<SeedingRule>
     let ratio = positive("remove_at_ratio")?;
     let days = positive("remove_after_days")?;
     let managed = |ratio, seed_time| SeedingRule {
-        managed: true,
+        enabled: true,
         ratio,
         seed_time,
         ..SeedingRule::UNMANAGED

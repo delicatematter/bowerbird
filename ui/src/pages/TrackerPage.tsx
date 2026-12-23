@@ -12,7 +12,7 @@ import { SettingsGroup } from "../page-head";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
 import { ButtonSecondary, type Asked } from "../button";
-import { CONDITIONS, type Condition, checked, managed, NEEDS_CONDITION, needsCondition, withChecked, withManaged } from "../seeding-rule";
+import { CONDITIONS, type Condition, checked, enabled, NEEDS_CONDITION, needsCondition, withChecked, withEnabled } from "../seeding-rule";
 import { useRefusal } from "../form-hold";
 import { Help, HintScope } from "../help";
 import { RULE_KINDS, kindsWord, tagsOf, tagsText } from "../placement-rules";
@@ -106,7 +106,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
-  const finishField = fields.find((field) => field.key === "must_finish_at");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
@@ -170,7 +169,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ) : id === "" ? null : section === "seeding" ? (
             seedingField && (
               <Panel key={section} section={section} help={<HelpMark field={seedingField} name="tracker.seeding" />}>
-                {finishField && <FieldEditor field={{ ...finishField, example: adapter?.must_finish_at ?? null }} access={access} />}
                 <Seeding field={seedingField} access={access} />
               </Panel>
             )
@@ -210,8 +208,8 @@ const sectionFields = (fields: Field[], section: Section) =>
 const siteRows = (fields: Field[], adapter: ListedAdapter | undefined, item: unknown): VariableRow[] => [
   ...sectionFields(fields, "site")
     .filter((field) => field.key !== "variables")
-    // Unnamed, it goes by its Adapter's name.
-    .map((field) => ({ field: field.key === "name" ? { ...field, example: adapter?.name ?? null } : field })),
+    // Left empty, these two are its Adapter's.
+    .map((field) => ({ field: field.key === "name" || field.key === "must_finish_at" ? { ...field, example: adapter?.[field.key] ?? null } : field })),
   ...variableRows(fields, adapter?.variables ?? [], item),
 ];
 
@@ -418,7 +416,7 @@ function Panel({ section, help, children }: { section: Section; help?: ReactNode
   );
 }
 
-/** `seeding.managed`, then each condition behind its own Switch, then `seeding.remove_when` once both are on. */
+/** `seeding.enabled`, then each condition behind its own Switch, then `seeding.remove_when` once both are on. */
 function Seeding({ field, access }: { field: Field; access: Access }) {
   const seeding = access.read("seeding").value;
   const child = (key: string) => field.fields.find((f) => f.key === `seeding.${key}`);
@@ -426,11 +424,11 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const needed = (f: Field): Field => ({ ...f, nullable: false });
   const own: Access = {
     ...access,
-    write: (key, value) => (key === "seeding.managed" ? access.write("seeding", withManaged(seeding, value === true)) : access.write(key, value)),
+    write: (key, value) => (key === "seeding.enabled" ? access.write("seeding", withEnabled(seeding, value === true)) : access.write(key, value)),
     // Known before a save, so it stands from the Switch until a condition has a value.
-    errorOf: (key) => (key !== "seeding.managed" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
+    errorOf: (key) => (key !== "seeding.enabled" ? access.errorOf(key) : needsCondition(seeding) ? NEEDS_CONDITION : undefined),
   };
-  const managedField = child("managed");
+  const enabledField = child("enabled");
   const removeWhen = child("remove_when");
   const shown = (key: Condition) => {
     const f = child(key);
@@ -448,9 +446,9 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const error = access.errorOf("seeding");
   return (
     <>
-      {managedField && <FieldEditor field={managedField} access={own} />}
-      {managed(seeding) && CONDITIONS.map(shown)}
-      {managed(seeding) && removeWhen && CONDITIONS.every((key) => checked(seeding, key)) && (
+      {enabledField && <FieldEditor field={enabledField} access={own} />}
+      {enabled(seeding) && CONDITIONS.map(shown)}
+      {enabled(seeding) && removeWhen && CONDITIONS.every((key) => checked(seeding, key)) && (
         // The schema leaves the default out, as the file does: `any` is never written.
         <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} />
       )}

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::get;
-use bowerbird::server_settings::ServerSettings;
+use bowerbird::server_settings::{LetsEncryptSettings, ServerSettings};
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::store::{Store, Tables};
 use bowerbird_secrets::{SecretName, Secrets};
@@ -27,7 +27,8 @@ const LIFETIME: i64 = 90 * DAY;
 fn settings(on: bool) -> ServerSettings {
     ServerSettings {
         public_url: Some(format!("https://{NAME}")),
-        lets_encrypt_email: on.then(|| "you@example.com".to_owned()),
+        lets_encrypt: LetsEncryptSettings { enabled: Some(on) },
+        lets_encrypt_email: Some("you@example.com".to_owned()),
         ..ServerSettings::default()
     }
 }
@@ -338,13 +339,13 @@ async fn the_certificate_is_asked_at_start_and_when_the_switch_turns_on() {
 
     bowerbird_settings::testing::save(
         &saved,
-        serde_json::json!({"server.lets_encrypt_email": "you@example.com"}),
+        serde_json::json!({"server.lets_encrypt.enabled": true}),
     );
 
     arrives(&mut asked).await;
     bowerbird_settings::testing::save(
         &saved,
-        serde_json::json!({"server.lets_encrypt_email": null}),
+        serde_json::json!({"server.lets_encrypt.enabled": false}),
     );
     let (_dir, _saved, on) = bowerbird_settings::testing::started(&settings(true));
     let (sender, mut at_start) = tokio::sync::mpsc::unbounded_channel();

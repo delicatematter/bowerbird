@@ -138,7 +138,7 @@ async fn an_old_name_refuses_the_start_and_is_not_ignored() {
         "file FILE: unknown key `downloads.give_up_after_minutes`"
     );
     let tracker = "adapter: example-form\nurl: https://tracker.example/\nseeding:\n  \
-                   managed: true\n  ration: 2\n";
+                   enabled: true\n  ration: 2\n";
     assert_eq!(
         refused("config/trackers/old.yaml", tracker),
         "file FILE: unknown key `seeding.ration`, did you mean `seeding.ratio`?"
@@ -880,16 +880,10 @@ async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
 #[tokio::test]
 async fn the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on() {
     let said = clearing_refused(LETS_ENCRYPT_ON).await;
-    assert_eq!(
-        said,
-        "cannot be empty while server.lets_encrypt_email is on"
-    );
+    assert_eq!(said, "cannot be empty while server.lets_encrypt is on");
     let said = clearing_refused(&format!("{LETS_ENCRYPT_ON}{OIDC_ON}")).await;
     // Let's Encrypt says it first; turned off, OIDC does.
-    assert_eq!(
-        said,
-        "cannot be empty while server.lets_encrypt_email is on"
-    );
+    assert_eq!(said, "cannot be empty while server.lets_encrypt is on");
 }
 
 #[tokio::test]
@@ -927,10 +921,7 @@ async fn lets_encrypt_cannot_be_turned_on_without_the_dns_name() {
     let refused = refusals(&answer);
     assert_eq!(refused.len(), 1, "{answer}");
     assert_eq!(refused[0].0, "server.public_url");
-    assert!(
-        refused[0].1.contains("server.lets_encrypt_email"),
-        "{answer}"
-    );
+    assert!(refused[0].1.contains("server.lets_encrypt"), "{answer}");
     let view = call(&app, "settings_get", json!({})).await;
     assert!(
         view["values"]["server"]["lets_encrypt_email"].is_null(),
@@ -2510,13 +2501,13 @@ async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
 }
 
 /// #1226: a Tracker's `seeding` saves and lists as sent; `tracker_list` serves the rule
-/// Bowerbird follows, Unmanaged when it has none or `managed` is off.
+/// Bowerbird follows, Unmanaged when it has none or `enabled` is off.
 #[tokio::test]
 async fn a_trackers_seeding_rule_saves_as_sent() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let (mut tracker, secrets) = form_tracker();
-    let seeding = json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"});
+    let seeding = json!({"enabled": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"});
     tracker["item"]["seeding"] = seeding.clone();
     let save = json!({"config": [tracker.clone()], "secrets": secrets});
     let answer = call(&app, "settings_save", save).await;
@@ -2527,10 +2518,10 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     let listed = call(&app, "tracker_list", json!({})).await;
     assert_eq!(listed["trackers"][0]["seeding"], seeding, "{listed}");
 
-    let unmanaged = json!({"managed": false});
+    let unmanaged = json!({"enabled": false});
     for (step, rule) in [
         ("none", Value::Null),
-        ("off", json!({"managed": false, "ratio": 2.0})),
+        ("off", json!({"enabled": false, "ratio": 2.0})),
     ] {
         tracker["item"]["seeding"] = rule;
         let answer = call(&app, "settings_save", json!({"config": [tracker.clone()]})).await;
@@ -2546,7 +2537,7 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     // The page draws each one as its own kind of field.
     let schema = call(&app, "config_schema", json!({"kind": "tracker"})).await;
     let fields = schema["fields"]["tracker"].to_string();
-    for key in ["managed", "ratio", "seed_time", "remove_when"] {
+    for key in ["enabled", "ratio", "seed_time", "remove_when"] {
         assert!(
             fields.contains(&format!("\"seeding.{key}\"")),
             "{key}: {fields}"
@@ -2565,29 +2556,29 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     let nothing_checked = "needs a ratio or a seed_time";
     for (seeding, field, takes) in [
         (
-            json!({"managed": true, "seed_time": 5}),
+            json!({"enabled": true, "seed_time": 5}),
             "seeding.seed_time",
             bowerbird_core::Span::EXPECTS,
         ),
         (
-            json!({"managed": true, "seed_time": "5"}),
+            json!({"enabled": true, "seed_time": "5"}),
             "seeding.seed_time",
             bowerbird_core::Span::EXPECTS,
         ),
         (
-            json!({"managed": true, "ratio": 0}),
+            json!({"enabled": true, "ratio": 0}),
             "seeding.ratio",
             "above 0",
         ),
         (
-            json!({"managed": false, "ratio": -1}),
+            json!({"enabled": false, "ratio": -1}),
             "seeding.ratio",
             "above 0",
         ),
-        (json!({"managed": true}), "seeding.managed", nothing_checked),
+        (json!({"enabled": true}), "seeding.enabled", nothing_checked),
         (
-            json!({"managed": true, "remove_when": "all"}),
-            "seeding.managed",
+            json!({"enabled": true, "remove_when": "all"}),
+            "seeding.enabled",
             nothing_checked,
         ),
     ] {
@@ -2607,7 +2598,7 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
 
-    tracker["item"]["seeding"] = json!({"managed": true, "seed_time": "0s"});
+    tracker["item"]["seeding"] = json!({"enabled": true, "seed_time": "0s"});
     let save = json!({"config": [tracker], "secrets": secrets});
     let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "at once: {answer}");
@@ -2820,6 +2811,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("appearance.theme", json!("amber_terminal")),
         // Needs `server.public_url`, a restart key: the file sets it.
         ("server.lets_encrypt_email", json!("you@example.com")),
+        ("server.lets_encrypt.enabled", json!(true)),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");
