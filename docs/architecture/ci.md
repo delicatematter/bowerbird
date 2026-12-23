@@ -54,6 +54,23 @@ A pull request starts no run by itself. An agent runs ci.yml on its branch and m
 - A pull request opened or edited after the run is not checked. Open it first.
 - It knows shapes, not meaning: a host name or a quote passes.
 
+### Agents are shown the first design rules
+**Chose:** a Claude Code hook, `.claude/hooks/design-rules.sh`. When an agent first touches `ui/` or `docs/components.md`, the hook shows it "The first rules" of `docs/design-language.md`, read from the checkout it works in. Each session and each subagent is shown them once; a session that was compacted is shown them again. For a compacted subagent this was not tested. A first touch with Edit or Write is refused once, because a hook's text arrives with the tool's result.
+**Over:** a line that tells agents to read the document, which they skipped; a `.claude/rules` file with `paths`, which [does not load for a sibling worktree](https://code.claude.com/docs/en/memory#path-specific-rules), where most agents work; an import in `AGENTS.md`, which every agent would pay for.
+**Watch for:**
+- Claude Code takes the hook from the checkout the session started in. An old checkout there has no hook.
+- A shell command that edits, such as `sed -i`, is not refused. The rules then come with its result, unless an earlier command named `ui`.
+- An agent that draws a mock without opening `ui/` or `docs/components.md` is shown nothing.
+
+### A UI change needs a passed design review
+**Chose:** `.github/design-review.sh` gives the change, and any screenshots, to a fresh agent that knows only the design document. A pass is recorded in the last commit's message as `Design-review: pass <patch-id>`. ci.yml fails a branch run by hand that changes `ui/src/` or a page in `ui/`, tests aside, without a pass for that exact change.
+**Over:** the hook alone, since an agent can ignore what it was shown; a review inside CI, which would need a Claude key on the runners.
+**Because:** `design-check` finds only what a pattern can find. Wording, spacing and needless text need a reader.
+**Watch for:**
+- CI trusts the record. An agent could write the line by hand.
+- A rebase keeps the pass unless main changed the lines around the edit.
+- Without screenshots the reviewer judges only what the code shows.
+
 ## Runners
 
 ### Every job runs on `catflap-linux`, on either architecture

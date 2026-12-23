@@ -74,6 +74,9 @@ jobs:
       - name: leak-check.sh and the git hooks refuse what must not be public
         run: .github/leak-check-test.sh
 
+      - name: agents are shown the design rules, and only a reviewed UI change passes
+        run: .github/design-rules-test.sh
+
       - name: no file holds a secret
         run: .github/leak-check.sh files
 
@@ -85,6 +88,10 @@ jobs:
         run: |
           .github/leak-check.sh commits origin/main..HEAD
           .github/leak-check.sh pull-request "$GITHUB_REF_NAME"
+
+      - name: a design review passed the UI change
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
+        run: .github/design-review.sh check
 
       - name: the page in site/ installs as the README does
         run: .github/site-test.sh
