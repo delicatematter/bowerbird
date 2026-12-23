@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-label="Where a test goes. If no rule or edge case could break unseen, write no test. If one function decides the rule, add a row to its table and an engine test for each place that asks it. Otherwise it is a step in a story. Then break the rule: a test that fails stays, one that passes proves nothing.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="20" width="220" height="50" rx="2" class="b"/>
+<text x="130" y="40.5" class="n" text-anchor="middle">could it break unseen?</text>
+<text x="130" y="56.5" class="t" text-anchor="middle">a rule or an edge case</text>
+<rect x="340" y="20" width="200" height="50" rx="2" class="b"/>
+<text x="440" y="49.5" class="n" text-anchor="middle">write no test</text>
+<path d="M240,45L337,45" class="l" marker-end="url(#a)"/>
+<text x="288.5" y="38" class="t" text-anchor="middle">no</text>
+<rect x="20" y="120" width="220" height="50" rx="2" class="b"/>
+<text x="130" y="149.5" class="n" text-anchor="middle">one function decides it?</text>
+<path d="M130,70L130,117" class="l" marker-end="url(#a)"/>
+<text x="138" y="98" class="t">yes</text>
+<rect x="340" y="120" width="200" height="50" rx="2" class="b"/>
+<text x="440" y="140.5" class="n" text-anchor="middle">a row in its table</text>
+<text x="440" y="156.5" class="t" text-anchor="middle">in memory</text>
+<path d="M240,145L337,145" class="l" marker-end="url(#a)"/>
+<text x="288.5" y="138" class="t" text-anchor="middle">yes</text>
+<rect x="640" y="120" width="220" height="50" rx="2" class="b"/>
+<text x="750" y="140.5" class="n" text-anchor="middle">does each place ask it?</text>
+<text x="750" y="156.5" class="t" text-anchor="middle">one engine test each</text>
+<path d="M540,145L637,145" class="l" marker-end="url(#a)"/>
+<rect x="20" y="220" width="220" height="50" rx="2" class="b"/>
+<text x="130" y="240.5" class="n" text-anchor="middle">a step in a story</text>
+<text x="130" y="256.5" class="t" text-anchor="middle">its failure names it</text>
+<path d="M130,170L130,217" class="l" marker-end="url(#a)"/>
+<text x="138" y="198" class="t">no</text>
+<rect x="340" y="320" width="200" height="50" rx="2" class="b"/>
+<text x="440" y="340.5" class="n" text-anchor="middle">break the rule</text>
+<text x="440" y="356.5" class="t" text-anchor="middle">and run the test</text>
+<path d="M130,270L130,345L337,345" class="l" marker-end="url(#a)"/>
+<path d="M750,170L750,245L440,245L440,317" class="l" marker-end="url(#a)"/>
+<rect x="640" y="320" width="220" height="50" rx="2" class="b"/>
+<text x="750" y="349.5" class="n" text-anchor="middle">keep the test</text>
+<path d="M540,345L637,345" class="l g" marker-end="url(#g)"/>
+<text x="588.5" y="338" class="t" text-anchor="middle">it fails</text>
+<path d="M440,370L440,400" class="l r"/>
+<path d="M433,400L447,400" class="l rs"/>
+<text x="456" y="394" class="t">it passes: it proves nothing</text>
+</svg>

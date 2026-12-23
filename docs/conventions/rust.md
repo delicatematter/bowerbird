@@ -38,6 +38,7 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 - `cargo deny check` in CI: a dependency with a bad license or a known advisory fails the build.
 - A new dependency needs its row in [dependencies.md](../dependencies.md): what it is for, why not our own, and its risk. A test checks it.
 - No declared crate is unused: `no_declared_crate_is_unused` (`crates/bowerbird/tests/source_rules.rs`) looks for `name::` or `use name` in the crate that declares it.
+- How to write a test, and what a reviewer checks: [tests.md](tests.md).
 - Stable Rust only, no `#![feature]`: the pinned stable toolchain must build it.
 
 ## Errors and panics

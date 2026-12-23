@@ -1,5 +1,4 @@
-//! Its own test target: `bowerbird-core` links this crate, so a unit test here would see two
-//! copies of `Kind`.
+//! Not a unit test: `bowerbird-core` links this crate, so one would see two copies of `Kind`.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use bowerbird_core::Kind;

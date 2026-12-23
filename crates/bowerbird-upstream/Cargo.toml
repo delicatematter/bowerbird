@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# A file in tests/ is a module of tests/main.rs, or alone below: docs/architecture/build.md.
+autotests = false
 
 # The relay depends on this crate too: nothing here may reach for the store, HTTP or a runtime.
 [dependencies]
@@ -16,6 +18,10 @@ unicode-normalization.workspace = true
 [dev-dependencies]
 bowerbird-core.workspace = true
 serde_json.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
 
 [lints]
 workspace = true

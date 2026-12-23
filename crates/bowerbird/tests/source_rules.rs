@@ -1,7 +1,7 @@
 //! Rules about the workspace's own source that clippy cannot state.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -103,32 +103,250 @@ fn no_test_sleeps() {
     );
 }
 
+/// Each test file that is a program of its own beside its crate's `tests/main.rs`, and why:
+/// every program links the workspace again (docs/architecture/build.md).
+const OWN_PROGRAM: &[(&str, &str)] = &[
+    (
+        "crates/bowerbird-compare/tests/refused.rs",
+        "sets the process's log subscriber",
+    ),
+    (
+        "crates/bowerbird-engine/tests/debug_lines.rs",
+        "sets the process's log subscriber",
+    ),
+    (
+        "crates/bowerbird-engine/tests/kept_files.rs",
+        "its sparse files fill CI's disk",
+    ),
+    (
+        "crates/bowerbird-indexers/tests/example_key.rs",
+        "sets the process's log subscriber",
+    ),
+    (
+        "crates/bowerbird-indexers/tests/example_token.rs",
+        "sets the process's log subscriber",
+    ),
+    (
+        "crates/bowerbird-indexers/tests/qbittorrent_live.rs",
+        "run by hand",
+    ),
+    ("crates/bowerbird-metadata/tests/record.rs", "run by hand"),
+    (
+        "crates/bowerbird-relay/tests/soak.rs",
+        "load that other tests should not share, also run by hand",
+    ),
+    (
+        "crates/bowerbird/tests/panic.rs",
+        "sets the process's panic hook",
+    ),
+    (
+        "crates/bowerbird/tests/refused_config.rs",
+        "sets the process's log subscriber",
+    ),
+];
+
+/// Each crate folder with test files, with its manifest and those files' names, `main` left out.
+fn test_crates() -> Vec<(String, String, Vec<String>)> {
+    let mut crates: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (relative, _) in sources(&["tests"]) {
+        let (folder, file) = relative.split_once("/tests/").unwrap();
+        let names = crates.entry(folder.to_owned()).or_default();
+        // A file in a folder, like `common/`, is no program.
+        if let Some(name) = file.strip_suffix(".rs").filter(|name| !name.contains('/'))
+            && name != "main"
+        {
+            names.push(name.to_owned());
+        }
+    }
+    let manifest =
+        |folder: &str| fs::read_to_string(workspace().join(folder).join("Cargo.toml")).unwrap();
+    (crates.into_iter())
+        .map(|(folder, names)| {
+            let manifest = manifest(&folder);
+            (folder, manifest, names)
+        })
+        .collect()
+}
+
+fn is_own_program(manifest: &str, name: &str) -> bool {
+    manifest.contains(&format!("path = \"tests/{name}.rs\""))
+}
+
 /// With `autotests = false`, cargo never builds a file in `tests/` that nothing names, and its
 /// tests pass by not running.
 #[test]
 fn every_test_file_runs() {
     let mut unnamed = Vec::new();
-    for (relative, _) in sources(&["tests"]) {
-        let path = workspace().join(&relative);
-        let (tests, name) = (path.parent().unwrap(), path.file_stem().unwrap());
-        let read = |file: PathBuf| fs::read_to_string(file).unwrap_or_default();
-        let manifest = read(tests.join("../Cargo.toml"));
-        if !tests.ends_with("tests") || !manifest.contains("autotests = false") {
+    for (folder, manifest, names) in test_crates() {
+        if !manifest.contains("autotests = false") {
             continue;
         }
-        let name = name.to_string_lossy();
-        let module = format!("mod {name};");
-        let main = read(tests.join("main.rs"));
-        if !main.lines().any(|line| line == module)
-            && !manifest.contains(&format!("path = \"tests/{name}.rs\""))
-        {
-            unnamed.push(relative);
+        let main = fs::read_to_string(workspace().join(&folder).join("tests/main.rs"));
+        let main = main.unwrap_or_default();
+        for name in names {
+            let module = format!("mod {name};");
+            if !main.lines().any(|line| line == module) && !is_own_program(&manifest, &name) {
+                unnamed.push(format!("{folder}/tests/{name}.rs"));
+            }
         }
     }
     assert!(
         unnamed.is_empty(),
         "add `mod <name>;` to the crate's tests/main.rs: {unnamed:#?}"
     );
+}
+
+#[test]
+fn a_test_program_of_its_own_says_why() {
+    let mut own = Vec::new();
+    for (folder, manifest, names) in test_crates() {
+        let one_program = manifest.contains("autotests = false");
+        assert!(
+            one_program || names.len() < 2,
+            "{folder}: set `autotests = false` and name its test files in tests/main.rs"
+        );
+        for name in names.iter().filter(|name| is_own_program(&manifest, name)) {
+            own.push(format!("{folder}/tests/{name}.rs"));
+        }
+    }
+    own.sort();
+    let mut listed: Vec<&str> = OWN_PROGRAM.iter().map(|(file, _)| *file).collect();
+    listed.sort_unstable();
+    assert_eq!(
+        own, listed,
+        "make it a module of the crate's tests/main.rs, or list it in OWN_PROGRAM with why"
+    );
+}
+
+/// The engine test files with a `call`, `try_call` or `tick` of their own, from before `Rig`
+/// had them. A file leaves this list when it moves to `Rig`; none joins it.
+const OWN_CALLS: &[&str] = &[
+    "adopted.rs",
+    "change_of_match.rs",
+    "choosing.rs",
+    "fetched_again.rs",
+    "kept_files.rs",
+    "library_doctor.rs",
+    "library_search.rs",
+    "moving.rs",
+    "out_rule.rs",
+    "profile_searches.rs",
+    "rate_wait.rs",
+    "readings.rs",
+    "season_packs.rs",
+    "want_life.rs",
+];
+
+/// Whether `code` defines a function that `Rig` has.
+fn defines_a_rig_call(code: &str) -> bool {
+    (code.lines().map(str::trim_start).filter_map(|line| {
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        fn_name(line).filter(|_| line.starts_with("fn "))
+    }))
+    .any(|name| ["call", "try_call", "tick"].contains(&name))
+}
+
+/// One setup for the engine's tests: `tests/common/rig.rs` (docs/conventions/tests.md).
+#[test]
+fn engine_tests_call_through_the_shared_rig() {
+    let mut own = Vec::new();
+    for (relative, text) in sources(&["tests"]) {
+        let file = relative.strip_prefix("crates/bowerbird-engine/tests/");
+        if let Some(file) = file.filter(|file| !file.starts_with("common/"))
+            && defines_a_rig_call(&text)
+        {
+            own.push(file.to_owned());
+        }
+    }
+    own.sort();
+    assert_eq!(
+        own, OWN_CALLS,
+        "use Rig's call, try_call and tick; a file that no longer has its own leaves OWN_CALLS"
+    );
+}
+
+#[test]
+fn rig_calls_are_found() {
+    for code in [
+        "    async fn call(&self, name: &str) -> Value {",
+        "    async fn call(\n        &self,",
+        "fn tick(engine: &Engine) {",
+        "async fn try_call(",
+    ] {
+        assert!(defines_a_rig_call(code), "{code}");
+    }
+    for code in [
+        "    async fn call_as(&self) {",
+        "    rig.call(\"title_get\", input).await;",
+        "// fn call(",
+        "    fn ticks() {",
+    ] {
+        assert!(!defines_a_rig_call(code), "{code}");
+    }
+}
+
+/// Packages that drive a browser, or stand in for one or for its DOM, by a part of the name.
+const BROWSERS: &[&str] = &[
+    "cypress",
+    "happy-dom",
+    "jsdom",
+    "linkedom",
+    "playwright",
+    "puppeteer",
+    "react-test-renderer",
+    "selenium",
+    "testing-library",
+    "webdriver",
+];
+
+/// What a frontend test names that only a page needs.
+fn page_parts(code: &str) -> Vec<&str> {
+    let page = ["\"react\"", "\"react-dom", ".tsx\""];
+    (code.lines().map(str::trim))
+        .filter(|line| {
+            line.starts_with("import ") || line.contains("from \"") || line.contains("import(")
+        })
+        .filter(|line| (page.iter().chain(BROWSERS)).any(|part| line.contains(part)))
+        .collect()
+}
+
+/// Frontend tests check logic, with no browser, page or DOM (docs/conventions/tests.md).
+#[test]
+fn no_frontend_test_has_a_browser() {
+    let workspace = workspace();
+    let manifest = fs::read_to_string(workspace.join("ui/package.json")).unwrap();
+    let packages = packages_in(&serde_json::from_str(&manifest).unwrap());
+    let mut found: Vec<String> = (packages.into_iter())
+        .filter(|name| BROWSERS.iter().any(|browser| name.contains(browser)))
+        .map(|name| format!("ui/package.json: {name}"))
+        .collect();
+    let mut tests = Vec::new();
+    walk(
+        &workspace.join("ui/scripts"),
+        |path| path.to_string_lossy().ends_with(".test.ts"),
+        &mut tests,
+    );
+    assert!(!tests.is_empty(), "the frontend tests moved");
+    for (relative, text) in with_text(tests) {
+        for line in page_parts(&text) {
+            found.push(format!("{relative}: {line}"));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "move the logic to a plain .ts file and test that: {found:#?}"
+    );
+}
+
+#[test]
+fn page_parts_are_found() {
+    let code = r#"import { useState } from "react";
+        import { renderToString } from "react-dom/server";
+        const page = await import("../src/pages/Library.tsx");
+        import { JSDOM } from "jsdom";
+        import { tree } from "../src/tree.ts";
+        assert.equal(text, "react");"#;
+    assert_eq!(page_parts(code).len(), 4, "{:?}", page_parts(code));
 }
 
 /// Every test function in the workspace's crates, by name. A heuristic: any `fn` after

@@ -77,7 +77,7 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 - is run by hand
 
 **Over:** cargo's default, a program per file; cargo-nextest.
-**Because:** every program links the whole workspace again, and programs run one after another. The builds went from 463 s to 287 s. `every_test_file_runs` fails on a file that nothing names, which cargo would skip silently.
+**Because:** every program links the whole workspace again, and programs run one after another. The builds went from 463 s to 287 s. `every_test_file_runs` fails on a file that nothing names, which cargo would skip silently. `a_test_program_of_its_own_says_why` lists each other program with its reason. How to write a test: [tests.md](../conventions/tests.md).
 **Revisit if:** tests in one program disturb each other.
 
 ### Known vulnerabilities are checked in CI and daily
