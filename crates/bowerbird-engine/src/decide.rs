@@ -1285,7 +1285,7 @@ pub(crate) fn held(
     let names_some = pack
         || parsed.air_date.is_some()
         || !parsed.numbers.is_empty()
-        || !parsed.absolute_numbers.is_empty();
+        || !parsed.matchable_absolutes().is_empty();
     if !names_some {
         return Err(not_held("names no episode".into()));
     }
@@ -1458,7 +1458,7 @@ pub(crate) fn episodes_named<'a>(parsed: &ParsedRelease, parts: &'a [Part]) -> V
         }
         absolutes
             .of(other.season, other.number)
-            .is_some_and(|n| parsed.absolute_numbers.contains(&n))
+            .is_some_and(|n| parsed.matchable_absolutes().contains(&n))
     };
     parts.iter().filter(holds).collect()
 }
@@ -2688,6 +2688,51 @@ mod tests {
             ),
             Ok(vec![part_id(4)])
         );
+    }
+
+    /// BEHAVIORS 4.53.
+    #[test]
+    fn an_ova_is_never_a_numbered_episode() {
+        let episode = |id, season, number| part(id, Some(season), Some(number), PartState::Missing);
+        let mut parts = vec![episode(1, 0, 1), episode(2, 0, 3)];
+        parts.extend((1..=3).map(|n| episode(i64::from(n) + 2, 1, n)));
+        let first = part_id(3);
+        let cases = [
+            ("[Grp] Harbor - 01 - OVA [1080p]", &first, false),
+            ("[Grp] Harbor - 01 - OAD [1080p]", &first, false),
+            ("[Grp] Harbor OVA - 01 [1080p]", &first, false),
+            ("[Grp] Harbor EP01 OVA [1080p]", &first, false),
+            ("Harbor.E01.OVA.1080p.WEB-GRP", &first, false),
+            ("[Grp] Harbor - 01-03 - OVA [1080p]", &first, false),
+            ("[Grp] Harbor S1 OVA - 01 [1080p]", &first, false),
+            // No number is guessed for a special either.
+            ("[Grp] Harbor - 01 - OVA [1080p]", &part_id(1), false),
+            ("Harbor.S00E03.OVA.1080p.WEB-GRP", &part_id(2), true),
+            ("Harbor.S01E01.OVA.1080p.WEB-GRP", &first, true),
+            ("[Grp] Harbor S1 + OVA [1080p]", &first, true),
+            ("[Grp] Harbor - 01-03 + OVAs [1080p]", &first, true),
+            ("[Grp] Harbor - 01 - Nova [1080p]", &first, true),
+        ];
+        for (name, wanted, taken) in cases {
+            let parsed = ShowParser.parse(name);
+            // A pick by name asks this alone.
+            assert_eq!(!episodes_named(&parsed, &parts).is_empty(), taken, "{name}");
+            let held = held_aired(
+                &parsed,
+                std::slice::from_ref(wanted),
+                &parts,
+                &HashMap::new(),
+                &HashSet::new(),
+                &HashMap::new(),
+            );
+            match held {
+                Ok(_) => assert!(taken, "{name}"),
+                Err(reason) => {
+                    assert!(!taken, "{name}: {reason}");
+                    assert!(reason.ends_with("names no episode"), "{name}: {reason}");
+                }
+            }
+        }
     }
 
     #[test]
