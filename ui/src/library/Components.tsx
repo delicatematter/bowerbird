@@ -23,6 +23,8 @@ import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
+import { SetupSteps } from "../setup-steps";
+import { STEPS, type Step, type StepMark } from "../onboarding";
 import { SettingLine } from "../setting-line";
 import { SizePanel } from "../size-slider";
 import { Checkbox } from "../checkbox";
@@ -36,7 +38,7 @@ import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import type { RowStyle } from "../row-styles";
 import { TableRow } from "../table-row";
 import { GB as GB_UNIT, HOURS } from "../units";
-import { REQUIRED, choiceWords, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
 import { SettingsSamples } from "./Settings";
@@ -104,6 +106,8 @@ const RELEASES: ReleaseRowView[] = [
 
 
 const GB = 1_000_000_000;
+
+const STEP_MARKS: Partial<Record<Step, StepMark>> = { arr: "skipped", profiles: "done", paths: "done", client: "failed" };
 
 const RANGE = { min: 4 * GB, aim: 10 * GB, max: 45 * GB, band: 2 * GB };
 
@@ -344,6 +348,9 @@ export function Components() {
               </Segment>
             ))}
           </Segmented>
+        </Part>
+        <Part name="SetupSteps" from="setup-steps.tsx">
+          <SetupSteps current="#import" steps={STEPS.map(({ step, title }) => ({ title, to: `#${step}`, mark: STEP_MARKS[step], word: CLIENT_STATE_WORDS.down, closed: step === "complete" }))} />
         </Part>
         <Part name="FilterBar" from="paged-list.tsx">
           <FilterBar

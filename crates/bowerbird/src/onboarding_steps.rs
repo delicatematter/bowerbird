@@ -273,6 +273,11 @@ async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
         };
         assert_eq!(pass().await["change"], "passed");
         assert_eq!(pass().await["change"], Value::Null);
+        // Setup had this step once.
+        let old = "INSERT INTO onboarding_step_passed (step) VALUES ('agent')";
+        (app.store.call(move |c| Ok(c.execute(old, [])?)))
+            .await
+            .unwrap();
     }
     let app = crate::app_offline(dir.path());
     app.engine.begin_onboarding().await;

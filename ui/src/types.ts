@@ -2904,7 +2904,7 @@ export type Namesakes = {
 export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
 
 /** A step of Onboarding, before its last page, which ends it. */
-export type OnboardingStep = "arr" | "profiles" | "paths" | "import" | "missing" | "client" | "tracker" | "agent";
+export type OnboardingStep = "arr" | "profiles" | "paths" | "import" | "missing" | "client" | "tracker";
 
 /** Why a film or an episode is missing here and not in Radarr or Sonarr. */
 export type OnlyHere = "not_found" | "not_theirs";
