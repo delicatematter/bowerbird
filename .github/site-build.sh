@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Prints site/index.html as it is published: its address filled in, the code blocks colored,
+# and the star count shown unless it is 0. Usage: site-build.sh [address] [stars]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+awk -v url="${1:-https://delicatematter.github.io/bowerbird}" -v stars="${2:-0}" '
+  function span(class, text) { return "<span class=\"" class "\">" text "</span>" }
+  function color(line,  start) {
+    if (match(line, /^ *#/)) return substr(line, 1, RLENGTH - 1) span("comment", substr(line, RLENGTH))
+    if (match(line, /^ *[a-z_]+:( |$)/)) {
+      match(line, /[a-z_]+/)
+      start = substr(line, 1, RSTART - 1) span("key", substr(line, RSTART, RLENGTH))
+      line = substr(line, RSTART + RLENGTH)
+    }
+    gsub(/"[^"]*"/, span("string", "&"), line)
+    return start line
+  }
+  /<!-- / && /SITE_URL/ { next }
+  { gsub(/SITE_URL/, url) }
+  /<!-- stars / {
+    if (stars == 0) next
+    count = stars < 1000 ? stars : sprintf("%.1fk", stars / 1000)
+    sub(/\.0k/, "k", count)
+    sub(/<!-- stars /, ""); sub(/COUNT -->/, count)
+  }
+  match($0, /<pre[^>]*><code>/) {
+    printf "%s", substr($0, 1, RSTART + RLENGTH - 1)
+    $0 = substr($0, RSTART + RLENGTH)
+    code = 1
+  }
+  /<\/code><\/pre>/ { code = 0 }
+  { print code ? color($0) : $0 }
+' site/index.html
