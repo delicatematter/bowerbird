@@ -255,6 +255,21 @@ impl Lib {
         );
     }
 
+    /// The last probe found `archive` read-only.
+    async fn archive_reads_read_only(&self) {
+        let path = self.path("archive");
+        let recorded = self.store.call(move |c| {
+            let probe = StorageProbe {
+                filesystem: "apfs".into(),
+                methods: Vec::new(),
+                fell_back: Vec::new(),
+                read_only: true,
+            };
+            media_path_storage::record(c, &MediaPathId::new("archive"), &path, &Ok(probe))
+        });
+        recorded.await.unwrap();
+    }
+
     fn archive_entries(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.path("archive"))
             .unwrap()
@@ -564,18 +579,51 @@ async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_fil
     absent.refuses("archive", "absent").await;
 
     let read_only = lib(Arc::new(FilePlacer)).await;
-    let path = read_only.path("archive");
-    let recorded = read_only.store.call(move |c| {
-        let probe = StorageProbe {
-            filesystem: "apfs".into(),
-            methods: Vec::new(),
-            fell_back: Vec::new(),
-            read_only: true,
-        };
-        media_path_storage::record(c, &MediaPathId::new("archive"), &path, &Ok(probe))
-    });
-    recorded.await.unwrap();
+    read_only.archive_reads_read_only().await;
     read_only.refuses("archive", "read_only").await;
+}
+
+/// With no file nothing moves, in Shadow too: the next file goes to the Media path picked. Only
+/// what a pick at want_add is refused for refuses it.
+#[tokio::test]
+async fn a_title_with_no_file_changes_its_media_path_alone() {
+    for mode in [Mode::Active, Mode::Shadow] {
+        let lib = lib_in(mode, Arc::new(FilePlacer)).await;
+        let (title, before) = (lib.title.clone(), lib.on_disk());
+        let gone = move |c: &mut rusqlite::Connection| {
+            Ok(c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.gone_at', '2026-12-23T10:00:00Z')",
+                [],
+            )?)
+        };
+        lib.store.call(gone).await.unwrap();
+        assert_eq!(lib.placed().await, ("films".into(), "rule".into()));
+        let task = json!({"kind": "file.move", "title_id": title, "media_path_id": "archive"});
+        let refused = lib.call("task_add", json!({"changes": [task]})).await;
+        let why = refused["items"][0]["refused"].as_str().unwrap();
+        assert!(why.contains("no files on disk"), "{mode:?}: {why}");
+
+        let plan = lib.plan("archive").await;
+        assert_eq!(Lib::causes(&plan), Vec::<String>::new(), "{mode:?}");
+        assert_eq!(
+            (&plan["from"], &plan["folder"]),
+            (&json!("films"), &Value::Null)
+        );
+        assert_eq!(lib.placed().await.0, "films", "{mode:?}: a plan");
+        lib.apply("archive", &plan).await.unwrap();
+        assert_eq!(lib.placed().await, ("archive".into(), "picked".into()));
+        assert_eq!(lib.tasks().await, [], "{mode:?}");
+        assert!(lib.on_disk() == before, "{mode:?}: a file changed");
+
+        // Shadow runs no probe, so an old one counts for nothing there.
+        lib.archive_reads_read_only().await;
+        let refused = Lib::causes(&lib.plan("archive").await);
+        assert_eq!(
+            refused.is_empty(),
+            mode == Mode::Shadow,
+            "{mode:?}: {refused:?}"
+        );
+    }
 }
 
 /// A file added to the folder after the plan: the apply carrying the plan's files

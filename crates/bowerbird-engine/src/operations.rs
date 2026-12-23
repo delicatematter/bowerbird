@@ -2171,7 +2171,7 @@ impl Operation for TitleMove {
     const DESCRIPTION: &'static str = "Move a Title's files to another Media path. Call \
         with plan: true first; apply with the plan's files, which refuses when they changed, \
         and queues a Task per file. Same filesystem renames, keeping hard links; another \
-        copies, checks, then deletes the old file.";
+        copies, checks, then deletes the old file. With no file, only its Media path changes.";
     type Input = TitleMoveInput;
     type Output = TitleMoveOutput;
 

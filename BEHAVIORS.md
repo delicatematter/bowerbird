@@ -185,9 +185,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   When the list is empty, it names each tracker asked, the words it was sent and how many releases it brought. When Bowerbird cannot list releases at all, the reason stands in full in a red box.
 
-  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Select different Release (5.15), it starts at the first season with an episode out that you do not hold. Specials come last. A warning about one season opens at that season. Three things cannot be chosen there:
+  On a film's or show's page the list opens as a dialog. You pick a row and press Choose, and the pick waits for your save (1.40). From a warning, Choose takes the release at once. When it opens for a whole show, as after Select different Release (5.15), it starts at the first season with an episode out that you do not hold. Specials come last. A warning about one season opens at that season. Two things cannot be chosen there:
   - A release that may not be picked, or that is already downloading.
-  - In Shadow, the release already chosen. It shows as Recommended.
   - Any release while the download client is down. The dialog gives the cause once.
 
   An agent's list also gives each release's size per hour, the unit a profile's levels use.
@@ -265,7 +264,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Wanted, for a film with no file. Turning it off cancels the request (1.5).
   - New episodes, for a show that has not ended.
 
-  Media path shows where the files are: the whole path of a film's file, or a show's folder. A show also has its list of seasons (1.3).
+  Media path shows where the files are: the whole path of a film's file, or a show's folder. With no file it shows where the next one goes. You can always change it (8.33). A show also has its list of seasons (1.3).
 
   Changes wait on the page, marked as changed, until you press Preview and then Save (1.40). Search now, Cancel on a download, Remove, Forget on a refused release, and Want it again beside an incomplete file act at once.
 
@@ -1252,7 +1251,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It may still get a release's torrent file from the tracker, to tell whether the release is the file held (2.21).
 
-  Compare shows the choice, and Pick Release shows it as its recommended row (1.13). The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
+  Compare shows the choice. You can pick any release that Pick Release lists, as in Active, the choice too. Your pick takes the choice's place, and is yours as in 4.9. The film, episode and request read as they would without the choice, so a missing film reads Missing. A held file stays.
 
   A choice is recorded once and then waits:
   - A better release found later is recorded as a new choice in its place.
@@ -1262,8 +1261,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A waiting choice is judged again once after each start, and when its profile or the file it would replace changes. Bowerbird then judges the releases it already has and searches no tracker. A choice you picked is not judged again.
   - A choice it would still take keeps waiting, with its comparison brought up to date. It lets go of episodes it no longer fills or improves.
   - A choice it would no longer take is dropped, and Compare no longer shows it.
-  - Tests: `a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters` (`crates/bowerbird-engine/tests/pack_against_held.rs`); `what_a_search_in_shadow_takes_is_recorded_not_added`; #2866: `a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place` (`crates/bowerbird-engine/tests/shadow_client.rs`); `a_pack_takes_an_undecided_jobs_episode_and_leaves_a_chosen_one`; `a_season_choice_waits_for_the_episodes_still_without_a_file`; `a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait`; #2361: `a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took_a_release_in_shadow` (`crates/bowerbird-engine/tests/too_short.rs`); #2542: `a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice`, `a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice`, `a_step_stored_without_a_comparison_is_judged_again_at_start` (`crates/bowerbird-engine/tests/judged_again.rs`); `a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone`; #2888: `a_pack_choice_shows_only_on_the_episodes_it_still_holds`, `a_kept_search_follows_bowerbirds_own_job_for_its_release` (`crates/bowerbird-compare/tests/compare_list.rs`); `a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active`, `an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears`, `a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait` (`crates/bowerbird-engine/tests/shadow.rs`)
-  - Code: the Fetch arm of `Engine::advance`, `Engine::shadow_waits` (`bowerbird-engine/src/engine.rs`); `Subject::free_for_pick` (`bowerbird-engine/src/pick.rs`); `job_outcome` (`bowerbird-wants/src/want.rs`); `PartActivity::new` (`bowerbird-core/src/want.rs`); `withdrawn`, `held_parts`, `compare` (`bowerbird-compare/src/compare_list.rs`)
+  - Tests: `a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters` (`crates/bowerbird-engine/tests/pack_against_held.rs`); `what_a_search_in_shadow_takes_is_recorded_not_added`; #2866: `a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place`, `a_season_pack_is_picked_over_a_shadow_choice_for_each_episode` (`crates/bowerbird-engine/tests/shadow_client.rs`); `a_pack_takes_an_undecided_jobs_episode_and_leaves_a_chosen_one`; `a_season_choice_waits_for_the_episodes_still_without_a_file`; `a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait`; #2361: `a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took_a_release_in_shadow` (`crates/bowerbird-engine/tests/too_short.rs`); #2542: `a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice`, `a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice`, `a_step_stored_without_a_comparison_is_judged_again_at_start` (`crates/bowerbird-engine/tests/judged_again.rs`); `a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone`; #2888: `a_pack_choice_shows_only_on_the_episodes_it_still_holds`, `a_kept_search_follows_bowerbirds_own_job_for_its_release` (`crates/bowerbird-compare/tests/compare_list.rs`); `a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active`, `an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears`, `a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait` (`crates/bowerbird-engine/tests/shadow.rs`)
+  - Code: the Fetch arm of `Engine::advance`, `Engine::shadow_waits` (`bowerbird-engine/src/engine.rs`); `job::shadow_parts` (`bowerbird-engine/src/job.rs`); `job_outcome` (`bowerbird-wants/src/want.rs`); `PartActivity::new` (`bowerbird-core/src/want.rs`); `withdrawn`, `held_parts`, `compare` (`bowerbird-compare/src/compare_list.rs`)
 - **5.11** Shadow's recorded choices survive a restart and an upgrade. Every choice still waits. None is recorded twice, even when Bowerbird stops in the middle of choosing.
 
   One setting switches between Shadow and Active, and saving it restarts Bowerbird. Going to Active and back to Shadow keeps the record of every earlier choice.
@@ -2014,6 +2013,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The dialog shows the old and new place, how many files move and their size. For a copy it also shows the space needed and the space free. An agent's plan lists each file, whether it is renamed or copied, and whether a seeding download shares it. It also names the old folder the move deletes and the media path the rules would pick. A move does only what its plan showed. If the files changed since, nothing moves and you are told.
 
+  A film or show with no file moves nothing, in Shadow too. The next file goes to the media path you choose. This is refused only when that media path is read-only or takes only the other kind, or while a download is being placed. The Organizer and its Tasks move only what is on disk.
+
   A move queues one Task per file (8.39):
   - On the same filesystem a file is renamed in one step that never replaces anything. Hard links to seeding downloads stay.
   - To another filesystem a file is copied and checked byte for byte. Only then is the old file deleted. A copy that fails or differs deletes nothing old and removes its own copy.
@@ -2022,7 +2023,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The old folder is removed once it is empty.
 
-  Move to is refused when:
+  Moving files is refused when:
   - Bowerbird runs in Shadow.
   - A download of the film or show is being placed, or a move of it is already queued.
   - Either media path is not mounted or is read-only.
@@ -2035,7 +2036,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   While files move, the film or show is listed under its old media path until the last of its own files has moved. Later scans and new files then use the new place.
 
   A restart in the middle of a file leaves it whole in its old or new place, and its Task then runs again or is done. A move queued before a restart in Shadow moves nothing, and its Tasks fail.
-  - Tests: every test in `crates/bowerbird-engine/tests/moving.rs`; `a_start_after_the_rename_records_the_move_and_finishes_it`, `a_start_that_finds_a_strangers_file_ends_the_move_failed`, `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file` (`crates/bowerbird-engine/src/moving.rs`); #2685: `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`, `a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_then`, `a_move_queued_before_a_restart_in_shadow_moves_nothing` (`crates/bowerbird-engine/tests/tasks.rs`); #2697: `a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs` (`crates/bowerbird-engine/tests/tasks.rs`); `copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones`; `copies_within_one_pool_are_not_summed`; `a_running_copy_takes_only_the_room_it_has_left`
+  - Tests: every test in `crates/bowerbird-engine/tests/moving.rs`; `a_save_that_leaves_no_file_still_changes_the_media_path` (`crates/bowerbird-engine/tests/title_save.rs`); `a_start_after_the_rename_records_the_move_and_finishes_it`, `a_start_that_finds_a_strangers_file_ends_the_move_failed`, `a_start_after_a_copy_was_renamed_into_place_deletes_the_old_file` (`crates/bowerbird-engine/src/moving.rs`); #2685: `a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_finishes`, `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title`, `a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_then`, `a_move_queued_before_a_restart_in_shadow_moves_nothing` (`crates/bowerbird-engine/tests/tasks.rs`); #2697: `a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs` (`crates/bowerbird-engine/tests/tasks.rs`); `copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones`; `copies_within_one_pool_are_not_summed`; `a_running_copy_takes_only_the_room_it_has_left`
   - Code: `Engine::move_title`, `move_tasks`, `Engine::move_file` (`crates/bowerbird-engine/src/moving.rs`); `guard::move_file`, `guard::clear_copied`, `guard::remove_emptied_folder` (`crates/bowerbird-library/src/guard.rs`); `media_file::move_file`; `NEWEST_FILE_MEDIA_PATH` (`crates/bowerbird-wants/src/want.rs`)
 - **8.36** Bowerbird reads a file's HDR and tracks from its headers, in Matroska, MP4, AVI and MPEG-TS. It reads them when it places a download and when a scan reads the file (8.1). A fact the headers do not state is not known.
 

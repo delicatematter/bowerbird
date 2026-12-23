@@ -122,8 +122,9 @@ pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
         Event::TitleMoved {
             from_folder,
             to_folder,
+            files,
             ..
-        } => {
+        } if *files > 0 => {
             return vec![
                 (from_folder.clone(), Update::Deleted),
                 (to_folder.clone(), Update::Created),

@@ -240,44 +240,13 @@ pub(crate) struct Subject {
     pub(crate) title: Title,
     pub(crate) parts: Vec<Part>,
     pub(crate) inputs: DecideInputs,
-    /// Parts a running Job holds.
+    /// Parts a running Job holds, but for a Shadow choice's: it fetched nothing, so a pick is
+    /// free of it.
     pub(crate) elsewhere: HashSet<PartId>,
     /// The Title's Jobs downloading at Fetch.
     downloading: Vec<job::RunningDownload>,
-    /// The Title's waiting Shadow choices.
-    shadowed: Vec<job::ShadowChoice>,
     /// Read from the store, not only looked up.
     saved: bool,
-}
-
-/// What holds every Part a pick asks for, which the pick replaces.
-pub(crate) enum Replaced {
-    Download(job::RunningDownload),
-    Shadowed(job::ShadowChoice),
-}
-
-impl Replaced {
-    fn release_name(&self) -> &str {
-        match self {
-            Self::Download(one) => &one.release_name,
-            Self::Shadowed(one) => &one.release_name,
-        }
-    }
-
-    fn part_ids(&self) -> &[PartId] {
-        match self {
-            Self::Download(one) => &one.part_ids,
-            Self::Shadowed(one) => &one.part_ids,
-        }
-    }
-
-    /// Its Release's row word in a list.
-    fn word(&self) -> &'static str {
-        match self {
-            Self::Download(_) => RUNNING,
-            Self::Shadowed(_) => SHADOWED,
-        }
-    }
 }
 
 /// A pick [`Engine::choose_pick`] lets through.
@@ -285,15 +254,12 @@ pub(crate) struct ChosenPick {
     pub(crate) release: Release,
     /// The Parts it is taken for.
     pub(crate) picked: Vec<Part>,
-    replacing: Option<Replaced>,
+    /// The Download that holds every Part asked for, which the pick replaces.
+    replacing: Option<job::RunningDownload>,
     steps: Vec<NewStepResult>,
 }
 
 const RUNNING: &str = "Running";
-/// Marks a Shadow choice's row, which a page shows as the recommended one, never by this
-/// word: Shadow shows only on Compare (#3079).
-const SHADOWED: &str = "Shadowed";
-const ALREADY_CHOSEN: &str = "already chosen";
 const DOWNLOAD_RUNNING: &str = "a download is already running for it";
 
 impl Subject {
@@ -345,51 +311,28 @@ impl Subject {
         !parts.is_empty() && parts.iter().all(|part| self.elsewhere.contains(part))
     }
 
-    /// Each Download and Shadow choice that holds one of `parts`.
-    fn holding(&self, parts: &[PartId]) -> Vec<Replaced> {
-        let downloads = self.downloading.iter().cloned().map(Replaced::Download);
-        let shadowed = self.shadowed.iter().cloned().map(Replaced::Shadowed);
-        downloads
-            .chain(shadowed)
-            .filter(|one| one.part_ids().iter().any(|part| parts.contains(part)))
-            .collect()
-    }
-
-    /// Why a pick of `parts`, all held, is refused.
-    fn held_refusal(&self, parts: &[PartId]) -> String {
-        match self.holding(parts).first() {
-            Some(Replaced::Shadowed(one)) => format!("{ALREADY_CHOSEN}: {}", one.release_name),
-            _ => DOWNLOAD_RUNNING.to_owned(),
-        }
-    }
-
-    /// Frees `asked` from the one Download or Shadow choice that holds them all, which a
-    /// pick replaces (BEHAVIORS.md 1.24, 5.10), and answers it. Refused when `name` is its
-    /// Release.
+    /// Frees `asked` from the one Download that holds them all, which a pick replaces
+    /// (BEHAVIORS.md 1.24), and answers it. Refused when `name` is its Release.
     fn free_for_pick(
         &mut self,
         asked: &[PartId],
         name: Option<&str>,
-    ) -> Result<Option<Replaced>, OperationError> {
+    ) -> Result<Option<job::RunningDownload>, OperationError> {
         if !self.running(asked) {
             return Ok(None);
         }
-        let mut holding = self.holding(asked);
-        let one = match holding.pop() {
-            Some(one) if holding.is_empty() => one,
-            _ => return Ok(None),
+        let mut holding = (self.downloading.iter())
+            .filter(|one| one.part_ids.iter().any(|part| asked.contains(part)));
+        let (Some(one), None) = (holding.next().cloned(), holding.next()) else {
+            return Ok(None);
         };
-        if !asked.iter().all(|part| one.part_ids().contains(part)) {
+        if !asked.iter().all(|part| one.part_ids.contains(part)) {
             return Ok(None);
         }
-        if let Some(name) = name.filter(|name| one.release_name().eq_ignore_ascii_case(name)) {
-            let why = match one {
-                Replaced::Download(_) => DOWNLOAD_RUNNING,
-                Replaced::Shadowed(_) => ALREADY_CHOSEN,
-            };
+        if let Some(name) = name.filter(|name| one.release_name.eq_ignore_ascii_case(name)) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("{name} cannot be picked: {why}"),
+                format!("{name} cannot be picked: {DOWNLOAD_RUNNING}"),
             ));
         }
         self.elsewhere.retain(|part| !asked.contains(part));
@@ -741,11 +684,10 @@ fn is_pack(subject: &Subject, release: &Release) -> bool {
     matches!(named, Named::Pack { .. })
 }
 
-/// Its row word when its name gives a Part a running Job holds: Shadowed when only Shadow
-/// choices hold them, else Running.
-fn held_word(subject: &Subject, judged: &Judged, asked: &[PartId]) -> Option<&'static str> {
+/// Whether its name gives a Part a running Job holds.
+fn holds_running(subject: &Subject, judged: &Judged, asked: &[PartId]) -> bool {
     if subject.elsewhere.is_empty() {
-        return None;
+        return false;
     }
     let parsed =
         bowerbird_profiles::parser::for_kind(subject.title.kind).parse_release(&judged.release);
@@ -757,17 +699,7 @@ fn held_word(subject: &Subject, judged: &Judged, asked: &[PartId]) -> Option<&'s
             Named::Unsure(readings) => readings.iter().filter_map(Reading::part).collect(),
             Named::Pack { .. } | Named::NoPart => Vec::new(),
         };
-    let held: Vec<PartId> = (named.into_iter())
-        .filter(|part| subject.elsewhere.contains(&part.id))
-        .map(|part| part.id.clone())
-        .collect();
-    if held.is_empty() {
-        return None;
-    }
-    let holding = subject.holding(&held);
-    let shadowed =
-        !holding.is_empty() && (holding.iter()).all(|one| matches!(one, Replaced::Shadowed(_)));
-    Some(if shadowed { SHADOWED } else { RUNNING })
+    (named.into_iter()).any(|part| subject.elsewhere.contains(&part.id))
 }
 
 /// The copy of `name` a pick takes for `asked`, best ranked first, and the Parts it brings.
@@ -785,7 +717,7 @@ fn chosen(
     {
         return Err(OperationError::new(
             ErrorKind::Conflict,
-            format!("{name} cannot be picked: {}", subject.held_refusal(&named)),
+            format!("{name} cannot be picked: {DOWNLOAD_RUNNING}"),
         ));
     }
     let job_parts = subject.job_parts(asked);
@@ -851,21 +783,22 @@ pub(crate) fn stored(
 ) -> Result<Subject, StoreError> {
     let title = want::title(c, title_id)?;
     let parts = want::parts(c, title_id)?;
-    let inputs = decide_inputs_at(c, &parts, held_at)?;
+    let mut inputs = decide_inputs_at(c, &parts, held_at)?;
+    for part_id in job::shadow_parts(c, &title.id)? {
+        inputs.holders.remove(&part_id);
+    }
     // A Job that has not chosen gives its Parts to a pick (`job::start_picked`).
     let elsewhere = (inputs.holders.iter())
         .filter(|(_, holder)| **holder == Holder::Chosen)
         .map(|(part_id, _)| part_id.clone())
         .collect();
     let downloading = job::downloading(c, &title.id)?;
-    let shadowed = job::shadow_choices(c, &title.id)?;
     Ok(Subject {
         title,
         parts,
         inputs,
         elsewhere,
         downloading,
-        shadowed,
         saved: true,
     })
 }
@@ -1051,20 +984,13 @@ impl Engine {
             });
         }
         let replaced = subject.free_for_pick(&asked, None)?;
-        // A Shadow choice is replaced with no Download removed, so a Take asks nothing first.
-        let running_release = match &replaced {
-            Some(Replaced::Download(one)) => Some(one.release_name.clone()),
-            _ => None,
-        };
+        let running_release = replaced.as_ref().map(|one| one.release_name.clone());
         if subject.running(&asked) {
-            return Err(OperationError::new(
-                ErrorKind::Conflict,
-                subject.held_refusal(&asked),
-            ));
+            return Err(OperationError::new(ErrorKind::Conflict, DOWNLOAD_RUNNING));
         }
         // One Part of a running pack is taken from it, and the rest goes on.
         let hit_and_run = match &replaced {
-            Some(Replaced::Download(one)) if one.stops_for(&asked) => {
+            Some(one) if one.stops_for(&asked) => {
                 let (lines, job_id) = (self.hit_and_runs(), one.job_id.clone());
                 (self.inner.store)
                     .call(move |c| lines.of(c, &job_id))
@@ -1134,20 +1060,13 @@ impl Engine {
                 || parts.is_ok_and(|parts| {
                     (parts.iter()).any(|part| covered.contains(part) || !asked.contains(part))
                 });
-            let replaced_word = (replaced.as_ref())
-                .filter(|held| held.release_name().eq_ignore_ascii_case(&one.release.name))
-                .map(Replaced::word);
-            let pickable = pickable && replaced_word.is_none();
-            let held = replaced_word.or_else(|| {
-                (!pickable && parts_out)
-                    .then(|| held_word(&subject, one, &asked))
-                    .flatten()
-            });
-            let shadow_choice = held == Some(SHADOWED);
-            let (ruled_out, reason, rule) = if shadow_choice {
-                (None, None, None)
-            } else if let Some(word) = held {
-                (Some(word.to_owned()), None, None)
+            let replaced = (replaced.as_ref())
+                .is_some_and(|held| held.release_name.eq_ignore_ascii_case(&one.release.name));
+            let pickable = pickable && !replaced;
+            let running =
+                replaced || (!pickable && parts_out && holds_running(&subject, one, &asked));
+            let (ruled_out, reason, rule) = if running {
+                (Some(RUNNING.to_owned()), None, None)
             } else if pickable && !wanted {
                 (Some("Not wanted".to_owned()), None, None)
             } else {
@@ -1173,7 +1092,7 @@ impl Engine {
                     .map(|bytes| profile.per_hour(verdict.level(), bytes)),
                 seeders: one.release.seeders,
                 score: listed_score(verdict),
-                best: best == Some(index) || shadow_choice,
+                best: best == Some(index),
                 ruled_out,
                 rule,
                 reason,
@@ -1225,7 +1144,7 @@ impl Engine {
         let orders = &subject.inputs.orders;
         let (asked, _) = named(&subject.title, &subject.parts, orders, name)?;
         Ok(match subject.free_for_pick(&asked, Some(name))? {
-            Some(Replaced::Download(one)) if one.stops_for(&asked) => {
+            Some(one) if one.stops_for(&asked) => {
                 let parts = subject.of(&one.part_ids);
                 Some((one, parts))
             }
@@ -1330,7 +1249,7 @@ impl Engine {
                 let (widened, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
                 // A Shadow choice gives its Parts up in `start_picked`, as a Job still
                 // searching does.
-                if let Some(Replaced::Download(replacing)) = &replacing {
+                if let Some(replacing) = &replacing {
                     let moving = want::moving(&transaction, &unplaceable_of, &title_id)?;
                     if moving.iter().any(|job| job.job_id == replacing.job_id) {
                         return Err(StoreError::Conflict(want::MOVING.into()));
@@ -1685,7 +1604,6 @@ impl Engine {
             inputs,
             elsewhere: HashSet::new(),
             downloading: Vec::new(),
-            shadowed: Vec::new(),
             saved: false,
         })
     }

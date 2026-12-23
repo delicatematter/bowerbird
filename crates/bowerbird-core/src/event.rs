@@ -154,9 +154,11 @@ pub enum Event {
         title: Title,
         from: MediaPathId,
         to: MediaPathId,
-        /// The Title's folder before and after the move, absolute.
+        /// The Title's folder before and after the move, absolute; the Media path's own when it
+        /// had no file.
         from_folder: PathBuf,
         to_folder: PathBuf,
+        /// 0 when it had none: only its Media path changed.
         files: u32,
         /// Copied to another file system, then the old files deleted; else one rename.
         copied: bool,

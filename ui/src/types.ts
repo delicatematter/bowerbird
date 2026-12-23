@@ -2227,9 +2227,13 @@ export type LoggedEvent = {
   by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
   copied: boolean;
+  /** 0 when it had none: only its Media path changed. */
   files: number;
   from: MediaPathId;
-  /** The Title's folder before and after the move, absolute. */
+  /**
+   * The Title's folder before and after the move, absolute; the Media path's own when it
+   * had no file.
+   */
   from_folder: string;
   name: "title_moved";
   title: Title;
@@ -6214,21 +6218,24 @@ export type TitleLookupOutput = {
 };
 
 export type TitleMoveOutput = {
-  /** False for a plan; true once its Tasks are queued. */
+  /** False for a plan; true once its Tasks are queued, or with no file, once `to` is picked. */
   applied: boolean;
   /** The Media path the placement rules pick for it now; null when none does. */
   by_rules: MediaPathId | null;
   /** Another filesystem: each file is copied, checked, then deleted from `from`. */
   copies: boolean;
-  /** The old folder, absolute, removed once its last file left. */
-  deletes_folder: string;
+  /** The old folder, absolute, removed once its last file left; null when it has no file. */
+  deletes_folder: string | null;
   /** Every file still in the folder at `from` with a UTF-8 name. */
   files: MoveFile[];
-  /** The Title's folder, the same name in both. */
-  folder: LibraryPath;
+  /**
+   * The Title's folder, the same name in both. Null when it has no file: nothing moves, and
+   * its next file goes to `to`.
+   */
+  folder: LibraryPath | null;
   /** `to`'s free space; null when it could not be read. */
   free_bytes: number | null;
-  /** Where its files are. */
+  /** Where its files are, or with none, where its next would go. */
   from: MediaPathId;
   /** What a copy needs at `to`; 0 for a rename. */
   needs_bytes: number;
@@ -7292,7 +7299,7 @@ export type TitleSaveInput = {
   locked?: boolean | null;
   /** Another entry to match it to, by one id from title_search. */
   match_ids?: ExternalIdsInput | null;
-  /** Move its files there. */
+  /** Move its files there. With none, its next file goes there. */
   media_path_id?: MediaPathId | null;
   /** Whether seasons announced later are wanted. */
   new_episodes?: boolean | null;

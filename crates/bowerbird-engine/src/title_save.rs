@@ -29,7 +29,7 @@ use crate::engine::{
     judge_titles, search_asked_now, search_now, stops_now,
 };
 use crate::job::{self, Job};
-use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput, move_tasks};
+use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
 use crate::operations::given;
 use crate::pick::ChosenPick;
 
@@ -71,7 +71,7 @@ pub struct TitleSaveInput {
     /// Whether seasons announced later are wanted.
     #[serde(default)]
     pub new_episodes: Option<bool>,
-    /// Move its files there.
+    /// Move its files there. With none, its next file goes there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Releases to take, as want_search's `release_name`: one each for different episodes.
@@ -360,15 +360,15 @@ impl Engine {
         }
         let (title_id, written) = self.write_save(&input, &writing).await?;
         let mut said = written.said;
-        if let Some(to) = &input.media_path_id
-            && planned.moves.is_some()
-        {
+        if let Some(to) = &input.media_path_id {
             // Queued before anything is fetched, so no placement stands in its way.
             let _queuing = self.queuing([title_id.clone()]).await;
             let plan = self.plan_move(&title_id, Some(to.clone())).await?;
-            let (output, tasks) = move_tasks(plan, None, &writing.by)?;
-            self.queue_tasks(tasks).await?;
-            said.push(format!("moving to {to}"));
+            let output = self.apply_move(plan, None, &writing.by).await?;
+            said.push(match output.folder {
+                Some(_) => format!("moving to {to}"),
+                None => format!("Media path {to}"),
+            });
             planned.moves = self.save_move(&output, &BTreeSet::new());
         }
         let mut jobs = Vec::new();
@@ -635,8 +635,6 @@ impl Engine {
             .await?;
         if let Some(to) = &input.media_path_id {
             match self.plan_move(&input.title_id, Some(to.clone())).await {
-                // Already there: nothing to move.
-                Ok(plan) if plan.output.from == *to => {}
                 Ok(plan) => {
                     refused.extend(plan.output.refused.iter().map(|refusal| {
                         SaveRefusal::file(SavePart::Move, refusal.cause, refusal.reason.clone())
@@ -666,13 +664,14 @@ impl Engine {
         let files: Vec<_> = (output.files.iter())
             .filter(|file| !going.contains(&file.path))
             .collect();
+        let (folder, from_folder) = output.folder.as_ref().zip(output.deletes_folder.clone())?;
         (!files.is_empty()).then(|| SaveMove {
             from: output.from.clone(),
             to: output.to.clone(),
-            from_folder: output.deletes_folder.clone(),
+            from_folder,
             to_folder: (self.media_path_dir(&output.to))
                 .unwrap_or_default()
-                .join(output.folder.as_str()),
+                .join(folder.as_str()),
             files: count(files.len()),
             bytes: files.iter().map(|file| file.bytes).sum(),
             method: if output.copies {

@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadFile, DownloadState};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, ShowStatus,
+};
 use bowerbird_core::{Mode, PartState, Release, RemoveWhen, SeedingRule};
 use bowerbird_engine::SeedingRules;
 use common::{GB, Rig, World, levels, now, release_gb};
@@ -298,9 +300,9 @@ async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
 }
 
 /// #2866: a film held by a waiting Shadow choice reads Shadowed
-/// as its last search, and Pick Release lists its Releases with the choice marked Shadowed.
-/// The choice cannot be picked again; another pick is recorded in its place, with nothing
-/// added or removed.
+/// as its last search, and Pick Release lists its Releases as with nothing downloading. Any of
+/// them can be picked, the choice too, and is recorded in its place, with nothing added or
+/// removed.
 #[tokio::test(start_paused = true)]
 async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     let mut h = Harness::wanted(
@@ -322,7 +324,6 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
         Value::Null,
         "a Take asks nothing first"
     );
-    // #3079: the Shadow choice's row reads as the recommended one, never Shadowed.
     let rows: Vec<(&str, &Value, &Value, &Value)> = (listed["releases"].as_array().unwrap().iter())
         .map(|row| {
             (
@@ -336,22 +337,75 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     assert_eq!(
         rows,
         [
-            (FIRST, &Value::Null, &json!(true), &json!(false)),
+            (FIRST, &Value::Null, &json!(true), &json!(true)),
             (SECOND, &Value::Null, &json!(false), &json!(true)),
         ]
     );
 
-    let again = json!({ "want_id": h.want_id, "release_name": FIRST });
-    let refused = h.try_call("want_search", again).await.unwrap_err();
-    assert!(refused.message.contains("already chosen"), "{refused:?}");
-
-    let other = json!({ "want_id": h.want_id, "release_name": SECOND });
-    h.call("want_search", other).await;
-    h.rounds(3).await;
-    assert_eq!(h.choices().await, [FIRST, SECOND]);
-    assert_eq!(h.running().await, [SECOND], "the old choice is gone");
+    for (name, choices) in [
+        (FIRST, vec![FIRST, FIRST]),
+        (SECOND, vec![FIRST, FIRST, SECOND]),
+    ] {
+        let pick = json!({ "want_id": h.want_id, "release_name": name });
+        h.call("want_search", pick).await;
+        h.rounds(3).await;
+        assert_eq!(h.choices().await, choices, "{name}");
+        assert_eq!(h.running().await, [name], "the old choice is gone");
+        let input = json!({ "want_id": h.want_id, "state": "running" });
+        let jobs = h.call("job_list", input).await;
+        assert_eq!(jobs["items"][0]["picked"], true, "{name}: the person's");
+    }
     assert_eq!(h.state().await, "missing");
     assert_eq!(h.taken(), NOTHING);
     assert_eq!(h.fetched(), NOTHING);
     assert_eq!(h.world.client.removed(), []);
+}
+
+/// A choice for each episode holds the season together: its pack is still listed and taken.
+#[tokio::test(start_paused = true)]
+async fn a_season_pack_is_picked_over_a_shadow_choice_for_each_episode() {
+    const PACK: &str = "Marrow.S01.1080p.WEB-DL-GROUP";
+    let episodes = [
+        "Marrow.S01E01.1080p.WEB-DL-GROUP",
+        "Marrow.S01E02.1080p.WEB-DL-GROUP",
+    ];
+    let mut world = World::new();
+    world.mode = Mode::Shadow;
+    let feed = FakeFeed::finding(releases(&episodes));
+    let profiles = json!({ "up": levels(&["1080p", "720p"]) });
+    let rig = Rig::with(world, profiles, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+    });
+    let aired = [(1, 1, "2020-01-01"), (1, 2, "2020-01-08")];
+    let show = common::show("Marrow", 870_001, ShowStatus::Ended, &aired);
+    let title = rig.wanted_show(&show, "up").await;
+    let running = async || {
+        let input = json!({ "title_id": title, "state": "running" });
+        let jobs = rig.call("job_list", input).await;
+        let mut names: Vec<String> = (jobs["items"].as_array().unwrap().iter())
+            .map(|job| job["release_name"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    rig.call("want_search", json!({ "title_id": title })).await;
+    for minute in 1..=5 {
+        tokio::time::advance(Duration::from_secs(60)).await;
+        rig.engine.tick_at(now() + minute * MINUTE).await.unwrap();
+    }
+    assert_eq!(running().await, episodes, "a choice each");
+
+    feed.find(releases(&[PACK]));
+    let listed = rig
+        .call("release_list", json!({ "title_id": title, "season": 1 }))
+        .await;
+    let row = &listed["releases"][0];
+    assert_eq!(
+        (&row["name"], &row["pickable"]),
+        (&json!(PACK), &json!(true)),
+        "{listed}"
+    );
+    let pick = json!({ "title_id": title, "release_name": PACK });
+    rig.call("want_search", pick).await;
+    assert_eq!(running().await, [PACK]);
 }

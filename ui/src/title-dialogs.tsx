@@ -76,7 +76,7 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
             <dt>To</dt>
             <dd>{shown && <Placed root={roots.get(shown.to) ?? shown.to} rest={at ?? ""} />}</dd>
           </dl>
-          {shown && <p>{filesMoved(shown.files.length, total(shown.files), shown.copies)}</p>}
+          {shown && shown.folder !== null && <p>{filesMoved(shown.files.length, total(shown.files), shown.copies)}</p>}
           {shown?.copies && (
             <p className="tone-info">
               Needs {sizeLabel(shown.needs_bytes)}, {shown.free_bytes == null ? "free space unknown" : `${sizeLabel(shown.free_bytes)} free`}
@@ -109,7 +109,7 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
 const Placed = ({ root, rest }: { root: string; rest: string }) => (
   <code className="path">
     <strong>{root}</strong>
-    <span className="tone-info">/{rest}</span>
+    {rest && <span className="tone-info">/{rest}</span>}
   </code>
 );
 

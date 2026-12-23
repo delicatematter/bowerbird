@@ -259,7 +259,7 @@ const usePlacement = (title: Title) =>
   useLoad(
     `placement_explain:${title.id}:${title.tags.join(",")}`,
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    (change) => change.kind === "event" && (change.event.name === "config_applied" || named(change.event).titles.includes(title.id)),
   );
 
 /**

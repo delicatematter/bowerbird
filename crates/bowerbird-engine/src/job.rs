@@ -288,28 +288,17 @@ pub(crate) fn downloading(
         .collect())
 }
 
-/// A waiting Shadow choice, which a pick replaces with nothing to remove (BEHAVIORS.md 5.10).
-#[derive(Debug, Clone)]
-pub(crate) struct ShadowChoice {
-    pub release_name: String,
-    pub part_ids: Vec<PartId>,
-}
-
-/// The Title's waiting Shadow choices.
-pub(crate) fn shadow_choices(
+/// The Parts of the Title's waiting Shadow choices, which a pick takes from them
+/// (BEHAVIORS.md 5.10).
+pub(crate) fn shadow_parts(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Vec<ShadowChoice>, StoreError> {
+) -> Result<Vec<PartId>, StoreError> {
     Ok(running(connection)?
         .into_iter()
         .filter(|row| row.job.title_id == *title_id && row.job.stage == Stage::Fetch)
         .filter(|row| row.job.shadowed_at.is_some())
-        .filter_map(|row| {
-            Some(ShadowChoice {
-                release_name: row.release?.name,
-                part_ids: row.job.part_ids,
-            })
-        })
+        .flat_map(|row| row.job.part_ids)
         .collect())
 }
 

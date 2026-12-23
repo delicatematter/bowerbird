@@ -76,12 +76,10 @@ export function TitleLines(props: {
         label="Media path"
         {...line("move")}
         actions={
-          got.media_files.length > 0 && (
-            <>
-              {undo("move")}
-              <ButtonSecondary onClick={() => onPanel({ move: true })}>Move to…</ButtonSecondary>
-            </>
-          )
+          <>
+            {undo("move")}
+            <ButtonSecondary onClick={() => onPanel({ move: true })}>Move to…</ButtonSecondary>
+          </>
         }
       >
         <div className="setting-line-stack">
@@ -276,11 +274,11 @@ function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLoo
   );
 }
 
-/** Where its files are, struck, and where Save moves them. */
+/** Where its files are, struck, and where Save moves them; with none, the Media paths alone. */
 function Moved({ got, plan }: { got: TitleGetOutput; plan: TitleMoveOutput }) {
   const roots = useRoots();
-  const places = placesOf(got.media_files, isShow(got.title.kind)).filter((one) => one.media_path_id === plan.from);
-  const at = (id: string, path: string) => `${roots.get(id) ?? id}/${path}`;
+  const places = plan.folder === null ? [{ path: "" }] : placesOf(got.media_files, isShow(got.title.kind)).filter((one) => one.media_path_id === plan.from);
+  const at = (id: string, path: string) => [roots.get(id) ?? id, path].filter(Boolean).join("/");
   return (
     <>
       {places.map(({ path }) => (

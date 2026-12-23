@@ -417,6 +417,28 @@ async fn a_tag_whose_rule_matches_another_media_path_suggests_a_move_and_moves_n
     assert_eq!(got[suggested], "archive");
 }
 
+/// The same save may delete the last file and change where the next goes: nothing is left to move.
+#[tokio::test(start_paused = true)]
+async fn a_save_that_leaves_no_file_still_changes_the_media_path() {
+    let page = Page::new().await;
+    let input = json!({
+        "seasons_unwanted": [1, 2], "seasons_deleted": [1, 2], "media_path_id": "archive",
+    });
+    let plan = page.plan(input.clone()).await;
+    assert_eq!(
+        (&plan["move"], &plan["refused"]),
+        (&Value::Null, &json!([]))
+    );
+    page.save(input).await.unwrap();
+    let title = page.title.clone();
+    let placed = (page.store)
+        .call(move |c| want::media_paths_of_title(c, &title))
+        .await
+        .unwrap();
+    assert_eq!(placed.current, None);
+    assert_eq!(placed.picked, Some(MediaPathId::new("archive")));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_save_takes_a_release_for_each_of_two_seasons() {
     let page = Page::new().await;

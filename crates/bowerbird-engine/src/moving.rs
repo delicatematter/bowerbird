@@ -93,7 +93,7 @@ pub struct MoveRefusal {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TitleMoveOutput {
     pub title: Title,
-    /// Where its files are.
+    /// Where its files are, or with none, where its next would go.
     pub from: MediaPathId,
     pub to: MediaPathId,
     /// The Media paths it may move to, in Config's order; `from` and those only for the other
@@ -101,8 +101,9 @@ pub struct TitleMoveOutput {
     pub offered: Vec<MediaPathId>,
     /// The Media path the placement rules pick for it now; null when none does.
     pub by_rules: Option<MediaPathId>,
-    /// The Title's folder, the same name in both.
-    pub folder: LibraryPath,
+    /// The Title's folder, the same name in both. Null when it has no file: nothing moves, and
+    /// its next file goes to `to`.
+    pub folder: Option<LibraryPath>,
     /// Another filesystem: each file is copied, checked, then deleted from `from`.
     pub copies: bool,
     /// Every file still in the folder at `from` with a UTF-8 name.
@@ -111,11 +112,11 @@ pub struct TitleMoveOutput {
     pub needs_bytes: u64,
     /// `to`'s free space; null when it could not be read.
     pub free_bytes: Option<u64>,
-    /// The old folder, absolute, removed once its last file left.
-    pub deletes_folder: PathBuf,
+    /// The old folder, absolute, removed once its last file left; null when it has no file.
+    pub deletes_folder: Option<PathBuf>,
     /// Empty when it may move.
     pub refused: Vec<MoveRefusal>,
-    /// False for a plan; true once its Tasks are queued.
+    /// False for a plan; true once its Tasks are queued, or with no file, once `to` is picked.
     pub applied: bool,
     /// One Task per file; empty for a plan.
     pub task_ids: Vec<TaskId>,
@@ -175,6 +176,12 @@ struct ReadForMove {
     recorded: HashSet<LibraryPath>,
 }
 
+/// A Title's files to move, or with none, the plan itself: only its Media path changes.
+enum Reading {
+    Files(Box<ReadForMove>),
+    NoFiles(Box<TitleMoveOutput>),
+}
+
 /// Where a file's Task finds its file.
 enum Found {
     /// At the destination, this Task's own: a restart cut it short after the rename.
@@ -184,8 +191,9 @@ enum Found {
 }
 
 impl Engine {
-    /// Plans Move to, and with `Commit::Apply` queues it as one Task per file. An apply
-    /// refuses, queuing nothing, when the plan's `files` differ now.
+    /// Plans Move to, and with `Commit::Apply` queues it as one Task per file, or picks `to` for
+    /// a Title with no file. An apply refuses, queuing nothing, when the plan's `files` differ
+    /// now.
     pub async fn move_title(
         &self,
         title_id: TitleId,
@@ -205,10 +213,59 @@ impl Engine {
         };
         let _queuing = self.queuing([title_id.clone()]).await;
         let planned = self.plan_move(&title_id, Some(to)).await?;
-        let (mut output, tasks) = move_tasks(planned, Some(shown), &by)?;
-        output.task_ids = self.queue_tasks(tasks).await?;
+        self.apply_move(planned, Some(shown), &by).await
+    }
+
+    /// Queues `planned`, or picks its Media path for a Title with no file. The caller holds
+    /// [`Engine::queuing`].
+    pub(crate) async fn apply_move(
+        &self,
+        planned: Planned,
+        shown: Option<Vec<MoveFile>>,
+        by: &str,
+    ) -> Result<TitleMoveOutput, OperationError> {
+        let (mut output, tasks) = move_tasks(planned, shown, by)?;
+        if output.folder.is_some() {
+            output.task_ids = self.queue_tasks(tasks).await?;
+        } else {
+            self.pick_media_path(&output, by).await?;
+        }
         output.applied = true;
         Ok(output)
+    }
+
+    async fn pick_media_path(
+        &self,
+        output: &TitleMoveOutput,
+        by: &str,
+    ) -> Result<(), OperationError> {
+        let (id, to) = (output.title.id.clone(), output.to.clone());
+        let folder = |id| self.media_path_dir(id).unwrap_or_default();
+        let moved = (output.from != output.to).then(|| Event::TitleMoved {
+            by: by.to_owned(),
+            title: output.title.clone(),
+            from: output.from.clone(),
+            to: output.to.clone(),
+            from_folder: folder(&output.from),
+            to_folder: folder(&output.to),
+            files: 0,
+            copied: false,
+        });
+        let logged = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                want::pick_media_path(&transaction, &id, &to)?;
+                let logged = moved
+                    .map(|event| bowerbird_core::store::event_log::append(&transaction, &event))
+                    .transpose()?;
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await?;
+        if let Some(logged) = logged {
+            self.inner.bus.publish(logged);
+        }
+        Ok(())
     }
 
     /// Refuses each move of `planned` whose copies do not fit beside those waiting and those
@@ -600,13 +657,29 @@ impl Engine {
             ));
         }
         let busy = self.move_busy(title_id).await?;
+        let busy = busy.map(|why| MoveRefusal {
+            cause: MoveRefused::Busy,
+            reason: why.into(),
+        });
         let own_folders = self.inner.library_config.own_folders().clone();
+        let unplaceable_of = self.unplaceable_of();
         let id = title_id.clone();
         let read = self
             .inner
             .store
-            .call(move |c| read_for_move(c, &id, to, library, &own_folders))
+            .call(move |c| read_for_move(c, &id, to, library, &own_folders, &unplaceable_of))
             .await??;
+        let read = match read {
+            Reading::Files(read) => *read,
+            Reading::NoFiles(mut output) => {
+                output.refused.splice(0..0, busy);
+                return Ok(Planned {
+                    output: *output,
+                    identities: Vec::new(),
+                    recorded: HashSet::new(),
+                });
+            }
+        };
         let ReadForMove {
             title,
             from,
@@ -721,15 +794,7 @@ impl Engine {
                 ),
             });
         }
-        if let Some(why) = busy {
-            refused.insert(
-                0,
-                MoveRefusal {
-                    cause: MoveRefused::Busy,
-                    reason: why.into(),
-                },
-            );
-        }
+        refused.splice(0..0, busy);
         if self.inner.mode.is_shadow() {
             refused.insert(
                 0,
@@ -746,12 +811,12 @@ impl Engine {
                 to: to.clone(),
                 offered,
                 by_rules,
-                folder: folder.clone(),
+                folder: Some(folder.clone()),
                 copies,
                 files,
                 needs_bytes,
                 free_bytes,
-                deletes_folder: from_dir.join(folder.as_str()),
+                deletes_folder: Some(from_dir.join(folder.as_str())),
                 refused,
                 applied: false,
                 task_ids: Vec::new(),
@@ -1020,7 +1085,8 @@ fn read_for_move(
     to: Option<MediaPathId>,
     library: bowerbird_core::Library,
     own_folders: &bowerbird_library::OwnFolders,
-) -> Result<Result<ReadForMove, OperationError>, StoreError> {
+    unplaceable_of: &want::UnplaceableOf,
+) -> Result<Result<Reading, OperationError>, StoreError> {
     let title = want::title(connection, title_id)?;
     if title.removed {
         return Ok(Err(OperationError::new(
@@ -1030,14 +1096,15 @@ fn read_for_move(
     }
     let live = media_file::live_of_title(connection, title_id)?;
     let placed = want::media_paths_of_title(connection, title_id)?;
-    let Some(from) = placed
-        .current
-        .clone()
+    let Some(from) = (placed.current.clone())
         .or_else(|| live.first().map(|f| f.media_path_id.clone()))
+        .or_else(|| {
+            media_path_choice::choose(&library, &title, &placed).map(|choice| choice.media_path_id)
+        })
     else {
         return Ok(Err(OperationError::new(
-            ErrorKind::InvalidInput,
-            format!("{} has no files on disk", title.name),
+            ErrorKind::Conflict,
+            media_path_choice::none_takes(&title),
         )));
     };
     let by_rules = media_path_choice::choose(&library, &title, &TitleMediaPaths::default())
@@ -1047,7 +1114,8 @@ fn read_for_move(
         .filter(|id| *id != from)
         .collect();
     let to = match to {
-        Some(to) if to == from => {
+        // With no file this makes the rules' choice the person's.
+        Some(to) if to == from && !live.is_empty() => {
             return Ok(Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 format!("{} is in Media path {to} already", title.name),
@@ -1077,6 +1145,36 @@ fn read_for_move(
             cause: MoveRefused::OtherKind,
             reason: format!("Media path {to} takes no {}s", title.kind),
         });
+    }
+    if live.is_empty() {
+        // Nothing on disk is touched, so only what want_add refuses of a pick is refused.
+        let picked = TitleMediaPaths {
+            current: None,
+            picked: Some(to.clone()),
+        };
+        let picked = HashMap::from([(title.id.clone(), picked)]);
+        if let Some(why) = unplaceable_of(connection, &[&title], Some(&picked))?.remove(&title.id) {
+            refused.push(MoveRefusal {
+                cause: MoveRefused::ReadOnly,
+                reason: why.refusal(),
+            });
+        }
+        return Ok(Ok(Reading::NoFiles(Box::new(TitleMoveOutput {
+            title,
+            from,
+            to,
+            offered,
+            by_rules,
+            folder: None,
+            copies: false,
+            files: Vec::new(),
+            needs_bytes: 0,
+            free_bytes: None,
+            deletes_folder: None,
+            refused,
+            applied: false,
+            task_ids: Vec::new(),
+        }))));
     }
     let folders: HashSet<Option<&str>> = live
         .iter()
@@ -1192,7 +1290,7 @@ fn read_for_move(
         .filter(|f| f.media_path_id == from)
         .map(|f| f.path.clone())
         .collect();
-    Ok(Ok(ReadForMove {
+    Ok(Ok(Reading::Files(Box::new(ReadForMove {
         title,
         from,
         to,
@@ -1204,7 +1302,7 @@ fn read_for_move(
         by_rules,
         placed,
         recorded,
-    }))
+    }))))
 }
 
 /// Every regular file with a UTF-8 name under `dir`, the folder `folder` of its Media path, by

@@ -204,6 +204,11 @@ impl TaskHandler for FileMove {
             // `add_tasks` reads the room for its whole list at once.
             let planned =
                 (engine.plan_move_alone(&moving.title_id, Some(moving.media_path_id))).await?;
+            if planned.output.folder.is_none() {
+                let words = format!("{} has no files on disk", planned.output.title.name);
+                return Err(OperationError::new(ErrorKind::InvalidInput, words)
+                    .with_hint("title_move changes its Media path"));
+            }
             let (_, tasks) = move_tasks(planned, None, by)?;
             Ok(tasks)
         })

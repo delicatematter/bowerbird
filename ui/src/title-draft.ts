@@ -238,8 +238,8 @@ export function editName(edits: TitleEdits, key: EditKey): string {
 
 export type SettingChange = { name: string; now: string; after: string };
 
-/** A film's one file whole, else the Title's folder. */
-export const movedAs = (plan: Pick<TitleMoveOutput, "files" | "folder">, show: boolean): string => (!show && plan.files.length === 1 ? plan.files[0].path : plan.folder);
+/** A film's one file whole, else the Title's folder; empty with no file. */
+export const movedAs = (plan: Pick<TitleMoveOutput, "files" | "folder">, show: boolean): string => (!show && plan.files.length === 1 ? plan.files[0].path : (plan.folder ?? ""));
 
 /** "season 12", "seasons 11 and 12", "7 seasons". */
 function seasonsSaid(seasons: number[]): string {
