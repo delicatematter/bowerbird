@@ -104,7 +104,8 @@ async fn small_run() -> Run {
     };
 
     // An Indexer on a port nothing listens on: its one request fails without leaving the
-    // machine.
+    // machine. No Feed: its first poll runs beside the scrape and holds a call of the quota
+    // until it fails.
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "films", "path": media, "placement": [{"kind": "film"}]}],
         "default_for_films": "films", "default_for_shows": "films",
@@ -113,6 +114,7 @@ async fn small_run() -> Run {
         "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": "tracker.alpha.api_key",
         "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
+        "check_new_releases": false,
     }});
     let secrets = json!({"tracker.alpha.api_key": "dummy"});
     let (status, answer) = client

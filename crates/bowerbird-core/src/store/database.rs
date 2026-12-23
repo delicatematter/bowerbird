@@ -128,6 +128,24 @@ impl Store {
         Self::over(connect(path)?, path)
     }
 
+    /// Runs `f` on every connection in turn, waiting for each: [`Store::read`] takes the first
+    /// free reader, so what one reader is told a read beside another never sees.
+    #[cfg(feature = "fake")]
+    pub async fn on_each_connection<F>(&self, f: F) -> Result<(), StoreError>
+    where
+        F: Fn(&mut Connection) + Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            let writer_and_lookups = [&inner.connection, &inner.lookups];
+            for connection in writer_and_lookups.into_iter().chain(&inner.readers) {
+                f(&mut *connection.lock().map_err(|_| StoreError::Poisoned)?);
+            }
+            Ok(())
+        })
+        .await?
+    }
+
     fn over(mut connection: Connection, path: &Path) -> Result<Self, StoreError> {
         let changes = Changes::default();
         changes.watch(&mut connection)?;

@@ -354,6 +354,16 @@ fn record(connection: &mut Connection, seen: &Arc<Mutex<Vec<String>>>) {
         .expect("trace registers");
 }
 
+/// [`record`] on every connection: a page may read on any of the store's readers, as the Library
+/// judged in the background takes one too.
+async fn record_all(app: &App) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let started = (app.store).on_each_connection(move |connection| record(connection, &sink));
+    started.await.expect("trace starts");
+    seen
+}
+
 fn search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::missing(connection)?;
     want::available(connection)?;
@@ -571,21 +581,7 @@ async fn every_page_finds_its_rows_through_an_index() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut faults = Vec::new();
     for screen in screens(title_id.as_str(), want_id.as_str(), event_id.as_str()) {
-        // Both connections: a long read runs on the store's reader.
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        for read in [false, true] {
-            let seen = Arc::clone(&seen);
-            let start = move |connection: &mut Connection| {
-                record(connection, &seen);
-                Ok(())
-            };
-            let started = if read {
-                app.store.read(start).await
-            } else {
-                app.store.call(start).await
-            };
-            started.expect("trace starts");
-        }
+        let seen = record_all(&app).await;
         run(&app, &screen.run, &title_id).await;
         let statements = seen.lock().expect("statements lock").clone();
         assert!(
@@ -658,13 +654,7 @@ async fn library_page_again(app: &App) {
         .expect("a write puts the judged library out of date");
     // Judged in the background, and out of date again after any write.
     for _ in 0..50 {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&seen);
-        let start = move |connection: &mut Connection| {
-            record(connection, &sink);
-            Ok(())
-        };
-        app.store.read(start).await.expect("trace starts");
+        let seen = record_all(app).await;
         let listed = call("title_list").await;
         let statements = seen.lock().expect("statements lock").clone();
         let reads = |sql: &String| sql.contains("file.body FROM") || sql.contains("body FROM part");
