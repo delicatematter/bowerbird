@@ -846,13 +846,12 @@ impl Engine {
     /// held file, wanting better or not (#2756).
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         self.inner
             .store
             .call(move |c| {
                 let joinable = job::joinable(c)?;
                 let mut wanted = want::missing(c)?;
-                wanted.extend(feed_replaceable(c, &profiles, &languages)?);
+                wanted.extend(feed_replaceable(c, &profiles)?);
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);

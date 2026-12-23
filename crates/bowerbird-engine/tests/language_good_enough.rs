@@ -1,6 +1,5 @@
-//! BEHAVIORS.md 2.9 (#1585): a file is good enough only in the language with the most
-//! points on `engine.languages`. Each file here is at the top Level, which has no target, so only its
-//! language can make it want better.
+//! BEHAVIORS.md 2.9: a language only adds points. Each file here is at the top Level, which has
+//! no target, so only its language could make it want better, and it never does.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -189,27 +188,25 @@ impl Harness {
     }
 }
 
-/// An open Want's episode in Hungarian is searched by the backlog search at the usual pace, and the
-/// original replaces it.
+/// An open Want's episode in Hungarian is never searched for, and takes the original from a Feed.
 #[tokio::test(start_paused = true)]
-async fn an_open_wants_file_in_a_language_with_fewer_points_is_searched_for_the_most() {
+async fn an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed() {
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
     let start = now();
     h.engine.follow(start).await;
     let title_id = h
         .open_show("Copper.Street.S01E01.2160p.WEB-DL.HUN-GROUP")
         .await;
-    assert!(h.wants_better(&title_id).await);
-
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
-    assert!(h.taken().is_empty(), "nothing better found");
+    assert!(!h.wants_better(&title_id).await);
 
     let original = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     h.indexer.find(vec![release(original)]);
-    h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 3, "once a day");
+    h.backlog_search_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "a language starts no search");
+
+    h.feed(start + DAY, vec![release(original)]).await;
     assert_eq!(h.taken(), [original]);
+    assert_eq!(h.indexer.searches(), 0);
 }
 
 /// A done Want's file in Hungarian is never searched for, and takes the original from a Feed,
@@ -220,7 +217,7 @@ async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a
     let start = now();
     h.engine.follow(start).await;
     let title_id = h.done_film("Arrow.Lake.2019.2160p.WEB-DL.HUN-GROUP").await;
-    assert!(h.wants_better(&title_id).await);
+    assert!(!h.wants_better(&title_id).await);
 
     h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
@@ -234,8 +231,7 @@ async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a
     assert_eq!(h.taken(), [original]);
 }
 
-/// The default `[original]` searches nothing for a language: an original file at the top Level
-/// is good enough, and so is one in a language off the list.
+/// An original file at the top Level is good enough, and so is one in a language off the list.
 #[tokio::test(start_paused = true)]
 async fn by_default_a_file_at_the_top_level_wants_nothing_better() {
     for held in [

@@ -271,10 +271,7 @@ impl World {
             &bowerbird_wants::testing::no_match_at(),
             &bowerbird_wants::testing::no_search_at(),
             &bowerbird_wants::testing::no_picks(),
-            bowerbird_engine::judged_of(
-                profiles.clone(),
-                bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
-            ),
+            bowerbird_engine::judged_of(profiles.clone()),
         )
     }
 

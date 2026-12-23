@@ -120,7 +120,7 @@ A scan's quit rule counts reads for the whole process (`entries_read`), so a sca
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
 
 ### One search per Title after an adoption is a bulk Task
-**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does ([#2792]). A scan's Task queues one for each Title it adopted or gave a Want (`MediaPathScan::wanted`). A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task-3179).
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does ([#2792]). A scan's Task queues one for each Title it adopted or gave a Want (`MediaPathScan::wanted`), except the scan of a Media path just added or moved (`path_changed`). A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task-3179).
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed on a real import.

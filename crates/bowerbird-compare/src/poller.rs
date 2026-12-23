@@ -7,7 +7,7 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
-use bowerbird_profiles::{LanguagesOf, Profiles};
+use bowerbird_profiles::Profiles;
 use bowerbird_secrets::{SecretUse, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_wants::warning;
@@ -43,7 +43,6 @@ pub struct Poller {
     importer: Importer,
     engine: Engine,
     profiles: Profiles,
-    languages: LanguagesOf,
     /// Each failing source's cause, so a WARN is logged only when it starts or changes.
     failing: HashMap<ImportSource, Reached>,
     /// When the Import last began over each source since start. One that first answers late
@@ -64,7 +63,6 @@ impl Poller {
         importer: Importer,
         engine: &Engine,
         profiles: &Profiles,
-        languages: LanguagesOf,
     ) -> Self {
         Self {
             settings,
@@ -75,7 +73,6 @@ impl Poller {
             importer,
             engine: engine.clone(),
             profiles: profiles.clone(),
-            languages,
             failing: HashMap::new(),
             imported: HashMap::new(),
             import_failing: false,
@@ -144,11 +141,11 @@ impl Poller {
     /// Searches once for each grab due (`compare_search::due`), one at a time; how many
     /// were kept.
     async fn search(&self) -> usize {
-        let (profiles, languages) = (self.profiles.clone(), (self.languages)());
+        let profiles = self.profiles.clone();
         let now = date::now_seconds();
         let due = self
             .store
-            .call(move |connection| compare_search::due(connection, &profiles, &languages, now))
+            .call(move |connection| compare_search::due(connection, &profiles, now))
             .await;
         let due = match due {
             Ok(due) => due,

@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::EngineSettings;
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
@@ -15,10 +14,10 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints, LibraryPath,
-    Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber,
-    PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want,
-    Warning, WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LibraryPath, Limit, NoInput,
+    NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
+    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
+    WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -26,7 +25,6 @@ use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_profiles::Profiles;
-use bowerbird_settings::Live;
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
 use rusqlite::Connection;
@@ -78,10 +76,7 @@ pub fn register(
             store: store.clone(),
             library_config: engine.inner.library_config.clone(),
             served: engine.served(),
-            judging: crate::engine::judging(
-                engine.inner.plugins.profiles.clone(),
-                engine.inner.settings.clone(),
-            ),
+            judging: crate::engine::judging(engine.inner.plugins.profiles.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
             facts_of: engine.facts_of(),
             kept_page: engine.kept_page_of(),
@@ -90,7 +85,6 @@ pub fn register(
             store: store.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
-            settings: engine.inner.settings.clone(),
             library_config: engine.inner.library_config.clone(),
         })?
         .register(FeedList {
@@ -1506,7 +1500,6 @@ pub struct TitleGet {
     store: Store,
     served: Served,
     profiles: Profiles,
-    settings: Live<EngineSettings>,
     library_config: LibraryConfig,
 }
 
@@ -1530,8 +1523,6 @@ impl Operation for TitleGet {
         let served = self.served.clone();
         let profiles = self.profiles.clone();
         let library_config = self.library_config.clone();
-        let settings = self.settings.get();
-        let languages = settings.languages.clone();
         Ok(self
             .store
             .read(move |connection| {
@@ -1608,7 +1599,6 @@ impl Operation for TitleGet {
                 let media_files = judged(
                     connection,
                     &profiles,
-                    &languages,
                     &summary.title,
                     &served,
                     &outside,
@@ -1678,7 +1668,6 @@ impl Operation for TitleGet {
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
-    order: &[LanguagePoints],
     title: &Title,
     parts: &[&DatedPart],
     outside: &HashSet<PartId>,
@@ -1696,7 +1685,7 @@ fn judged(
                 profile_id: profile_id.clone(),
                 part: part.clone(),
             };
-            let mut judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
+            let mut judgment = judge_held(connection, profiles, &mut compiled, &wanted)?;
             // Nothing looks for better outside the Scope (#1898).
             if outside.contains(&part.id) {
                 judgment.want_nothing_better();
@@ -2293,7 +2282,6 @@ mod tests {
                 store: store.clone(),
                 served: bowerbird_wants::testing::served(),
                 profiles: Profiles::shipped(),
-                settings: Live::fixed(crate::EngineSettings::default()),
                 library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
             };
             let input = TitleGetInput {
@@ -2462,7 +2450,6 @@ mod tests {
             store,
             served: bowerbird_wants::testing::served(),
             profiles: Profiles::shipped(),
-            settings: Live::fixed(crate::EngineSettings::default()),
             library_config: LibraryConfig::new(tokio::sync::watch::channel(Arc::default()).1),
         }
         .call(
@@ -2658,10 +2645,7 @@ mod tests {
         let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
         let judged = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let judging = counting(
-            crate::engine::judging(
-                profiles.clone(),
-                Live::fixed(crate::EngineSettings::default()),
-            ),
+            crate::engine::judging(profiles.clone()),
             Arc::clone(&judged),
         );
         let list = TitleList {
@@ -2819,10 +2803,7 @@ mod tests {
             }))
             .unwrap();
         let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
-        let judging = crate::engine::judging(
-            profiles.clone(),
-            Live::fixed(crate::EngineSettings::default()),
-        );
+        let judging = crate::engine::judging(profiles.clone());
         let list = TitleList {
             store: store.clone(),
             library_config: LibraryConfig::new(
@@ -2992,10 +2973,7 @@ mod tests {
             }))
             .unwrap();
         let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
-        let judging = crate::engine::judging(
-            profiles.clone(),
-            Live::fixed(crate::EngineSettings::default()),
-        );
+        let judging = crate::engine::judging(profiles.clone());
         let list = TitleList {
             store: store.clone(),
             library_config: LibraryConfig::new(
@@ -3206,10 +3184,7 @@ mod tests {
             }))
             .unwrap();
         let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
-        let judging = crate::engine::judging(
-            profiles.clone(),
-            Live::fixed(crate::EngineSettings::default()),
-        );
+        let judging = crate::engine::judging(profiles.clone());
         // Only films have a Media path: the shows' files sit in one the Library no longer
         // has, so each row's Want is placed and found to have no place.
         let library = bowerbird_core::Library {
@@ -3373,10 +3348,7 @@ mod tests {
                 }))
                 .unwrap();
             let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
-            let judging = crate::engine::judging(
-                profiles.clone(),
-                Live::fixed(crate::EngineSettings::default()),
-            );
+            let judging = crate::engine::judging(profiles.clone());
             let library = bowerbird_core::Library {
                 media_paths: vec![bowerbird_core::MediaPath {
                     id: MediaPathId::new("tv"),

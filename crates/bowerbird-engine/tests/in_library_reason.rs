@@ -168,8 +168,14 @@ async fn a_held_file_off_target_says_off_target_and_is_under_wants_better() {
 
 #[tokio::test(start_paused = true)]
 async fn a_held_file_at_the_top_level_on_target_has_no_reason_and_is_not_under_wants_better() {
-    let h = Harness::new(ON_TARGET).await;
-    assert_eq!(h.reads().await, (json!("available"), Value::Null, false));
+    let in_fewer_points = Held {
+        release_name: "Arrow.Lake.2019.2160p.WEB-DL.HUN-GROUP",
+        ..ON_TARGET
+    };
+    for held in [ON_TARGET, in_fewer_points] {
+        let h = Harness::new(held).await;
+        assert_eq!(h.reads().await, (json!("available"), Value::Null, false));
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -203,13 +209,6 @@ async fn the_wants_page_and_wants_better_agree_for_each_cause() {
                 dropped: false,
             },
             "below_top_level",
-        ),
-        (
-            Held {
-                release_name: "Arrow.Lake.2019.2160p.WEB-DL.HUN-GROUP",
-                ..ON_TARGET
-            },
-            "language_standing",
         ),
     ];
     for (held, reason) in cases {

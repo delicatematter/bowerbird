@@ -352,14 +352,13 @@ impl CompiledProfile {
     }
 
     /// Whether a better release is still looked for. A file that meets no Level, a cam among
-    /// them, always wants better (#1057). So does one in a language with fewer points than another listed (#1585).
-    /// Points never make a file want better: HDR is points like any other (#2756).
-    pub fn wants_better(&self, on_disk: &Quality, measured: Measured, held_in: Spoken) -> bool {
-        language_can_better(held_in)
-            || match self.fit(on_disk, measured) {
-                Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
-                Err(_) => true,
-            }
+    /// them, always wants better (#1057). Points never make a file want better: HDR
+    /// and language are points like any other (#2756).
+    pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
+        match self.fit(on_disk, measured) {
+            Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
+            Err(_) => true,
+        }
     }
 
     /// The file meets a Level whose band it could be in, and is outside it: its Want is not
@@ -631,13 +630,6 @@ fn bytes(gb: f64) -> u64 {
     bytes
 }
 
-/// A file in a language with fewer points than another on `engine.languages` is not good
-/// enough, as one below the top Level is not (#1585). One the list does not take is left
-/// alone: with the default `original` nothing is searched for a language.
-fn language_can_better(held_in: Spoken) -> bool {
-    held_in.points.is_some_and(|points| points < held_in.most)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::parser::{FilmParser, ShowParser};
@@ -669,7 +661,6 @@ mod tests {
     const ORIGINAL: Spoken = Spoken {
         language: bowerbird_core::Language::Original,
         points: Some(0),
-        most: 0,
         alone: true,
     };
 
@@ -1160,20 +1151,13 @@ mod tests {
         }
     }
 
-    /// #1585: a file in a later language is not good enough, as one below the top Level is
-    /// not. A done Want takes an earlier language, and for a file off target one on target
-    /// (#2142).
+    /// A file on target takes one in a language with more points, and one off target takes one
+    /// on target (#2142).
     #[test]
-    fn a_file_in_a_language_with_fewer_points_wants_the_most_open_or_done() {
-        use bowerbird_core::Language::{French, Hungarian, Original};
+    fn a_file_in_a_language_with_fewer_points_is_bettered_by_the_most() {
+        use bowerbird_core::Language::{Hungarian, Original};
         let profile = four_k();
         let on_target = film(40);
-        assert!(!profile.wants_better(&uhd(), on_target, spoken(Original)));
-        assert!(profile.wants_better(&uhd(), on_target, spoken(Hungarian)));
-        assert!(
-            !profile.wants_better(&uhd(), on_target, spoken(French)),
-            "not listed"
-        );
         let fit = profile.fit(&uhd(), on_target).unwrap();
         let dub = (&uhd(), on_target, spoken(Hungarian));
         let done = profile.upgrade(
@@ -1208,7 +1192,7 @@ mod tests {
     fn a_done_wants_file_takes_one_scoring_higher_by_the_minimum_increase() {
         let profile = four_k();
         // Target 20 GB/h, band 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
-        let wants = |gb| profile.wants_better(&uhd(), film(gb), ORIGINAL);
+        let wants = |gb| profile.wants_better(&uhd(), film(gb));
         assert!(wants(22), "off target");
         assert!(!wants(40), "on target");
         let takes = |held: u64, offered: u64| {
@@ -1230,7 +1214,7 @@ mod tests {
         assert!(!takes(40, 42), "on target: 900 under 1000");
         let plain = plain();
         assert!(!plain.off_target(&hd(), at(3.0)), "no target");
-        assert!(!plain.wants_better(&hd(), at(3.0), ORIGINAL));
+        assert!(!plain.wants_better(&hd(), at(3.0)));
     }
 
     /// #2642: a held file at `4k-bluray`'s Level 2, on its target and HDR, is still searched
@@ -1248,11 +1232,11 @@ mod tests {
             (fit.level, fit.on_target, fit.hdr_preferred),
             (1, true, true)
         );
-        assert!(profile.wants_better(&web, film(20), ORIGINAL));
+        assert!(profile.wants_better(&web, film(20)));
         let disc = FilmParser
             .parse("Dune.2021.2160p.UHD.BluRay.HDR.x265-GRP")
             .quality;
-        assert!(!profile.wants_better(&disc, film(60), ORIGINAL));
+        assert!(!profile.wants_better(&disc, film(60)));
     }
 
     /// #2756: a file on target wants nothing better, but a copy at its Level scoring 100 more
@@ -1261,10 +1245,7 @@ mod tests {
     fn a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99() {
         let profile = four_k();
         let held = (&uhd(), film(40), ORIGINAL);
-        assert!(
-            !profile.wants_better(&uhd(), film(40), ORIGINAL),
-            "on target"
-        );
+        assert!(!profile.wants_better(&uhd(), film(40)), "on target");
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         let offered = (&Quality::default(), &fit, ORIGINAL);
         for (more, expected) in [(100, true), (99, false)] {
@@ -1357,7 +1338,7 @@ mod tests {
     fn a_level_without_a_target_has_no_on_target_zone() {
         let any = compiled(json!({ "levels": [{ "resolution": "any" }] }));
         let held = hd();
-        assert!(!any.wants_better(&held, film(10), ORIGINAL));
+        assert!(!any.wants_better(&held, film(10)));
         let fit = any.fit(&uhd(), film(40)).unwrap();
         assert!(
             !any.upgrade(
@@ -1375,10 +1356,7 @@ mod tests {
         };
         assert!(any.fit(&uhd(), unsized_).is_ok(), "no range, so any size");
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
-        assert!(
-            any.wants_better(&cam, film(1), ORIGINAL),
-            "a cam is replaced"
-        );
+        assert!(any.wants_better(&cam, film(1)), "a cam is replaced");
         assert!(
             any.upgrade(
                 (&cam, film(1), ORIGINAL),
@@ -1395,10 +1373,7 @@ mod tests {
     fn any_stops_wanting_better_once_it_holds_a_file() {
         let id = ProfileId::new("any");
         let any = CompiledProfile::new(&id, &shipped_profiles()[&id]).unwrap();
-        assert!(
-            !any.wants_better(&hd(), film(10), ORIGINAL),
-            "1080p web at 5 GB/h"
-        );
+        assert!(!any.wants_better(&hd(), film(10)), "1080p web at 5 GB/h");
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
         assert!(
@@ -1411,7 +1386,7 @@ mod tests {
             .better
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
-        assert!(any.wants_better(&cam, film(2), ORIGINAL));
+        assert!(any.wants_better(&cam, film(2)));
         assert!(any.takes_largest(0), "the largest on offer (#311)");
     }
 
@@ -1478,7 +1453,7 @@ mod tests {
     #[test]
     fn without_a_target_the_score_and_the_minimum_increase_decide() {
         let profile = plain();
-        assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL));
+        assert!(!profile.wants_better(&hd(), at(2.7)));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
         let judged = |offered_tracker| {
             profile.upgrade(
@@ -1598,7 +1573,7 @@ mod tests {
     fn without_a_target_a_higher_level_still_replaces() {
         let profile = plain();
         let held = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
-        assert!(profile.wants_better(&held, at(3.0), ORIGINAL));
+        assert!(profile.wants_better(&held, at(3.0)));
         let offered = profile.fit(&hd(), at(2.0)).unwrap();
         assert!(
             profile
@@ -1623,8 +1598,8 @@ mod tests {
         );
         let offered = low.unwrap();
         for size in [0.5, 12.0] {
-            assert!(profile.wants_better(&hd(), at(size), ORIGINAL), "{size}");
-            assert!(profile.wants_better(&hd(), at(size), ORIGINAL), "{size}");
+            assert!(profile.wants_better(&hd(), at(size)), "{size}");
+            assert!(profile.wants_better(&hd(), at(size)), "{size}");
             let upgrade = profile.upgrade(
                 (&hd(), at(size), ORIGINAL),
                 (&Quality::default(), &offered, ORIGINAL),
@@ -1645,7 +1620,7 @@ mod tests {
             );
         }
         let held = profile.fit(&hd(), at(2.7)).unwrap();
-        assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL), "top Level");
+        assert!(!profile.wants_better(&hd(), at(2.7)), "top Level");
         assert!(
             !profile
                 .upgrade(

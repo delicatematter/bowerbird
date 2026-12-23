@@ -760,12 +760,18 @@ impl ContainerReader for FakeContainerReader {
 #[derive(Debug, Default)]
 pub struct FakePlacer {
     destinations: Mutex<Vec<DestinationPath>>,
+    probed: Mutex<Vec<std::path::PathBuf>>,
     bytes: Mutex<u64>,
 }
 
 impl FakePlacer {
     pub fn destinations(&self) -> Vec<DestinationPath> {
         lock(&self.destinations).clone()
+    }
+
+    /// The folders probed so far, in order.
+    pub fn probed(&self) -> Vec<std::path::PathBuf> {
+        lock(&self.probed).clone()
     }
 
     /// The size each later placement reports.
@@ -812,8 +818,9 @@ impl Placer for FakePlacer {
 
     fn probe(
         &self,
-        _: std::path::PathBuf,
+        dir: std::path::PathBuf,
     ) -> BoxFuture<'_, Result<crate::plugin::StorageProbe, OperationError>> {
+        lock(&self.probed).push(dir);
         future::ready(Ok(crate::plugin::StorageProbe {
             filesystem: "fake".into(),
             methods: vec![PlacementMethod::Copy],

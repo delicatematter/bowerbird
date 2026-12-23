@@ -6,9 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::import::ImportSource;
 use bowerbird_core::id::PartId;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{
-    Event, ExternalIds, Kind, LanguagePoints, OperationError, PartState, WantState, date,
-};
+use bowerbird_core::{Event, ExternalIds, Kind, OperationError, PartState, WantState, date};
 use bowerbird_engine::{ReleaseListInput, ReleaseListOutput};
 use bowerbird_library::media_file;
 use bowerbird_profiles::Profiles;
@@ -95,7 +93,6 @@ type Grab = (ImportSource, String, u64, Option<u32>);
 pub(crate) fn due(
     connection: &Connection,
     profiles: &Profiles,
-    languages: &[LanguagePoints],
     now: i64,
 ) -> Result<Vec<Due>, StoreError> {
     let mut grabs: BTreeMap<Grab, Vec<(i64, CompareRecord)>> = BTreeMap::new();
@@ -124,7 +121,7 @@ pub(crate) fn due(
     let chosen = chosen_parts(connection, from - LOOKBACK)?;
     let mut due = Vec::new();
     for ((source, ..), records) in grabs {
-        if let Some(one) = ready(connection, profiles, languages, &chosen, source, records)? {
+        if let Some(one) = ready(connection, profiles, &chosen, source, records)? {
             due.push(one);
         }
     }
@@ -135,7 +132,6 @@ pub(crate) fn due(
 fn ready(
     connection: &Connection,
     profiles: &Profiles,
-    languages: &[LanguagePoints],
     chosen: &HashMap<PartId, i64>,
     source: ImportSource,
     records: Vec<(i64, CompareRecord)>,
@@ -197,9 +193,9 @@ fn ready(
     for part in &grabbed {
         wants_better |= match media_file::on_disk_at(connection, &part.id, &at)? {
             None => true,
-            Some(file) => bowerbird_engine::looks_for_better(
-                connection, profiles, languages, &part.id, &file,
-            )?,
+            Some(file) => {
+                bowerbird_engine::looks_for_better(connection, profiles, &part.id, &file)?
+            }
         };
     }
     if !wants_better {

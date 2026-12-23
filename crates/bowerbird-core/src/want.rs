@@ -721,7 +721,7 @@ pub struct WantProgress {
     pub processing: u32,
     pub unreleased: u32,
     /// Of `available`, those whose file the Profile wants better: below its top Level, off
-    /// its target, in a later language, a cam, or meeting no Level.
+    /// its target, a cam, or meeting no Level.
     #[serde(default)]
     pub wants_better: u32,
     /// Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
@@ -734,13 +734,14 @@ pub struct WantProgress {
 }
 
 text_enum! {
-    /// Why a held file wants better, in the order a file with several reads them: Level
-    /// first, as a Release is judged (2.3), then target, then language.
+    /// Why a held file wants better, in the order a Want with several reads them: Level
+    /// first, as a Release is judged (2.3), then target.
     #[derive(PartialOrd, Ord)]
     pub enum WantsBetterReason ("wants better reason") {
         // A cam, or a file meeting no Level, is below the top Level too.
         BelowTopLevel = "below_top_level",
         OffTarget = "off_target",
+        /// Never set now: only the Want in an Event an older build stored names it.
         LanguageStanding = "language_standing",
     }
 }
@@ -748,8 +749,7 @@ text_enum! {
 /// What a held file is under its Want's Profile, as `judge_held` decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Judged {
-    /// At the top Level, on its target where it has one, else in range, and in the first
-    /// language.
+    /// At the top Level, on its target where it has one, else in range.
     #[default]
     GoodEnough,
     WantsBetter(WantsBetterReason),
@@ -1189,11 +1189,21 @@ mod tests {
         );
     }
 
+    /// The Want an older build stored in an Event still reads, though nothing sets it now.
+    #[test]
+    fn a_stored_language_standing_still_reads() {
+        let stored = serde_json::json!("language_standing");
+        assert_eq!(
+            serde_json::from_value::<WantsBetterReason>(stored).unwrap(),
+            WantsBetterReason::LanguageStanding
+        );
+    }
+
     /// #2791: a show whose files want better for several reasons reads the first, Level
-    /// before target before language.
+    /// before target.
     #[test]
     fn a_want_reads_the_first_reason_among_its_held_files() {
-        use WantsBetterReason::{BelowTopLevel, LanguageStanding, OffTarget};
+        use WantsBetterReason::{BelowTopLevel, OffTarget};
         let held = |judged| PartActivity {
             judged,
             ..part(Available)
@@ -1203,18 +1213,13 @@ mod tests {
         };
         assert_eq!(reason_of(&[Judged::GoodEnough]), None);
         assert_eq!(
-            reason_of(&[
-                Judged::WantsBetter(LanguageStanding),
-                Judged::OffTarget(OffTarget),
-                Judged::GoodEnough,
-            ]),
+            reason_of(&[Judged::OffTarget(OffTarget), Judged::GoodEnough]),
             Some(OffTarget)
         );
         assert_eq!(
             reason_of(&[
                 Judged::OffTarget(OffTarget),
                 Judged::WantsBetter(BelowTopLevel),
-                Judged::WantsBetter(LanguageStanding),
             ]),
             Some(BelowTopLevel)
         );

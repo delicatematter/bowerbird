@@ -467,22 +467,19 @@ mod tests {
         }
     }
 
-    /// A language with more points than the one a file is in makes the file want better, so
-    /// its film is offered; one it is not behind does not.
+    /// A language only adds points to what a Feed brings: whatever its points, no film is offered.
     #[tokio::test]
-    async fn a_language_offers_the_films_whose_file_now_wants_better() {
+    async fn a_language_offers_no_film() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = held_films(dir.path()).await;
-        let listed = |german: i64| {
-            json!({"values": {"engine.languages": [
+        for german in [50, 2000] {
+            let listed = json!({"values": {"engine.languages": [
                 {"language": "english", "points": 100},
-                {"language": "german", "points": german}]}})
-        };
-        call(&app, "settings_save", listed(50)).await;
-        assert_eq!(offered(&app).await, Vec::<String>::new());
-        let saved = call(&app, "settings_save", listed(200)).await;
-        assert_eq!(saved["searches"], 2, "{saved}");
-        assert_eq!(offered(&app).await, ["Dun Hill", "Elm Road"]);
+                {"language": "german", "points": german}]}});
+            let saved = call(&app, "settings_save", listed).await;
+            assert_eq!(saved["errors"], json!([]), "{saved}");
+            assert_eq!(offered(&app).await, Vec::<String>::new(), "{german}");
+        }
     }
 
     /// A plan lists the held files a Release of their last search, however old, now replaces,

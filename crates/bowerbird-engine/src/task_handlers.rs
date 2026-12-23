@@ -874,7 +874,7 @@ pub(crate) const SCAN_QUIET: &str = "the scan read nothing for 10 minutes";
 /// Scans one Media path, as `library_scan` does.
 pub(crate) struct MediaPathScanTask;
 
-/// Serialize too, only so the served schema reads both flags as left out when unset.
+/// Serialize too, only so the served schema reads the flags as left out when unset.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MediaPathScanChange {
@@ -884,6 +884,9 @@ struct MediaPathScanChange {
     /// The scan's `add_files_found_on_disk`, under the name stored Tasks hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_adopt: Option<bool>,
+    /// The Media path was just added or moved: the scan searches for nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    path_changed: bool,
 }
 
 impl TaskHandler for MediaPathScanTask {
@@ -922,6 +925,10 @@ impl TaskHandler for MediaPathScanTask {
                 Some(Err(error)) => return Err(error.message),
                 None => return Err(SCAN_QUIET.to_owned()),
             };
+            // Changing a Media path starts no search (BEHAVIORS 8.2).
+            if scanning.path_changed {
+                return Ok(None);
+            }
             // An adopted Title is searched once it has a Want: `profile_for_files_found_on_disk` gives it one
             // only once matched, at a later scan.
             let adopted: BTreeSet<TitleId> = (scanned.media_paths.into_values())
@@ -966,12 +973,33 @@ async fn unless_quiet<T>(scan: impl Future<Output = T>) -> Option<T> {
 
 impl Engine {
     /// Queues a `media_path.scan` Task for the Media path `input` names, or for each in order:
-    /// `library_scan`, its Schedule and an added Media path. One whose scan waits already is
-    /// left out. The Media paths queued.
+    /// `library_scan` and its Schedule. One whose scan waits already is left out. The Media
+    /// paths queued.
     pub async fn queue_scans(
         &self,
         input: LibraryScanInput,
         by: &str,
+    ) -> Result<Vec<MediaPathId>, OperationError> {
+        self.queue_scans_as(input, by, false).await
+    }
+
+    /// [`Engine::queue_scans`] for a Media path just added or moved: it searches for nothing.
+    pub(crate) async fn queue_changed_path_scan(
+        &self,
+        media_path_id: MediaPathId,
+    ) -> Result<(), OperationError> {
+        let input = LibraryScanInput {
+            media_path_id: Some(media_path_id),
+            ..LibraryScanInput::default()
+        };
+        self.queue_scans_as(input, OWN, true).await.map(|_| ())
+    }
+
+    async fn queue_scans_as(
+        &self,
+        input: LibraryScanInput,
+        by: &str,
+        path_changed: bool,
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let scan = self.library_scan();
         let media_paths = scan.media_paths(input.media_path_id.as_ref())?;
@@ -987,6 +1015,9 @@ impl Engine {
                 }
                 if let Some(add_files_found_on_disk) = input.add_files_found_on_disk {
                     fields.insert("auto_adopt".into(), add_files_found_on_disk.into());
+                }
+                if path_changed {
+                    fields.insert("path_changed".into(), true.into());
                 }
                 let change = TaskChange {
                     kind: MEDIA_PATH_SCAN.into(),

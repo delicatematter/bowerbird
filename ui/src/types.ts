@@ -4193,6 +4193,8 @@ export type TaskChange = {
   confirm_gone?: boolean;
   kind: "media_path.scan";
   media_path_id: MediaPathId;
+  /** The Media path was just added or moved: the scan searches for nothing. */
+  path_changed?: boolean;
 };
 
 /** A `task_` id. */
@@ -4913,7 +4915,7 @@ export type WantProgress = {
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
-   * its target, in a later language, a cam, or meeting no Level.
+   * its target, a cam, or meeting no Level.
    */
   wants_better: number;
   /** Of its held files that want better, the first reason in [`WantsBetterReason`]'s order. */
@@ -4930,8 +4932,8 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
 export type WantState = "needs_pick" | "not_merged" | "not_matched" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
- * Why a held file wants better, in the order a file with several reads them: Level
- * first, as a Release is judged (2.3), then target, then language.
+ * Why a held file wants better, in the order a Want with several reads them: Level
+ * first, as a Release is judged (2.3), then target.
  */
 export type WantsBetterReason = "below_top_level" | "off_target" | "language_standing";
 

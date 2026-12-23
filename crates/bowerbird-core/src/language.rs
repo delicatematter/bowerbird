@@ -138,12 +138,6 @@ impl Languages {
         Spoken {
             language,
             points: self.points(language),
-            most: self
-                .listed
-                .iter()
-                .map(|taken| taken.points)
-                .max()
-                .unwrap_or(0),
             alone: !several_tracks && self.audio(stated).len() == 1,
         }
     }
@@ -230,8 +224,6 @@ pub struct Spoken {
     pub language: Language,
     /// `None` when the list does not take it: it adds nothing to a score.
     pub points: Option<i32>,
-    /// The most a listed language has.
-    pub most: i32,
     /// Its name states no other language. Shown, never scored.
     pub alone: bool,
 }

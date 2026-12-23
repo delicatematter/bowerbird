@@ -30,7 +30,7 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
 ### The worker scans a Media path as soon as Config adds it
-**Chose:** the worker's probe loop wakes on every Library change. A Media path it had not seen, or whose path changed, is probed, then its scan alone is queued. In Shadow it is scanned without the probe, which writes a file. A start scans nothing by this route; the Schedule does.
+**Chose:** the worker's probe loop wakes on every Library change. A Media path it had not seen, or whose path changed, is probed, then its scan alone is queued. That scan searches for nothing it finds. New placement rules, defaults or order do neither. In Shadow it is scanned without the probe, which writes a file. A start scans nothing by this route; the Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
 **Because:** a Media path added by setup, Settings or an agent is then scanned the same way, and a page closed mid-save leaves no path unscanned.
 

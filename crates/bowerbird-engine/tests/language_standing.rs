@@ -200,7 +200,7 @@ async fn a_done_film_swaps_for_a_language_with_more_points() {
     for offered in [ORIGINAL, BESIDE, MULTI] {
         let h = Harness::new(FakeFeed::new(true));
         let title_id = h.done_film(DUB).await;
-        assert!(h.wants_better(&title_id).await, "{offered}");
+        assert!(!h.wants_better(&title_id).await, "{offered}");
         h.a_day_then_feed(now(), vec![release(offered, 5)]).await;
         assert_eq!(h.indexer.searches(), 0, "{offered}");
         assert_eq!(h.taken(), [offered]);

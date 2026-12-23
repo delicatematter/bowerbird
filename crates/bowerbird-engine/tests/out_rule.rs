@@ -83,10 +83,7 @@ impl Harness {
                 world.mode,
             ),
             has_indexer: Arc::new(|_| true),
-            judged_of: bowerbird_engine::judged_of(
-                profiles(),
-                bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
-            ),
+            judged_of: bowerbird_engine::judged_of(profiles()),
         };
         bowerbird_metadata::register(
             &mut registry,

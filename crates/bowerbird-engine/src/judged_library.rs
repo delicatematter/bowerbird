@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{PartId, ProfileId, TitleId};
 use bowerbird_core::store::{Kept, StoreError};
-use bowerbird_core::{LanguagePoints, Profile, Scoring, Title};
+use bowerbird_core::{Profile, Scoring, Title};
 use bowerbird_library::media_file::{self, OnDisk};
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, StoredParts, WantedPart, WantedTitles};
@@ -46,7 +46,6 @@ pub(crate) struct JudgedBy {
     on_disk: Arc<OnDisk>,
     profiles: Arc<BTreeMap<ProfileId, Profile>>,
     scoring: Scoring,
-    languages: Vec<LanguagePoints>,
 }
 
 impl PartialEq for JudgedBy {
@@ -55,7 +54,6 @@ impl PartialEq for JudgedBy {
             && Arc::ptr_eq(&self.on_disk, &other.on_disk)
             && self.profiles == other.profiles
             && self.scoring == other.scoring
-            && self.languages == other.languages
     }
 }
 
@@ -107,7 +105,6 @@ impl Engine {
             on_disk,
             profiles,
             scoring,
-            languages: self.listed_languages(),
         }
     }
 
@@ -121,11 +118,10 @@ impl Engine {
             .read_kept(&inner.on_disk, (), |c| media_file::on_disk_of_all(c))
             .await?;
         let by = self.judged_by(Arc::clone(&parts), Arc::clone(&on_disk));
-        let languages = by.languages.clone();
         let kept = &self.inner.judged_library;
         (self.inner.store)
             .read_kept(kept, by, move |connection| {
-                judge(connection, &profiles, &languages, parts, &on_disk)
+                judge(connection, &profiles, parts, &on_disk)
             })
             .await
     }
@@ -134,27 +130,19 @@ impl Engine {
 fn judge(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    languages: &[LanguagePoints],
     parts: Arc<StoredParts>,
     on_disk: &OnDisk,
 ) -> Result<JudgedLibrary, StoreError> {
     let titles = want::wanted_titles(connection)?;
     let listed: Vec<&Title> = titles.iter().collect();
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-    let judged = judge_titles_with(
-        connection,
-        profiles,
-        languages,
-        &listed,
-        Some(&parts),
-        |titles| {
-            let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-            let files = TitleFiles::of(titles, parts.title_parts(&ids), on_disk);
-            Ok((files.into_iter())
-                .map(|(id, files)| (id, Arc::new(files)))
-                .collect())
-        },
-    )?;
+    let judged = judge_titles_with(connection, profiles, &listed, Some(&parts), |titles| {
+        let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+        let files = TitleFiles::of(titles, parts.title_parts(&ids), on_disk);
+        Ok((files.into_iter())
+            .map(|(id, files)| (id, Arc::new(files)))
+            .collect())
+    })?;
     let of = |part: &WantedPart| -> Option<&HeldJudgment> {
         judged.get(&part.part.title_id)?.parts.get(&part.part.id)
     };

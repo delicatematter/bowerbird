@@ -298,8 +298,6 @@ struct MediaPathProbes {
 
 struct LastProbe {
     path: PathBuf,
-    /// The Library's Config changed since.
-    due: bool,
     failed: Option<ProbeFailure>,
 }
 
@@ -947,7 +945,7 @@ impl Engine {
         });
     }
 
-    /// Probes each Media path at startup, again whenever the Library's Config changes, and a Media
+    /// Probes each Media path at startup, one added or given another path at once, and a Media
     /// path that failed as soon as its folder appears, or else every ten minutes (a disk mounted
     /// later). A missing folder is created first when the Media path has never held a file. A
     /// failure is logged once until it changes. A path added since `probes.library` is scanned once
@@ -962,9 +960,6 @@ impl Engine {
             probes
                 .media_paths
                 .retain(|id, _| library.media_path(id).is_some());
-            for last in probes.media_paths.values_mut() {
-                last.due = true;
-            }
             let before = probes.library.as_ref();
             added = added_media_paths(before, &library);
             probes.library = Some(library.clone());
@@ -976,7 +971,6 @@ impl Engine {
                 let due = self.probe_due().remove(media_path_id);
                 if !due
                     && let Some(last) = probes.media_paths.get(media_path_id)
-                    && !last.due
                     && last.path == media_path.path
                     && last.failed.as_ref().is_none_or(|failed| {
                         failed.existed == exists && failed.at.elapsed() < RETRY
@@ -1035,7 +1029,6 @@ impl Engine {
                     media_path_id.clone(),
                     LastProbe {
                         path: media_path.path.clone(),
-                        due: false,
                         failed,
                     },
                 );
@@ -1044,11 +1037,7 @@ impl Engine {
         }
         // A refusal also raises a Warning; either way the Media path waits for the next scan.
         for media_path_id in added {
-            let input = LibraryScanInput {
-                media_path_id: Some(media_path_id.clone()),
-                ..LibraryScanInput::default()
-            };
-            if let Err(error) = self.queue_scans(input, crate::task::OWN).await {
+            if let Err(error) = self.queue_changed_path_scan(media_path_id.clone()).await {
                 tracing::info!(media_path = %media_path_id, %error,
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
@@ -1968,7 +1957,7 @@ impl Engine {
         want::Served {
             unplaceable_of: self.unplaceable_of(),
             has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
-            judged_of: judged_of(plugins.profiles.clone(), self.inner.settings.clone()),
+            judged_of: judged_of(plugins.profiles.clone()),
         }
     }
 
@@ -2841,7 +2830,6 @@ impl Engine {
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let (mut jobs, started) = self
             .inner
             .store
@@ -2861,8 +2849,7 @@ impl Engine {
                         asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
-                let at = &languages[..];
-                let started = start_search_now(&transaction, &profiles, at, &title)?;
+                let started = start_search_now(&transaction, &profiles, &title)?;
                 transaction.commit()?;
                 Ok((asked, started))
             })
@@ -2880,15 +2867,13 @@ impl Engine {
             return Ok(());
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let started = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
-                let at = &languages[..];
-                let groups = search_once(&transaction, &profiles, at, &title)?;
+                let groups = search_once(&transaction, &profiles, &title)?;
                 let started = job::start_in(&transaction, &title.id, &groups, &[], None)?;
                 transaction.commit()?;
                 Ok(started)
@@ -2922,7 +2907,6 @@ impl Engine {
             },
         };
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let kinds = self.kinds();
         let id = title_id.clone();
         (self.inner.store)
@@ -2930,7 +2914,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 job::forget_picks(&transaction, &id)?;
                 let title = want::title(&transaction, &id)?;
-                let groups = search_now(&transaction, &profiles, &languages, &title)?;
+                let groups = search_now(&transaction, &profiles, &title)?;
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
                 task::owe(&transaction, &kinds, &id, owed, wait)?;
                 transaction.commit()?;
@@ -3092,12 +3076,10 @@ impl Engine {
         let untracked = self.untracked(title_ids.clone()).await?;
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         Ok(self
             .inner
             .store
             .call(move |c| {
-                let at = &languages[..];
                 let mut searched = Vec::new();
                 for id in title_ids {
                     // One whose Trackers wait is queued: its Task waits for them.
@@ -3108,7 +3090,7 @@ impl Engine {
                         continue;
                     }
                     let title = want::title(c, &id)?;
-                    if !search_once(c, &profiles, at, &title)?.is_empty() {
+                    if !search_once(c, &profiles, &title)?.is_empty() {
                         searched.push(id);
                     }
                 }
@@ -3141,7 +3123,6 @@ impl Engine {
             return Ok((Vec::new(), Some(why)));
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let groups = self
             .inner
             .store
@@ -3151,7 +3132,6 @@ impl Engine {
                 search_now(
                     &transaction,
                     &profiles,
-                    &languages,
                     &want::title(&transaction, &title_id)?,
                 )
             })
@@ -3169,7 +3149,6 @@ impl Engine {
         let searched = !(self.not_searched(title_id).await?).is_some_and(|why| !why.waits());
         let (id, to) = (title_id.clone(), profile_id.clone());
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let searches = self
             .inner
             .store
@@ -3194,7 +3173,7 @@ impl Engine {
                     locked: None,
                 };
                 let title = want::set_title_in(&transaction, &id, &change)?;
-                Ok(search_now(&transaction, &profiles, &languages, &title)?.len())
+                Ok(search_now(&transaction, &profiles, &title)?.len())
             })
             .await?;
         Ok(u32::try_from(searches).unwrap_or(u32::MAX))
@@ -3212,7 +3191,6 @@ impl Engine {
         }
         let id = title_id.clone();
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let searches = self
             .inner
             .store
@@ -3227,7 +3205,7 @@ impl Engine {
                     locked: Some(false),
                 };
                 let title = want::set_title_in(&transaction, &id, &change)?;
-                Ok(search_now(&transaction, &profiles, &languages, &title)?.len())
+                Ok(search_now(&transaction, &profiles, &title)?.len())
             })
             .await?;
         Ok(u32::try_from(searches).unwrap_or(u32::MAX))
@@ -3292,7 +3270,6 @@ impl Engine {
             let id = title_id.clone();
             let (change, by) = (change.clone(), by.clone());
             let profiles = self.inner.plugins.profiles.clone();
-            let languages = self.listed_languages();
             let adopted = self
                 .inner
                 .store
@@ -3315,8 +3292,7 @@ impl Engine {
                     let started = match unsearched {
                         None => {
                             let parts = want::parts(&transaction, &id)?;
-                            let at = &languages[..];
-                            let started = start_search_now(&transaction, &profiles, at, &title)?;
+                            let started = start_search_now(&transaction, &profiles, &title)?;
                             said.extend(searching_words(&parts, &started));
                             started
                         }
@@ -3483,7 +3459,6 @@ impl Engine {
         };
         let search = asked && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let unplaceable_of = self.unplaceable_of();
         let set = self
             .inner
@@ -3564,8 +3539,7 @@ impl Engine {
                     nudges.push(running.job.id);
                 }
                 let searched = if search {
-                    let at = &languages[..];
-                    let started = start_search_now(&transaction, &profiles, at, &title)?;
+                    let started = start_search_now(&transaction, &profiles, &title)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
                     jobs.extend(started.iter().cloned());
@@ -9907,13 +9881,10 @@ fn alone_spacing(settings: &ScheduleSettings, catch_up: Option<i64>) -> Option<i
 pub(crate) fn feed_replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut parts = want::available(connection)?;
     parts.extend(want::available_done(connection)?);
-    parts_where(connection, profiles, listed, parts, |judged| {
-        judged.replaceable
-    })
+    parts_where(connection, profiles, parts, |judged| judged.replaceable)
 }
 
 /// The `parts` whose held file, judged as [`judge_held`] does, `keep`s. Each Title is read
@@ -9921,7 +9892,6 @@ pub(crate) fn feed_replaceable(
 fn parts_where(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
     parts: Vec<WantedPart>,
     keep: impl Fn(&HeldJudgment) -> bool,
 ) -> Result<Vec<WantedPart>, StoreError> {
@@ -9941,13 +9911,11 @@ fn parts_where(
         let held = media_file::on_disk(connection, &part.part.id)?
             .map(|file| held_on_disk(connection, &part.part, &file, title.kind, running))
             .transpose()?;
-        let languages = Languages::new(listed, title);
         if keep(&judge_file(
             profiles,
             &mut compiled,
             &part.profile_id,
             held.as_ref(),
-            &languages,
         )) {
             kept.push(part);
         }
@@ -10021,7 +9989,7 @@ pub(crate) struct HeldJudgment {
 }
 
 impl HeldJudgment {
-    pub(crate) fn of(profile: &CompiledProfile, file: &Held, held_in: Spoken) -> Self {
+    pub(crate) fn of(profile: &CompiledProfile, file: &Held) -> Self {
         let (level, unmet) = match profile.fit(&file.quality, file.measured) {
             Ok(fit) => (Some(fit.level), None),
             Err(bowerbird_profiles::Unmet::PreRelease(_)) => (None, None),
@@ -10029,7 +9997,7 @@ impl HeldJudgment {
         };
         Self {
             level,
-            wants_better: profile.wants_better(&file.quality, file.measured, held_in),
+            wants_better: profile.wants_better(&file.quality, file.measured),
             off_target: profile.off_target(&file.quality, file.measured),
             over_target: profile.over_target(&file.quality, file.measured),
             unmet,
@@ -10066,13 +10034,10 @@ impl HeldJudgment {
         if !self.wants_better(looking) {
             return Judged::GoodEnough;
         }
-        // At the top Level and on target, only its language is left to want better.
-        let reason = if self.level != Some(0) {
-            WantsBetterReason::BelowTopLevel
-        } else if self.off_target {
+        let reason = if self.level == Some(0) {
             WantsBetterReason::OffTarget
         } else {
-            WantsBetterReason::LanguageStanding
+            WantsBetterReason::BelowTopLevel
         };
         if looking == Looking::Done && self.off_target {
             Judged::OffTarget(reason)
@@ -10082,26 +10047,18 @@ impl HeldJudgment {
     }
 }
 
-/// How the Part's Profile judges its file, in its language on `order`: the one judgment the
+/// How the Part's Profile judges its file: the one judgment the
 /// backlog search, the Feed and `title_get` read. A Profile that is gone or broken only stops replacing.
 /// The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     part: &WantedPart,
 ) -> Result<HeldJudgment, StoreError> {
     let title = want::title(connection, &part.part.title_id)?;
     let file = on_disk(connection, &part.part, &title)?;
-    let languages = Languages::new(listed, &title);
-    let mut judged = judge_file(
-        profiles,
-        compiled,
-        &part.profile_id,
-        file.as_ref(),
-        &languages,
-    );
+    let mut judged = judge_file(profiles, compiled, &part.profile_id, file.as_ref());
     // As the Backlog search skips it: a pick, or a Locked Title, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.want_nothing_better();
@@ -10115,7 +10072,6 @@ fn judge_file(
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     profile_id: &ProfileId,
     file: Option<&Held>,
-    languages: &Languages,
 ) -> HeldJudgment {
     let profile = compiled
         .entry(profile_id.clone())
@@ -10123,30 +10079,23 @@ fn judge_file(
     let Some((profile, file)) = profile.as_ref().zip(file) else {
         return HeldJudgment::default();
     };
-    HeldJudgment::of(profile, file, file.spoken(languages))
+    HeldJudgment::of(profile, file)
 }
 
 /// Each held file of the Titles judged as [`judge_held`] does, by what its Want looks for,
 /// for the store's Want reads.
-pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::JudgedOf {
-    judging(profiles, settings)(None)
+pub fn judged_of(profiles: Profiles) -> want::JudgedOf {
+    judging(profiles)(None)
 }
 
 /// A [`judged_of`] reading each Title's files through the [`PageFiles`] given, if any.
 pub(crate) type JudgedThrough = Arc<dyn Fn(Option<PageFiles>) -> want::JudgedOf + Send + Sync>;
 
-pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> JudgedThrough {
+pub(crate) fn judging(profiles: Profiles) -> JudgedThrough {
     Arc::new(move |files| {
-        let (profiles, settings) = (profiles.clone(), settings.clone());
+        let profiles = profiles.clone();
         Arc::new(move |connection, titles, page| {
-            let languages = settings.get().languages.clone();
-            let judged = judge_titles(
-                connection,
-                &profiles,
-                &languages,
-                titles,
-                (files.as_ref(), page),
-            )?;
+            let judged = judge_titles(connection, &profiles, titles, (files.as_ref(), page))?;
             Ok((judged.into_iter())
                 .map(|(id, title)| (id, title.served()))
                 .collect())
@@ -10179,11 +10128,10 @@ impl JudgedTitle {
 pub(crate) fn judge_titles(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
     titles: &[&Title],
     (files, page): (Option<&PageFiles>, Option<&want::StoredParts>),
 ) -> Result<HashMap<TitleId, JudgedTitle>, StoreError> {
-    judge_titles_with(connection, profiles, listed, titles, page, |titles| {
+    judge_titles_with(connection, profiles, titles, page, |titles| {
         TitleFiles::of_titles(files, connection, titles, page)
     })
 }
@@ -10192,7 +10140,6 @@ pub(crate) fn judge_titles(
 pub(crate) fn judge_titles_with(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
     titles: &[&Title],
     page: Option<&want::StoredParts>,
     files_of: impl FnOnce(&[&Title]) -> Result<HashMap<TitleId, Arc<TitleFiles>>, StoreError>,
@@ -10223,7 +10170,6 @@ pub(crate) fn judge_titles_with(
         None => want::kept_as_is_of_titles(connection, &ids)?,
     };
     for (title, profile_id, looking) in judging {
-        let languages = Languages::new(listed, title);
         let Some(read) = reads.remove(&title.id) else {
             continue;
         };
@@ -10236,13 +10182,7 @@ pub(crate) fn judge_titles_with(
                 HeldJudgment::default()
             } else {
                 let file = read.held(part_id);
-                judge_file(
-                    profiles,
-                    &mut compiled,
-                    profile_id,
-                    file.as_ref(),
-                    &languages,
-                )
+                judge_file(profiles, &mut compiled, profile_id, file.as_ref())
             };
             parts.insert(part_id.clone(), judged);
         }
@@ -10400,10 +10340,9 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
 fn start_search_now(
     transaction: &rusqlite::Connection,
     profiles: &Profiles,
-    at: &[LanguagePoints],
     title: &Title,
 ) -> Result<Vec<Job>, StoreError> {
-    let groups = search_now(transaction, profiles, at, title)?;
+    let groups = search_now(transaction, profiles, title)?;
     job::start_in(transaction, &title.id, &groups, &[], None)
 }
 
@@ -10414,11 +10353,10 @@ fn start_search_now(
 pub(crate) fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: &[LanguagePoints],
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     searched_with(connection, title, |part_id, file| {
-        looks_for_better(connection, profiles, at, part_id, file)
+        looks_for_better(connection, profiles, part_id, file)
     })
 }
 
@@ -10449,7 +10387,6 @@ pub(crate) fn search_asked_now(
 pub(crate) fn search_once(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: &[LanguagePoints],
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     if title.locked {
@@ -10459,7 +10396,7 @@ pub(crate) fn search_once(
         if want::is_kept_as_is(connection, part_id)? {
             return Ok(false);
         }
-        let judged = held_judged(connection, profiles, at, part_id, file)?;
+        let judged = held_judged(connection, profiles, part_id, file)?;
         Ok(judged.is_some_and(|(held, looking)| looking != Looking::Nothing && held.replaceable))
     })
 }
@@ -10501,15 +10438,14 @@ fn searched_with(
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held:
 /// what its Profile wants better. A pick still held,
-/// a Locked Title, or a Profile gone, looks for nothing. `listed` is `engine.languages`. The store's thread only.
+/// a Locked Title, or a Profile gone, looks for nothing. The store's thread only.
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    at: &[LanguagePoints],
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<bool, StoreError> {
-    let judged = held_judged(connection, profiles, at, part_id, file)?;
+    let judged = held_judged(connection, profiles, part_id, file)?;
     Ok(judged.is_some_and(|(held, looking)| held.wants_better(looking)))
 }
 
@@ -10518,7 +10454,6 @@ pub fn looks_for_better(
 fn held_judged(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    listed: &[LanguagePoints],
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<Option<(HeldJudgment, Looking)>, StoreError> {
@@ -10538,8 +10473,7 @@ fn held_judged(
     };
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
-    let held_in = held.spoken(&Languages::new(listed, &title));
-    Ok(Some((HeldJudgment::of(&profile, &held, held_in), looking)))
+    Ok(Some((HeldJudgment::of(&profile, &held), looking)))
 }
 
 /// `file`, a file the Part held, as a comparison's held side under its Title's Profile now,

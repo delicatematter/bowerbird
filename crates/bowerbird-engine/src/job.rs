@@ -3506,7 +3506,6 @@ mod tests {
                         spoken: bowerbird_core::Spoken {
                             language: bowerbird_core::Language::Original,
                             points: Some(100),
-                            most: 100,
                             alone: true,
                         },
                         audio: vec![bowerbird_core::Language::Original],

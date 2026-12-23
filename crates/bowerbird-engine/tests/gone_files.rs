@@ -20,7 +20,8 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId};
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, Library, PartState, Release, WantState, WarningKind,
+    CallContext, Caller, ExternalIds, Kind, Library, Nudge, PartState, Release, WantState,
+    WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
@@ -404,6 +405,41 @@ async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_qu
 
     assert_eq!(h.scan_tasks().await, ["media_path.scan done"]);
     assert_eq!(h.indexer.searches(), 1, "no second search");
+}
+
+/// BEHAVIORS.md 8.2: the scan of a Media path given another path gives the film its Want as any
+/// scan does, and queues no search for it.
+#[tokio::test(start_paused = true)]
+async fn the_scan_of_a_moved_media_path_requests_a_film_and_searches_nothing() {
+    let h = Harness::new();
+    let title_id = h.adopted_film().await;
+    h.profile_for_files_found_on_disk("two");
+    let moved = h.world.path("moved");
+    std::fs::rename(h.world.path("films"), &moved).unwrap();
+
+    let mut nudges = h.world.bus.subscribe_nudges();
+    h.engine.start();
+    h.library.send_modify(|libraries| {
+        let mut changed = (**libraries).clone();
+        for library in changed.values_mut() {
+            library.media_paths[0].path = moved.clone();
+        }
+        *libraries = Arc::new(changed);
+    });
+    let tasks = loop {
+        while !matches!(nudges.recv().await.unwrap(), Nudge::Task) {}
+        let listed = h.call("task_list", json!({})).await;
+        let tasks = common::queue_order(&listed);
+        if tasks.iter().any(|task| task["state"] == "done") {
+            break tasks
+                .iter()
+                .map(|task| task["change"]["kind"].clone())
+                .collect::<Vec<_>>();
+        }
+    };
+    assert_eq!(tasks, ["media_path.scan"], "no title.search");
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+    assert_eq!(h.indexer.searches(), 0);
 }
 
 /// #2293: a save that clears `profile_for_files_found_on_disk`, so it may remove that Profile, while a scan

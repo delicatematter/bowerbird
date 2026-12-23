@@ -415,7 +415,6 @@ impl Engine {
     /// and so is one whose answers are past 12 hours.
     async fn apply_library_search(&self) -> Result<Vec<Job>, OperationError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let (now, kinds) = (self.now(), self.kinds());
         let indexers = (self.inner.plugins.indexers)();
         let started = (self.inner.store)
@@ -434,8 +433,7 @@ impl Engine {
                     if groups.is_empty() {
                         continue;
                     }
-                    let at = &languages[..];
-                    let open: HashSet<PartId> = (search_once(&transaction, &profiles, at, &title)?
+                    let open: HashSet<PartId> = (search_once(&transaction, &profiles, &title)?
                         .into_iter())
                     .flatten()
                     .collect();
@@ -652,14 +650,12 @@ impl Engine {
 
     async fn read_for_preview(&self, title_id: &TitleId) -> Result<Reading, OperationError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let id = title_id.clone();
         Ok((self.inner.store)
             .call(move |c| {
                 let subject = stored(c, &id, None)?;
-                let at = &languages[..];
                 Ok(Reading {
-                    groups: search_once(c, &profiles, at, &subject.title)?,
+                    groups: search_once(c, &profiles, &subject.title)?,
                     searches: last_search::of_title(c, &id)?,
                     subject,
                 })

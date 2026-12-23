@@ -271,14 +271,12 @@ fn opens_a_file(connection: &Connection, reach: &Reach) -> Result<bool, StoreErr
             continue;
         }
         let held = held_on_disk(connection, &part, &file, title.kind, &running)?;
-        let wants_better = |(profile, by): &Judging| {
-            HeldJudgment::of(profile, &held, held.spoken(&by.read.languages)).wants_better(looking)
-        };
+        let wants_better =
+            |(profile, _): &Judging| HeldJudgment::of(profile, &held).wants_better(looking);
         if wants_better(&reach.after) && !wants_better(&reach.before) {
             return Ok(true);
         }
-        // Its language scores the same on both sides: a better language makes a file want
-        // better instead.
+        // Its language scores the same on both sides: a language offers no search (BEHAVIORS 2.9).
         let spoken = held.spoken(&reach.before.1.read.languages);
         let score = |(profile, by): &Judging| {
             let provenance = Provenance {

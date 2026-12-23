@@ -177,9 +177,10 @@ A Want added after release chooses at once, since its publish time is long past.
 **Over:** judging a replacement by size alone.
 **Because:** by size alone, an on-target dub replaced the original, and another Tracker's copy replaced the liked one's: two downloads where the first choice was right. With one order for choosing and replacing, a replacement never loses the next choice.
 
-### Good enough includes the language
-**Chose:** a file is good enough only at the top Level and in the language with the most points on `engine.languages`. One in a language with fewer points wants better: the backlog search looks for it while the Want is open, and a done Want takes a better one from a Feed when its score is high enough. A file in a language off the list is not searched for ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)).
-**Because:** language counts as Level does, for a first choice, an upgrade and done. A file off the list came in by hand or by an Import, or its language was dropped from the setting, and a stated language is a weak sign on a Title with no language Tag. So the default `[original]` searches nothing new. The cost: one backlog search per file in a language with fewer points.
+### A language is only points
+**Chose:** a file's language never makes it want better, so nothing searches for another one. A Feed's Release in a language with more points replaces the file when its score is high enough.
+**Over:** searching for each file in a language with fewer points ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)).
+**Because:** the project ruled it so: points compare Releases, and the Feed brings the better one in time.
 
 ## Pick Release, settled in #1499
 

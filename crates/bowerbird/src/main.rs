@@ -391,15 +391,7 @@ fn app(
     );
     let compare = mode.is_shadow().then(|| {
         bowerbird_compare::Poller::new(
-            compare,
-            &http,
-            &secrets,
-            &store,
-            &bus,
-            importer,
-            &engine,
-            &profiles,
-            languages_of.clone(),
+            compare, &http, &secrets, &store, &bus, importer, &engine, &profiles,
         )
     });
     let served = engine.served();

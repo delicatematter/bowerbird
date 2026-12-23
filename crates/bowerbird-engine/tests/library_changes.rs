@@ -2,13 +2,18 @@
 
 use crate::common;
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{Mode, Nudge};
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::{Kind, Library, Mode, Nudge, PartState, PlacementRule, Tag};
+use bowerbird_engine::Plugins;
 use bowerbird_library::LibraryConfig;
 use common::{World, library};
-use tokio::sync::watch;
+use serde_json::json;
+use tokio::sync::{broadcast, watch};
 
 /// Starts the worker over a Library of films, adds shows, and answers the first Media path scan
 /// that starts within `wait`.
@@ -53,4 +58,95 @@ async fn a_media_path_added_is_scanned_at_once() {
             "{mode:?}"
         );
     }
+}
+
+/// The Media path whose scan ends next.
+#[allow(clippy::unwrap_used, reason = "test helper")]
+async fn next_scanned(nudges: &mut broadcast::Receiver<Nudge>) -> String {
+    let next = async {
+        loop {
+            if let Nudge::Scan {
+                media_path_id,
+                running: false,
+            } = nudges.recv().await.unwrap()
+            {
+                return media_path_id.to_string();
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), next)
+        .await
+        .unwrap()
+}
+
+/// `library` with `change` made to it.
+fn changed(
+    library: &Arc<BTreeMap<LibraryId, Library>>,
+    change: impl FnMut(&mut Library),
+) -> Arc<BTreeMap<LibraryId, Library>> {
+    let mut items = (**library).clone();
+    items.values_mut().for_each(change);
+    Arc::new(items)
+}
+
+/// BEHAVIORS.md 8.2: a Media path added or moved is scanned and probed, that one alone. New
+/// placement rules, defaults and order do neither. None of it searches or reads a Feed, though
+/// a film is missing.
+#[tokio::test]
+async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() {
+    let world = World::new();
+    let [films, shows, more, moved] =
+        ["films", "shows", "more", "moved"].map(|name| world.path(name));
+    for folder in [&shows, &more, &moved] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let feed = FakeFeed::new(true);
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", feed.clone())]),
+        profiles: common::profiles(json!({"hd": {"levels": [{"resolution": "1080p"}]}})),
+        ..world.plugins()
+    };
+    let start = library(&[("films", films.clone())]);
+    let (config, receiver) = watch::channel(start);
+    let engine = world.engine_in(world.settings(), plugins, LibraryConfig::new(receiver));
+    world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let now = common::now();
+    engine.pace_at(now).await;
+    engine.tick_at(now).await.unwrap();
+    assert_eq!(feed.searches(), 1, "its own first search");
+
+    let mut nudges = world.bus.subscribe_nudges();
+    engine.start();
+    let two = library(&[("films", films.clone()), ("shows", shows.clone())]);
+    config.send_replace(two);
+    assert_eq!(next_scanned(&mut nudges).await, "shows", "added");
+    assert_eq!(world.placer.probed(), [films.clone(), shows.clone()]);
+
+    // The rules change in the save that adds a path, whose scan tells they were seen.
+    let three = library(&[
+        ("films", films.clone()),
+        ("shows", shows.clone()),
+        ("more", more.clone()),
+    ]);
+    let ruled = changed(&three, |library| {
+        library.media_paths[1].placement = vec![PlacementRule {
+            kind: Kind::Show,
+            tags: vec![Tag::new("anime").unwrap()],
+        }];
+        library.default_for_films = Some(MediaPathId::new("films"));
+        library.default_for_shows = Some(MediaPathId::new("shows"));
+        library.media_paths.reverse();
+    });
+    config.send_replace(ruled.clone());
+    assert_eq!(next_scanned(&mut nudges).await, "more", "added, new rules");
+    config.send_replace(changed(&ruled, |library| {
+        library.media_paths[1].path = moved.clone();
+    }));
+    assert_eq!(next_scanned(&mut nudges).await, "shows", "moved");
+    assert_eq!(world.placer.probed(), [films, shows, more, moved]);
+
+    assert_eq!(feed.searches(), 1, "no search");
+    assert_eq!(feed.pages_read(), Vec::<u32>::new(), "no Feed read");
 }

@@ -211,8 +211,8 @@ Words the states rest on:
 - **Asked** (`PartRecord::asked`, `want::asked`, `want::rematch`): a missing Part someone just asked for, or whose Title's match changed, that no search has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
 - **Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it.
 - **Something to search**: a Part choosing, searching or missing, or a held file that is off target or, while the Want is not fulfilled, wants better.
-- **Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, on its target where it has one, and in a language with the most points on Languages. Otherwise it wants better (`wants_better`, `Looking`). Wanting better does not keep a Want open.
-- **Wants better reason** (`WantsBetterReason`, `WantProgress::wants_better_reason`, `Judged::reason`, `want::wanting_better_titles`): why a held file is not good enough, the first of `below_top_level`, `off_target` and `language_standing`. None means Bowerbird looks for nothing better.
+- **Good enough** (`Judged`, `want::JudgedOf`): a held file at the Profile's top Level, and on its target where it has one. Otherwise it wants better (`wants_better`, `Looking`). Wanting better does not keep a Want open.
+- **Wants better reason** (`WantsBetterReason`, `WantProgress::wants_better_reason`, `Judged::reason`, `want::wanting_better_titles`): why a held file is not good enough, `below_top_level`, else `off_target`. Older Events also hold `language_standing`. None means Bowerbird looks for nothing better.
 
 ## Part states
 
@@ -550,7 +550,7 @@ What the Parser reads from a Release name.
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
 | Language | `Language` (`Language::from_code` reads a metadata code), `Spoken` (its points on Languages and whether it is stated alone), `ReleaseLanguage` (a language a Release holds and its `LanguageFrom`), `release_explain`'s `languages` | `language` | An audio language; `original` is the film's own. A Release holds those its name states and its Category's, or `original` when neither says. `LanguageFrom` says where each came from: `name`, `category` or `tracker`. `not_english` is a Category's that says only that it is not English. |
 | Languages | `Languages`, `LanguagePoints`, `EngineSettings::languages` | `engine.languages` (`language`, `points`), the Rule `languages` | The Languages taken, each with its points. Their order means nothing. |
-| Language standing | `Languages::spoken_of`, `DecidedBy::Language`, `language_can_better` | `language` (`decided_by`, older rows only), `language_standing` | How a file's Language points compare with the most on Languages. A file in a lower one wants better; the Score still decides whether a Release replaces it. |
+| Language standing | `Languages::spoken_of`, `DecidedBy::Language` | `language` (`decided_by`, older rows only), `language_standing` (older Events only) | A file's Language points on Languages, one row of its Score. It never makes a file want better. |
 
 ## Import
 

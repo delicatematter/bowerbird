@@ -10,9 +10,8 @@ use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, ProfileId, Tit
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::Seeks;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, LanguagePoints, LoggedEvent, NotSearched,
-    Nudge, Operation, OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title,
-    date,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
+    OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, date,
 };
 use bowerbird_library::guard::Cleared;
 use bowerbird_library::media_file;
@@ -515,7 +514,6 @@ impl Engine {
             // A match saved with it lifts this one.
             .filter(|why| !(input.match_ids.is_some() && *why == NotSearched::NotMatched));
         let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
         let (asked, saving) = (input.clone(), writing.clone());
         let mut planned = (self.inner.store)
             .call(move |c| {
@@ -551,11 +549,11 @@ impl Engine {
                     }
                 }
                 let barred = unsearched.filter(|why| !why.waits());
-                let looks = looks(&transaction, &profiles, &languages, &title, &parts)?;
+                let looks = looks(&transaction, &profiles, &title, &parts)?;
                 let groups = if barred.is_some() {
                     Vec::new()
                 } else if wider {
-                    search_now(&transaction, &profiles, &languages, &title)?
+                    search_now(&transaction, &profiles, &title)?
                 } else if saving.matched.is_some() || asked.searches() {
                     let mut groups =
                         search_asked_now(&transaction, &title, saving.matched.is_some())?;
@@ -682,14 +680,13 @@ impl Engine {
 fn looks(
     connection: &Connection,
     profiles: &Profiles,
-    languages: &[LanguagePoints],
     title: &Title,
     parts: &[Part],
 ) -> Result<SaveLooks, StoreError> {
     let missing = (parts.iter())
         .filter(|part| matches!(part.state, PartState::Missing | PartState::Searching))
         .count();
-    let judged = judge_titles(connection, profiles, languages, &[title], (None, None))?;
+    let judged = judge_titles(connection, profiles, &[title], (None, None))?;
     let sought: BTreeMap<PartId, Seeks> = (judged.get(&title.id).into_iter())
         .flat_map(JudgedTitle::seeks)
         .collect();
