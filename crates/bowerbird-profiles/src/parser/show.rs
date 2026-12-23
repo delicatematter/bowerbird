@@ -32,8 +32,8 @@ impl Parser for ShowParser {
         // A show name with no numbering reads like a film's: title, year, tags.
         let Some(found) = numbering(&words) else {
             let mut parsed = FilmParser.parse(name);
-            // `Show - 12.5`: a recap names no Part, but the title still ends there.
-            if let Some(i) = (1..words.len()).find(|&i| words.dash(i - 1) && words.decimal(i)) {
+            // A recap names no Part, but the title still ends there.
+            if let Some(i) = (1..words.len()).find(|&i| words.recap(i)) {
                 (parsed.titles, parsed.year) = title(&words, i);
             }
             return parsed;
@@ -122,10 +122,21 @@ impl Words<'_> {
             && digits(self.text(i + 1))
             && self.gap(i) == "."
     }
+
+    /// A recap's number: `Show - 12.5`, or undashed in an anime name with only tags behind it,
+    /// `[Group] Show 12.5 [720p]`. Other decimals there are the title's: `Show 2.0`.
+    fn recap(&self, i: usize) -> bool {
+        self.decimal(i)
+            && (self.dash(i - 1)
+                || (self.anime
+                    && self.is(i + 1, "5")
+                    && (self.text(i + 2).is_none_or(film::is_tag)
+                        || self.gap(i + 1).contains(['[', '(']))))
+    }
 }
 
 static KEEP_HYPHEN: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"(?i)^(?:[esx]?\d{1,4}|ep?\d{1,5}|s\d{1,4}e\d{1,4}|\d{1,2}x\d{1,3})(?:$|[-~])")
+    regex(r"(?i)^(?:[esx]?\d{1,4}|ep?\d{1,5}|s\d{1,4}e\d{1,4}|\d{1,2}x\d{1,3})(?:v\d)?(?:$|[-~])")
 });
 
 /// Splits words at hyphens that join words (`Series-S07E12-Title`, `WEB-DL`) and keeps those
@@ -925,6 +936,14 @@ mod tests {
             ),
             (
                 "Harbor.Lights.S01E01.Night.Ferry.GERMAN.DL.1080p.WEB.H264-GRP",
+                Some("Night Ferry"),
+            ),
+            (
+                "Harbor Lights - S01E01 - Night with Kat WEBDL-1080p",
+                Some("Night with Kat"),
+            ),
+            (
+                "Harbor.Lights.S01E01.Night.Ferry.Hin.Eng.1080p.WEB.H264-GRP",
                 Some("Night Ferry"),
             ),
             ("Harbor Lights S02E05 - Low Tide [1080p]", Some("Low Tide")),

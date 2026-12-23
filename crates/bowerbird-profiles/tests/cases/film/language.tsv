@@ -17,6 +17,12 @@ Quiet Harbor 2019 {PT-BR|pt br} 1080p	languages=portuguese_br
 Quiet Harbor 2019 {Ukr|3xUkr Sub Eng} 1080p	languages=ukrainian
 Quiet Harbor 2019 {Ita,Danish,Eng|Ita/Danish/Eng|Ita-Danish-Eng} 1080p	languages=italian,danish,english
 
+# Codes in a list, and in a bracket closing the name.
+Quiet Harbor (2019) 1080p WEB-DL [Tam + Tel + Hin]	languages=tamil,telugu,hindi
+Quiet.Harbor.2019.1080p.WEB-DL.HIN-ENG.x264-GRP	languages=hindi,english	group=GRP
+Quiet Harbor (2019) [1080p] [Dual Audio] [Hindi]	languages=hindi,original	group=
+Quiet Harbor 2019 1080p [{CHS|CHT|BIG5|GB}]	languages=chinese	group=
+
 # Dubbing and voice-over tags name the language they are joined to, whole or apart.
 Quiet Harbor 2019 {PLDUB|DUBPL|pl.dub|lek pl} 1080p	languages=polish
 Quiet Harbor 2019 {HebDub|HEBDUBBED} 1080p	languages=hebrew
@@ -38,6 +44,10 @@ Quiet.Harbor.2019.ES.1080p.DTS-ES.x264-GRP	languages=spanish
 # A language beside a subtitle word, or joined to one, names subtitles.
 Quiet Harbor 2019 {ENG.SUB|French.Subbed|Norwegian tekst|SUBS-PL|Sub Rus|VOSTFR|PLSUB} 1080p	languages=
 Quiet.Harbor.2019.KOREAN.ENG.SUB.1080p-GRP	languages=korean
+
+# A `|` ends the list, so a subtitle word behind it takes no language before it.
+Quiet Harbor (2019) BDRip 1080p Ukr Eng | Sub Ukr	languages=ukrainian,english
+Quiet Harbor (2019) BDRip 1080p Ukr Eng Sub	languages=ukrainian
 
 # MULTi and DUAL add the original track, unless they count subtitles.
 Quiet Harbor 2019 {MULTi|Dual Audio} 1080p	languages=original

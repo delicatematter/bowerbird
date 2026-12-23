@@ -24,12 +24,14 @@ Quiet.Harbor.2019.2160p.UHD.Blu-ray.HEVC.TrueHD.7.1-GRP	source=blu_ray	resolutio
 
 # What an encode or a rip names keeps it from reading as a disc.
 Quiet.Harbor.2019.1080p.BluRay.{AVC.x264|AVC.H.264|HEVC|AVC.MKV|AVC.d3g}-GRP	source=blu_ray	resolution=1080p	modifier=
-Quiet.Harbor.2019.{720p.BluRay.AVC|COMPLETE.BluRay.WMV|BDRip.BluRay.AVC|COMPLETE.DVD.BluRay}-GRP	source=blu_ray	resolution=720p	modifier=
+Quiet.Harbor.2019.{720p.BluRay.AVC|COMPLETE.BluRay.WMV|COMPLETE.BluRay.AV1|BDRip.BluRay.AVC|COMPLETE.DVD.BluRay}-GRP	source=blu_ray	resolution=720p	modifier=
 Quiet.Harbor.2019.2160p.BluRay.HEVC.x265-GRP	source=blu_ray	resolution=2160p	modifier=
-Quiet.Harbor.2019.COMPLETE.BluRay.XviD-GRP	source=blu_ray	resolution=480p	modifier=
+Quiet.Harbor.2019.COMPLETE.BluRay.{XviD|DivX}-GRP	source=blu_ray	resolution=480p	modifier=
 
 # German scene Blu-rays keep the disc's codec name: a year first makes them a remux, DL or ML no disc.
-Quiet.Harbor.2019.German.1080p.BluRay.{AVC|HEVC}-GRP	source=blu_ray	resolution=1080p	modifier=remux
+Quiet.Harbor.2019.German.1080p.BluRay.AVC-GRP	source=blu_ray	resolution=1080p	modifier=remux
+Quiet.Harbor.2019.German.2160p.BluRay.HEVC-GRP	source=blu_ray	resolution=2160p	modifier=remux
+Quiet.Harbor.2019.German.{1080p.BluRay.HEVC|DL.1080p.BluRay.HEVC}-GRP	source=blu_ray	resolution=1080p	modifier=
 Quiet.Harbor.German.{ML|DL}.1080p.BluRay.AVC-GRP	source=blu_ray	resolution=1080p	modifier=
 Quiet.Harbor.{German.1080p.BluRay.AVC|2019.German.Subbed.COMPLETE.1080p.BluRay}-GRP	source=blu_ray	resolution=1080p	modifier=disc
 Quiet.Harbor.2019.German.1080p.WEB-DL.AVC-GRP	source=web_dl	resolution=1080p	modifier=

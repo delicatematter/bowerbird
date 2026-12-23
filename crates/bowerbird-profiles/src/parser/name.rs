@@ -21,7 +21,7 @@ const MEDIA_EXTENSIONS: &[&str] = &[
 /// Domains end in a known TLD so `Quiet.Harbor - ` is not mistaken for one.
 static WEBSITE_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"(?i)^(?:[\[(]\s*)?(?:www\.)?[-a-z0-9]{1,64}\.(?:com|org|net|tc|to|me|cc|io|info|biz|tv|ws|lt|mx|ag|in|co|xyz|club|site|online|ru|nl|eu|pw|se|li|am|vip|top|link)(?:\s*[\])]\s*-*\s*|\s*-+\s*)",
+        r"(?i)^(?:[\[(]\s*)?(?:www\.)?[-a-z0-9]{1,64}\.(?:com|org|net|tc|to|me|cc|io|info|biz|tv|ws|lt|mx|ag|in|co|xyz|club|site|online|ru|nl|eu|pw|se|li|am|vip|top|link|cd|si)(?:\s*[\])]\s*-*\s*|\s*-+\s*)",
     )
 });
 /// Fewer TLDs than the prefix. `LT` is also a language, as in `[EN.LT]`, so its site has a
