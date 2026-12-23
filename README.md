@@ -65,6 +65,44 @@ docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
 
 qBittorrent must already run beside it and see the same media folder. Then open `http://<machine>:7979`, create your account and walk through setup.
 
+## Setup
+
+- Start in Shadow mode if you already run Radarr and Sonarr. In the Import step, turn on Start in Shadow before you press Import.
+- In Shadow, Bowerbird picks releases but downloads nothing. The Compare page shows where its picks differ from theirs.
+- When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr. Avoid running both at the same time.
+
+### Adding trackers
+
+Let your [agent](#agents) do it. A tracker needs an adapter, which is a script. Give your agent the site's address and point it at [ADD_TRACKER.md](ADD_TRACKER.md).
+
+Torznab, UNIT3D and NexusPHP sites need no script. Add them yourself in Settings > Trackers.
+
+## Tuning & Organizing
+
+- The Tuner, in Settings, decides which release Bowerbird picks. You set the quality and sizes you accept, and what earns extra points. The goal is the best file at a size you are happy with.
+- The Library Organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library without going through it one title at a time.
+
+## Agents
+
+Claude needs an HTTPS address for Bowerbird. [Tailscale](https://tailscale.com) can give you one:
+
+1. On the machine that runs Bowerbird, run `tailscale funnel --bg 7979`. The address it prints is open to the internet, so create your account first and use a strong password.
+2. In Settings > Advanced, set `public_url` to that address and save.
+
+Claude mobile app:
+
+1. On [claude.ai](https://claude.ai/customize/connectors), add a custom connector with the address `https://<machine>.<tailnet>.ts.net/mcp`.
+2. Sign in to Bowerbird and allow it. The connector then works in the app on your phone too.
+
+Claude CLI:
+
+```sh
+claude mcp add --scope user --transport http bowerbird https://<machine>.<tailnet>.ts.net/mcp
+claude mcp login bowerbird
+```
+
+If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That address is open only to your own devices.
+
 ## Security
 
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
@@ -78,59 +116,11 @@ qBittorrent must already run beside it and see the same media folder. Then open 
 - Images are signed by GitHub and come with a list of what they contain. See [how to verify one](docs/release.md#verify-an-image).
 - To report a security problem, see [SECURITY.md](SECURITY.md).
 
-## Agents
-
-MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a film is still missing.
-
-We recommend [Tailscale](https://tailscale.com). Install it on the machine that runs Bowerbird, your Mac and your phone. With MagicDNS on, the web UI is then at `http://<machine>:7979` on all of them.
-
-Claude calls MCP servers from Anthropic's servers, not from your phone or Mac, so it cannot reach an address inside your tailnet. [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives Bowerbird a public HTTPS address. Anyone can open that address, so create your account first and use a strong password.
-
-1. On the machine that runs Bowerbird, run `tailscale funnel --bg 7979`. It prints an address like `https://<machine>.<tailnet>.ts.net`.
-2. In Bowerbird, open Settings > Advanced and set `public_url` to that address. Save. Bowerbird restarts by itself.
-3. In the Claude app, open Connectors and add a custom connector. Its address is `https://<machine>.<tailnet>.ts.net/mcp`, with no port.
-4. Sign in to Bowerbird when Claude asks, and allow it.
-
-A connector you add once works in Claude on your phone and your Mac.
-
-Claude Code runs on your own machine, so it needs no public address. Run `tailscale serve --bg 7979` in place of Funnel: it prints the same kind of address, open only to your tailnet. Set `public_url` to it as in step 2. Then run this, and sign in with `/mcp`:
-
-```sh
-claude mcp add --transport http bowerbird https://<machine>.<tailnet>.ts.net/mcp
-```
-
-## Importing your library
-
-Setup asks for the folders that hold your films and shows. Bowerbird scans them, lists what it recognizes and looks up the details. A scan never changes your files.
-
-Coming from Sonarr and Radarr? Give the Import step their addresses and API keys. Bowerbird takes in their films, shows and files where they are, and asks for what they monitor. It changes nothing in either one. To import later, press Import on the Library page.
-
-A new install runs in Active. To compare before you switch, turn on Start in Shadow in the Import step, before you press Import. It takes effect at once. Bowerbird then chooses releases but adds nothing to your library, the header reads Shadow, and Compare shows its choices beside theirs. Go Active on the Compare page lists what the switch will do, then switches.
-
-## Adding a tracker
-
-Let your agent add it. A tracker needs an adapter, a small script in the Rhai language that tells Bowerbird how to read the site.
-
-Give your agent the site's address and ask it to add the tracker. Over MCP, it writes the adapter, checks it, tests it against the site and saves it. The steps it follows are in [docs/adapters.md](docs/adapters.md).
-
-If the site speaks Torznab, or runs UNIT3D or NexusPHP, its adapter is already there. In Settings > Trackers press Add, pick the adapter, fill in the site's address and keys, and save. Then press Test.
-
-## Tuning
-
-Settings > Tuner decides which release Bowerbird takes.
-
-- **Profiles** say what you accept. Each is a list of levels, best first. A level is a resolution and a size range per hour, with a target size if you want one. It can take only lossless releases (remuxes and full discs) or only compressed ones.
-- **Points** pick between the releases a profile accepts. A higher level adds the most. Size near the target, HDR, language and tracker count too. The highest score wins.
-- **Preview** shows about how many files a change would replace, and with what, before you save. Saving alone replaces nothing.
-
 ## Docs
 
 - [How it behaves](BEHAVIORS.md)
-- [Ideas for later](IDEAS.md)
 - [Metrics and alerts](docs/metrics.md)
-- [Architecture notes](docs/architecture/README.md)
-- [Build and run from source](local/README.md)
-- [Working on Bowerbird](AGENTS.md)
+- [Ideas for later](IDEAS.md)
 - [Report a bug or ask for a feature](CONTRIBUTING.md)
 
 ## License
