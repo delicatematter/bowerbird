@@ -11,7 +11,7 @@ import { keepChange } from "./file-keep";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { useMatches } from "./import-matches";
-import { adoptInput, IMPORTABLE, ignoredPaths, needsMatch, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, startsTicked, unsureWords, waitingFirst, withSeason, type Ask, type Match } from "./import-rows";
+import { adoptInput, IMPORTABLE, ignoredPaths, isTicked, needsMatch, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withSeason, type Ask, type Match } from "./import-rows";
 import type { LiveMessage } from "./live";
 import { MoreOnScroll } from "./paged-list";
 import { Link } from "./router";
@@ -81,7 +81,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
 
   const match = (row: MediaPathUnmatched) => chosen.get(rowId(row)) ?? suggested.of(row);
-  const ticked = (row: MediaPathUnmatched) => !!match(row).title && (ticks.get(rowId(row)) ?? startsTicked(match(row)));
+  const ticked = (row: MediaPathUnmatched) => isTicked(match(row), ticks.get(rowId(row)));
   const profile = (row: MediaPathUnmatched) => picked.get(rowId(row)) ?? usual;
   const typed = name.trim().toLowerCase();
   const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
@@ -166,7 +166,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
                       <b>{taking.length}</b>/{rows.length}
                     </span>
                     <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
-                    <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown, false))}>None</ButtonSecondary>
+                    <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
                     {suggested.left > 0 && !suggested.error && <Progress label="Matching" done={rows.length - suggested.left} total={rows.length} />}
                     <select
                       className="import-bulk"
@@ -257,7 +257,6 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
           onChoose={(title, episode) => {
             const id = rowId(changing);
             setChosen(new Map(chosen).set(id, { sure: "picked", title, episode }));
-            setTicks(new Map(ticks).set(id, true));
             // Another show has other seasons.
             setAsks(new Map(asks).set(id, {}));
             if (refused.has(id)) setRefused(new Map(refused).set(id, undefined));
