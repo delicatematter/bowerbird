@@ -34,7 +34,8 @@ use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
 use crate::variable::{self, Variables};
 
-const REPAIR: &str = "the Adapter is out of step with its site: check it with indexer_test";
+const REPAIR: &str = "the Adapter is out of step with its site: read the site's answer with \
+     indexer_response, and try a fix with adapter_check";
 
 /// What an Adapter call is for: a search leaves the Feed its share of the daily quota,
 /// sign-in included.
@@ -149,7 +150,7 @@ impl AdapterIndexer {
         let input = FeedInput {
             url: self.indexer.url.clone(),
             next: next.map(|token| token.0.clone()),
-            categories: self.site_categories(),
+            categories: self.adapter.site_categories(),
             variables: self.variables.clone(),
         };
         let (checked, next) = self
@@ -214,27 +215,12 @@ impl AdapterIndexer {
             categories: if every_category {
                 Vec::new()
             } else {
-                self.kind_categories(query.kind)
+                self.adapter.kind_categories(query.kind)
             },
-            site_categories: self.site_categories(),
+            site_categories: self.adapter.site_categories(),
             next: None,
             variables: self.variables.clone(),
         }
-    }
-
-    /// Every category in the header: what the Feed names.
-    fn site_categories(&self) -> Vec<String> {
-        self.adapter.categories.keys().cloned().collect()
-    }
-
-    /// The categories the header maps to `kind`.
-    fn kind_categories(&self, kind: Kind) -> Vec<String> {
-        self.adapter
-            .categories
-            .iter()
-            .filter(|(_, mapped)| **mapped == kind)
-            .map(|(category, _)| category.clone())
-            .collect()
     }
 
     /// One request and its page: asked of `function`, sent, parsed and checked. A page
@@ -563,19 +549,7 @@ impl AdapterIndexer {
         if let Some(cookie) = jar.and_then(Jar::header) {
             builder = builder.header(COOKIE, cookie);
         }
-        let bodies = [
-            request.body.is_some(),
-            request.json.is_some(),
-            request.form.is_some(),
-        ];
-        if bodies.iter().filter(|&&given| given).count() > 1 {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "the Adapter's request has more than one of body, json and form",
-            )
-            .with_hint(REPAIR)
-            .indexer_failing(FailingCause::Changed));
-        }
+        one_body(request).map_err(|error| error.indexer_failing(FailingCause::Changed))?;
         if let Some(body) = &request.body {
             builder = builder.body(fill(body)?);
         }
@@ -874,6 +848,20 @@ impl AdapterIndexer {
         &self.hosts
     }
 
+    /// Refuses a search that would send nothing.
+    pub(crate) fn searches(&self, kind: Kind) -> Result<(), OperationError> {
+        self.adapter.searches(kind)
+    }
+
+    /// Marks its Recent Site responses against every value it has now.
+    pub(crate) fn mark_recent(&self) {
+        (self.responses).mark(
+            &self.indexer_id,
+            &self.access_now(),
+            &self.adapter.link_access,
+        );
+    }
+
     /// The Config's Access and the Link Access learned so far.
     fn access_now(&self) -> Access {
         (self.sessions.links()).access(&self.indexer_id, &self.indexer.adapter, &self.access)
@@ -1002,6 +990,44 @@ pub(crate) fn request_url(
     Ok(url)
 }
 
+fn one_body(request: &SiteRequest) -> Result<(), OperationError> {
+    let bodies = [
+        request.body.is_some(),
+        request.json.is_some(),
+        request.form.is_some(),
+    ];
+    if bodies.iter().filter(|&&given| given).count() > 1 {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "the Adapter's request has more than one of body, json and form",
+        )
+        .with_hint(REPAIR));
+    }
+    Ok(())
+}
+
+/// What sending `request` would refuse it for: its URL, two bodies, or a marker `access` has
+/// no value for.
+pub(crate) fn check_request(
+    request: &SiteRequest,
+    access: &Access,
+    hosts: &Hosts,
+) -> Result<(), OperationError> {
+    request_url(&request.url, access, hosts)?;
+    one_body(request)?;
+    let texts = (request.query.values())
+        .chain(request.headers.values())
+        .chain(request.form.iter().flat_map(BTreeMap::values))
+        .chain(&request.body);
+    for text in texts {
+        access.fill_text(text)?;
+    }
+    if let Some(value) = &request.json {
+        fill_json(value, access)?;
+    }
+    Ok(())
+}
+
 /// A second factor, a CAPTCHA or a browser check: Bowerbird never answers one.
 fn challenged(message: &str) -> OperationError {
     OperationError::new(
@@ -1074,11 +1100,11 @@ fn to_input(input: &impl serde::Serialize) -> Result<Value, OperationError> {
 }
 
 /// The typed failure an Adapter threw, by name.
-fn thrown(error: &ScriptError) -> Option<&str> {
+pub(crate) fn thrown(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("failure")?.as_str()
 }
 
-fn thrown_message(error: &ScriptError) -> Option<&str> {
+pub(crate) fn thrown_message(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("message")?.as_str()
 }
 

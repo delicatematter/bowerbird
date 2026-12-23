@@ -14,7 +14,7 @@ use axum::routing::get;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker};
@@ -147,20 +147,56 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
 
     let mut registry = Registry::default();
     bowerbird_indexers::register(&mut registry, &indexers, &EventBus::default(), 10).unwrap();
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
+    let call = async |name: &str, input: Value| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, name, input).await
     };
     let query = json!({"kind": "film", "name": "Film", "year": 2024, "ids": {}});
-    let tested = registry
-        .call(
-            context,
-            "indexer_test",
-            json!({"indexer_id": "site", "query": query}),
-        )
-        .await
-        .unwrap()
-        .to_string();
+    let tested = call(
+        "indexer_test",
+        json!({"indexer_id": "site", "query": query}),
+    )
+    .await
+    .unwrap()
+    .to_string();
     assert!(tested.contains(r#""bad_link":1"#), "{tested}");
+
+    // A Kind the header's `search` lacks is refused, not answered as a site with nothing.
+    let held = async || {
+        call("indexer_response", json!({"indexer_id": "site"}))
+            .await
+            .unwrap()
+    };
+    let before = held().await;
+    let show = json!({"kind": "show", "name": "Film", "year": null, "ids": {}});
+    let refused = call("indexer_test", json!({"indexer_id": "site", "query": show})).await;
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::InvalidInput);
+    assert_eq!(held().await, before, "nothing was sent");
+
+    // An unsaved Tracker: once its Adapter names the site's own key, the answer from before
+    // hides it too.
+    let unnamed: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
+    let mut named = unnamed.clone();
+    named.link_access = vec!["zq_tok".to_owned()];
+    for (adapter, answers, shown) in [(unnamed, 1, true), (named, 2, false)] {
+        let input = json!({
+            "indexer_id": "fresh", "feed": true, "adapter": adapter,
+            "tracker": {"adapter": "fresh", "url": url, "api_key": "tracker.fresh.api_key"},
+            "secrets": {"tracker.fresh.api_key": KEY},
+        });
+        let tested = call("indexer_test", input).await.unwrap();
+        assert!(tested.get("errors").is_none(), "{tested}");
+        let held = call("indexer_response", json!({"indexer_id": "fresh"})).await;
+        let held = held.unwrap();
+        assert_eq!(
+            held["responses"].as_array().unwrap().len(),
+            answers,
+            "{held}"
+        );
+        assert_eq!(held.to_string().contains(TOKEN), shown, "{held}");
+    }
 
     // After a restart the Indexer's own key fills the path again.
     let restarted = start();

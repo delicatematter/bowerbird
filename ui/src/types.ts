@@ -264,7 +264,10 @@ export type AdapterInput = {
 
 /** One thing wrong with an Adapter. */
 export type AdapterProblem = {
-  /** `source:41:17`, `source`, `header.hosts.0`, `fixture feed` or `response 0`. */
+  /**
+   * `source:41:17`, `source`, `header.hosts.0`, `fixture feed`, `request 0` or
+   * `response 0`.
+   */
   at: string;
   /** Its Listings the Contract check dropped, by reason. */
   dropped?: Record<string, number>;
@@ -3482,6 +3485,14 @@ export type ReplacementFile = {
   score: number;
 };
 
+/** A Site request the Adapter should build. None is sent. */
+export type RequestAsked = {
+  /** The `next` that `parse` gave, for a page after the first. */
+  next?: unknown;
+  /** What `search_request` is to look for; leave out for `feed_request`. */
+  query?: SearchQuery | null;
+};
+
 /** The Adapter function whose Site request it answered. */
 export type RequestFunction = "feed_request" | "search_request" | "login";
 
@@ -4343,6 +4354,8 @@ export type TestedResponse = {
    * dropped one the reason, field and value.
    */
   listings?: ListingReport[];
+  /** What the Adapter said as it threw the failure. */
+  message?: string | null;
   yields: Yield;
 };
 
@@ -5259,18 +5272,26 @@ export type Yield = {
 };
 
 export type AdapterCheckOutput = {
+  /**
+   * The fixtures it ran on: none for an unsaved Adapter without `id`, or once a header or
+   * source problem kept them from running.
+   */
+  fixtures_run: number;
   passes: boolean;
   /**
    * The first 20, in the order found: header, source, each fixture by name, each
-   * response.
+   * request, each response.
    */
   problems: AdapterProblem[];
+  /** What the Adapter built for each of `requests`, in order. */
+  requests?: TestedResponse[];
   /**
    * What the Adapter made of each of `responses`, in order: a Listing page with each
    * Listing's report, the typed failure, login's next Site request, or the Adapter's
    * `error`. Empty when a header or source problem kept them from running.
    */
   responses?: TestedResponse[];
+  /** Problems found. */
   total: number;
 };
 
@@ -5971,6 +5992,8 @@ export type SettingsSaveOutput = {
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
+  /** It was a plan, so nothing was written; absent for a save. */
+  plan?: boolean;
   /**
    * With `plan`, an estimate from each Title's last search, however old: the held files a
    * Release of it would now replace. No Tracker is asked.
@@ -6780,6 +6803,11 @@ export type AdapterCheckInput = {
   adapter?: AdapterInput | null;
   /** A saved Adapter. */
   id?: AdapterId | null;
+  /**
+   * Site requests to build and check, sending none: at the Adapter's `url`, each variable at
+   * its default or example.
+   */
+  requests?: RequestAsked[];
   /**
    * More Site responses to run it on: entries of `indexer_response`, or fixtures.
    * Each should yield as a fixture with no `expect`.

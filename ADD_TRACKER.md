@@ -41,7 +41,7 @@ The account belongs to a person, and a site can ban it. These rules come before 
 |---|---|
 | `adapter_list` | The Adapters that are there, and the values each one asks for |
 | `adapter_contract` | The exact contract for writing an Adapter. With `{"adapter": "<id>"}`, also that Adapter whole, to learn from or copy |
-| `adapter_check` | Runs an Adapter on saved pages. Calls no site |
+| `adapter_check` | Runs an Adapter on saved pages, and shows the requests it would send. Calls no site |
 | `indexer_test` | Calls the site for one page. Saves nothing |
 | `indexer_response` | Shows the last 4 requests to the site and the full answers |
 | `adapter_fixture_keep`, `_list`, `_remove` | Saved pages that belong to an Adapter |
@@ -110,7 +110,7 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 |---|---|
 | `releases` has entries | It fits. Try one `query` too, then go to [step 4](#step-4-save-it) |
 | `signed out: ...` with the site's own words about the key | The kind is right and the key is wrong. Check the key with the person |
-| `signed out: the site sent its sign-in page` | Either the key is wrong, or the site has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
+| `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
 | `the site changed: not a Torznab feed`, `no data list`, `no data.data list`, or `not JSON` | Not this kind |
 | `errors` | Nothing was sent. Each entry names the field to fix |
@@ -164,7 +164,7 @@ The small Adapter without a sign-in always shows what a stranger gets, even afte
 
 **Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then use it in the look: put `sign_in`, the two variables and `login` into the small Adapter, and the user name, password and `secrets` into the call, as in [the live test](#then-live). Keep the same `indexer_id`, so that one sign-in serves every look. Let `parse` throw only `changed`: `signed_out` makes Bowerbird sign in again.
 
-Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it before the next call ([Keys and Secrets](#keys-and-secrets)). New answers then show only its marker. `indexer_response` still holds the old ones in clear.
+Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it in the next call ([Keys and Secrets](#keys-and-secrets)). After that call `indexer_response` shows only its marker, in the older answers too.
 
 ### The Adapter as an item
 
@@ -336,8 +336,8 @@ There is no file, no network, no clock, no `eval`, no `import` and no `sleep`. E
 | `node.first("a.name")` | The first, or `()` |
 | `node.text()`, `node.text("td.size")` | Its text with the spaces tidied (a hard space becomes a plain one), or that of the first match, or `()` |
 | `node.attr("href")`, `node.attr("a.name", "href")` | An attribute, or that of the first match, or `()` |
-| `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go` and `123456` too. `()` for anything else. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
-| `number(" 12 ")` | A whole number, or `()` |
+| `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go`, `1,234.5 GB` and `123456` too. `()` for anything else. A lone comma or dot is the decimal mark: `1,204 MB` is 1.204 MB. If the site means 1204 MB, remove the comma first. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
+| `number(" 12 ")` | A whole number, or `()`. Reads `1,204` and `1 204` too, but not `1.204`, which may be a decimal |
 | `date(text, format)`, `date(text, format, zone)` | See [Dates](#dates) |
 | `from_unix(1797129580)` | A date from Unix seconds. Text needs `number()` first |
 | `regex_match(text, regex)` | `true` or `false` |
@@ -369,7 +369,7 @@ One map per torrent. Leave out, or set to `()`, what the site does not say. Neve
 
 Any other field fails the whole page. That includes `freeleech`.
 
-A number with separators, like `1,204` or `1 204`, needs them removed first: `number` and `size` give `()` for `1,204.5 GB`. A size with other text around it needs a regex first.
+A size with other text around it needs a regex first.
 
 ### Hit and Run, seeding and freeleech
 
@@ -584,20 +584,11 @@ source: |
           site_id: if id != () { id[1] },
           bytes: size(cells[2].text() ?? ""),
           published_at: date(cells[3].attr("title") ?? "", "%d %b %Y %H:%M", "Europe/Helsinki"),
-          seeders: count(cells[4].text()),
-          leechers: count(cells[5].text()),
+          seeders: number(cells[4].text()),
+          leechers: number(cells[5].text()),
           category: row.text("a.deck"),
           ids: #{ imdb_id: if imdb != () { imdb[0] } },
       }
-  }
-
-  // `1,204` as 1204.
-  fn count(text) {
-      if text == () {
-          return ();
-      }
-      text.replace(",", "");
-      number(text)
   }
 ```
 
@@ -607,12 +598,16 @@ source: |
 
 ### Check on saved pages first
 
-`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step.
+`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
 
 <!-- example: adapter_check -->
 ```json
 {
   "adapter": ADAPTER,
+  "requests": [
+    {},
+    {"query": {"kind": "show", "name": "Made Up Show", "ids": {}, "season": 1, "number": 2}}
+  ],
   "responses": [
     {
       "function": "login",
@@ -645,6 +640,26 @@ The answer, shortened:
 {
   "passes": true,
   "problems": [],
+  "requests": [
+    {
+      "function": "feed_request",
+      "yields": {
+        "request": {
+          "url": "https://harbor.example/berths?deck=films&deck=shows&find=&page=1",
+          "state": {"page": 1, "feed": true}
+        }
+      }
+    },
+    {
+      "function": "search_request",
+      "yields": {
+        "request": {
+          "url": "https://harbor.example/berths?deck=shows&find=Made%20Up%20Show%20S01E02&page=1",
+          "terms": "Made Up Show S01E02"
+        }
+      }
+    }
+  ],
   "responses": [
     {
       "function": "login",
@@ -678,11 +693,11 @@ The answer, shortened:
 }
 ```
 
-`"passes": true` means only that nothing broke. **Read what came out.** Compare the first and last row with the page: the whole name, the size, the seeders and leechers not swapped, the hour of the date. Check that the number of listings is the number of rows. A field that is `null` in every row is one your script misses.
+`"passes": true` means only that nothing broke. **Read what came out.** Compare the first and last row with the page: the whole name, the size, the seeders and leechers not swapped, the hour of the date. Check that the number of listings is the number of rows. A field that is `null` in every row is one your script misses. Compare each request with the address the site's own search form sends.
 
-Check these pages: a full list, a search with no result, the page a stranger gets, and each answer to the sign-in. The last three should give an empty list, `{"failure": "signed_out"}`, and `{"request": null}` for a sign-in that worked. A failure you wanted is still listed as a problem here, because no expectation was given. That is fine.
+Check these pages: a full list, a search with no result, the page a stranger gets, and each answer to the sign-in. The last three should give an empty list, `{"failure": "signed_out"}`, and `{"request": null}` for a sign-in that worked. Beside a failure, `message` has the words your script threw. A failure you wanted is still listed as a problem here, because no expectation was given. That is fine.
 
-`adapter_check` runs `parse` and `login` only. It does not run `feed_request` or `search_request`, and it does not check that the list is newest first. The live test does both.
+`adapter_check` builds a request with the header's `url`, and with each variable's `default` or `example`. It does not check that the list is newest first. The live test does.
 
 ### Then live
 
@@ -753,7 +768,7 @@ If the person would rather not give you the keys, save the Adapter alone ([step 
 | `the site set no harbor cookie` | The sign-in did not work, or `session_cookie` has the wrong name. `indexer_response` shows that a cookie was set, not its name. If you are not sure of the name, leave `session_cookie` out |
 | `signed out: sign-in refused: ...`, twice the same | The sign-in is [held](#a-site-with-a-sign-in-form). The second call sent nothing |
 | `signed out: the site ended a fresh session` | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
-| An empty answer with no error, and `indexer_response` shows no new request | The header's `search` does not list that kind |
+| ``the Adapter's `search` does not list show`` | Nothing was sent. Add the kind to `search` if the site has it |
 | `errors` with `saved Secret ... not sent` | Give the value in `secrets`, or save first |
 
 A problem from `adapter_check` says where: `source:41:17` is line 41, column 17 of the script, and `line` shows that line.
@@ -797,7 +812,7 @@ Tell the person what will be saved. Then send the same again without `plan`.
 
 Now test the second page: one search with more results than one page holds, such as the name of a long show with no `season`, or `1080p`. `indexer_response` must show the same words and categories in both requests, and `releases` must hold more than one page.
 
-A plan and a save give the same answer. To be sure that a save was written, look in `config_list`.
+A plan's answer has `"plan": true`. Without it, and with no `errors`, the save was written.
 
 ### Keep a few pages
 
@@ -816,7 +831,7 @@ Keep three or four pages with the Adapter: the newest list, an empty search, the
 
 A page can hold a key that Bowerbird does not know. So `adapter_fixture_keep` refuses a page with a cookie, or with 16 or more letters and digits in a row, and says where. Replace each with `SCRUBBED` and send the page as `response`. Take out the person's user name and anything else private too. A marker, `⟦access:...⟧`, can stay. Only the rows matter, so you can cut the rest of the page away.
 
-Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. Its `total` counts problems, not pages: `adapter_fixture_list` shows the pages.
+Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. `fixtures_run` says how many pages it ran on, and `total` counts the problems.
 
 ### Switch it on
 

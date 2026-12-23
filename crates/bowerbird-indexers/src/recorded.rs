@@ -4,7 +4,7 @@
 
 use crate::script::{Script, ScriptError, ScriptErrorKind, ScriptHost};
 use bowerbird_core::id::IndexerId;
-use bowerbird_core::plugin::Dropped;
+use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{Access, ErrorKind, OperationError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::adapter::Adapter;
+use crate::host_functions::FAILURES;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
-use crate::protocol_input::ParseInput;
-use crate::script_protocol::{request_url, wrong_field};
+use crate::protocol_input::{FeedInput, ParseInput, SearchInput};
+use crate::script_protocol::{check_request, request_url, thrown, thrown_message, wrong_field};
 use crate::site_request::{SiteRequest, SiteResponse};
 use crate::variable;
 
@@ -34,6 +35,18 @@ pub struct RecordedResponse {
     pub response: SiteResponse,
 }
 
+/// A Site request the Adapter should build. None is sent.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestAsked {
+    /// What `search_request` is to look for; leave out for `feed_request`.
+    #[serde(default)]
+    pub query: Option<SearchQuery>,
+    /// The `next` that `parse` gave, for a page after the first.
+    #[serde(default)]
+    pub next: Option<Value>,
+}
+
 /// What the Adapter made of one Site response.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
@@ -46,7 +59,7 @@ pub enum Yield {
     },
     /// The typed failure thrown: `signed_out`, `site_said`, `changed` or `challenge`.
     Failure { failure: String },
-    /// `login`'s next Site request, `null` once signed in.
+    /// `login`'s next Site request, `null` once signed in; or the one asked for.
     Request { request: Value },
     /// The Adapter's own error, with its line where Rhai knows it: a Rhai error, a limit
     /// hit, a page or request of the wrong shape, or a request to a host not its own.
@@ -57,6 +70,9 @@ pub enum Yield {
 pub struct TestedResponse {
     pub function: RequestFunction,
     pub yields: Yield,
+    /// What the Adapter said as it threw the failure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// The Contract check's word on each Listing of the page: the fields read, and for a
     /// dropped one the reason, field and value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -74,14 +90,7 @@ pub fn run_recorded(
     recorded: &RecordedResponse,
 ) -> TestedResponse {
     let response = &recorded.response;
-    // Markers stand for values; any value fills them for the host checks.
-    let secrets = adapter.variables.iter().filter(|variable| variable.secret);
-    let access = (secrets
-        .map(|variable| &variable.name)
-        .chain(&adapter.link_access))
-    .fold(Access::default(), |access, name| {
-        access.with(name, &format!("recorded-{name}"))
-    });
+    let access = recorded_access(adapter);
     let hosts = Hosts::new(adapter.hosts.iter().cloned());
     let hosts = match Url::parse(&response.url) {
         Ok(url) => hosts.with_own(url),
@@ -90,6 +99,7 @@ pub fn run_recorded(
     let tested = |yields| TestedResponse {
         function: recorded.function,
         yields,
+        message: None,
         listings: Vec::new(),
     };
     let login = recorded.function == RequestFunction::Login;
@@ -110,21 +120,7 @@ pub fn run_recorded(
     };
     let parsed = match host.call::<Value, Value>(compiled, function, &input) {
         Ok(parsed) => parsed,
-        Err(error) => {
-            let failure = (error.thrown.as_ref())
-                .and_then(|thrown| thrown.get("failure")?.as_str())
-                .filter(|failure| {
-                    matches!(
-                        *failure,
-                        "signed_out" | "site_said" | "changed" | "challenge"
-                    )
-                })
-                .map(str::to_owned);
-            return tested(match failure {
-                Some(failure) => Yield::Failure { failure },
-                None => Yield::Error { error },
-            });
-        }
+        Err(error) => return threw(recorded.function, error),
     };
     if login {
         let refused = match serde_json::from_value::<Option<SiteRequest>>(parsed.clone()) {
@@ -170,7 +166,111 @@ pub fn run_recorded(
             next: page.next,
             dropped: checked.dropped,
         },
+        message: None,
         listings: checked.listings,
+    }
+}
+
+/// Markers stand for values; any value fills them for the checks of a request.
+fn recorded_access(adapter: &Adapter) -> Access {
+    let secrets = adapter.variables.iter().filter(|variable| variable.secret);
+    (secrets
+        .map(|variable| &variable.name)
+        .chain(&adapter.link_access))
+    .fold(Access::default(), |access, name| {
+        access.with(name, &format!("recorded-{name}"))
+    })
+}
+
+/// A typed failure with its message, or the Adapter's own error.
+fn threw(function: RequestFunction, error: ScriptError) -> TestedResponse {
+    let failure = thrown(&error)
+        .filter(|failure| FAILURES.iter().any(|known| known.name == *failure))
+        .map(str::to_owned);
+    let (yields, message) = match failure {
+        Some(failure) => {
+            let message = thrown_message(&error).map(str::to_owned);
+            (Yield::Failure { failure }, message)
+        }
+        None => (Yield::Error { error }, None),
+    };
+    TestedResponse {
+        function,
+        yields,
+        message,
+        listings: Vec::new(),
+    }
+}
+
+/// Runs `feed_request` or `search_request` as a live call would, up to the sending. The address
+/// is the Adapter's own, else a made-up one.
+pub(crate) fn run_request(
+    host: &ScriptHost,
+    compiled: &Script,
+    adapter: &Adapter,
+    asked: &RequestAsked,
+) -> TestedResponse {
+    let url = (adapter.url.clone()).unwrap_or_else(|| "https://tracker.example/".to_owned());
+    let hosts = Hosts::new(adapter.hosts.iter().cloned());
+    let hosts = match Url::parse(&url) {
+        Ok(own) => hosts.with_own(own),
+        Err(_) => hosts,
+    };
+    let variables = variable::recorded(&adapter.variables);
+    let next = asked.next.clone();
+    let (function, input) = match &asked.query {
+        Some(query) => {
+            let input = SearchInput {
+                query: query.clone(),
+                url,
+                categories: adapter.kind_categories(query.kind),
+                site_categories: adapter.site_categories(),
+                next,
+                variables,
+            };
+            (RequestFunction::SearchRequest, json!(input))
+        }
+        None => {
+            let input = FeedInput {
+                url,
+                next,
+                categories: adapter.site_categories(),
+                variables,
+            };
+            (RequestFunction::FeedRequest, json!(input))
+        }
+    };
+    let built = |yields| TestedResponse {
+        function,
+        yields,
+        message: None,
+        listings: Vec::new(),
+    };
+    let refused = |error: OperationError| {
+        built(Yield::Error {
+            error: output_error(error.message, error.hint),
+        })
+    };
+    if let Some(query) = &asked.query
+        && let Err(error) = adapter.searches(query.kind)
+    {
+        return refused(error);
+    }
+    let request = match host.call::<Value, Value>(compiled, function.as_str(), &input) {
+        Ok(request) => request,
+        Err(error) => return threw(function, error),
+    };
+    let checked = serde_json::from_value::<SiteRequest>(request.clone())
+        .map_err(|error| {
+            OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("{function}: not a Site request: {error}"),
+            )
+        })
+        .and_then(|request| check_request(&request, &recorded_access(adapter), &hosts));
+    match checked {
+        Ok(()) => built(Yield::Request { request }),
+        Err(error) => refused(error),
     }
 }
 

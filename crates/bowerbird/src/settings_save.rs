@@ -72,13 +72,14 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 
     let (good_indexer, secrets) = form_tracker();
-    let answer = call(
-        &app,
-        "settings_save",
-        json!({"values": {"pruning.keep_jobs": "5d"}, "config": [good_indexer], "secrets": secrets}),
-    )
-    .await;
+    let mut save = json!({"values": {"pruning.keep_jobs": "5d"}, "config": [good_indexer], "secrets": secrets});
+    save["plan"] = json!(true);
+    let planned = call(&app, "settings_save", save.clone()).await;
+    assert_eq!(planned["plan"], true, "{planned}");
+    save["plan"] = json!(false);
+    let answer = call(&app, "settings_save", save).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert!(answer.get("plan").is_none(), "a save is no plan: {answer}");
     assert_eq!(answer["settings"], json!(["pruning.keep_jobs"]));
     assert_eq!(answer["restarting"], false, "no serve in this process");
     let events = call(&app, "event_list", json!({})).await;

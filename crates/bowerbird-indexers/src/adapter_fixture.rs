@@ -487,7 +487,7 @@ impl Operation for AdapterFixtureKeep {
             (self.indexers.adapters().get(&adapter_id)).ok_or_else(|| no_adapter(&adapter_id))?;
         let (function, mut response, expect) = match from {
             FixtureSource::Recent { indexer_id, index } => {
-                let recent = self.indexers.responses().of(&indexer_id);
+                let recent = self.indexers.recent(&indexer_id);
                 let Some(recent) = recent.into_iter().nth(index) else {
                     return Err(OperationError::new(
                         ErrorKind::NotFound,

@@ -23,7 +23,7 @@ pub use rate_limiter::{
     CallPurpose, Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState,
     RateLimitStore,
 };
-pub use redact::{redact, redact_error, redact_names};
+pub use redact::{REDACTED, redact, redact_error, redact_names};
 pub use relay::{
     INSTALL_HEADER, InstallId, RelayAddress, RelayConfig, ServedUpstream, TOO_OLD_HINT,
     VERSION_HEADER,

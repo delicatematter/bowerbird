@@ -184,7 +184,9 @@ The answer, cut to what matters here:
 
 `:pct` on a marker means the key goes in percent-encoded. A thrown failure comes back as `{"failure": "changed"}`. The Script's own error comes back as `error`, with its line.
 
-Each answer should yield a page with at most half its Listings dropped, or for `login` no failure. One that does not is a problem, and `passes` is false. A problem says where it is: `source:41:17` with the `line` as written, `header.hosts.0`, or `response 0`. It says what was expected and what came back, and the first dropped Listing's field. The first 20 are listed; `total` counts them all.
+Each answer should yield a page with at most half its Listings dropped, or for `login` no failure. One that does not is a problem, and `passes` is false. A problem says where it is: `source:41:17` with the `line` as written, `header.hosts.0`, or `response 0`. It says what was expected and what came back, and the first dropped Listing's field. For a thrown failure, `message` beside `yields` has the Script's words. The first 20 are listed; `total` counts them all.
+
+`requests` builds a Site request and sends none: `{}` for the Feed's, `{"query": ...}` for a search's, as in step 5. `next` asks for a later page. Each comes back under the answer's `requests`. One that could not be sent is a problem at `request 0`.
 
 ## 4. Set the Secrets
 
@@ -217,7 +219,7 @@ A saved Secret goes only where its saved Tracker does. For a Tracker not saved y
 }
 ```
 
-The answer lists the Releases found, and each Listing with the fields it gave or why it was dropped. Then `indexer_response` shows what was sent and what came back, keys as markers:
+A `query` for a Kind the header's `search` does not list is refused. The answer lists the Releases found, and each Listing with the fields it gave or why it was dropped. Then `indexer_response` shows what was sent and what came back, keys as markers:
 
 <!-- example: indexer_response -->
 ```json
@@ -268,7 +270,7 @@ An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the pa
 
 A cookie refuses the keep. So does a run of 16 or more letters and digits, unless it is a 40-digit hex info hash or the value of a parameter `plain_params` names. The refusal says where the run is, never what it is: replace it with `SCRUBBED`. `adapter_fixture_list` reads the fixtures back. Another Adapter takes one with `from.fixture`.
 
-`adapter_check` with the Adapter's `id` runs every fixture. A problem at `fixture feed` says what it expected and what came back. With `adapter` as well, it checks an edit on the saved Adapter's fixtures.
+`adapter_check` with the Adapter's `id` runs every fixture; `fixtures_run` counts them. A problem at `fixture feed` says what it expected and what came back. With `adapter` as well, it checks an edit on the saved Adapter's fixtures.
 
 <!-- example: adapter_check saved -->
 ```json

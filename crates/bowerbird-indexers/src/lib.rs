@@ -57,7 +57,9 @@ pub use operations::{
     SignInHoldClear, SignInHoldClearInput, TrackerList, TrackerListOutput, register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
-pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
+pub use recorded::{
+    RecordedResponse, RequestAsked, RequestFunction, TestedResponse, Yield, run_recorded,
+};
 pub use script_protocol::AdapterIndexer;
 pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing, UNANSWERED_SIGN_INS_PER_HOUR};
 pub use sign_in_hold::{HoldWhy, SignInHold};

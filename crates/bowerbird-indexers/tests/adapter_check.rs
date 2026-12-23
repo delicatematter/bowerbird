@@ -205,6 +205,17 @@ async fn an_adapter_s_own_error_comes_back_with_its_line() {
     .await;
     assert_eq!(typed, json!({ "failure": "changed" }));
 
+    let said = check_with(
+        &registry,
+        "fn parse(response) { throw signed_out(\"the key is off\") }",
+    )
+    .await;
+    assert_eq!(said["responses"][0]["message"], "the key is off", "{said}");
+    assert_eq!(
+        said["problems"][0]["got"], "failure signed_out: the key is off",
+        "{said}"
+    );
+
     let misspelled = parse_with(
         &registry,
         "fn parse(response) { #{ listings: [#{ name: \"A\", seeder: 1 }] } }",
@@ -257,6 +268,7 @@ async fn a_fixture_that_yields_too_few_says_expected_and_got() {
     let answer = call(&registry, "adapter_check", json!({ "id": "half" })).await;
     assert_eq!(answer["passes"], false, "{answer}");
     assert_eq!(answer["total"], 1, "{answer}");
+    assert_eq!(answer["fixtures_run"], 1, "{answer}");
     let problem = &answer["problems"][0];
     assert_eq!(problem["at"], "fixture feed", "{answer}");
     assert_eq!(problem["fixture"], "feed", "{answer}");
@@ -314,4 +326,67 @@ async fn a_login_request_off_the_hosts_is_an_error() {
         "the Adapter asked for https://elsewhere.example, which is not one of its hosts",
         "{answer}"
     );
+}
+
+/// Each request is built as a live call would build it, and refused for what sending it would
+/// refuse.
+#[tokio::test]
+async fn a_request_is_built_and_checked_and_none_is_sent() {
+    let (registry, _dir) = registry();
+    let check = async |source: &str, requests: Value| {
+        let adapter = json!({
+            "url": "https://site.example/", "search": ["film"], "source": source,
+            "variables": [{ "name": "api_key", "label": "API Key", "secret": true }],
+            "categories": { "12": "film", "15": "show" },
+        });
+        let input = json!({ "adapter": adapter, "requests": requests });
+        call(&registry, "adapter_check", input).await
+    };
+    let film = json!({ "kind": "film", "name": "Junbip", "year": 2021, "ids": {} });
+    let good = "fn parse(response) { #{ listings: [] } }
+        fn feed_request(feed) {
+            #{ url: url(feed.url, \"new\", #{ page: feed.next, cat: feed.categories.len() }) }
+        }
+        fn search_request(query) {
+            #{ url: url(query.url, \"find\", #{ q: query.name, cat: query.categories[0] }),
+               headers: #{ key: access(\"api_key\") } }
+        }";
+    let answer = check(good, json!([{}, { "next": 2 }, { "query": film }])).await;
+    assert_eq!(answer["passes"], true, "{answer}");
+    let request = |index: usize| &answer["requests"][index]["yields"]["request"];
+    assert_eq!(request(0)["url"], "https://site.example/new?cat=2");
+    assert_eq!(request(1)["url"], "https://site.example/new?cat=2&page=2");
+    assert_eq!(
+        request(2)["url"],
+        "https://site.example/find?cat=12&q=Junbip"
+    );
+    assert_eq!(request(2)["headers"]["key"], "⟦access:api_key⟧");
+
+    let show = json!({ "kind": "show", "name": "Junbip", "ids": {}, "season": 1 });
+    let answer = check(good, json!([{ "query": show }])).await;
+    assert_eq!(answer["problems"][0]["at"], "request 0", "{answer}");
+    assert_eq!(answer["problems"][0]["kind"], "output", "{answer}");
+
+    for (case, body) in [
+        ("not a request", "()"),
+        ("a misspelled field", "#{ link: feed.url }"),
+        (
+            "a host not its own",
+            "#{ url: \"https://elsewhere.example/\" }",
+        ),
+        ("two bodies", "#{ url: feed.url, body: \"a\", form: #{} }"),
+        (
+            "a key not declared",
+            "#{ url: feed.url, form: #{ k: access(\"passkey\") } }",
+        ),
+        ("a thrown failure", "throw changed(\"no\")"),
+        ("a name that is not there", "#{ url: feed_url }"),
+    ] {
+        let source = format!(
+            "fn parse(response) {{ #{{ listings: [] }} }}\n\
+             fn search_request(query) {{ () }}\nfn feed_request(feed) {{ {body} }}"
+        );
+        let answer = check(&source, json!([{}])).await;
+        assert_eq!(answer["total"], 1, "{case}: {answer}");
+    }
 }
