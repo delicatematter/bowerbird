@@ -30,11 +30,10 @@ The relay has no releases.
 | `latest` | the newest release | each release | always |
 | `v0` | the newest release of a major version | each release of it | always |
 | `v0.4` | the newest release of a minor version | each release of it | always |
-| `v0.4.176` | one release | never | 90 days |
+| `v0.4.198` | one release | never | 90 days |
 | `main` | the newest merge that passed its checks, to try before its release | each merge | always |
 
 - Someone who does not use `latest` should stay on `v0` or `v0.4`.
-- The first releases have their patch tag without the `v`, like `0.4.176`.
 
 ### How long an image stays
 
