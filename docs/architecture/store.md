@@ -107,7 +107,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 | `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_get`, `want_get` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
+**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements beside background reads traces every connection (`Store::on_each_connection`), as its read may take any reader.
 **Revisit if:** five long reads often run at once.
 
 ### What the whole Library is judged from is kept until it changes
