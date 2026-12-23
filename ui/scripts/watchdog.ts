@@ -13,7 +13,7 @@ export let currentTest = "loading the file";
 
 if (isMainThread) {
   if (!process.execArgv.includes(HEAP_FLAG)) {
-    throw new Error(`Frontend tests run under their memory and time limits: \`${COMMAND}\` (AGENTS.md)`);
+    throw new Error(`Frontend tests run under their memory and time limits: \`${COMMAND}\` (docs/conventions/tests.md)`);
   }
   const given: Given = { file: process.argv[1] ?? "test", parent: process.ppid };
   const watchdog = new Worker(new URL(import.meta.url), { workerData: given });

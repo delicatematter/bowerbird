@@ -164,7 +164,7 @@ A pull request starts no run by itself. An agent runs ci.yml on its branch and m
 | The CI image's inputs, all in one (actions, toolchain, base, tools, pnpm) | no | an agent, after it updates the sha256s in install.sh and the pin |
 | Lock files, on the first of each month | no | an agent, after it reads the diff and looks up versions younger than 7 days |
 
-- Renovate squash-merges on a later run, once the checks are green and nobody else has pushed to the branch ([AGENTS.md](../../AGENTS.md) rule 5). If someone has, an agent merges it.
+- Renovate squash-merges on a later run, once the checks are green and nobody else has pushed to the branch ([AGENTS.md](../../AGENTS.md)). If someone has, an agent merges it.
 - When a run is red, ci.yml's `retry` job adds the `rebase` label. Renovate's next run then rebuilds the branch on current main.
 - `retry` labels only a branch whose newest commit is Renovate's, because a rebase drops other people's commits. It never labels the CI image's.
 

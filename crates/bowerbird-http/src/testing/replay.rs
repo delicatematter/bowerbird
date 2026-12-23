@@ -33,8 +33,9 @@ impl Call {
 pub enum Answer {
     /// The fixture `name` as JSON with the status; 404 when it was not recorded.
     Recorded(String, StatusCode),
-    /// An answer no fixture holds, such as a refusal the service makes up. AGENTS.md wants
-    /// answers from fixtures: keep this to statuses with no body worth recording.
+    /// An answer no fixture holds, such as a refusal the service makes up.
+    /// docs/conventions/tests.md wants answers from fixtures: keep this to statuses with no
+    /// body worth recording.
     Made(Response),
 }
 
