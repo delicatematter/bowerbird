@@ -2008,10 +2008,10 @@ async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
     }
 }
 
-/// A download named as Paper Harbor that
-/// holds a program and no video is refused, and the held film stays.
+/// A download named as the held film that holds a program and no video is refused, and the held
+/// film stays.
 #[tokio::test]
-async fn a_paper_harbor_download_holding_only_a_program_keeps_the_held_film() {
+async fn a_download_holding_only_a_program_keeps_the_held_film() {
     let lib = films();
     let (title, part) = lib.film("Nora Quill: Paper Harbor", 2018).await;
     let held = "Nora Quill Paper Harbor (2018)/Nora Quill Paper Harbor (2018) [WEBRip-720p].mkv";

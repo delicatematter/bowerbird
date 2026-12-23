@@ -229,31 +229,23 @@ impl Library {
 const HARBOR: &str = "Harbor of Glass (2019)/Harbor of Glass (2019).mkv";
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
-/// A copy of Harbor of Glass that holds 20 of its 120 minutes reads short, and a Paper Harbor
-/// that holds Quill and Lantern long. Kingdom of Heaven's Director's Cut runs a third over its listed time:
-/// an extended cut, no finding. An episode of Lantern Street runs 60 minutes and its file
-/// holds 22: a source lists a show's usual time for an episode it has no time for, and the store
-/// cannot tell which, so no episode is judged short or long (8.1).
-/// shorts is not valid video: its headers do not parse at two scans in a row (8.1).
+/// A film file holding 20 of its 120 minutes reads short, and one holding 95 for the 60 listed
+/// long. Kingdom of Heaven's Director's Cut runs a third over its listed time: an extended cut, no finding.
+/// An episode listed at 60 minutes holds 25: a source lists a show's usual time for an episode
+/// it has no time for, and the store cannot tell which, so no episode is judged short or long
+/// (8.1). A short film is not valid video: its headers do not parse at two scans in a row (8.1).
 #[tokio::test(start_paused = true)]
 async fn a_scan_reads_a_film_short_long_or_unreadable_and_no_episode() {
     let library = Library::new(Vec::new());
     let mut films = Vec::new();
     for (name, year, listed, path, held, reads) in [
-        (
-            "Harbor of Glass",
-            2022,
-            147,
-            HARBOR,
-            16,
-            Some("short"),
-        ),
+        ("Harbor of Glass", 2019, 120, HARBOR, 20, Some("short")),
         (
             "Nora Quill: Paper Harbor",
             2018,
-            57,
+            60,
             PAPER_HARBOR,
-            91,
+            95,
             Some("long"),
         ),
         (
@@ -278,12 +270,12 @@ async fn a_scan_reads_a_film_short_long_or_unreadable_and_no_episode() {
         mkv(25 * MINUTE),
     );
     films.push(("Lantern Street", lantern_street.title.id, None));
-    let porky = library
+    let paper_boats = library
         .film(
-            "Porky in Wackyland",
+            "Paper Boats",
             1938,
             8,
-            "Porky in Wackyland (1938)/Porky in Wackyland (1938).mkv",
+            "Paper Boats (1938)/Paper Boats (1938).mkv",
             b"\x1a\x45\xdf\xa3 not a video".repeat(64),
         )
         .await;
@@ -296,7 +288,7 @@ async fn a_scan_reads_a_film_short_long_or_unreadable_and_no_episode() {
 
     library.scan().await;
     assert_eq!(
-        library.findings(&porky).await,
+        library.findings(&paper_boats).await,
         [json!(["unreadable", null, null, "unreadable", null, false])],
         "the second scan"
     );
@@ -306,8 +298,7 @@ async fn a_scan_reads_a_film_short_long_or_unreadable_and_no_episode() {
 #[tokio::test(start_paused = true)]
 async fn an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore() {
     let library = Library::new(Vec::new());
-    let title_id =
-        (library.film("Harbor of Glass", 2019, 120, HARBOR, mkv(20 * MINUTE))).await;
+    let title_id = (library.film("Harbor of Glass", 2019, 120, HARBOR, mkv(20 * MINUTE))).await;
     library.scan().await;
     let file = library.finding_file(&title_id).await;
     let ignore =
@@ -326,7 +317,7 @@ async fn an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_
 }
 
 /// Replace on a Locked Title: it searches past Locked, though the held file is whole and at
-/// the Profile's Level. A new file 30 minutes long, far from both the held 95 and the listed
+/// the Profile's Level. A new file 35 minutes long, far from both the held 95 and the listed
 /// 60, is refused (5.42) and the held file stays; the next Release's 60 minutes replaces it.
 /// The Title stays Locked.
 #[tokio::test(start_paused = true)]
@@ -339,7 +330,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         .film(
             "Nora Quill: Paper Harbor",
             2018,
-            57,
+            60,
             PAPER_HARBOR,
             mkv(95 * MINUTE),
         )
@@ -362,7 +353,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     library.tick().await;
     let tasks = library.call("task_list", json!({})).await;
     assert_eq!(library.taken().len(), 1, "searched past Locked: {tasks:#}");
-    library.download(0, mkv(30 * MINUTE)).await;
+    library.download(0, mkv(35 * MINUTE)).await;
     let held = format!("films:{PAPER_HARBOR}");
     assert_eq!(
         library.live().await,
@@ -370,7 +361,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         "refused, the held file stays"
     );
     assert_eq!(library.taken().len(), 2, "the next Release is taken");
-    library.download(1, mkv(57 * MINUTE)).await;
+    library.download(1, mkv(60 * MINUTE)).await;
     let live = library.live().await;
     assert_eq!(live.len(), 1, "{live:?}");
     assert_ne!(live, [held], "replaced");
@@ -390,7 +381,7 @@ async fn replace_with_its_searches_off_waits_for_a_feed() {
     let library = Library::on(feed.clone(), true);
     let name = "Nora Quill: Paper Harbor";
     let video = mkv(95 * MINUTE);
-    let title_id = library.film(name, 2018, 57, PAPER_HARBOR, video).await;
+    let title_id = library.film(name, 2018, 60, PAPER_HARBOR, video).await;
     library.scan().await;
     let file = library.finding_file(&title_id).await;
     let start = common::now();
@@ -568,12 +559,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
             TIDE,
             format!("{TIDE_DVD} is not on disk"),
         ),
-        (
-            &empty,
-            TIDE_DVD,
-            TIDE,
-            format!("{TIDE_DVD} is empty"),
-        ),
+        (&empty, TIDE_DVD, TIDE, format!("{TIDE_DVD} is empty")),
         (&symlink, TIDE_DVD, TIDE, one_file.clone()),
         (
             &outside,

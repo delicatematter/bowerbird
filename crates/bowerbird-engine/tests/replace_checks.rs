@@ -118,7 +118,7 @@ async fn film(
     held: Option<Option<u32>>,
 ) -> Library {
     let releases = vec![
-        self::listed(&format!("{stem}.2160p.WEB-DL.H.265-WRONG"), 50),
+        self::listed(&format!("{stem}.2160p.WEB-DL.H.265-WRONG"), 500),
         self::listed(&format!("{stem}.2160p.WEB-DL.H.265-RIGHT"), 10),
     ];
     let profile = json!({ "uhd": levels(&["2160p"]) });
@@ -171,14 +171,14 @@ async fn film(
     }
 }
 
-/// Nora Quill: Paper Harbor (2018), listed at 60 minutes, its file held.
+/// Nora Quill: Paper Harbor (2018), listed 60 minutes, its file held.
 async fn paper_harbor(held: Option<u32>) -> Library {
-    film(PAPER_HARBOR, Some(57), Some(held)).await
+    film(PAPER_HARBOR, Some(60), Some(held)).await
 }
 
 /// The same film, nothing held.
 async fn missing() -> Library {
-    film(PAPER_HARBOR, Some(57), None).await
+    film(PAPER_HARBOR, Some(60), None).await
 }
 
 /// `mark` is what follows [`WRONG`] in the video's file name.
@@ -274,13 +274,13 @@ impl Library {
 /// taken and placed. #2923: the Refusal shows the held 720p file beside the new one, the
 /// running time deciding.
 #[tokio::test(start_paused = true)]
-async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried() {
-    for (listed, said) in [(Some(57), "57 mins"), (None, "none")] {
-        let library = film(PAPER_HARBOR, listed, Some(Some(3_453))).await;
+async fn paper_harbor_replaced_by_a_95_minute_film_is_refused_and_the_next_tried() {
+    for (listed, said) in [(Some(60), "1 hr"), (None, "none")] {
+        let library = film(PAPER_HARBOR, listed, Some(Some(3_525))).await;
         library.search().await;
-        let ran = library.deliver(0, video(5_434, &[sound()])).await;
+        let ran = library.deliver(0, video(5_700, &[sound()])).await;
         let reason =
-            format!("other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed {said}");
+            format!("other_length · held 58 mins 45 secs · new 1 hr 35 mins · listed {said}");
         assert_eq!(ran.refused, refused("other_length", "", &reason));
         assert_eq!(ran.live, library.held(), "listed {said}: refused");
         assert_eq!(library.held_bytes(), b"the held film", "listed {said}");
@@ -291,18 +291,18 @@ async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried
         let case = format!("listed {said}: {compared}");
         assert_eq!(compared["decided"], "running", "{case}");
         let held = &compared["held"];
-        assert_eq!(held["running_seconds"], 3_453, "{case}");
+        assert_eq!(held["running_seconds"], 3_525, "{case}");
         assert_eq!(held["resolution"], "720p", "{case}");
         assert_eq!(held["audio"], Value::Null, "{case}");
-        assert_eq!(held["bytes_per_hour"], 2 * GB * 3600 / 3_453, "{case}");
+        assert_eq!(held["bytes_per_hour"], 2 * GB * 3600 / 3_525, "{case}");
         let new = &compared["new"];
-        assert_eq!(new["running_seconds"], 5_434, "{case}");
+        assert_eq!(new["running_seconds"], 5_700, "{case}");
         assert_eq!(new["resolution"], "2160p", "{case}");
         assert_eq!(new["audio"].as_array().unwrap().len(), 1, "{case}");
         assert_eq!(new["audio"][0]["language"], "en", "{case}");
-        assert_eq!(new["bytes_per_hour"], 20 * GB * 3600 / 5_434, "{case}");
+        assert_eq!(new["bytes_per_hour"], 20 * GB * 3600 / 5_700, "{case}");
 
-        let ran = library.deliver(1, video(3_453, &[sound()])).await;
+        let ran = library.deliver(1, video(3_525, &[sound()])).await;
         assert_eq!(ran.live, library.placed(), "listed {said}: the next");
     }
 }
@@ -325,9 +325,9 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_with_film_audio_is_p
     for (library, runs, audio) in [
         // The right file coming back over the wrong one: far from the held file, near the
         // listed time.
-        (paper_harbor(Some(5_434)).await, 3_453, vec![sound()]),
+        (paper_harbor(Some(5_700)).await, 3_525, vec![sound()]),
         // Headers that gave no running time decide nothing.
-        (paper_harbor(None).await, 5_434, vec![sound()]),
+        (paper_harbor(None).await, 5_700, vec![sound()]),
         // A 20-minute disc segment is held under a 120-minute film: the whole film replaces it.
         (
             film(glass, Some(120), Some(Some(1_200))).await,
@@ -341,7 +341,7 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_with_film_audio_is_p
             vec![sound()],
         ),
         // A commentary track beside the film's.
-        (missing().await, 3_453, vec![sound(), commentary()]),
+        (missing().await, 3_525, vec![sound(), commentary()]),
     ] {
         library.search().await;
         let ran = library.deliver(0, video(runs, &audio)).await;
@@ -354,8 +354,8 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_with_film_audio_is_p
 #[tokio::test(start_paused = true)]
 async fn a_picked_file_of_another_length_or_with_only_commentary_is_placed() {
     for (library, runs, audio) in [
-        (paper_harbor(Some(3_453)).await, 5_434, sound()),
-        (missing().await, 3_453, commentary()),
+        (paper_harbor(Some(3_525)).await, 5_700, sound()),
+        (missing().await, 3_525, commentary()),
     ] {
         library.pick().await;
         let ran = library.deliver(0, video(runs, &[audio])).await;
@@ -375,7 +375,7 @@ async fn a_file_with_no_audio_but_commentary_is_refused() {
     ] {
         let library = missing().await;
         library.search().await;
-        let ran = library.deliver(0, video(3_453, &audio)).await;
+        let ran = library.deliver(0, video(3_525, &audio)).await;
         assert_eq!(ran.refused, refused("no_audio", "", reason));
         assert_eq!(ran.live, Vec::<String>::new(), "{reason}");
         assert_eq!(library.taken(), [WRONG, RIGHT], "{reason}");
@@ -392,17 +392,17 @@ async fn a_file_with_no_audio_but_commentary_is_refused() {
 }
 
 /// #2917: what each switch refuses while on is placed with it off: the 95-minute film, one
-/// of 25 minutes, under half the 57 listed, and a lone video marked cd1 running 30 of them.
+/// of 25 minutes, under half the 60 listed, and a lone video marked cd1 running 30 of them.
 #[tokio::test(start_paused = true)]
 async fn what_a_switch_refuses_is_placed_with_it_off() {
     for (switch, holds, runs, mark, cause, reason) in [
         (
             "matching.refuse_replacement_of_other_length",
             true,
-            5_434,
+            5_700,
             "",
             "other_length",
-            "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed 57 mins",
+            "other_length · held 58 mins 45 secs · new 1 hr 35 mins · listed 1 hr",
         ),
         (
             "matching.refuse_film_under_half_length",
@@ -410,7 +410,7 @@ async fn what_a_switch_refuses_is_placed_with_it_off() {
             1_500,
             "",
             "verify",
-            "runs 25 mins, under half the film's 57 mins",
+            "runs 25 mins, under half the film's 1 hr",
         ),
         (
             "matching.refuse_one_disc_of_a_set",
@@ -423,7 +423,7 @@ async fn what_a_switch_refuses_is_placed_with_it_off() {
     ] {
         for on in [true, false] {
             let library = if holds {
-                paper_harbor(Some(3_453)).await
+                paper_harbor(Some(3_525)).await
             } else {
                 missing().await
             };
@@ -447,7 +447,7 @@ async fn what_a_switch_refuses_is_placed_with_it_off() {
 /// row deciding.
 #[tokio::test(start_paused = true)]
 async fn a_film_in_another_language_is_decided_by_its_audio() {
-    let library = paper_harbor(Some(3_453)).await;
+    let library = paper_harbor(Some(3_525)).await;
     let id = library.title.clone();
     (library.store)
         .call(move |c| {
@@ -461,7 +461,7 @@ async fn a_film_in_another_language_is_decided_by_its_audio() {
         language: Some("hun"),
         ..sound()
     };
-    let ran = library.deliver(0, video(3_453, &[hungarian])).await;
+    let ran = library.deliver(0, video(3_525, &[hungarian])).await;
     assert_eq!(ran.refused[0].0, "wrong_language", "{:?}", ran.refused);
     let compared = library.compared().await;
     assert_eq!(compared["decided"], "audio");

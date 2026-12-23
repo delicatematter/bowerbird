@@ -17,7 +17,7 @@ use super::*;
 const GB: u64 = 1_000_000_000;
 const TRACKER: &str = "tracker";
 
-/// One Title, one Part of it wanted, and what the owner set.
+/// One Title, one Part of it wanted, and the settings it is judged by.
 struct Ask {
     kind: Kind,
     name: &'static str,

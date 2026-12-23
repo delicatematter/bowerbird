@@ -180,7 +180,7 @@ A Want added after release chooses at once, since its publish time is long past.
 ### A language is only points
 **Chose:** a file's language never makes it want better, so no language change starts a search. A Release in a language with more points replaces the file when its score is high enough.
 **Over:** searching for each file in a language with fewer points ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)).
-**Because:** the project ruled it so: points compare Releases, and the Feed brings the better one in time.
+**Because:** points compare Releases, and the Feed brings the better one in time.
 
 ## Pick Release, settled in #1499
 

@@ -116,7 +116,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 ### Upgrades off at the source locks nothing
 **Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked. `import_check` still gives `upgrades` per source profile. A Locked an earlier Import set for it stays.
 **Over:** a switch for the whole import that locks them (#3366); Locked beside the mapped Profile, following the source's switch at each run (#1780, #1802).
-**Because:** the project's rule: Bowerbird looks only at monitored or not. An earlier Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
+**Because:** Bowerbird looks only at monitored or not. An earlier Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
 **Revisit if:** people import and are surprised by the upgrades.
 
 ### Each quality profile maps to the nearest shipped Profile

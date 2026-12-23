@@ -612,38 +612,38 @@ mod tests {
         );
     }
 
-    /// The wrong-film case (docs/wrong-file.md): TMDB's Mexican Spanish translation of Dirty
-    /// Clean is titled "Quill and Lantern", another film. A translation never becomes an Alias.
+    /// The example of docs/wrong-file.md: the Mexican Spanish translation of Paper Harbor is
+    /// titled "Quill & Lantern", another film. A translation never becomes an Alias.
     #[test]
-    fn nora_quill_paper_harbor_gains_no_name_from_its_translations() {
+    fn paper_harbor_gains_no_name_from_its_translations() {
         let movie: Movie = serde_json::from_value(serde_json::json!({
-            "id": 568563, "title": "Nora Quill: Paper Harbor",
-            "original_title": "Nora Quill: Paper Harbor", "runtime": 57,
+            "id": 900001, "title": "Nora Quill: Paper Harbor",
+            "original_title": "Nora Quill: Paper Harbor", "runtime": 60,
             "alternative_titles": {"titles": []},
             "translations": {"translations": [
-                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill and Lantern"}},
+                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill & Lantern"}},
             ]}
         }))
         .unwrap();
         assert!(movie.into_metadata().aliases.is_empty());
     }
 
-    /// #2916: TMDB's Mexican Spanish title of "Nora Quill: Paper Harbor" is "Holmes &
-    /// Watson", another film. It is kept tagged Spanish, so it never names an English film;
+    /// #2916: the Mexican Spanish title of "Nora Quill: Paper Harbor" is "Quill &
+    /// Lantern", another film. It is kept tagged Spanish, so it never names an English film;
     /// each title carries its country's languages, a translation its own.
     #[test]
     fn paper_harbor_its_mexican_title_is_tagged_spanish() {
         let movie: Movie = serde_json::from_value(serde_json::json!({
-            "id": 568563, "title": "Nora Quill: Paper Harbor",
+            "id": 900001, "title": "Nora Quill: Paper Harbor",
             "original_title": "Nora Quill: Paper Harbor", "original_language": "en",
             "alternative_titles": {"titles": [
-                {"iso_3166_1": "MX", "title": "Quill and Lantern", "type": ""},
+                {"iso_3166_1": "MX", "title": "Quill & Lantern", "type": ""},
                 {"iso_3166_1": "CA", "title": "Paper Harbor", "type": ""},
-                {"iso_3166_1": "SI", "title": "Umazano cisto", "type": ""},
+                {"iso_3166_1": "SI", "title": "Papirnati pristan", "type": ""},
             ]},
             "translations": {"translations": [
-                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill and Lantern"}},
-                {"iso_3166_1": "HU", "iso_639_1": "hu", "data": {"title": "Piszkos tiszta"}},
+                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill & Lantern"}},
+                {"iso_3166_1": "HU", "iso_639_1": "hu", "data": {"title": "Papírkikötő"}},
                 {"iso_3166_1": "DE", "iso_639_1": "de", "data": {"title": ""}},
             ]}
         }))
@@ -655,17 +655,17 @@ mod tests {
         assert_eq!(
             tagged,
             [
-                ("Quill and Lantern", Some(Language::Spanish)),
+                ("Quill & Lantern", Some(Language::Spanish)),
                 ("Paper Harbor", Some(Language::English)),
                 ("Paper Harbor", Some(Language::French)),
-                ("Umazano cisto", None),
-                ("Piszkos tiszta", Some(Language::Hungarian)),
+                ("Papirnati pristan", None),
+                ("Papírkikötő", Some(Language::Hungarian)),
             ]
         );
         // A translation is no Alias: a build that reads no languages counts every Alias.
         assert_eq!(
             film.aliases,
-            ["Quill and Lantern", "Paper Harbor", "Umazano cisto"]
+            ["Quill & Lantern", "Paper Harbor", "Papirnati pristan"]
         );
     }
 

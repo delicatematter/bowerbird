@@ -526,7 +526,7 @@ async fn a_pack_under_another_order_betters_the_held_files_of_its_season_in_ever
 
 /// A 2160p SDR pack against HDR10+ files on E01, E02, E04 and E06 and 1080p files
 /// on E03 and E05.
-const SILO: [File; 6] = [
+const MIXED: [File; 6] = [
     File::Hdr,
     File::Hdr,
     File::Hd,
@@ -564,12 +564,12 @@ impl Harness {
     }
 }
 
-/// #2871, the Silo case: chosen for all six while HDR counted for nothing, the pack is judged
+/// #2871: chosen for all six while HDR counted for nothing, the pack is judged
 /// again under a Profile preferring HDR. Still taken for E03 and E05, its Job lets go of the
 /// four HDR10+ episodes, which read available with their files.
 #[tokio::test(start_paused = true)]
 async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
-    let h = Harness::new(false, SILO).await;
+    let h = Harness::new(false, MIXED).await;
     let start = now();
     h.run(start).await;
     h.run(start + MINUTE).await;
@@ -596,7 +596,7 @@ async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
     assert_eq!(h.shadowed().await, [PACK], "chosen once");
 }
 
-/// The Silo case in Active: the pack, complete with all six episodes, places E03 and E05, which
+/// The same in Active: the pack, complete with all six episodes, places E03 and E05, which
 /// it betters, and leaves the HDR10+ files of the other four. Fetched for the two alone
 /// (#2871), or for all six while HDR counted for nothing (#2873): then its Job refuses the four
 /// as it places, each with a step saying why.
@@ -605,7 +605,7 @@ async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {
     for (case, prefer_hdr, fetched_for) in
         [("fetched for two", true, 2), ("fetched for six", false, 6)]
     {
-        let h = Harness::active(prefer_hdr, SILO).await;
+        let h = Harness::active(prefer_hdr, MIXED).await;
         let start = now();
         h.run(start).await;
         h.run(start + MINUTE).await;

@@ -1606,7 +1606,7 @@ mod tests {
         );
     }
 
-    /// #1057, question C: a file that meets no Level is replaced by one that meets any, by an
+    /// #1057: a file that meets no Level is replaced by one that meets any, by an
     /// open Want and a done one alike.
     #[test]
     fn a_file_outside_every_level_is_replaced_by_any_level() {
@@ -1902,8 +1902,7 @@ mod tests {
         Some((rate.into(), "20%".into()))
     }
 
-    /// #2889: a 1080p file against a 2160p Release under `4k-web`, and Quiet Meadow,
-    /// both sides at one Level.
+    /// #2889: a 1080p file against a 2160p Release under `4k-web`, and both sides at one Level.
     #[test]
     fn each_side_reads_against_its_own_levels_target() {
         for (held, release, read) in [
@@ -1925,7 +1924,7 @@ mod tests {
         }
     }
 
-    /// #2889, Paper Boats: an incomplete file meets no Level, so it has no target; the Release
+    /// #2889: an incomplete file meets no Level, so it has no target; the Release
     /// keeps its own.
     #[test]
     fn an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own() {

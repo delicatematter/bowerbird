@@ -293,7 +293,7 @@ impl Library {
 const SHORT_FILM: &str = "Paper Lantern (2011)/Paper Lantern (2011) 1080p WEB-DL.mkv";
 const FILM: &str = "Paper.Lantern.2011.1080p.WEB-DL-GROUP";
 
-/// An animated film whose download never finished: 770 MB of 6 GB, Locked by the
+/// A film whose download never finished, a small part of its size, Locked by the
 /// Import, with no Want. Answering its Warning fetches it under its Profile, or the user's New
 /// Want Profile when the Title has none, and replaces the broken file once the new one is in.
 #[tokio::test(start_paused = true)]

@@ -3079,10 +3079,10 @@ mod tests {
         }
     }
 
-    /// The held Brasswick (2009).mkv and a Tracker's listing of it.
-    const BRASSWICK: u64 = 4_900_000_000;
-    const BRASSWICK_LISTED: u64 = 4_900_136_000;
-    const BRASSWICK_NAME: &str = "Brasswick 2009 1080p BluRay x264-OFT";
+    /// A held film file and a Tracker's listing of it, a little larger. Sizes made up.
+    const HELD_BYTES: u64 = 4_900_000_000;
+    const LISTED_BYTES: u64 = 4_900_136_000;
+    const LISTED_NAME: &str = "Brasswick 2009 1080p BluRay x264-GRP";
 
     /// Any size at 1080p, and `liked` 200 points above another Tracker.
     fn liking() -> (CompiledProfile, TrackerOrder) {
@@ -3157,15 +3157,15 @@ mod tests {
         let mut files: Vec<DownloadFile> = (videos.iter().enumerate())
             .map(|(n, bytes)| file(format!("Film/{n}.mkv"), *bytes))
             .collect();
-        files.push(file("Film/film.nfo".into(), BRASSWICK));
+        files.push(file("Film/film.nfo".into(), HELD_BYTES));
         FileLists::from([(one.id.clone(), files)])
     }
 
-    /// Brasswick (2009): an adopted file against a Tracker's Release of that same file.
+    /// An adopted file against a Tracker's Release of that same file.
     #[test]
     fn the_release_that_is_the_held_file_never_replaces_it() {
-        let held = held_file("Brasswick 1080p", BRASSWICK);
-        let one = || listed("liked", BRASSWICK_NAME, BRASSWICK_LISTED);
+        let held = held_file("Brasswick 1080p", HELD_BYTES);
+        let one = || listed("liked", LISTED_NAME, LISTED_BYTES);
         assert_eq!(
             against(&held, &FileLists::new(), one()),
             (
@@ -3176,7 +3176,7 @@ mod tests {
             "its file list not read yet"
         );
         assert_eq!(
-            against(&held, &file_list(&one(), &[BRASSWICK]), one()),
+            against(&held, &file_list(&one(), &[HELD_BYTES]), one()),
             (
                 false,
                 Some(ComparisonReason::SameFile),
@@ -3187,7 +3187,7 @@ mod tests {
             against(
                 &held,
                 &FileLists::new(),
-                listed("liked", BRASSWICK_NAME, BRASSWICK)
+                listed("liked", LISTED_NAME, HELD_BYTES)
             ),
             (
                 false,
@@ -3200,9 +3200,9 @@ mod tests {
 
     #[test]
     fn a_video_one_byte_longer_than_the_held_file_is_another_file() {
-        let held = held_file("Brasswick 1080p", BRASSWICK);
-        let one = listed("liked", BRASSWICK_NAME, BRASSWICK_LISTED);
-        let (_, _, same) = against(&held, &file_list(&one, &[BRASSWICK + 1]), one.clone());
+        let held = held_file("Brasswick 1080p", HELD_BYTES);
+        let one = listed("liked", LISTED_NAME, LISTED_BYTES);
+        let (_, _, same) = against(&held, &file_list(&one, &[HELD_BYTES + 1]), one.clone());
         assert_eq!(same, None);
         let (_, _, same) = against(&held, &file_list(&one, &[]), one);
         assert_eq!(same, None, "a magnet or archives: its score decides");
@@ -3210,17 +3210,17 @@ mod tests {
 
     #[test]
     fn a_release_past_the_size_or_against_the_facts_cannot_be_the_held_file() {
-        let mut held = held_file("Brasswick 1080p WEB-DL", BRASSWICK);
+        let mut held = held_file("Brasswick 1080p WEB-DL", HELD_BYTES);
         held.get_mut(&part_id(1)).unwrap().stated = vec![Language::Original];
         for (name, bytes) in [
             (
-                "Brasswick 2009 1080p WEB-DL x264-OFT",
-                BRASSWICK + BRASSWICK / 900,
+                "Brasswick 2009 1080p WEB-DL x264-GRP",
+                HELD_BYTES + HELD_BYTES / 900,
             ),
-            ("Brasswick 2009 1080p BluRay x264-OFT", BRASSWICK_LISTED),
-            ("Brasswick 2009 720p WEB-DL x264-OFT", BRASSWICK_LISTED),
-            ("Brasswick 2009 1080p WEB-DL HDR x264-OFT", BRASSWICK_LISTED),
-            ("Brasswick 2009 1080p WEB-DL HUN x264-OFT", BRASSWICK_LISTED),
+            ("Brasswick 2009 1080p BluRay x264-GRP", LISTED_BYTES),
+            ("Brasswick 2009 720p WEB-DL x264-GRP", LISTED_BYTES),
+            ("Brasswick 2009 1080p WEB-DL HDR x264-GRP", LISTED_BYTES),
+            ("Brasswick 2009 1080p WEB-DL HUN x264-GRP", LISTED_BYTES),
         ] {
             let (_, _, same) = against(&held, &FileLists::new(), listed("liked", name, bytes));
             assert_eq!(same, None, "{name} {bytes}");

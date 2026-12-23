@@ -282,7 +282,7 @@ impl Operation for OnboardingSkip {
         context: CallContext,
         _: NoInput,
     ) -> Result<OnboardingSkipOutput, OperationError> {
-        // onboarding never ends with nowhere to put a Title.
+        // Onboarding never ends with nowhere to put a Title.
         if self.0.media_paths().await?.unwrap_or(0) == 0 {
             return Err(
                 OperationError::new(ErrorKind::Conflict, "the Library has no Media path")

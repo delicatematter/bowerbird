@@ -1,4 +1,4 @@
-Re-packed, not scene-made: written with RAR 7.11 for Linux from a few KB of zeros, in the layout scene releases ship. The real scene sets seen for #527 were tens of volumes of 15 to 50 MB, too large to keep, and RAR 7 cannot write the RAR 4 format most of them use, so these are RAR 5. Every member is stored (`-m0`), as scene archives are.
+Re-packed, not scene-made: written with RAR 7.11 for Linux from a few KB of zeros, in the layout scene releases ship. Real scene sets are tens of volumes of 15 to 50 MB, too large to keep (#527), and RAR 7 cannot write the RAR 4 format most of them use, so these are RAR 5. Every member is stored (`-m0`), as scene archives are.
 
 | File | What it is | Command, from a folder holding the members |
 |---|---|---|

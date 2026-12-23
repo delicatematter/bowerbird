@@ -795,7 +795,7 @@ test("an Invalid Tracker switched off is not counted on", () => {
 test("a stored transport chain reads as its one word and the host; other text is as written", () => {
   const ends = "peer closed connection without sending TLS close_notify";
   const cases = [
-    [`tracker.example through proxy 127.0.0.1:11080: error sending request: client error (SendRequest): connection error: ${ends}`, "connection_closed", "tracker.example"],
+    [`tracker.example through proxy 127.0.0.1:3128: error sending request: client error (SendRequest): connection error: ${ends}`, "connection_closed", "tracker.example"],
     [`tracker.example: error decoding response body: request or response body error: error reading a body from connection: ${ends}: https://docs.rs/rustls/latest`, "connection_closed", "tracker.example"],
     ["127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)", "refused", "127.0.0.1:8080"],
     ["timed_out · api.example.org", "timed_out", "api.example.org"],
@@ -819,7 +819,7 @@ test("a Sign-in hold reads as its why and what the site did, past the message's 
 test("#3108: a Level stored by an older build reads capitalized; #3110: a Feed's error drops its Tracker lead", () => {
   assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
   assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
-  assert.equal(feedError("example", "Tracker example: daily quota of 600 spent"), "daily quota of 600 spent");
+  assert.equal(feedError("example", "Tracker example: daily quota of 100 spent"), "daily quota of 100 spent");
 });
 
 test("a held file's facts on its Title's page", () => {

@@ -26,7 +26,7 @@ impl Longer {
         })
     }
 
-    /// "57 min listed, 91 min found", as [`crate::Incomplete::words`] says it.
+    /// "60 min listed, 95 min found", as [`crate::Incomplete::words`] says it.
     pub fn words(self) -> String {
         format!(
             "{} min listed, {} min found",
@@ -49,9 +49,9 @@ mod tests {
         let longer =
             |found, listed| Longer::of_running(Kind::Film, found, listed).map(Longer::words);
         assert_eq!(
-            longer(minutes(91), 57),
-            Some("57 min listed, 91 min found".to_owned()),
-            "a special holding another film"
+            longer(minutes(95), 60),
+            Some("60 min listed, 95 min found".to_owned()),
+            "another film under its name"
         );
         assert_eq!(
             longer(minutes(194), 144),
@@ -63,9 +63,9 @@ mod tests {
             Some("40 min listed, 60 min found".to_owned())
         );
         assert_eq!(longer(minutes(59), 40), None);
-        assert_eq!(longer(minutes(91), 0), None, "nothing listed");
+        assert_eq!(longer(minutes(95), 0), None, "nothing listed");
         assert_eq!(
-            Longer::of_running(Kind::Show, minutes(91), 57),
+            Longer::of_running(Kind::Show, minutes(95), 60),
             None,
             "a show's listing may be its usual, not the episode's"
         );

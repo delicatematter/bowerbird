@@ -102,7 +102,7 @@ impl Library {
 
     /// Nora Quill: Paper Harbor (2018), 60 minutes listed.
     async fn paper_harbor() -> Self {
-        Self::new("Nora Quill: Paper Harbor", 2018, 57).await
+        Self::new("Nora Quill: Paper Harbor", 2018, 60).await
     }
 
     fn write(&self, relative: &str, video: Vec<u8>) {
@@ -143,7 +143,7 @@ impl Library {
     }
 }
 
-/// 91 minutes at `path`, against 57 listed.
+/// 95 minutes at `path`, against 60 listed.
 fn warned(path: &str, dismissed: bool) -> [Longer; 1] {
     let said = "60 min listed, 95 min found".to_owned();
     [(vec![path.to_owned()], Some(said), dismissed)]
@@ -151,7 +151,7 @@ fn warned(path: &str, dismissed: bool) -> [Longer; 1] {
 
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
-/// Quill and Lantern (91 min) placed as Nora Quill: Paper Harbor (57 min listed). The Warning
+/// Quill and Lantern (95 min) placed as Nora Quill: Paper Harbor (60 min listed). The Warning
 /// says both times; the file still holds its Part at its Level, Done, and no search starts.
 /// `title_get` serves it as `file_longer`. Dismissed, it stays so while its file stays as it
 /// is. A file whose headers an older build stored, with no Warning then, warns at the next
@@ -198,7 +198,11 @@ async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
     let reads = library.reader.0.load(Ordering::SeqCst);
     library.scan().await;
     let open = library.longer().await;
-    assert_eq!(open, warned(PAPER_HARBOR, false), "stored by an older build");
+    assert_eq!(
+        open,
+        warned(PAPER_HARBOR, false),
+        "stored by an older build"
+    );
     let now = library.reader.0.load(Ordering::SeqCst);
     assert_eq!(now, reads, "stored by an older build: not read again");
 }
@@ -215,22 +219,22 @@ async fn kingdom_of_heaven_directors_cut_35_percent_over_raises_nothing() {
     assert_eq!(library.longer().await, []);
 }
 
-/// A film in two pieces runs as both together: 50 and 41 minutes against 57 listed.
+/// A film in two pieces runs as both together: 50 and 45 minutes against 60 listed.
 #[tokio::test(start_paused = true)]
 async fn a_film_in_pieces_is_compared_as_its_pieces_together() {
     let library = Library::paper_harbor().await;
     let stem = PAPER_HARBOR.trim_end_matches(".mkv");
     let cd1 = format!("{stem} CD1.mkv");
     library.write(&cd1, mkv(50 * MINUTE));
-    library.write(&format!("{stem} CD2.mkv"), mkv(41 * MINUTE));
+    library.write(&format!("{stem} CD2.mkv"), mkv(45 * MINUTE));
     library.scan().await;
     assert_eq!(library.longer().await, warned(&cd1, false));
 }
 
-/// A film Bowerbird downloads and places itself, 59% over its listed time: the Warning is
+/// A film Bowerbird downloads and places itself, 58% over its listed time: the Warning is
 /// raised at placement, before any scan, and the file is placed.
 #[tokio::test(start_paused = true)]
-async fn a_film_bowerbird_places_59_percent_over_warns_at_placement() {
+async fn a_film_bowerbird_places_58_percent_over_warns_at_placement() {
     let library = Library::paper_harbor().await;
     let want_id = library.want.id.clone();
     library.engine.search(want_id).await.unwrap();

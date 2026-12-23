@@ -2760,7 +2760,7 @@ async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_doe
     );
 }
 
-/// #2814: a held file that runs far short is named on the row, marked Incomplete
+/// #2814: a held file that runs 20 of 120 minutes is named on the row, marked Incomplete
 /// with its Level, and their Release is held against it as `held_incomplete`. A choice
 /// whose comparison is `held_incomplete` fills the film: it reads Missing.
 #[tokio::test]
@@ -2773,12 +2773,12 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
     world
         .with(move |c| {
             c.execute(
-                "UPDATE part SET body = json_set(body, '$.running_minutes', 147) WHERE id = ?1",
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 120) WHERE id = ?1",
                 [&part_id],
             )
             .unwrap();
             c.execute(
-                "UPDATE media_file SET body = json_set(body, '$.running_seconds', 960)
+                "UPDATE media_file SET body = json_set(body, '$.running_seconds', 1200)
                  WHERE part_id = ?1",
                 [&part_id],
             )
@@ -2786,11 +2786,7 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
         })
         .await;
     world
-        .grab(
-            1.0,
-            film(64),
-            "Harbor.of.Glass.2024.1080p.WEB-DL.x264-GRP",
-        )
+        .grab(1.0, film(64), "Harbor.of.Glass.2024.1080p.WEB-DL.x264-GRP")
         .await;
     let (chosen, part) = world.film("Attack of the Clones", 65).await;
     world.file(&part, Resolution::P2160, 8, 10.0).await;

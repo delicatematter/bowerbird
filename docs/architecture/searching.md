@@ -92,7 +92,7 @@ A season turned on searches that season alone. A repeated `want_add` that brings
 
 The searches are `title.search_missing` Tasks, queued in the transaction that stores the poll. Each has a `not_before` a minute after the one before it, starting after any still queued ([tasks.md](tasks.md)). It asks only for what is missing when its turn comes; a pack it finds may still better held episodes. A Tracker added while such Tasks wait joins those of the same Parts. A Tracker whose Feed is off queues nothing.
 **Over:** a timer over everything missing; starting them all at once; a list in memory; a guard against a suspiciously large number.
-**Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day. A Gap under 2 hours is accepted, by the project's ruling.
+**Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day. A Gap under 2 hours is accepted.
 **Revisit if:** gaps are so common that a daily pass costs a Tracker real calls.
 
 ### A season missing more than one episode is one search

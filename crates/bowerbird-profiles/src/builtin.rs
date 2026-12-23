@@ -137,7 +137,7 @@ fn fits(
 /// Whether a parsed name is one of `names` loosely enough for a Tracker id to vouch for
 /// the rest: the same words in any order as a whole name or as one part of it split at a
 /// colon or dash, or a whole name inside it. Case, punctuation, articles and "and" do not
-/// count. A shared word alone is not enough: "Holmes" is not "Nora Quill: Paper Harbor".
+/// count. A shared word alone is not enough: "Quill" is not "Nora Quill: Paper Harbor".
 /// A Release whose name reads as no title passes: nothing contradicts the id.
 fn names_the_title(parsed: &ParsedRelease, names: &[&String]) -> bool {
     let mut forms: Vec<Vec<String>> = Vec::new();
@@ -439,10 +439,10 @@ mod tests {
         );
     }
 
-    /// The wrong-film case (docs/wrong-file.md): a wrong translated title could pass this film
-    /// off as Paper Harbor. Its Tracker's ids are the film's own; with none, the name is none of Paper Harbor's.
+    /// The example of docs/wrong-file.md: a wrong translated title could pass Quill and Lantern
+    /// off as Paper Harbor. Its own ids refuse it, and with none its name does.
     #[test]
-    fn quill_and_lantern_is_refused_for_nora_quill_paper_harbor() {
+    fn quill_and_lantern_is_refused_for_paper_harbor() {
         let ids = |tmdb: u64, imdb: &str| ExternalIds {
             tmdb_id: Some(tmdb),
             tvdb_id: None,
@@ -453,15 +453,15 @@ mod tests {
             "Nora Quill: Paper Harbor",
             2018,
             &[],
-            ids(568_563, "tt9184886"),
+            ids(900_001, "tt9000001"),
         );
-        let name = "Quill and Lantern 2018 1080p BluRay x264-iFT";
-        let tagged = release(name, 11_600_000_000, ids(426_563, "tt1255919"));
+        let name = "Quill and Lantern 2018 1080p BluRay x264-GROUP";
+        let tagged = release(name, 9_000_000_000, ids(900_002, "tt9000002"));
         assert_eq!(
             verdict("title_match", &paper_harbor, &tagged),
-            (Verdict::Reject, "tmdb id 426563, not 568563".to_owned())
+            (Verdict::Reject, "tmdb id 900002, not 900001".to_owned())
         );
-        let bare = release(name, 11_600_000_000, ExternalIds::default());
+        let bare = release(name, 9_000_000_000, ExternalIds::default());
         assert_eq!(
             verdict("title_match", &paper_harbor, &bare),
             (
@@ -818,29 +818,28 @@ mod tests {
         }
     }
 
-    /// #2916: a Tracker tagged "Quill and Lantern" with the id of "Nora Quill: Paper Harbor",
-    /// so Radarr could replace the special with the film. An agreeing id no longer takes a
-    /// Release whose name is none of the Title's; the name may still be loose.
+    /// #2916: "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor". An agreeing
+    /// id does not take a Release whose name is none of the Title's; the name may be loose.
     #[test]
-    fn nora_quill_paper_harbor_is_not_quill_and_lantern_with_its_id() {
+    fn paper_harbor_is_not_quill_and_lantern_with_its_id() {
         use Verdict::{Accept, Reject};
         let paper_harbor = Named::new(
             Kind::Film,
             "Nora Quill: Paper Harbor",
             2018,
             "english",
-            tmdb(568_563),
+            tmdb(900_001),
         );
         let cases = [
-            ("Quill and Lantern 2018 1080p BluRay x264-iFT", Reject),
-            ("Holmes 2018 1080p WEB-DL-GRP", Reject),
+            ("Quill and Lantern 2018 1080p BluRay x264-GROUP", Reject),
+            ("Quill 2018 1080p WEB-DL-GRP", Reject),
             ("Nora Quill Paper Harbor 2018 1080p WEB-DL-GRP", Accept),
             ("Paper Harbor 2018 1080p WEB-DL-GRP", Accept),
             ("Nora Quill 2018 1080p WEB-DL-GRP", Accept),
-            ("Clean Dirty Nora Quill 2018 1080p WEB-DL-GRP", Accept),
+            ("Harbor Paper Nora Quill 2018 1080p WEB-DL-GRP", Accept),
         ];
         for (name, expected) in cases {
-            let decision = paper_harbor.judge(name, &tmdb(568_563));
+            let decision = paper_harbor.judge(name, &tmdb(900_001));
             assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
             if expected == Reject {
                 assert_eq!(decision.reason, NAME_NOT_THE_TITLES, "{name}");
@@ -853,8 +852,8 @@ mod tests {
             },
             ..paper_harbor
         };
-        let name = "Quill and Lantern 2018 1080p BluRay x264-iFT";
-        assert_eq!(off.judge(name, &tmdb(568_563)).verdict, Accept, "key off");
+        let name = "Quill and Lantern 2018 1080p BluRay x264-GROUP";
+        assert_eq!(off.judge(name, &tmdb(900_001)).verdict, Accept, "key off");
     }
 
     /// #2916: a part of the name split at its colon is enough beside an agreeing id; a name
@@ -964,7 +963,7 @@ mod tests {
         }
     }
 
-    /// #2916: TMDB's Mexican Spanish title of Paper Harbor is "Quill and Lantern". With no
+    /// #2916: the source's Spanish title of Paper Harbor is "Quill & Lantern". With no
     /// id, an English film is not named by a Spanish title; a Spanish film is, with its
     /// year. With the key off, both count as before.
     #[test]
@@ -976,15 +975,15 @@ mod tests {
             "Nora Quill: Paper Harbor",
             2018,
             "english",
-            tmdb(568_563),
+            tmdb(900_001),
         )
-        .tagged("Quill and Lantern", Language::Spanish);
+        .tagged("Quill & Lantern", Language::Spanish);
         let labyrinth = Named::new(Kind::Film, "Pan's Labyrinth", 2006, "spanish", tmdb(1417))
             .tagged("El laberinto del fauno", Language::Spanish);
-        let holmes = "Quill.and.Lantern.2018.1080p.BluRay.x264-iFT";
+        let lantern = "Quill.and.Lantern.2018.1080p.BluRay.x264-GROUP";
         let with_year = "El.Laberinto.Del.Fauno.2006.1080p.BluRay.x264-GRP";
         let no_year = "El.Laberinto.Del.Fauno.1080p.BluRay.x264-GRP";
-        let decision = paper_harbor.judge(holmes, &none);
+        let decision = paper_harbor.judge(lantern, &none);
         assert_eq!(decision.verdict, Reject, "{}", decision.reason);
         assert_eq!(labyrinth.judge(with_year, &none).verdict, Accept);
         assert_eq!(
@@ -1011,7 +1010,11 @@ mod tests {
                 ..labyrinth
             },
         );
-        assert_eq!(paper_harbor.judge(holmes, &none).verdict, Accept, "key off");
+        assert_eq!(
+            paper_harbor.judge(lantern, &none).verdict,
+            Accept,
+            "key off"
+        );
         assert_eq!(labyrinth.judge(no_year, &none).verdict, Accept, "key off");
     }
 }

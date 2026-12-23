@@ -166,7 +166,7 @@ pub(crate) fn size_only(
 }
 
 /// How far apart, the longer over the shorter, two running times are another work's (#2915).
-/// Extended cuts run up to about 35% over their theatrical cut; another film ran 59%.
+/// Extended cuts run up to about 35% over their theatrical cut; another film can run 58% over.
 pub(crate) const OTHER_LENGTH_PERCENT: u64 = 40;
 
 fn far_apart(a: Duration, b: Duration) -> bool {
@@ -456,7 +456,7 @@ mod tests {
         let cases = [
             (
                 "Paper Harbor replaced by Quill and Lantern",
-                3_600,
+                3_525,
                 5_700,
                 3_600,
                 true,
@@ -464,22 +464,22 @@ mod tests {
             (
                 "Paper Harbor restored over Quill and Lantern",
                 5_700,
-                3_600,
+                3_525,
                 3_600,
                 false,
             ),
             (
-                "Harbor of Glass: 20-min disc segment to the film",
-                960,
-                8_820,
-                8_820,
+                "20-minute disc segment to the film",
+                1_200,
+                7_200,
+                7_200,
                 false,
             ),
             (
-                "Star Wars Episode II: partial disc stream to the film",
-                3_540,
-                8_520,
-                8_520,
+                "partial disc stream to the film",
+                3_000,
+                7_200,
+                7_200,
                 false,
             ),
             (
@@ -531,8 +531,8 @@ mod tests {
             assert_eq!(got.is_some(), refused, "{case}: {got:?}");
         }
         assert_eq!(
-            other_length(at(3_600), at(5_700), None).as_deref(),
-            Some("other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed none"),
+            other_length(at(3_525), at(5_700), None).as_deref(),
+            Some("other_length · held 58 mins 45 secs · new 1 hr 35 mins · listed none"),
             "with no listed time the held file decides"
         );
         assert_eq!(
@@ -541,7 +541,7 @@ mod tests {
             "held not read"
         );
         assert_eq!(
-            other_length(at(3_600), None, at(3_600)),
+            other_length(at(3_525), None, at(3_600)),
             None,
             "new not read"
         );

@@ -16,15 +16,15 @@ use serde::{Deserialize, Serialize};
 pub struct MatchingSettings {
     /// Refuses a name none of the Title's, even with its id.
     ///
-    /// Compares the Release's name with the Title's names after its id agrees. A Tracker that
-    /// tagged "Quill and Lantern 2018" with the id of "Nora Quill: Paper Harbor" is refused.
+    /// Compares the Release's name with the Title's names after its id agrees. A Release of
+    /// "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor" is refused.
     pub refuse_unrelated_name: bool,
     /// Counts other names only in some languages.
     ///
     /// An alternative name or translation counts in the Title's own language, one on
     /// `engine.languages`, or English. A film named by one alone, with no id, must give its year.
-    /// TMDB's Mexican Spanish name of "Nora Quill: Paper Harbor" is "Quill and Lantern", so it
-    /// never names that special.
+    /// A source may list "Quill & Lantern" as the Spanish name of "Nora Quill: Paper Harbor". It
+    /// never names that English film.
     pub skip_names_in_other_languages: bool,
     /// Refuses a lone video marked as one disc.
     ///
@@ -33,15 +33,15 @@ pub struct MatchingSettings {
     pub refuse_one_disc_of_a_set: bool,
     /// Refuses a film under half its listed time.
     ///
-    /// Compares the downloaded film's running time with the listed one. "Nora Quill: Dirty
-    /// Clean" is listed at 60 minutes, so a file under 30m is refused. Off, a film needs only
-    /// the 20 minutes of the sample check.
+    /// Compares the downloaded film's running time with the listed one. A file under 30
+    /// minutes is refused for a film listed at 60. Off, a film needs only the 20 minutes of the
+    /// sample check.
     pub refuse_film_under_half_length: bool,
     /// Refuses a replacement far off in running time.
     ///
     /// Compares it with the held file and the listed time, and refuses it more than 40% off both.
-    /// The 95-minute "Quill and Lantern" would replace the 60-minute "Nora Quill: Paper Harbor"
-    /// and is refused.
+    /// A 95-minute "Quill and Lantern" is refused in place of the 60-minute "Nora Quill: Paper
+    /// Harbor".
     pub refuse_replacement_of_other_length: bool,
 }
 
