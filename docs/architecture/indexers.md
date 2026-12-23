@@ -193,7 +193,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** a scan written fresh each time can print the key it finds. This one says where it is and how long, never the value. A key can sit where no name gives it away: a path, a magnet's `tr=`, a cookie. `-` and `_` end a run, so an episode named `N2-O2-Ar-CO2-Ne-He-CH4` is no key. The cost: a key of short parts joined by dashes, such as a UUID, is not caught.
 **Revisit if:** a source's key is short or has dashes. If a real site's id looks like a key, name it in `as_is`; never loosen what counts as one.
 
-### `adapter_check` and the fixture tests run the same code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
+### `adapter_check` and the fixture tests run the same code
 **Chose:** `run_recorded` runs `parse` or `login` on a Site response, on the production Script host. `run_request` builds what `feed_request` or `search_request` asks for, and refuses what a live call would refuse before sending. Both `adapter_check` and `tests/fixtures.rs` call it. Its Hosts are the header's and the response's own. Its drops are not counted in `bowerbird_indexer_listings_dropped_total`. An Adapter's error is the answer, not an `OperationError`.
 **Over:** adding the `url`'s host too; counting drops under the Tracker.
 **Because:** a recording names the host it was made against, which may be a mirror. A test of a draft must not look on a dashboard like the site changing. An agent that repairs an Adapter needs the error and its line.

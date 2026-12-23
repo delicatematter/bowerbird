@@ -139,7 +139,7 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 **Revisit if:** a `part` set should join once the match's running time says it adds up; split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
 ### An import gives its Title a Want
-**Chose:** `library_adopt` takes a `profile_id` and gives the Title a Want under it, in the transaction that records the files. A film's covers the film. A show's covers the `seasons` and `new_episodes` a person chose on its row. By default that is each whole season with a file on disk, the specials like any other, and Future (`want::imported_scope`). A Title that has a Want already keeps it as it is. A Want done at once is marked done without `want_fulfilled` (#1063), and nothing is searched.
+**Chose:** `library_adopt` takes a `profile_id` and gives the Title a Want under it, in the transaction that records the files. A film's covers the film. A show's covers the `seasons` and `new_episodes` a person chose on its row. By default that is each whole season with a file on disk, the specials like any other, and Future (`want::imported_scope`). A Title that has a Want already keeps it as it is. A Want done at once is marked done without `want_fulfilled`, and nothing is searched.
 **Over:** a Library setting with one Profile for everything found on disk; a Want for only the episodes on disk.
 **Because:** a Title with no Profile takes no upgrade and no missing episode, which surprises a person who imported it. Seasons are what a Want's Scope counts in.
 **Revisit if:** people import shows they keep a few episodes of on purpose.
