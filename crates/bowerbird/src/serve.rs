@@ -713,63 +713,65 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn mcp_serves_one_revision_and_names_it_to_others() {
+    async fn mcp_serves_two_revisions_and_names_them_to_others() {
         let dir = tempfile::tempdir().unwrap();
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
         let served = bowerbird::mcp::SERVED.to_string();
+        let older = bowerbird::mcp::OLDER.to_string();
+        let ask = async |method: &str, params: serde_json::Value, headers: &[(&str, &str)]| {
+            let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+            let (_, body) = send(&router, mcp(&token, body, headers)).await;
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()
+        };
+        let call = json!({"name": "system_info", "arguments": {}});
 
-        let call = json!({
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "system_info", "arguments": {}, "_meta": {
-                "io.modelcontextprotocol/protocolVersion": served,
-                "io.modelcontextprotocol/clientCapabilities": {},
-            }},
-        });
-        let headers = [
-            ("mcp-protocol-version", served.as_str()),
-            ("mcp-method", "tools/call"),
-            ("mcp-name", "system_info"),
-        ];
-        let (status, body) = send(&router, mcp(&token, call.clone(), &headers)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body.contains(r#""isError":false"#), "{body}");
-        let (_, body) = send(&router, mcp(&token, call, &headers[1..])).await;
-        assert!(
-            body.contains("-32020"),
-            "no revision header is refused: {body}"
-        );
-
-        let initialize = json!({
-            "jsonrpc": "2.0", "id": 2, "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-11-25", "capabilities": {},
+        // The older revision opens with a handshake, then names itself in the header alone.
+        for asked in [older.as_str(), "2025-06-18", served.as_str()] {
+            let params = json!({
+                "protocolVersion": asked, "capabilities": {},
                 "clientInfo": {"name": "old", "version": "1"},
-            },
-        });
-        let (_, body) = send(&router, mcp(&token, initialize.clone(), &[])).await;
-        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(body["error"]["code"], -32022, "{body}");
-        assert_eq!(
-            body["error"]["data"]["supported"],
-            json!([served]),
-            "{body}"
-        );
+            });
+            let answer = ask("initialize", params, &[]).await;
+            assert_eq!(
+                answer["result"]["protocolVersion"],
+                json!(older),
+                "{asked}: {answer}"
+            );
+        }
+        let header = [("mcp-protocol-version", older.as_str())];
+        let old_list = ask("tools/list", json!({}), &header).await;
+        let answer = ask("tools/call", call.clone(), &header).await;
+        assert_eq!(answer["result"]["isError"], json!(false), "{answer}");
 
-        // The served revision has no `initialize`: the refusal says so rather than calling
-        // the version unsupported.
-        let mut initialize = initialize;
-        initialize["params"]["protocolVersion"] = json!(served);
-        let (_, body) = send(&router, mcp(&token, initialize, &[])).await;
-        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let message = body["error"]["message"].as_str().unwrap_or_default();
-        assert!(
-            message.contains("no initialize") && message.contains("server/discover"),
-            "{body}"
+        // The current one has no handshake: every request names the revision in `_meta` too.
+        let (_, list) = mcp_answer(&router, &token, "tools/list", None, json!({})).await;
+        assert!(list["result"]["tools"].is_array(), "{list}");
+        assert_eq!(
+            old_list["result"]["tools"], list["result"]["tools"],
+            "the same tools"
         );
-        let (_, discover) = mcp_answer(&router, &token, "server/discover", None, json!({})).await;
-        assert!(discover["result"]["instructions"].is_string(), "{discover}");
+        let name = Some("system_info");
+        let (_, answer) = mcp_answer(&router, &token, "tools/call", name, call.clone()).await;
+        assert_eq!(answer["result"]["isError"], json!(false), "{answer}");
+
+        for other in ["2025-06-18", "2030-01-01"] {
+            let mut params = call.clone();
+            params["_meta"] = json!({
+                "io.modelcontextprotocol/protocolVersion": other,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            });
+            let headers = [
+                ("mcp-protocol-version", other),
+                ("mcp-method", "tools/call"),
+                ("mcp-name", "system_info"),
+            ];
+            let answer = ask("tools/call", params, &headers).await;
+            assert_eq!(answer["error"]["code"], -32022, "{other}: {answer}");
+            let supported = &answer["error"]["data"]["supported"];
+            assert_eq!(supported, &json!([served, older]), "{other}: {answer}");
+        }
     }
 
     /// An agent loads `tools/list` before anything else, so it stays small: names,

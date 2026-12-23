@@ -1,5 +1,5 @@
 //! MCP surface over the operation registry: every operation is a tool. Served over
-//! Streamable HTTP, stateless, in protocol revision [`SERVED`] only.
+//! Streamable HTTP, stateless, in protocol revisions [`SERVED`] and [`OLDER`].
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -7,9 +7,8 @@ use std::sync::Arc;
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
-    Implementation, InitializeRequestParams, InitializeResult, ListToolsResult,
-    PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
-    ToolAnnotations,
+    Implementation, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+    ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -17,9 +16,11 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
-/// The specification's current revision. Any other is refused with an error naming this
-/// one, `initialize` too: this revision has no handshake.
+/// The specification's current revision.
 pub const SERVED: ProtocolVersion = ProtocolVersion::V_2026_07_28;
+/// For clients that open with `initialize`, which [`SERVED`] does not have. The Claude app's
+/// connections may.
+pub const OLDER: ProtocolVersion = ProtocolVersion::V_2025_11_25;
 
 mod lean;
 
@@ -45,12 +46,10 @@ impl McpServer {
     /// Any `Host`: a rebound page has no bearer credential to send, so the check would
     /// guard nothing.
     pub fn http_service(self) -> StreamableHttpService<Self, LocalSessionManager> {
-        let mut config = StreamableHttpServerConfig::default()
+        let config = StreamableHttpServerConfig::default()
             .disable_allowed_hosts()
             .with_legacy_session_mode(false)
             .with_json_response(true);
-        // Otherwise a request without `MCP-Protocol-Version` is taken as 2025-03-26.
-        config.stateless_protocol_metadata_required = true;
         StreamableHttpService::new(
             move || Ok(self.clone()),
             Arc::new(LocalSessionManager::default()),
@@ -94,29 +93,8 @@ impl ServerHandler for McpServer {
             .with_instructions(INSTRUCTIONS)
     }
 
-    /// rmcp's refusal reads "unsupported protocol version" even for [`SERVED`] itself.
-    async fn initialize(
-        &self,
-        request: InitializeRequestParams,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<InitializeResult, ErrorData> {
-        Err(ErrorData::new(
-            ErrorCode::UNSUPPORTED_PROTOCOL_VERSION,
-            format!(
-                "MCP {SERVED} has no initialize: send every request with an \
-                 MCP-Protocol-Version: {SERVED} header and \
-                 io.modelcontextprotocol/protocolVersion in params._meta; \
-                 server/discover describes this server"
-            ),
-            Some(json!({
-                "requested": request.protocol_version,
-                "supported": [SERVED],
-            })),
-        ))
-    }
-
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
-        Cow::Borrowed(&[SERVED])
+        Cow::Borrowed(&[SERVED, OLDER])
     }
 
     async fn list_tools(
