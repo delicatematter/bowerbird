@@ -5394,19 +5394,24 @@ impl Engine {
             );
             return self.refuse(job, title, held, release, refusing).await;
         }
-        // A magnet's list is read once the Download completes (`watch`).
-        let listed = match &fetched {
+        let read_now = match &fetched {
             Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0),
             _ => None,
         };
-        let read_at_fetch = listed.is_some();
-        if let Some(files) = &listed {
+        let read_at_fetch = read_now.is_some();
+        if let Some(files) = &read_now {
             self.keep_file_list(title, release, files.clone()).await;
         }
         // Every path starts with the torrent's name.
-        let torrent_name = (listed.iter().flatten().next())
+        let torrent_name = (read_now.iter().flatten().next())
             .and_then(|file| file.path.iter().next())
             .map(|name| name.to_string_lossy().into_owned());
+        // A magnet's list is first read once the Download completes (`watch`), and kept: the
+        // pack is not downloaded again to learn it.
+        let listed = match &fetched {
+            Ok(FetchedLink::Magnet(_)) => self.kept_file_list(title, release).await?,
+            _ => read_now,
+        };
         let holds_others = match listed {
             Some(files) => match self
                 .file_list(job, title, held, release, &files, now)
@@ -5709,8 +5714,8 @@ impl Engine {
         }
         let reason = match status.state {
             DownloadState::Completed => {
-                let files = match self.files(Stage::Fetch, id).await {
-                    Ok(files) => files?.files,
+                let DownloadFiles { save_path, files } = match self.files(Stage::Fetch, id).await {
+                    Ok(files) => files?,
                     Err(lost) => {
                         return self
                             .lost(job, title, held, release, Stage::Fetch, lost)
@@ -5726,6 +5731,16 @@ impl Engine {
                         let listed = if running.listed.as_ref() == Some(id) {
                             FileList::Holds
                         } else {
+                            // As a torrent file lists them.
+                            let kept = (files.iter())
+                                .map(|file| DownloadFile {
+                                    path: (file.path.strip_prefix(&save_path))
+                                        .unwrap_or(&file.path)
+                                        .to_owned(),
+                                    bytes: file.bytes,
+                                })
+                                .collect();
+                            self.keep_file_list(title, release, kept).await;
                             self.file_list(job, title, held, release, &files, now)
                                 .await?
                         };

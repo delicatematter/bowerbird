@@ -291,6 +291,26 @@ impl Engine {
         }
     }
 
+    /// The list kept of `release`'s torrent, if one was read and names files. The outer `None`:
+    /// the store did not answer, and the round tries again.
+    pub(crate) async fn kept_file_list(
+        &self,
+        title: &Title,
+        release: &Release,
+    ) -> Option<Option<Vec<DownloadFile>>> {
+        let (title_id, release_id) = (title.id.clone(), release.id.clone());
+        match (self.inner.store)
+            .call(move |c| Ok(file_lists(c, &title_id)?.remove(&release_id)))
+            .await
+        {
+            Ok(files) => Some(files.filter(|files| !files.is_empty())),
+            Err(error) => {
+                tracing::error!(%error, "reading a torrent's kept file list; retrying");
+                None
+            }
+        }
+    }
+
     /// Records which Release each adopted file was recognized as among `judged`. Only for
     /// files that stay: one being replaced is judged as it was chosen over.
     pub(crate) async fn recognize(&self, judged: &[Judged]) {

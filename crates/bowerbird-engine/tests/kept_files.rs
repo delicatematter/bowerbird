@@ -320,6 +320,49 @@ async fn an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_ma
     }
 }
 
+/// A Title has one Want: another matched to it is refused while that one is open, and takes the
+/// place of a canceled one, whether the Title was removed or not. The canceled one's id still
+/// answers.
+#[tokio::test(start_paused = true)]
+async fn a_match_takes_the_place_of_a_canceled_want_and_not_of_an_open_one() {
+    for case in ["open", "canceled", "removed"] {
+        let mut h = Harness::new();
+        h.metadata(moss_lane());
+        let named = |name| json!({"kind": "show", "name": name, "year": 2019, "profile_id": "top"});
+        let first = h.call("want_add", named("Moss Lane")).await;
+        let matched = json!({"want_id": first["id"], "tmdb_id": 7});
+        let title_id = h.call("want_match", matched).await["want"]["title"]["id"].clone();
+        match case {
+            "canceled" => {
+                h.call("want_cancel", json!({"want_id": first["id"]})).await;
+            }
+            "removed" => {
+                h.call("title_remove", json!({"title_id": title_id})).await;
+            }
+            _ => {}
+        }
+
+        let second = h.call("want_add", named("Mos Lane")).await;
+        let input = json!({"want_id": second["id"], "tmdb_id": 7});
+        let matched = common::try_call(&h.registry, "want_match", input).await;
+        let old = h.call("want_get", json!({"want_id": first["id"]})).await;
+        if case == "open" {
+            let refused = matched.unwrap_err();
+            assert!(refused.message.contains("already wanted"), "{refused:?}");
+            assert_ne!(old["want"]["state"], "canceled", "{case}");
+            continue;
+        }
+        let want = &matched.unwrap()["want"];
+        assert_eq!(want["title"]["id"], title_id, "{case}");
+        assert_eq!(want["id"], second["id"], "{case}");
+        assert_ne!(want["state"], "canceled", "{case}");
+        assert_eq!(old["want"]["state"], "canceled", "{case}");
+        let title = h.call("title_get", json!({"title_id": title_id})).await;
+        assert_ne!(title["title"]["removed"], true, "{case}");
+        assert_eq!(title["want"]["id"], second["id"], "{case}");
+    }
+}
+
 impl Harness {
     /// The metadata operations, with a source that knows only `title`.
     fn metadata(&mut self, title: TitleMetadata) {

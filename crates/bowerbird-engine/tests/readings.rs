@@ -1233,8 +1233,8 @@ async fn a_disc_season_spanning_aired_seasons_costs_one_torrent_file() {
 
 /// Aired S1 has 4 episodes, the pack holds 10: the aired reading is out, and `alternate`'s
 /// S1, aired S3, holds every file. The Job moves to aired S3's Parts, and each file is placed
-/// under its aired numbers. Aired S1 goes back to missing, and the torrent's pack is never added
-/// for it again. A magnet's list is read once the Download completes, before anything is placed.
+/// under its aired numbers. Aired S1 goes back to missing, and the pack is never added for it
+/// again. A magnet's list is read once the Download completes, before anything is placed.
 #[tokio::test]
 async fn a_pack_whose_files_its_aired_season_lacks_is_the_season_another_order_names() {
     for (what, torrent) in [("torrent", true), ("magnet", false)] {
@@ -1242,9 +1242,7 @@ async fn a_pack_whose_files_its_aired_season_lacks_is_the_season_another_order_n
         let lib = Lib::new(estate_kings(), Vec::new(), vec![pack]).await;
         let placed = placed_season(3, 1..=10, ESTATE_S01);
         assert_eq!(lib.placed().await, placed, "{what}");
-        if torrent {
-            assert_eq!(lib.taken(), [ESTATE_S01], "{what}: added once");
-        }
+        assert_eq!(lib.taken(), [ESTATE_S01], "{what}: added once");
         lib.says(ESTATE_S01, "its files are S03E01 to S03E10", what)
             .await;
         assert!(lib.has_path(ESTATE_S03E07_PATH).await, "{what}");

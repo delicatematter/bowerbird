@@ -892,7 +892,7 @@ pub fn match_title_in(
         Some(&want.title.id),
         SameBy::placed(namesakes),
     )? {
-        refuse_held(transaction, &same, Some(id))?;
+        give_way(transaction, &same, id)?;
         let own = read_title(transaction, &want.title.id)?;
         let mut taken = read_title(transaction, &same)?;
         taken.profile_id = own.profile_id.clone();
@@ -3677,16 +3677,21 @@ pub(crate) fn held_by(
 }
 
 /// One Want per Title: Part state, Scope included, lives on the Title, so a second Want
-/// would share the first one's skipped Parts and files. `asking` is the Want being
-/// matched.
-fn refuse_held(
+/// would share the first one's skipped Parts and files. The Title's Want refuses `asking`, the
+/// one being matched to it. A canceled one wants nothing and goes: [`last_logged`] still
+/// answers for it.
+fn give_way(
     connection: &Connection,
     title_id: &TitleId,
-    asking: Option<&WantId>,
+    asking: &WantId,
 ) -> Result<(), StoreError> {
-    let Some(id) = held_by(connection, title_id, asking)? else {
+    let Some(id) = held_by(connection, title_id, Some(asking))? else {
         return Ok(());
     };
+    if is_canceled(connection, title_id)? {
+        connection.execute("DELETE FROM want WHERE id = ?1", [&id])?;
+        return Ok(());
+    }
     let name = title(connection, title_id)?.name;
     Err(StoreError::Conflict(format!(
         "{name} is already wanted by want {id}: change that one with want_rescope or \
