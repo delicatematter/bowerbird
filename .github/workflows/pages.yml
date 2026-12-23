@@ -6,7 +6,9 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/library.png, ui/public/**, README.md, .github/site-test.sh, .github/workflows/pages.yml]
+    paths: [site/**, docs/library.png, ui/public/**, README.md, .github/site-build.sh, .github/site-test.sh, .github/workflows/pages.yml]
+  schedule: # the star count
+    - cron: "37 6 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -44,6 +46,14 @@ jobs:
 
       - name: add the screenshot, once there is one
         run: if [ -f docs/library.png ]; then cp docs/library.png site/; fi
+
+      - name: color the code and write the star count
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          stars=$(curl -fsS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY" | jq -e .stargazers_count)
+          .github/site-build.sh "$stars" > "$RUNNER_TEMP/index.html"
+          cp "$RUNNER_TEMP/index.html" site/index.html
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
