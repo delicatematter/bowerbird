@@ -54,7 +54,7 @@ pub struct ProfileMapped {
     pub profile_id: Option<ProfileId>,
     /// How the Profile differs from it, when it does.
     pub unlike: Option<String>,
-    /// The source upgrades a file it holds. Bowerbird upgrades its items either way.
+    /// The source upgrades a file it holds. Off, `lock_never_upgraded` says how its items come in.
     pub upgrades: bool,
 }
 

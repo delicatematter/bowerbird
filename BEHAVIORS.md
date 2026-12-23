@@ -1827,7 +1827,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: every test in `crates/bowerbird-engine/tests/adopted.rs`; #2405: `a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan`, `a_recorded_miss_joins_the_film_held_without_a_file`, `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged`
 - **8.7** At setup, or whenever you ask, an import reads what a Radarr and a Sonarr hold. In Shadow, Bowerbird repeats the import on its own (8.15). An import never changes anything in Radarr or Sonarr. It does not keep the key you typed, except in Shadow.
 
-  Check reads the same and brings nothing in. It lists each quality profile in use, the profile it maps to here, and whether its upgrades are on.
+  Check reads the same and brings nothing in. It lists each quality profile in use, the profile it maps to here, and whether its upgrades are on. It counts the films and shows that the choice for upgrades covers (8.20).
 
   What comes in:
   - The same films and shows, with their files where they lie.
@@ -1886,12 +1886,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`); `Engine::find_moved` (`bowerbird-engine/src/engine.rs`)
 - **8.12** After the first account is made, setup asks for what Bowerbird needs. It has seven steps, and any of them can be opened at any time:
   - Media paths: one folder for each kind's default. Shows can use the films' folder. Next waits until each folder is found (8.10). It then saves one media path per folder, with no rules, and every default in one save.
-  - Profiles: each starting profile (2.7) with its levels, and one switch that also allows the resolution below. The switches are off until you turn them on. Next writes the profiles.
-  - Tracker: the Site part of Settings > Trackers' add page. Next adds the tracker you picked. With none picked, Next waits for a saved tracker. Each tracker listed has Test and Remove.
-  - Import: Radarr and Sonarr (8.7). Start in Shadow is here too.
+  - Profiles: the profile a film or show you add starts with, which you can change here. Then each starting profile (2.7) with its levels, and one switch that also allows the resolution below. The switches are off until you turn them on. Next writes the profiles and your pick.
+  - Import: Radarr and Sonarr (8.7), and one switch for what they never upgrade (8.20). Start in Shadow is here too.
   - Download client: the address and sign-in from Settings > Downloads.
-  - First scan: saving the media paths started this scan (8.2). The step shows Running, then its files and size. Scan starts another. Next saves how often the library is scanned and starts no scan.
+  - First scan: saving the media paths started this scan (8.2). The step shows Running, then its files and size. Scan starts another. Next saves how often the library is scanned and starts no scan. After an import, the step also shows what is missing.
+  - Tracker: the Site part of Settings > Trackers' add page. Next adds the tracker you picked. With none picked, Next waits for a saved tracker. Each tracker listed has Test and Remove.
   - Agent: the public address or a link to set it, the address for an agent with Copy, the number of tokens, and a guide. It makes no token. An agent's token comes only from its own sign-in (9.2).
+
+  A tracker you add starts a search for everything missing (3.2), so the First scan step says that and shows what is missing first. It shows this once an import has read all that Radarr or Sonarr holds, and no scan or import runs. For each media path, it shows how many films and episodes Radarr and Sonarr have a file for, how many of those have a file here, and how many are missing. What lies under no media path has its own line. It links to the Wants page showing only requests with something missing. It shows how many requests are not looked up yet: what they miss is not in the number. When files they have are not found here, it says how many and links to Media paths and Import, so you can change a folder and import again. It holds up no step. Nothing outside setup makes this comparison.
 
   Setup needs at least one media path. The Media paths step has no Skip, and setup cannot be skipped while there is none. The Profiles step has no Skip either, because Next with every switch off leaves the profiles as they are. Skip on any other step goes on, and its notice says what stays as it is, such as 0 Trackers. Skip on the last step ends setup. Done on the last step with no media path is refused, with a link to the Media paths step.
 
@@ -1902,7 +1904,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - 1080p-compressed: 720p.
   - A 720p level is 0.6, 1.7 and 6 GB an hour.
 
-  A profile you edited, renamed or removed is yours: the step does not ask about it and does not change it. With no profile left to ask about, as on an install an older version set up, the step only links to the Tuner. An agent answers with `onboarding_profiles`.
+  A profile you edited, renamed or removed is yours: the step does not ask about it and does not change it. With no profile left to ask about, as on an install an older version set up, the step only asks which profile new films and shows start with. An agent answers with `onboarding_profiles`.
 
   A step reads Done once its setting is in place:
   - Profiles, once answered, or when no profile is left to ask about.
@@ -1911,7 +1913,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - First scan, once a media path was scanned.
   - Agent, once a token exists.
 
-  A step you passed without its setting reads Skipped, whichever step is open. You passed it once you opened a later step. A later step that is done does not count, because saving a media path starts the first scan. A step whose Next saved something has no mark until its setting is read back, and never reads Skipped meanwhile. Nor does First scan while the first scan runs. Once setup was skipped, every other step without its setting reads Skipped too.
+  A step you passed without its setting reads Skipped, whichever step is open. You passed it once you opened a later step. A later step that is done does not count, because saving a media path starts the first scan. A step whose Next saved something has no mark until its setting is read back, and never reads Skipped meanwhile. Nor does First scan while the first scan runs, or Import while a Radarr or Sonarr is kept and no import has finished, because Shadow runs that import by itself. Once setup was skipped, every other step without its setting reads Skipped too.
 
   Setup is unfinished until a media path exists or someone skipped it. Removing the last media path makes it unfinished again, unless setup was ever skipped. While it is unfinished, a missing download client, media path or tracker raises no warning and no hard error. Each appears when setup ends, and is never dated earlier. A settings file that does not load is a hard error all the same (7.9).
 
@@ -1920,8 +1922,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The download client's user name and password are both optional, but one without the other is refused. The password is kept as a secret. A save is never refused because the client does not answer. The save tests the client at once. Test saves nothing, so it is off while the address is unsaved. It says in one word whether Bowerbird reaches the client and signs in, and why not. This holds on the step and on Settings > Downloads.
 
   Import on the Library page opens the Import step again at any time.
-  - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_only_once_a_media_path_exists`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `ui/scripts/onboarding.test.ts`; `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; #2213: `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`
-  - Code: `onboarding::unfinished` (`bowerbird-library/src/onboarding.rs`); `Onboarding` (`ui/src/pages/Onboarding.tsx`)
+  - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_only_once_a_media_path_exists`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `ui/scripts/onboarding.test.ts`; `after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing` (`crates/bowerbird/src/import.rs`); `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; #2213: `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`
+  - Code: `onboarding::unfinished` (`bowerbird-library/src/onboarding.rs`); `library_compared` (`bowerbird-compare/src/import/library_compared.rs`); `Onboarding` (`ui/src/pages/Onboarding.tsx`)
 - **8.13** Before you remove a media path, Bowerbird says how many films and shows it holds, counted together, and how many files. They stay on disk and in the library, but are no longer scanned. After that they are under no media path. The Library counts them in Everything and in no media path's tab.
 
   A folder added again keeps what it held, even under another name:
@@ -1964,14 +1966,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Each episode that joins follows the request's choice of seasons. An episode outside that choice is not upgraded, and its file stays. An episode whose file is gone is not requested, and neither is one the source does not list.
   - Tests: `a_refresh_merges_the_title_that_holds_the_id`; `a_refresh_leaves_the_id_off_when_both_hold_an_episode_until_the_holder_is_removed`; `not_merged_does_not_stop_the_merge_that_closes_it`; `an_adopted_title_whose_match_names_a_held_one_joins_it`; `an_adopted_title_stays_apart_when_both_hold_the_same_episode`; `an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_undone`; `an_adopted_title_stays_apart_from_a_removed_one`; `a_joined_episode_reads_by_the_wants_scope_and_keeps_its_file`; `a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_skipped`; `a_moved_episode_whose_file_a_person_let_go_stays_skipped`; `an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart` (`crates/bowerbird-engine/tests/held_ids.rs`); `a_recorded_miss_joins_the_film_held_without_a_file` and `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged` (`crates/bowerbird-engine/tests/adopted.rs`); #2904: `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged` (`crates/bowerbird-engine/tests/no_match.rs`)
   - Code: `want::merge_holders`; `want::match_adopted`; `want::kept_apart_by`; `want::already_this`; `AttemptPick` (`ui/src/unmatched.tsx`); `warning::not_merged`, `warning::close_not_merged_of`; `want::settle_moved`
-- **8.20** An import sets a film or show Locked (2.10) in only one case: Radarr or Sonarr holds it but monitors nothing of it.
+- **8.20** An import sets a film or show Locked (2.10) in two cases:
+  - Radarr or Sonarr holds it but monitors nothing of it.
+  - They monitor it under a quality profile with upgrades off, and you chose to lock those. By default these are not locked.
 
-  A quality profile with upgrades off there locks nothing. Its films and shows come in unlocked, under the profile it maps to (8.7), and are upgraded like any other.
+  That choice is one switch for the whole import, off until you turn it on. It is on setup's Import step and saves at once. While it is off, those films and shows come in unlocked and are upgraded like any other. Either way they get the profile their quality profile maps to (8.7), and what is missing is still fetched. In Shadow, the import that repeats on its own follows the switch. An agent can choose for one run.
 
   An import never sets one Locked because it could not see its files.
 
-  An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an older version's import did.
-  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
+  An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did. So turning the switch changes only what comes in later.
+  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `the_choice_for_what_the_source_never_upgrades_decides_only_what_nobody_did`; `the_hourly_import_follows_the_saved_choice_for_what_they_never_upgrade` (`crates/bowerbird-compare/tests/poller.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
   - Code: `import_item` (`bowerbird_compare::import`)
 - **8.27** The Library's Unmatched tab lists what waits on you: files a scan could not recognize (8.3), names that fit several films or shows, and films and shows with no match. The tab's count, its list and its filters count the same files.
 

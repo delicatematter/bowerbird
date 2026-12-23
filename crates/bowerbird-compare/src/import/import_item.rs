@@ -275,24 +275,21 @@ pub fn import_item(
     let monitors = scope.is_some();
     let mut brought = Brought::default();
     let found = want::find(connection, item.kind, &item.name, item.year, ids)?;
-    let same =
-        |holder: &Title| holder.kind.is_show() == item.kind.is_show() && !holder.ids.conflicts(ids);
     let joined = match &found {
-        Some(title) if title.removed => return Ok(Brought::skipped(SkipReason::Removed)),
         Some(_) => None,
-        None => {
-            let held: Vec<Title> = holders(connection, files)?
-                .into_iter()
-                .filter(same)
-                .collect();
-            match held.iter().find(|holder| !holder.removed) {
-                Some(holder) => Some(holder.clone()),
-                // A scan's Title a person removed has no ids to find it by.
-                None if !held.is_empty() => return Ok(Brought::skipped(SkipReason::Removed)),
-                None => None,
-            }
-        }
+        None => holder(
+            connection,
+            item,
+            files.iter().map(|f| (&f.media_path_id, &f.path)),
+        )?,
     };
+    if [&found, &joined]
+        .into_iter()
+        .flatten()
+        .any(|title| title.removed)
+    {
+        return Ok(Brought::skipped(SkipReason::Removed));
+    }
     let title_id = if let Some(holder) = joined {
         want::take_import(
             connection, &holder.id, item.kind, &item.name, item.year, ids,
@@ -367,12 +364,7 @@ pub fn import_item(
         // Locked stands for good, so only what the source wants decides it. A Scope
         // left empty by files this run cannot see stays undecided until a run that can.
         let wants_nothing = want_scope(item, &[], true).is_none();
-        if wants_nothing
-            && held.is_none()
-            && untouched(&title)
-            && !want::locked_chosen(connection, &title_id)?
-            && holds_any(connection, &title_id)?
-        {
+        if wants_nothing && undecided(connection, &title)? && holds_any(connection, &title_id)? {
             want::set_locked_in(connection, &title_id, true)?;
             brought.counts.locked = 1;
         }
@@ -398,6 +390,11 @@ pub fn import_item(
             brought.logged.extend(logged);
         }
         None => {
+            // Before the Want, whose Event names the Title as it comes in.
+            if item.lock && undecided(connection, &title)? {
+                want::set_locked_in(connection, &title_id, true)?;
+                brought.counts.locked = 1;
+            }
             let new = want::NewWant {
                 kind: item.kind,
                 name: item.name.clone(),
@@ -425,17 +422,52 @@ pub fn import_item(
     Ok(brought)
 }
 
-/// The Titles holding the files, removed ones included, in the files' order.
-fn holders(connection: &Connection, files: &[FoundFile]) -> Result<Vec<Title>, StoreError> {
+/// The Title holding the item's files at `places` and naming no other ids: a removed one, which
+/// has no ids to find it by, only when no other does.
+fn holder<'a>(
+    connection: &Connection,
+    item: &SourceItem,
+    places: impl Iterator<Item = (&'a MediaPathId, &'a LibraryPath)>,
+) -> Result<Option<Title>, StoreError> {
     let mut ids: Vec<TitleId> = Vec::new();
-    for file in files {
-        for id in media_file::holding_titles_at(connection, &file.media_path_id, &file.path)? {
+    for (media_path_id, path) in places {
+        for id in media_file::holding_titles_at(connection, media_path_id, path)? {
             if !ids.contains(&id) {
                 ids.push(id);
             }
         }
     }
-    ids.iter().map(|id| want::title(connection, id)).collect()
+    let mut removed = None;
+    for id in &ids {
+        let title = want::title(connection, id)?;
+        if title.kind.is_show() != item.kind.is_show() || title.ids.conflicts(&item.ids) {
+            continue;
+        }
+        if !title.removed {
+            return Ok(Some(title));
+        }
+        removed.get_or_insert(title);
+    }
+    Ok(removed)
+}
+
+/// Whether a run would let its choice for what the source never upgrades decide this item, which
+/// gets a Want: it is not here yet, or nobody decided on it. `places` are its files'.
+pub(crate) fn takes_choice(
+    connection: &Connection,
+    item: &SourceItem,
+    places: &[(MediaPathId, LibraryPath)],
+) -> Result<bool, StoreError> {
+    if item.ids.is_empty() {
+        return Ok(false);
+    }
+    let here = match want::find(connection, item.kind, &item.name, item.year, &item.ids)? {
+        Some(title) => Some(title),
+        None => holder(connection, item, places.iter().map(|(id, path)| (id, path)))?,
+    };
+    here.map_or(Ok(true), |title| {
+        Ok(!title.removed && undecided(connection, &title)?)
+    })
 }
 
 /// `Name (2009) · tvdb 7`, as a person tells one Title from another.
@@ -458,9 +490,12 @@ fn described(title: &Title) -> String {
     said
 }
 
-/// Nobody decided on it: no Profile and not set Locked.
-fn untouched(title: &Title) -> bool {
-    title.profile_id.is_none() && !title.locked
+/// Nobody decided on it: no Want, no Profile, and Locked neither on nor set off by a person.
+fn undecided(connection: &Connection, title: &Title) -> Result<bool, StoreError> {
+    Ok(title.profile_id.is_none()
+        && !title.locked
+        && want::of_title(connection, &title.id)?.is_none()
+        && !want::locked_chosen(connection, &title.id)?)
 }
 
 fn holds_any(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
@@ -649,6 +684,7 @@ mod tests {
             root_folder: None,
             media_path_id: None,
             quality_profile: None,
+            lock: false,
         }
     }
 
@@ -698,6 +734,7 @@ mod tests {
             root_folder: None,
             media_path_id: None,
             quality_profile: None,
+            lock: false,
         }
     }
 
@@ -780,6 +817,7 @@ mod tests {
                 &want::Due::default(),
                 0,
                 u32::MAX,
+                false,
             )?
             .wants;
             let named: Vec<&str> = wants.iter().map(|w| w.want.title.name.as_str()).collect();
@@ -851,6 +889,7 @@ mod tests {
                     &want::Due::default(),
                     0,
                     u32::MAX,
+                    false,
                 )?
                 .wants
                 .len(),
@@ -895,6 +934,7 @@ mod tests {
             root_folder: None,
             media_path_id: None,
             quality_profile: None,
+            lock: false,
         }
     }
 
@@ -2037,6 +2077,72 @@ mod tests {
     }
 
     const TIDE_MILL: &str = "Tide Mill (1999)/Tide Mill (1999).mkv";
+
+    /// One the source never upgrades comes in as the run's choice says, unless somebody decided
+    /// on it here; `takes_choice`, which counts them for a Check, says the same.
+    #[tokio::test]
+    async fn the_choice_for_what_the_source_never_upgrades_decides_only_what_nobody_did() {
+        let set = |profile_id: Option<&str>, locked| want::TitleChange {
+            profile_id: profile_id.map(ProfileId::new),
+            locked,
+        };
+        // What a scan's Title, if there is one, was set to before the run, whether the choice takes it, and Locked
+        // after a run that locks and after one that does not.
+        let cases = [
+            ("not here", None, true, [true, false]),
+            ("scanned", Some(None), true, [true, false]),
+            (
+                "Profile",
+                Some(Some(set(Some("any"), None))),
+                false,
+                [false; 2],
+            ),
+            (
+                "set off",
+                Some(Some(set(None, Some(false)))),
+                false,
+                [false; 2],
+            ),
+            (
+                "Locked",
+                Some(Some(set(None, Some(true)))),
+                false,
+                [true; 2],
+            ),
+        ];
+        with_store(move |connection| {
+            let mut tmdb_id = 7700;
+            for (case, change, takes, locked) in &cases {
+                for (lock, locked) in [true, false].into_iter().zip(locked) {
+                    tmdb_id += 1;
+                    let mut item = film(&format!("{case} {lock}"), tmdb_id, true);
+                    item.lock = lock;
+                    let path = LibraryPath::new(format!("{0} (1999)/{0}.mkv", item.name));
+                    let places = [(MediaPathId::new("media"), path)];
+                    let (media_path_id, path) = &places[0];
+                    if let Some(change) = change {
+                        // A year off, so only its file names it.
+                        let (kind, no_ids) = (Kind::Film, ExternalIds::default());
+                        let title =
+                            want::title_for(connection, kind, &item.name, Some(2011), &no_ids)?;
+                        let (title_id, _) = title.unwrap();
+                        let part_ids = [want::film_part(connection, &title_id)?];
+                        adopt_known(connection, media_path_id, path, 1000, kind, &part_ids)?;
+                        if let Some(change) = change {
+                            want::set_title_in(connection, &title_id, change)?;
+                        }
+                    }
+                    assert_eq!(takes_choice(connection, &item, &places)?, *takes, "{case}");
+                    let (title, _) = run_held(connection, &item, path.as_str())?;
+                    assert_eq!(title.locked, *locked, "{case}, lock {lock}");
+                    let again = takes_choice(connection, &item, &places)?;
+                    assert!(!again, "{case}: decided by now");
+                }
+            }
+            Ok(())
+        })
+        .await;
+    }
 
     /// Locked beside a Profile stands at every run, whether an older build's import set it or
     /// a person did; so does a person's off.

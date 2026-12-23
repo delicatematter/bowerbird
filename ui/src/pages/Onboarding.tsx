@@ -8,7 +8,7 @@ import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionsSave, type Given, type
 import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft } from "../fields";
 import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, awaitSaved, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, awaitSaved, importDone, missingHere, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
 import { GoActive } from "../go-active";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
@@ -44,6 +44,7 @@ import { MediaPathsStep } from "./MediaPathsStep";
 import { ProfilesStep } from "./ProfilesStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { useKeyColumn } from "../key-column";
+import { addressOf } from "../wants-filter";
 import { TableRow } from "../table-row";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
@@ -58,6 +59,9 @@ const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 const TOKENS_PATH = "/settings/account";
 
 const PUBLIC_URL_PATH = "/settings/advanced?key=server.public_url";
+
+const MISSING_WANTS = addressOf({ name: "", shown: "open", sort: "state", missing: true });
+const NOT_MATCHED_WANTS = addressOf({ name: "", shown: "not_matched", sort: "state" });
 
 const AGENTS_GUIDE = "https://github.com/DelicateMatter/bowerbird#agents";
 
@@ -143,11 +147,11 @@ export function Onboarding({ mode }: { mode?: Mode }) {
         })}
       </ol>
       {step === "paths" && <MediaPathsStep onNext={() => saved("profiles")} />}
-      {step === "profiles" && <ProfilesStep onNext={() => saved("tracker")} />}
-      {step === "tracker" && <TrackerStep onNext={() => saved("import")} skip={skip} />}
+      {step === "profiles" && <ProfilesStep onNext={() => saved("import")} />}
       {step === "import" && <ImportStep mode={mode} onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
-      {step === "scan" && <FirstScan onNext={() => saved("agent")} skip={skip} />}
+      {step === "scan" && <FirstScan onNext={() => saved("tracker")} skip={skip} />}
+      {step === "tracker" && <TrackerStep onNext={() => saved("agent")} skip={skip} />}
       {step === "agent" && <AgentStep pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
     </>
@@ -167,6 +171,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
 /** Each step's setting, read from the operation that serves it; undefined until it is read. */
 function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean | undefined> {
   const imported = useLoad("import_get", loadImport, importChanged);
+  const settings = useSettings();
   const media = useMediaPaths();
   const tokens = useTokens();
   const from = <T,>(loaded: Loaded<T>, holds: (value: T) => boolean | undefined) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
@@ -175,7 +180,9 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     // An older install, or one whose Profiles were all edited, has nothing to answer.
     profiles: from(state, (onboarding) => onboarding.profiles_answered || onboarding.profiles.length === 0),
     tracker: from(state, (onboarding) => onboarding.trackers > 0),
-    import: from(imported, (run) => run.finished_at !== null && run.error === null),
+    import: from(imported, (run) =>
+      from(settings, ({ values }) => importDone(run, SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`)))),
+    ),
     client: client === undefined ? undefined : client === "ready",
     // Saving a Media path starts its scan; the step is that scan's, unknown while the first one runs.
     scan: from(media, ({ media_paths }) => media_paths.some((one) => one.last_scan != null) || (media_paths.some((one) => one.scanning) ? undefined : false)),
@@ -322,6 +329,7 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   return (
     <form className="sign-in-form" onKeyDown={enterStays} onSubmit={submit}>
       <ScanHead mediaPath="" />
+      <MissingHere />
       <FormHold>
         <ScanEvery schedule={scan.name} every={typed ?? scan.when} refused={save.error && judged(save.error) ? save.error.message : undefined} onEvery={(every) => { setTyped(every); save.clear(); }} />
         {save.error && !judged(save.error) && <ErrorBox error={save.error} />}
@@ -331,6 +339,63 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
         </p>
       </FormHold>
     </form>
+  );
+}
+
+/** What is missing once the scan and the import are done, beside what Radarr and Sonarr have files for. It informs and holds up nothing. */
+function MissingHere() {
+  const media = useMediaPaths();
+  // A Want matched, a file found or a scan ended moves the counts.
+  const imported = useLoad("import_get", loadImport, (change) => change.kind === "event" || importChanged(change));
+  if (imported.status === "failed") return <ErrorBox error={imported.error} />;
+  const compared = imported.status === "ready" ? imported.value.compared : null;
+  if (!compared || media.status !== "ready" || media.value.media_paths.some((one) => one.scanning)) return null;
+  const { missing, notFound } = missingHere(compared);
+  return (
+    <section aria-label="Missing">
+      <h2>
+        Wanted and missing <span className="count">{missing}</span>
+      </h2>
+      {notFound > 0 && <p className="trouble">Radarr and Sonarr have files for {countOf(notFound, "item")} not found here</p>}
+      <table>
+        <thead>
+          <TableRow rowStyle="head">
+            <th>Media path</th>
+            <th>In Radarr and Sonarr</th>
+            <th>Found here</th>
+            <th>Wanted and missing</th>
+          </TableRow>
+        </thead>
+        <tbody>
+          {compared.media_paths.map((row) => (
+            <TableRow rowStyle="plain" key={row.media_path_id ?? ""}>
+              <td>{row.media_path_id ?? "Outside every Media path"}</td>
+              <td className="count">{row.theirs}</td>
+              <td className={row.found < row.theirs ? "count trouble" : "count"}>{row.found}</td>
+              <td className="count">{row.missing}</td>
+            </TableRow>
+          ))}
+        </tbody>
+      </table>
+      <p>Adding a Tracker starts a search for everything missing</p>
+      <p>
+        <Link to={MISSING_WANTS}>Show missing</Link>
+        {compared.not_matched > 0 && (
+          <>
+            {" · "}
+            <Link to={NOT_MATCHED_WANTS}>{countOf(compared.not_matched, "Want")} not looked up yet</Link>
+          </>
+        )}
+        {notFound > 0 && (
+          <>
+            {" · "}
+            <Link to={stepPath("paths")}>Media paths</Link>
+            {" · "}
+            <Link to={IMPORT_STEP_PATH}>Import again</Link>
+          </>
+        )}
+      </p>
+    </section>
   );
 }
 
@@ -400,6 +465,9 @@ const SOURCES: { source: Source; name: string; titles: string; placeholder: stri
   { source: "radarr", name: "Radarr", titles: "Films", placeholder: ADDRESS_PLACEHOLDER.radarr },
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
+
+const LOCK_NEVER_UPGRADED = "compare.lock_never_upgraded";
+const LOCK_LABEL = "Lock Titles with upgrades off in Radarr or Sonarr";
 
 const loadImport = () => call<ImportGetOutput>("import_get");
 
@@ -499,9 +567,15 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
   const shadow = turning || (mode !== undefined && inShadow(mode));
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
+  const locking = useAction();
+  // From the click until the setting is read back.
+  const [locks, setLocks] = useState<boolean>();
   const settings = useSettings();
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const modeField = fieldAt(fields, "server.mode");
+  const lockField = fieldAt(fields, LOCK_NEVER_UPGRADED);
+  const lockSaved = settings.status === "ready" ? at(settings.value.values, LOCK_NEVER_UPGRADED) === true : undefined;
+  useEffect(() => setLocks(undefined), [lockSaved]);
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
@@ -589,6 +663,11 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
     if (!on) return setGoing(true);
     setTurning(true);
     void save.run(() => settle(START_IN_SHADOW), setTurning).then((worked) => worked || setTurning(false));
+  };
+  // At once too: this import and Shadow's hourly one both follow it.
+  const lock = (on: boolean) => {
+    setLocks(on);
+    void locking.run(() => saveSettings({ values: { [LOCK_NEVER_UPGRADED]: on } })).then((worked) => worked || setLocks(undefined));
   };
   // Shadow reads the addresses from now on, so one that does not answer is shown here, not saved.
   const next = () => {
@@ -691,6 +770,14 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
           />
           {beside("profile_id")}
         </label>
+        {lockField && (
+          <label className="check">
+            <Checkbox type="switch" on={locks ?? lockSaved === true} label={LOCK_LABEL} disabled={lockField.pinned != null || busy === "import" || state.running} busy={locking.pending} onChange={lock} /> {LOCK_LABEL}{" "}
+            <HelpMark field={lockField} name={LOCK_LABEL} />
+            {found && <span className="count">{countOf((found.radarr?.never_upgraded ?? 0) + (found.sonarr?.never_upgraded ?? 0), "Title")}</span>}
+          </label>
+        )}
+        {locking.error && <ErrorBox error={locking.error} />}
         {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
         <label className="check">
           <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
@@ -708,7 +795,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <HeldCheck disabled={checked.length === 0 || busy === "import" || state.running || save.pending} ask={check} />{" "}
-          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}
+          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending || locking.pending}>Import</SubmitButton>{" "}
           {ran || shadow ? (
             <HeldNext disabled={state.running || save.pending} held={shadow} onClick={next} />
           ) : (

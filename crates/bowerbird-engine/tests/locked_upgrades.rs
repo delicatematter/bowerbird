@@ -84,6 +84,7 @@ fn sonarr_item(held: &[u32]) -> SourceItem {
         root_folder: None,
         media_path_id: None,
         quality_profile: None,
+        lock: false,
     }
 }
 

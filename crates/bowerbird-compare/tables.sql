@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS compare_cutoff (
     PRIMARY KEY (source, part)
 ) STRICT;
 
--- When the hourly Import last read all of a source's files: before it, `compare_cutoff`
+-- When an Import last read all of a source's files: before it, `compare_cutoff`
 -- holds nothing to judge their side by.
 CREATE TABLE IF NOT EXISTS compare_cutoff_read (
     source TEXT PRIMARY KEY,

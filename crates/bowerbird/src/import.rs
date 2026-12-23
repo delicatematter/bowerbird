@@ -154,7 +154,7 @@ async fn imported(registry: &Registry) -> Value {
 /// in with their files where they lie, and the source's ids win over the scan's guesses.
 /// Each monitored one held inside the Library is asked for; one held only outside is not,
 /// and its files are counted, listed and left. One held but not monitored is
-/// Locked; one whose quality profile has upgrades off is not (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
+/// Locked. So is one whose quality profile has upgrades off, as asked here, which the Check counts (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
 #[tokio::test]
 async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -181,15 +181,18 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let ids = &guessed["Flatmates"]["title"]["ids"];
     assert_eq!(ids["tvdb_id"], Value::Null, "{guessed:#?}");
 
-    let started = call(
-        registry,
-        "import_run",
-        json!({
-            "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
-            "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
-        }),
-    )
-    .await;
+    let input = json!({
+        "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
+        "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
+        "lock_never_upgraded": true,
+    });
+    let covered = async || {
+        let found = call(registry, "import_check", input.clone()).await;
+        ["radarr", "sonarr"].map(|source| found[source]["never_upgraded"].clone())
+    };
+    // Achmed is held only outside the Library, so it gets no Want.
+    assert_eq!(covered().await, [0, 1], "Example Panel Show alone");
+    let started = call(registry, "import_run", input.clone()).await;
     assert_eq!(started["running"], true, "{started}");
     let state = imported(registry).await;
     assert_eq!(state["error"], Value::Null, "{state}");
@@ -243,10 +246,11 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let panel = &titles["Example Panel Show"];
     assert_eq!(
         (&panel["title"]["locked"], &panel["title"]["profile_id"]),
-        (&json!(false), &json!("any")),
+        (&json!(true), &json!("any")),
         "upgrades off there: {panel}"
     );
     assert_ne!(panel["want_state"], Value::Null, "monitored: asked for");
+    assert_eq!(covered().await, [0, 0], "decided once imported");
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);
     assert_eq!(
         film("Metropolis (1927)").0,
@@ -296,6 +300,93 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         let held = bytes.windows(KEY.len()).any(|w| w == KEY.as_bytes());
         assert!(!held, "{} holds the key", path.display());
     }
+}
+
+/// Setup's First scan step shows what is missing here beside what Radarr and Sonarr have files
+/// for (8.12): a file gone from its Media path, and files under none.
+#[tokio::test]
+async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let arr = lay_out(dir.path());
+    let url = stand_in(arr, Arc::default()).await;
+    let media = dir.path().join("media");
+    let app: App = crate::app_in(dir.path());
+    let registry = &app.registry;
+    let saved = call(
+        registry,
+        "settings_save",
+        json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": [
+            {"id": "movies", "path": media.join("movies")},
+            {"id": "tv", "path": media.join("tv")},
+        ], "default_for_films": "movies", "default_for_shows": "tv"}}]}),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let gone = media.join("movies/Metropolis (1927)/Metropolis (1927).mkv");
+    bowerbird_core::confined::remove_file(&media, &gone).unwrap();
+    app.engine.scan_library().await.unwrap();
+    let before = call(registry, "import_get", json!({})).await;
+    assert_eq!(before["compared"], Value::Null, "nothing imported yet");
+
+    let input = json!({
+        "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
+        "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
+    });
+    call(registry, "import_run", input).await;
+    let state = imported(registry).await;
+    let compared = &state["compared"];
+    assert_eq!(
+        compared["not_matched"], 11,
+        "no metadata source answers: {compared}"
+    );
+    assert_eq!(
+        compared["media_paths"],
+        json!([
+            {"media_path_id": null, "theirs": 6, "found": 0, "missing": 0},
+            {"media_path_id": "movies", "theirs": 5, "found": 4, "missing": 0},
+            {"media_path_id": "tv", "theirs": 3, "found": 3, "missing": 0},
+        ]),
+        "the null row holds what lies under no Media path"
+    );
+
+    // Metropolis (1927), as its match leaves it.
+    let matched = app.store.call(|connection| {
+        let title_id: bowerbird_core::id::TitleId = connection.query_row(
+            "SELECT id FROM title WHERE json_extract(body, '$.ids.tmdb_id') = 900002",
+            [],
+            |row| row.get(0),
+        )?;
+        bowerbird_wants::want::film_part(connection, &title_id)?;
+        connection.execute(
+            "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE title_id = ?1",
+            [&title_id],
+        )?;
+        connection.execute(
+            "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')
+             WHERE title_id = ?1",
+            [&title_id],
+        )?;
+        Ok::<_, bowerbird_core::store::StoreError>(())
+    });
+    matched.await.unwrap();
+    let state = call(registry, "import_get", json!({})).await;
+    let compared = &state["compared"];
+    assert_eq!(
+        (&compared["not_matched"], &compared["media_paths"][1]),
+        (
+            &json!(10),
+            &json!({"media_path_id": "movies", "theirs": 5, "found": 4, "missing": 1})
+        ),
+    );
+    let listed = call(registry, "want_list", json!({"missing": true})).await;
+    let wants: Vec<_> = (listed["items"].as_array().unwrap().iter())
+        .map(|want| (&want["title"]["name"], &want["state"]))
+        .collect();
+    assert_eq!(
+        wants,
+        [(&json!("Metropolis"), &json!("no_tracker"))],
+        "{listed}"
+    );
 }
 
 /// A page shows each refusal as it comes, led by its field: in words, not a parser's or an

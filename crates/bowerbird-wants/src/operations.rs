@@ -612,6 +612,9 @@ pub struct WantListInput {
     /// Default: the open ones, neither fulfilled (`off_target` too) nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
+    /// Only Wants with a film or episode out and missing, whatever their state says first.
+    #[serde(default)]
+    pub missing: bool,
     /// Orders the whole list before paging; ties go by `state`.
     #[serde(default)]
     pub sort: want::WantSort,
@@ -685,6 +688,7 @@ impl Operation for WantList {
                     &due,
                     offset.get(),
                     limit,
+                    input.missing,
                 )?;
                 want::with_detail(
                     connection,

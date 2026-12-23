@@ -15,6 +15,7 @@ export const HINTS: Record<string, string> = {
   "auth.oidc.provider_name": "The name on the sign-in button.",
   "server.public_url": "The address people and agents open. MCP and OIDC need it.",
   "auth.token_lifetime": "How long an agent stays signed in.",
+  "compare.lock_never_upgraded": "Their quality Profile there has upgrades off.",
   "compare.radarr": "Shadow checks its film picks against this Radarr.",
   "compare.radarr.api_key": "In Radarr: Settings → General → API key.",
   "compare.sonarr": "Shadow checks its show picks against this Sonarr.",

@@ -158,5 +158,6 @@ fn radarr_item(tmdb: u64, name: &str) -> SourceItem {
         root_folder: None,
         media_path_id: None,
         quality_profile: None,
+        lock: false,
     }
 }

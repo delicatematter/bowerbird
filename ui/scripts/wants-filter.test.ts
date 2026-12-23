@@ -21,7 +21,7 @@ test("?state= one state lists that state; All lists every one", () => {
 });
 
 test("a reload keeps the filter and every order: the address it writes reads back the same", () => {
-  const addresses = ["/wants", "/wants?state=available", "/wants?name=harbour&state=canceled&sort=name"];
+  const addresses = ["/wants", "/wants?state=available", "/wants?name=harbour&state=canceled&sort=name", "/wants?missing=1"];
   for (const { value } of SORTS) addresses.push(value === "state" ? "/wants" : `/wants?state=missing&sort=${value}`);
   for (const address of addresses) {
     assert.equal(addressOf(read(address)), address);

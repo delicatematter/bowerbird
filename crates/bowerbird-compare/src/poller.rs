@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::import::{ApiKey, Arr, ArrAccess, FileCutoff, ImportInput, ImportSource, Importer};
+use crate::import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
@@ -15,7 +15,6 @@ use bowerbird_wants::warning;
 use crate::CompareSettings;
 use crate::compare_record::{self, CompareRecord, TheirRecord};
 use crate::compare_search::{self, CompareSearch};
-use crate::their_nothing;
 
 pub const POLL_EVERY: Duration = Duration::from_secs(15 * 60);
 
@@ -311,28 +310,14 @@ impl Poller {
             }
         }
         let ran = match added_since {
-            None => self
-                .importer
-                .run(input)
-                .await
-                .map(|(state, cutoffs)| Some((state, Some(cutoffs)))),
-            Some(since) => self
-                .importer
-                .run_added(input, since)
-                .await
-                .map(|state| state.map(|state| (state, None))),
+            None => self.importer.run(input).await.map(Some),
+            Some(since) => self.importer.run_added(input, since).await,
         };
         if matches!(&ran, Err(refused) if refused.kind == ErrorKind::Conflict) {
             return;
         }
         let ran = match ran {
-            Ok(Some((state, cutoffs))) => {
-                if let Some(cutoffs) = cutoffs {
-                    self.keep_cutoffs(&names, cutoffs, state.error.is_none())
-                        .await;
-                }
-                Ok(state)
-            }
+            Ok(Some(state)) => Ok(state),
             // Nothing was added.
             Ok(None) => {
                 self.imported
@@ -370,25 +355,6 @@ impl Poller {
                 wants_added = counts.wants_added,
                 "compare import ran"
             );
-        }
-    }
-
-    /// Keeps what the Import read of each source's file cutoffs; `whole` when it read
-    /// every item.
-    async fn keep_cutoffs(&self, sources: &[ImportSource], cutoffs: Vec<FileCutoff>, whole: bool) {
-        let sources = sources.to_vec();
-        let read_at = date::now_seconds();
-        let kept = self
-            .store
-            .call(move |connection| {
-                for source in sources {
-                    their_nothing::keep(connection, source, &cutoffs, whole, read_at)?;
-                }
-                Ok(())
-            })
-            .await;
-        if let Err(error) = kept {
-            tracing::error!(%error, "keeping their file cutoffs");
         }
     }
 }

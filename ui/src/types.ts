@@ -1788,6 +1788,14 @@ export type LevelSummary = {
   two_hours: TwoHours;
 };
 
+/** What is here beside what Radarr and Sonarr hold a file for. */
+export type LibraryCompared = {
+  /** Those with anything to count. */
+  media_paths: MediaPathCompared[];
+  /** Open Wants not matched yet: `missing` counts theirs once they are. */
+  not_matched: number;
+};
+
 /** Relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
 
@@ -2628,6 +2636,18 @@ export type MediaPathChoice = {
   rule: PlacementRule | null;
 };
 
+/** One Media path's films and episodes. */
+export type MediaPathCompared = {
+  /** Of `theirs`, those with a file here. */
+  found: number;
+  /** Null for what no Title here holds: its files lie under no Media path. */
+  media_path_id: MediaPathId | null;
+  /** Wanted with no file here: what a search for the missing takes. */
+  missing: number;
+  /** Those Radarr or Sonarr has a file for. */
+  theirs: number;
+};
+
 /** What the store holds in a Media path. */
 export type MediaPathHeld = {
   /** Those files' bytes. */
@@ -3093,7 +3113,7 @@ export type ProfileMapped = {
   titles: number;
   /** How the Profile differs from it, when it does. */
   unlike: string | null;
-  /** The source upgrades a file it holds. Bowerbird upgrades its items either way. */
+  /** The source upgrades a file it holds. Off, `lock_never_upgraded` says how its items come in. */
   upgrades: boolean;
 };
 
@@ -3923,6 +3943,11 @@ export type SourceFound = {
   /** Files under a Media path that may not be mounted: held, so not wanted. */
   absent: number;
   files: number;
+  /**
+   * Wanted with upgrades off there, and not decided on here: what `lock_never_upgraded`
+   * covers.
+   */
+  never_upgraded: number;
   /** Files under no Media path of the Library. */
   outside: number;
   /** Its quality profiles in use, each with the Profile its items take. */
@@ -5329,6 +5354,11 @@ export type ImportCheckOutput = {
 };
 
 export type ImportGetOutput = {
+  /**
+   * `import_get` alone: each Media path's films and episodes, theirs beside what is here.
+   * Null while one runs, and until one read all a Radarr or Sonarr holds.
+   */
+  compared: LibraryCompared | null;
   /** So far while running; zero before the first run. */
   counts: ImportCounts;
   /** Why the run stopped short, its message led by the input field to fix. */
@@ -5343,6 +5373,11 @@ export type ImportGetOutput = {
 };
 
 export type ImportRunOutput = {
+  /**
+   * `import_get` alone: each Media path's films and episodes, theirs beside what is here.
+   * Null while one runs, and until one read all a Radarr or Sonarr holds.
+   */
+  compared: LibraryCompared | null;
   /** So far while running; zero before the first run. */
   counts: ImportCounts;
   /** Why the run stopped short, its message led by the input field to fix. */
@@ -6769,6 +6804,12 @@ export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
   /**
+   * Films and shows whose quality profile has upgrades off come in Locked (true) or
+   * unlocked. Default: settings `compare.lock_never_upgraded`, which Shadow's hourly import
+   * follows.
+   */
+  lock_never_upgraded?: boolean | null;
+  /**
    * The Profile of what they monitor with no quality profile, or one allowing no
    * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
    */
@@ -6793,6 +6834,12 @@ export type ImportCheckInput = {
 export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
+  /**
+   * Films and shows whose quality profile has upgrades off come in Locked (true) or
+   * unlocked. Default: settings `compare.lock_never_upgraded`, which Shadow's hourly import
+   * follows.
+   */
+  lock_never_upgraded?: boolean | null;
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
    * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
@@ -7457,6 +7504,8 @@ export type WantGetInput = {
 export type WantListInput = {
   /** The page's size. */
   limit?: number;
+  /** Only Wants with a film or episode out and missing, whatever their state says first. */
+  missing?: boolean;
   /** Only Wants whose Title's name contains this, case and punctuation aside. */
   name?: string | null;
   /** The previous page's `next_offset`. */

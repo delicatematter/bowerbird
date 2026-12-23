@@ -1,7 +1,7 @@
 // Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
-import type { OnboardingGetOutput, WarningListOutput } from "./types";
+import type { ImportGetOutput, LibraryCompared, OnboardingGetOutput, WarningListOutput } from "./types";
 
-/** Media paths, the Profiles, a Tracker, an import from Radarr and Sonarr, the download client, the first scan, then an agent; `onboarding_get` sends a person here until a Media path exists. */
+/** Media paths, the Profiles, an import from Radarr and Sonarr, the download client, the first scan, a Tracker, then an agent; `onboarding_get` sends a person here until a Media path exists. */
 export const ONBOARDING_PATH = "/start";
 
 /** The import step, reopened from the Library. */
@@ -10,10 +10,11 @@ export const IMPORT_STEP_PATH = `${ONBOARDING_PATH}?step=import`;
 export const STEPS = [
   { step: "paths", title: "Media paths" },
   { step: "profiles", title: "Profiles" },
-  { step: "tracker", title: "Tracker" },
   { step: "import", title: "Import" },
   { step: "client", title: "Download client" },
   { step: "scan", title: "First scan" },
+  // After the scan and the import: a Tracker added starts a search for everything missing.
+  { step: "tracker", title: "Tracker" },
   { step: "agent", title: "Agent" },
 ] as const;
 export type Step = (typeof STEPS)[number]["step"];
@@ -42,6 +43,18 @@ export function stepMark(index: number, at: number, furthest: number, done: (boo
 /** A step gone on from by a save (`finished`) waits for the read that has it, so a read from before the save never marks it Skipped. */
 export function awaitSaved(done: Record<Step, boolean | undefined>, finished: ReadonlySet<Step>): (boolean | undefined)[] {
   return STEPS.map(({ step }) => done[step] || (finished.has(step) ? undefined : done[step]));
+}
+
+/** Import is done once a run finished. Runs are forgotten at a restart, what one read whole (`compared`) is not. With a Radarr or Sonarr `kept`, Shadow runs it by itself, so until then it is not known, never Skipped. */
+export function importDone(run: Pick<ImportGetOutput, "finished_at" | "error" | "compared">, kept: boolean): boolean | undefined {
+  if (run.error === null && (run.finished_at !== null || run.compared !== null)) return true;
+  return kept ? undefined : false;
+}
+
+/** What is missing in all, and how many films and episodes Radarr or Sonarr has a file for that has none here. */
+export function missingHere({ media_paths }: LibraryCompared): { missing: number; notFound: number } {
+  const sum = (of: (row: LibraryCompared["media_paths"][number]) => number) => media_paths.reduce((total, row) => total + of(row), 0);
+  return { missing: sum((row) => row.missing), notFound: sum((row) => row.theirs - row.found) };
 }
 
 const FURTHEST = "bowerbird.onboarding_step";

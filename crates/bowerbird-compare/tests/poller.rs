@@ -352,6 +352,42 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     );
 }
 
+/// The hourly import follows the choice saved for what Radarr never upgrades, each run its own:
+/// unlocked until a person turns it on, and what an earlier run brought in stays.
+#[tokio::test]
+async fn the_hourly_import_follows_the_saved_choice_for_what_they_never_upgrade() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::with_media_path(Some(dir.path().join("films")));
+    let (_dir, saved, mut poller) = world.saved_poller(None, Some(format!("{url}/radarr")));
+    let locked = async |name: &'static str, tmdb_id| {
+        let read = world.store.call(move |c| {
+            let ids = ExternalIds {
+                tmdb_id: Some(tmdb_id),
+                ..ExternalIds::default()
+            };
+            Ok(want::find(c, Kind::Film, name, None, &ids)?.map(|title| title.locked))
+        });
+        read.await.unwrap()
+    };
+    stand_in.set(1);
+    poller.round(0).await;
+    assert_eq!(locked("Quiet Field", 910002).await, Some(false), "default");
+
+    let on = serde_json::json!({"compare.lock_never_upgraded": true});
+    bowerbird_settings::testing::save(&saved, on);
+    stand_in.set(2);
+    poller.round(bowerbird_compare::IMPORT_EVERY).await;
+    assert_eq!(locked("Salt Road", 910004).await, Some(true), "turned on");
+    assert_eq!(
+        locked("Lantern Bay", 910001).await,
+        Some(false),
+        "upgraded there"
+    );
+    assert_eq!(locked("Quiet Field", 910002).await, Some(false), "stays");
+}
+
 /// #1240: the Import runs as soon as a stored connection answers, not at the hour.
 #[tokio::test]
 async fn a_source_that_answers_late_is_imported_at_once() {

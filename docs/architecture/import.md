@@ -108,16 +108,16 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is. A file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
-### Only a held item the source does not monitor is Locked
-**Chose:** a run sets a Title Locked, with no Profile, only when it holds a file and the source monitors nothing of it. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672).
+### A held item the source does not monitor is Locked
+**Chose:** a run sets a Title Locked, with no Profile, when it holds a file and the source monitors nothing of it. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672).
 **Because:** nothing records who set Locked, so one an import set stands like a person's. A later run asks nothing for such an item, even once the source monitors it.
 **Revisit if:** Titles held unmonitored at the first run are often monitored later.
 
-### Upgrades off at the source locks nothing
-**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. `import_check` still gives `upgrades` per source profile. A Locked an older build's Import set for it stays.
-**Over:** Locked beside the mapped Profile, following the source's switch at each run (#1780, #1802).
-**Because:** this is where Bowerbird means to differ. People turn upgrades off there to stop files being replaced again and again. An older Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
-**Revisit if:** people import and are surprised by the upgrades.
+### One choice says how what the source never upgrades comes in
+**Chose:** settings `compare.lock_never_upgraded`, off by default. On, an item whose quality profile has upgrades off gets its Want under the mapped Profile and is Locked; off, it comes in as any other. A run applies it only to a Title nobody decided on: no Want, no Profile, Locked never set. `import_check` counts those (`never_upgraded`) by the same function (`undecided`). `import_run` takes `lock_never_upgraded` for one run.
+**Over:** always unlocked (#3321); always Locked, following the source's switch at each run (#1780, #1802); a choice per quality profile or per Title.
+**Because:** some people turn upgrades off there to keep the files they have, others to stop files being replaced again and again, and only the person knows which. The default is unlocked: by default only what is not monitored there is Locked. It is a setting because Shadow's hourly run has no person to ask.
+**Revisit if:** people want it to differ between Radarr and Sonarr.
 
 ### Each quality profile maps to the nearest shipped Profile
 **Chose:** a source's quality profile maps by what it allows. The top resolution it aims at is its cutoff when upgrades are on, else the highest it allows.

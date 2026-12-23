@@ -4137,7 +4137,8 @@ macro_rules! name_has {
     };
 }
 
-/// The Wants whose name contains `name` and whose state is [`shown`], in `sort` order, each
+/// The Wants whose name contains `name` and whose state is [`shown`], with `missing` only those
+/// with a Part out and missing, in `sort` order, each
 /// [`with_state`], [`with_out_date`] and `due` filled, and what `sort` reads; `limit` from
 /// `offset`.
 #[expect(
@@ -4153,6 +4154,7 @@ pub fn list(
     due: &Due,
     offset: u32,
     limit: u32,
+    missing: bool,
 ) -> Result<Listed, StoreError> {
     // Every Want is read and its state worked out, done ones too: whether a done Want's file
     // is off target (#2142) is a judgment, not a stored fact.
@@ -4196,7 +4198,10 @@ pub fn list(
     let is_open = |want: &WantDetail| open.contains(&want.want.id);
     let open_count =
         u32::try_from(wants.iter().filter(|want| is_open(want)).count()).unwrap_or(u32::MAX);
-    wants.retain(|want| shown(states, want.want.state, is_open(want)));
+    wants.retain(|want| {
+        shown(states, want.want.state, is_open(want))
+            && (!missing || want.want.progress.missing > 0)
+    });
     due.fill(&mut wants);
     match sort {
         WantSort::Released => with_released(connection, &mut wants)?,
@@ -5664,6 +5669,17 @@ pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
 pub fn wanted_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let wants = records_where(connection, "TRUE", [])?;
     Ok(wants.into_iter().map(|(_, title)| title.title()).collect())
+}
+
+/// The open Wants not matched yet: what each misses is known at its match.
+pub fn not_matched(connection: &Connection) -> Result<u32, StoreError> {
+    let count = concat!(
+        "SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE ",
+        open_want!(),
+        " AND NOT ",
+        matched_want!()
+    );
+    Ok(connection.query_row(count, [], |row| row.get(0))?)
 }
 
 /// The Title of every matched Want, oldest Want first.
@@ -7860,6 +7876,7 @@ mod tests {
             &Due::default(),
             offset,
             100,
+            false,
         )?
         .wants)
     }
@@ -9682,7 +9699,17 @@ mod tests {
                 },
             };
             let served = testing::served();
-            let next = list(connection, None, None, WantSort::Next, &served, &due, 0, 10)?;
+            let next = list(
+                connection,
+                None,
+                None,
+                WantSort::Next,
+                &served,
+                &due,
+                0,
+                10,
+                false,
+            )?;
             let ids: Vec<&WantId> = next.wants.iter().map(|want| &want.want.id).collect();
             assert_eq!(ids, [&quiet.id, &ember.id, &lantern.id]);
             assert_eq!(
@@ -9715,6 +9742,7 @@ mod tests {
                 &due,
                 0,
                 10,
+                false,
             )?;
             let ids: Vec<&WantId> = last.wants.iter().map(|want| &want.want.id).collect();
             assert_eq!(
@@ -9963,6 +9991,7 @@ mod tests {
                         &Due::default(),
                         0,
                         1,
+                        false,
                     )?;
                     Ok(listed
                         .by_state
@@ -9996,6 +10025,7 @@ mod tests {
                 &Due::default(),
                 0,
                 1,
+                false,
             )?;
             assert_eq!(
                 named.by_state,
@@ -10013,6 +10043,7 @@ mod tests {
                 &Due::default(),
                 0,
                 1,
+                false,
             )?;
             assert_eq!(open.total, 1);
             let punctuation = list(
@@ -10024,6 +10055,7 @@ mod tests {
                 &Due::default(),
                 0,
                 1,
+                false,
             )?;
             assert_eq!(
                 punctuation.by_state.len(),
@@ -10074,6 +10106,7 @@ mod tests {
                 &Due::default(),
                 0,
                 10,
+                false,
             )?;
             assert_eq!(listed.total, 3);
             let ran = ran.lock().unwrap();

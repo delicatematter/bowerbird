@@ -44,16 +44,16 @@ type Counts = Pick<WantListOutput, "by_state" | "open">;
 export function Wants() {
   const { query } = useLocation();
   const filter = filterOf(query, WANT_STATES);
-  const { name, shown, sort } = filter;
+  const { name, shown, sort, missing } = filter;
   const list = usePagedList<ListedWant, WantListOutput>({
-    key: `want_list:${name}:${shown}:${sort}`,
+    key: `want_list:${name}:${shown}:${sort}:${missing}`,
     page: PAGE,
     read: (offset, limit): Promise<WantListOutput> => {
       const states = statesOf(shown, WANT_STATES);
       // Under a name, this read supplies only the tab counts, so a name never narrows them.
       const every: Promise<WantListOutput | undefined> =
         name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
-      const page = call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset, limit });
+      const page = call<WantListOutput>("want_list", { name: name || undefined, states, missing, sort, offset, limit });
       return Promise.all([page, every]).then(([listed, every]) => {
         const counted = name ? every : listed;
         if (counted) remember(COUNTS, { by_state: counted.by_state, open: counted.open });
@@ -64,11 +64,14 @@ export function Wants() {
     idOf: (want) => want.id,
   });
   const counts = remembered<Counts>(COUNTS);
-  const filtered = !!name || shown !== "open";
+  const filtered = !!name || !!missing || shown !== "open";
   const show = (next: Shown) => redirect(addressOf({ ...filter, shown: next }));
   const clearTo = (next: typeof filter) => () => redirect(addressOf(next));
   // The state is shown by the counts, not a chip.
-  const chips = name ? [{ key: "name", label: `“${name}”`, remove: clearTo({ ...filter, name: "" }) }] : [];
+  const chips = [
+    ...(name ? [{ key: "name", label: `“${name}”`, remove: clearTo({ ...filter, name: "" }) }] : []),
+    ...(missing ? [{ key: "missing", label: STATES.missing.word, remove: clearTo({ ...filter, missing: false }) }] : []),
+  ];
   const clearAll = clearTo({ name: "", shown: "open", sort });
   const wants = list.items ?? [];
   const total = list.total;
@@ -79,7 +82,7 @@ export function Wants() {
     <section>
       <PageHead
         title="Wants"
-        summary={counts && total !== undefined && headCount(total, !!name, tabOf(counts, none ? "all" : shown))}
+        summary={counts && total !== undefined && headCount(total, !!name || !!missing, tabOf(counts, none ? "all" : shown))}
         tabs={counts && !none && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
       {!none && (

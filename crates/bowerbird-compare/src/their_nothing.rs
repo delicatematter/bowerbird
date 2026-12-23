@@ -1,5 +1,5 @@
 //! Why their side chose nothing for a film or episode: the quality cutoff of the file
-//! their Sonarr or Radarr holds, as the hourly Import read it.
+//! their Sonarr or Radarr holds, as the last whole Import read it.
 
 use crate::import::{FileCutoff, ImportSource};
 use bowerbird_core::store::StoreError;
@@ -71,6 +71,26 @@ pub(crate) fn keep(
     }
     transaction.commit()?;
     Ok(())
+}
+
+/// Every film and episode a source held a file for at its last whole read; `None` before one.
+pub(crate) fn held(connection: &Connection) -> Result<Option<Vec<ComparedPart>>, StoreError> {
+    let read: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM compare_cutoff_read)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !read {
+        return Ok(None);
+    }
+    let mut held = connection.prepare(
+        "SELECT part FROM compare_cutoff WHERE source IN (SELECT source FROM compare_cutoff_read)",
+    )?;
+    let mut parts = Vec::new();
+    for part in held.query_map([], |row| row.get::<_, String>(0))? {
+        parts.push(serde_json::from_str(&part?)?);
+    }
+    Ok(Some(parts))
 }
 
 /// The ids a file's cutoff is kept under: its film, or each of its episodes.

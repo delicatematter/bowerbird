@@ -146,6 +146,7 @@ pub(crate) mod tests {
             root_folder: Some(root_folder.into()),
             media_path_id: None,
             quality_profile: None,
+            lock: false,
         }
     }
 

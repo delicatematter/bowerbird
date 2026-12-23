@@ -1,1 +1,5 @@
-[]
+[
+  {"id": 1, "name": "Kept As It Is", "upgradeAllowed": false, "cutoff": 7, "items": [
+    {"quality": {"id": 7, "name": "Bluray-1080p", "resolution": 1080}, "items": [], "allowed": true}
+  ]}
+]

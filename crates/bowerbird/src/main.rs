@@ -277,10 +277,16 @@ fn app(
     });
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;
-    let importer =
-        bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
-    bowerbird_compare::import::register(&mut registry, &importer)?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
+    let importer = bowerbird_compare::import::Importer::new(
+        &http,
+        &store,
+        &bus,
+        &profiles,
+        &library_config,
+        &compare,
+    );
+    bowerbird_compare::import::register(&mut registry, &importer)?;
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );

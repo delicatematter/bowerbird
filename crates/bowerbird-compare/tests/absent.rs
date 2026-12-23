@@ -103,6 +103,7 @@ impl World {
             &EventBus::default(),
             &bowerbird_profiles::Profiles::shipped(),
             &LibraryConfig::new(libraries),
+            &bowerbird_settings::Live::fixed(Default::default()),
         );
         let served = root.clone();
         let url = replay(fixtures(), move |call| answer(&served, call))
@@ -125,7 +126,7 @@ impl World {
             "sonarr_api_key": KEY,
         }))
         .unwrap();
-        let (state, _) = self.importer.run(input).await.unwrap();
+        let state = self.importer.run(input).await.unwrap();
         assert!(
             state.error.is_none(),
             "the run went to its end: {:?}",

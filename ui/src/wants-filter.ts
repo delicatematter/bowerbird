@@ -13,7 +13,8 @@ export const SORTS: { label: string; value: WantSort }[] = [
   { label: "By next search", value: "next" },
 ];
 
-export type WantsFilter = { name: string; shown: Shown; sort: WantSort };
+/** `missing`: only Wants with a film or episode missing, whatever their state says first, as No Tracker does before setup's Tracker step. */
+export type WantsFilter = { name: string; shown: Shown; sort: WantSort; missing?: boolean };
 
 /** `every` is each WantState, so an address naming no state reads as Open. */
 export function filterOf(query: URLSearchParams, every: readonly WantState[]): WantsFilter {
@@ -24,6 +25,7 @@ export function filterOf(query: URLSearchParams, every: readonly WantState[]): W
     name: query.get("name") ?? "",
     shown,
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "state",
+    missing: query.has("missing"),
   };
 }
 
@@ -33,6 +35,7 @@ export function addressOf(filter: WantsFilter): string {
   if (filter.name) query.set("name", filter.name);
   if (filter.shown !== "open") query.set("state", filter.shown);
   if (filter.sort !== "state") query.set("sort", filter.sort);
+  if (filter.missing) query.set("missing", "1");
   const search = query.toString();
   return search ? `/wants?${search}` : "/wants";
 }

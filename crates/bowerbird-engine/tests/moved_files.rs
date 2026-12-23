@@ -715,6 +715,7 @@ async fn import_upgrade(lib: &Lib) {
                 root_folder: None,
                 media_path_id: None,
                 quality_profile: None,
+                lock: false,
             };
             let file = FoundFile {
                 media_path_id: MediaPathId::new("films"),

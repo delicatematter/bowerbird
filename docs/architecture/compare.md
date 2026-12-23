@@ -59,7 +59,7 @@ Each keeps the ids that join it, the release name, Quality, size, indexer name, 
 **Revisit if:** a short outage mid-run raises Warnings people learn to ignore.
 
 ### Their cutoff comes from the hourly Import's read
-**Chose:** the Import hands back each file's `qualityCutoffNotMet`, and the poller keeps it in `compare_cutoff`. It says why they chose nothing. A whole read replaces a source's set; one stopped short only adds and updates.
+**Chose:** each whole Import, the hourly one or a person's, keeps every file's `qualityCutoffNotMet` in `compare_cutoff`. It says why they chose nothing. A whole read replaces a source's set; one stopped short only adds and updates.
 **Over:** a read of Compare's own; the file they held at Bowerbird's choice.
 **Because:** the Import already reads every film and episode file each hour. A second read would double the calls to Sonarr, two per show. Their history keeps no cutoff, so the word at the time of the choice is not there to read. The costs:
 - The word is up to an hour old, and is about the file they hold now.
