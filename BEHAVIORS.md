@@ -1865,7 +1865,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - First scan, once a media path was scanned.
   - Agent, once a token exists.
 
-  A step you passed without its setting reads Skipped, whichever step is open. You passed it once you opened a later step. A later step that is done does not count, because saving a media path starts the first scan. Once setup was skipped, every other step without its setting reads Skipped too.
+  A step you passed without its setting reads Skipped, whichever step is open. You passed it once you opened a later step. A later step that is done does not count, because saving a media path starts the first scan. A step whose Next saved something has no mark until its setting is read back, and never reads Skipped meanwhile. Nor does First scan while the first scan runs. Once setup was skipped, every other step without its setting reads Skipped too.
 
   Setup is unfinished until a media path exists or someone skipped it. Removing the last media path makes it unfinished again, unless setup was ever skipped. While it is unfinished, a missing download client, media path or tracker raises no warning and no hard error. Each appears when setup ends, and is never dated earlier. A settings file that does not load is a hard error all the same (7.9).
 

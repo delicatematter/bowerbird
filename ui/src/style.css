@@ -2528,6 +2528,12 @@ td .field-error {
   visibility: hidden;
 }
 
+/* A state, what is missing and the last search. */
+.release-room {
+  align-content: center;
+  min-height: 70px;
+}
+
 /* Under the value it is about. */
 .setting-line > .field-error {
   padding-left: calc(124px + var(--space-7));
@@ -5513,6 +5519,11 @@ table.account-list {
     padding-left: calc(116px + var(--space-7));
   }
 
+  /* Where Search now comes. */
+  .setting-line:has(.release-room) > .setting-line-actions {
+    min-height: var(--control);
+  }
+
   .setting-line > .field-error {
     padding-left: calc(116px + var(--space-7));
   }
@@ -7275,7 +7286,7 @@ table.file-copies .file-copies-path {
 }
 
 .tuner-levels select:not(.unit-menu) {
-  width: 90px;
+  width: min(90px, 100%);
 }
 
 .tuner-levels td:nth-child(3) select {
@@ -7380,6 +7391,55 @@ table.file-copies .file-copies-path {
   /* The numbers are in the head, which has no Range here. */
   .tuner-levels .range-measure {
     display: none;
+  }
+}
+
+/* Each size takes the room of its name and a long number, the Range what is left. */
+@container (600px <= width < 840px) {
+  .tuner-profile {
+    --cell: var(--space-3);
+    --priority: 86px;
+    --resolution: 102px;
+    --compression: 146px;
+    --bin: 58px;
+    --number-box: calc(4ch + 14px);
+  }
+
+  .tuner-levels input {
+    padding-inline: var(--space-3);
+  }
+
+  .tuner-levels td:nth-child(8) {
+    grid-column: 3;
+  }
+
+  .tuner-levels td:nth-child(9) {
+    grid-column: 4 / 6;
+  }
+
+  .tuner-levels td:nth-child(10) {
+    grid-column: 6 / -1;
+  }
+}
+
+@container (600px <= width < 740px) {
+  .tuner-profile {
+    --resolution: 92px;
+    --compression: 138px;
+  }
+
+  .tuner-levels select:not(.unit-menu) {
+    padding-inline: var(--space-4) var(--space-9);
+    background-position-x: right 8px;
+  }
+
+  .tuner-levels .unit-input {
+    gap: var(--space-2);
+  }
+
+  .tuner-levels .unit-input select.unit-menu {
+    padding-right: var(--space-5);
+    background-position-x: right;
   }
 }
 

@@ -1,5 +1,5 @@
 // The settings lines of a Title's page. Each edits the page's draft; Search now, Cancel… and Remove… act at once.
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { useCancelDownload } from "./cancel-download";
@@ -23,6 +23,13 @@ import type { DatedPart, DownloadProgress, TitleGetOutput, TitleMoveOutput, Warn
 import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
+/** True from the first time `now` is, until the page is left: a save that ends the need for the room moves nothing (rule 34). */
+function useHeldRoom(now: boolean): boolean {
+  const held = useRef(now);
+  held.current ||= now;
+  return held.current;
+}
+
 export function TitleLines(props: {
   got: TitleGetOutput;
   edits: TitleEdits;
@@ -41,13 +48,14 @@ export function TitleLines(props: {
   const { ids } = title;
   const unprofiled = needsProfile(title, edits);
   useHold(unprofiled);
+  const profileRoom = useHeldRoom(show && (title.profile_id === null || profileId === null));
   const attempt = useAttempt(title);
   const matched = (want ? want.matched : ids.tmdb_id != null || ids.tvdb_id != null || ids.imdb_id != null) && !(attempt.status === "ready" && attempt.value.items.length > 0);
   const source = show && ids.tvdb_id != null ? METADATA_SOURCE_LABEL.tvdb : METADATA_SOURCE_LABEL.tmdb;
   const entry = (one: { name: string; year?: number | null }) => `${source}: ${withoutYear(one.name, one.year)}${one.year == null ? "" : `, ${one.year}`}`;
   return (
     <div className="setting-lines">
-      <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile} room={show && (title.profile_id === null || profileId === null)}>
+      <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile} room={profileRoom}>
         <ProfileSelect
           brief
           value={edits.profile ?? title.profile_id ?? ""}
@@ -156,6 +164,8 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId:
   const moving = got.want_state === "processing" || (running && isMoving(liveDownload(running)));
   const job = running && jobs.find((one) => one.client_download_id === running.client_download_id);
   const cancel = useCancelDownload({ jobId: job?.id, titleId: title.id, download: running && liveDownload(running) });
+  // Looking for nothing, it says one line; what a save starts to look for says up to three.
+  const room = useHeldRoom(show && !want);
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
     <SettingLine
@@ -171,7 +181,7 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId:
         </>
       }
     >
-      <div className="setting-line-stack">
+      <div className={`setting-line-stack${room ? " release-room" : ""}`}>
         {edits.release ? (
           <span className="tone-pending">
             <ReleaseName name={edits.release.name} />

@@ -31,11 +31,17 @@ export type StepMark = "done" | "skipped";
 /**
  * Done once its setting holds, the open one too. Skipped when the person passed it without: a later step was opened
  * (`furthest`), or onboarding was skipped. A later step that is done passes nothing: a saved Media path starts its scan.
+ * No mark while `done` is undefined: not read yet.
  */
-export function stepMark(index: number, at: number, furthest: number, done: boolean[], skipped = false): StepMark | undefined {
+export function stepMark(index: number, at: number, furthest: number, done: (boolean | undefined)[], skipped = false): StepMark | undefined {
   if (done[index]) return "done";
-  if (index === at) return undefined;
+  if (index === at || done[index] === undefined) return undefined;
   return index < furthest || skipped ? "skipped" : undefined;
+}
+
+/** A step gone on from by a save (`finished`) waits for the read that has it, so a read from before the save never marks it Skipped. */
+export function awaitSaved(done: Record<Step, boolean | undefined>, finished: ReadonlySet<Step>): (boolean | undefined)[] {
+  return STEPS.map(({ step }) => done[step] || (finished.has(step) ? undefined : done[step]));
 }
 
 const FURTHEST = "bowerbird.onboarding_step";

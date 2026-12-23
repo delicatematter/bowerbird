@@ -8,7 +8,7 @@ import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionsSave, type Given, type
 import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft } from "../fields";
 import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, awaitSaved, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
 import { GoActive } from "../go-active";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
@@ -83,6 +83,14 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const shown = useClientState();
   const client = shown?.client;
   const done = useStepsDone(state, client);
+  const [finished, setFinished] = useState<ReadonlySet<Step>>(new Set());
+  const saved = (next: Step) => {
+    setFinished((now) => new Set(now).add(step));
+    go(next);
+  };
+  // Once read as done it answers for itself: a Tracker removed later reads Skipped.
+  const read = STEPS.filter(({ step: one }) => finished.has(one) && done[one]).map(({ step: one }) => one);
+  if (read.length > 0) setFinished(new Set([...finished].filter((one) => !read.includes(one))));
   const skipping = useAction();
   const following = STEPS[at + 1]?.step;
   const unfinished = state.status !== "ready" || state.value.unfinished;
@@ -122,7 +130,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
-          const mark = stepMark(index, at, furthest, STEPS.map(({ step: one }) => done[one]), state.status === "ready" && state.value.skipped);
+          const mark = stepMark(index, at, furthest, awaitSaved(done, finished), state.status === "ready" && state.value.skipped);
           // A set client that does not answer reads its state word, not Skipped (#2497).
           const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
           const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];
@@ -134,12 +142,12 @@ export function Onboarding({ mode }: { mode?: Mode }) {
           );
         })}
       </ol>
-      {step === "paths" && <MediaPathsStep onNext={() => go("profiles")} />}
-      {step === "profiles" && <ProfilesStep onNext={() => go("tracker")} />}
-      {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
+      {step === "paths" && <MediaPathsStep onNext={() => saved("profiles")} />}
+      {step === "profiles" && <ProfilesStep onNext={() => saved("tracker")} />}
+      {step === "tracker" && <TrackerStep onNext={() => saved("import")} skip={skip} />}
       {step === "import" && <ImportStep mode={mode} onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
-      {step === "scan" && <FirstScan onNext={() => go("agent")} skip={skip} />}
+      {step === "scan" && <FirstScan onNext={() => saved("agent")} skip={skip} />}
       {step === "agent" && <AgentStep pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
     </>
@@ -148,7 +156,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     <section className="onboarding">
       {step === "client" ? (
         // One Draft for the fields and the head's Test.
-        <DraftProvider onSaved={() => go("scan")}>{body}</DraftProvider>
+        <DraftProvider onSaved={() => saved("scan")}>{body}</DraftProvider>
       ) : (
         body
       )}
@@ -156,23 +164,23 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   );
 }
 
-/** Each step's setting, read from the operation that serves it. */
-function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean> {
+/** Each step's setting, read from the operation that serves it; undefined until it is read. */
+function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean | undefined> {
   const imported = useLoad("import_get", loadImport, importChanged);
   const media = useMediaPaths();
   const tokens = useTokens();
-  const onboarding = state.status === "ready" ? state.value : undefined;
+  const from = <T,>(loaded: Loaded<T>, holds: (value: T) => boolean | undefined) => (loaded.status === "ready" ? holds(loaded.value) : undefined);
   return {
-    paths: (onboarding?.media_paths ?? 0) > 0,
+    paths: from(state, (onboarding) => onboarding.media_paths > 0),
     // An older install, or one whose Profiles were all edited, has nothing to answer.
-    profiles: onboarding !== undefined && (onboarding.profiles_answered || onboarding.profiles.length === 0),
-    tracker: (onboarding?.trackers ?? 0) > 0,
-    import: imported.status === "ready" && imported.value.finished_at !== null && imported.value.error === null,
-    client: client === "ready",
-    // Saving a Media path starts its scan; the step is that scan's.
-    scan: media.status === "ready" && media.value.media_paths.some((media_path) => media_path.last_scan != null),
+    profiles: from(state, (onboarding) => onboarding.profiles_answered || onboarding.profiles.length === 0),
+    tracker: from(state, (onboarding) => onboarding.trackers > 0),
+    import: from(imported, (run) => run.finished_at !== null && run.error === null),
+    client: client === undefined ? undefined : client === "ready",
+    // Saving a Media path starts its scan; the step is that scan's, unknown while the first one runs.
+    scan: from(media, ({ media_paths }) => media_paths.some((one) => one.last_scan != null) || (media_paths.some((one) => one.scanning) ? undefined : false)),
     // #2639: Done once the walk ends with Done waits on that end being recorded apart from Skip.
-    agent: tokens.status === "ready" && tokens.value.tokens.length > 0,
+    agent: from(tokens, (listed) => listed.tokens.length > 0),
   };
 }
 

@@ -744,12 +744,12 @@ export function Tags(props: {
 
 /** The metadata source's poster; an empty graphite cover when there is none or it fails (#2023). */
 export function Poster({ url, small }: { url?: string | null; small?: boolean }) {
-  const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [url]);
+  // The address that failed: a flag reset by an effect would lose an error that comes before the effect runs.
+  const [broken, setBroken] = useState<string>();
   const className = small ? "poster poster-small" : "poster";
-  if (url && !broken) {
+  if (url && url !== broken) {
     return (
-      <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+      <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(url)} />
     );
   }
   return <div className={`${className} drawn`} aria-hidden="true" />;

@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STEPS, countedWarnings, opensOnboarding, stepAt, furthestStep, stepMark } from "../src/onboarding.ts";
+import { STEPS, awaitSaved, countedWarnings, opensOnboarding, stepAt, furthestStep, stepMark } from "../src/onboarding.ts";
 
 const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null, profiles: [], profiles_answered: false });
 
@@ -33,6 +33,13 @@ test("a passed step's mark is the same whichever other step is open", () => {
   assert.deepEqual(marks([true, false, true], 0), new Set(["done"]));
   assert.equal(stepMark(1, 0, 0, [true, false, true]), undefined, "a later step done by itself passes nothing");
   assert.equal(stepMark(1, 0, 0, [true, false, false], true), "skipped", "onboarding was skipped");
+});
+
+test("a step finished or not read yet is never marked skipped", () => {
+  const read = { paths: false, profiles: false, tracker: true, import: undefined, client: false, scan: false, agent: false };
+  const done = awaitSaved(read, new Set(["paths", "tracker"]));
+  assert.deepEqual([0, 1, 2, 3].map((index) => stepMark(index, 4, 4, done)), [undefined, "skipped", "done", undefined]);
+  assert.equal(stepMark(3, 0, 0, done, true), undefined, "onboarding was skipped");
 });
 
 test("the furthest step opened is kept while a person goes back", () => {

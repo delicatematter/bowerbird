@@ -37,12 +37,15 @@ export const schedulesChanged = (change: LiveMessage) =>
 
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
+/** A narrow Last run breaks the key at its dot. */
+const BACKLOG_KEY = "schedules.search_every".split(/(?<=\.)/);
+
 const MISSING_WANTS = addressOf({ name: "", shown: "missing", sort: "state" });
 
-/** Each row edits in place; the page's Save sends what changed. */
-/** Fixed, so a Run now's new times move no column (rule 34). */
-const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["12rem", "5rem", "11rem", null, "9rem", "7.5rem"] };
+/** Fixed, so a Run now's new times move no column (rule 34); each as narrow as its content, as Last run holds the most. */
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["9.5rem", "3.5rem", "10.25rem", null, "7.5rem", "6.75rem"] };
 
+/** Each row edits in place; the page's Save sends what changed. */
 export function Schedules() {
   const loaded = useLoad("schedule_list", loadSchedules, schedulesChanged);
   if (loaded.status === "loading") return <Loading />;
@@ -189,7 +192,7 @@ function LastSearch({ last }: { last: ScheduleRun | undefined }) {
       <LastRun last={last} outcome={before ? "" : undefined} />
       {!!count && (
         <span className="cell-note">
-          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>schedules.search_every</code>
+          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>{BACKLOG_KEY[0]}<wbr />{BACKLOG_KEY[1]}</code>
         </span>
       )}
     </>
