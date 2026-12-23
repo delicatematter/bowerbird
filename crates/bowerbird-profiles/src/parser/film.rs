@@ -23,7 +23,7 @@ impl Parser for FilmParser {
         let words = name::words(body);
         let layout = layout(body, &words);
 
-        let group = Group::of(&cleaned);
+        let group = Group::of(&cleaned, past_title(body, &layout));
         // Quality reads the uncleaned name on purpose: a file named `movie.mkv`
         // still takes its quality from the directory it sits in.
         let full = group.blanked(name::strip_extension(name.trim()));
@@ -48,6 +48,21 @@ impl Parser for FilmParser {
             ..ParsedRelease::default()
         }
     }
+}
+
+/// What follows the title, when a year or a tag says where it ends.
+fn past_title<'a>(body: &'a str, layout: &Layout) -> Option<&'a str> {
+    Some(&body[layout.title.end..]).filter(|rest| !rest.is_empty())
+}
+
+/// [`past_title`] of a show's name whose numbering starts at byte `numbered`: a tag may stand
+/// before a number, as in `Show 1080p x264-GRP [h.265]`.
+pub(crate) fn past_show_title(body: &str, numbered: usize) -> &str {
+    let numbered = &body[numbered..];
+    let tagged = past_title(body, &layout(body, &name::words(body)));
+    tagged
+        .filter(|tagged| tagged.len() > numbered.len())
+        .unwrap_or(numbered)
 }
 
 struct Layout {

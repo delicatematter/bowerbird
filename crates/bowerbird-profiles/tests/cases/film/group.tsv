@@ -6,6 +6,11 @@ Quiet.Harbor.2019.1080p.x264-{K&L|483920|NORTH-HD|S1LVER|DEADBEEF1}	group={}
 Quiet.Harbor.2019.1080p.x264-{REPACK|PROPER|RERIP}-GRP	group=GRP
 {Quiet Harbor 2019 1080p x264 GRP|The Quiet Harbor (2019).mkv}	group=
 
+# A word after a hyphen in the title is the title's, once a year or a tag ends that.
+Harbor-Man {(2002)|(2002) [Hindi]|2002 1080p BluRay|1080p BluRay}	group=
+Harbor-Man.2002.1080p.x264-GRP	group=GRP
+{Quiet.Harbor-GRP|Quiet.Harbor-GRP.mkv}	group=GRP
+
 # Hyphenated tags, at the end of a name.
 Quiet.Harbor.2019.{WEB-DL|WEB-HDRip|Blu-Ray|DTS-HD|DTS-ES|Dual-Audio|DVD-R|DVD-5|H-264|x-265|X-ViD|SD-TV|HD-DVDRip|HD-TS|BD-100|RAW-HD|E-AC-3|Dolby-Vision|HDR10-Plus|10-bit}	group=
 Quiet Harbor (2019) {tmdb-426}	group=

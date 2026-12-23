@@ -26,7 +26,7 @@ impl Parser for ShowParser {
         let body = body.trim_matches(['-', '_', ' ']);
         let words = Words {
             body,
-            words: split_hyphens(name::words(body)),
+            words: split_hyphens(split_added(body)),
             anime: leading_group.is_some(),
             special: leading_group.is_some_and(is_special)
                 || name::words(body)
@@ -43,7 +43,8 @@ impl Parser for ShowParser {
             return parsed;
         };
 
-        let group = Group::of(&cleaned);
+        let past_title = film::past_show_title(body, words.words[found.start].start);
+        let group = Group::of(&cleaned, Some(past_title));
         let (titles, year) = title(&words, found.start);
         let tail = group.blanked(&body[words.words[found.end - 1].end..]);
         let full = group.blanked(name::strip_extension(name.trim()));
@@ -192,6 +193,29 @@ fn is_versioned_range(word: &str) -> bool {
     VERSIONED_RANGE
         .captures(word)
         .is_some_and(|c| c[1].len() == c[2].len() && c[1] < c[2])
+}
+
+static ADDED_TO_RANGE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)^(?:ep?)?\d{1,4}(?:[-~](?:ep?)?\d{1,4})+(?:v\d)?\+"));
+
+/// The words of `body`, `01-12+OVA` as the three that `01-12 + OVA` is.
+fn split_added(body: &str) -> Vec<Word<'_>> {
+    let mut out: Vec<Word<'_>> = Vec::new();
+    for word in name::words(body) {
+        // `S1 (01-12+OVA)` reads as season 1, as `Season 1 (01-12)` does.
+        let in_season = body[..word.start].ends_with('(')
+            && out.last().is_some_and(|last| SEASON.is_match(last.text));
+        match ADDED_TO_RANGE.find(word.text).filter(|_| !in_season) {
+            Some(found) => {
+                let plus = found.end() - 1;
+                push_part(&mut out, &word, 0, plus);
+                push_part(&mut out, &word, plus, plus + 1);
+                push_part(&mut out, &word, plus + 1, word.text.len());
+            }
+            None => out.push(word),
+        }
+    }
+    out
 }
 
 /// Splits words at hyphens that join words (`Series-S07E12-Title`, `WEB-DL`) and keeps those
@@ -512,9 +536,15 @@ fn marked(words: &Words<'_>, i: usize) -> Option<Numbering> {
     }
     let tags_follow =
         words.text(i + 1).is_none_or(film::is_tag) || words.gap(i).contains(['[', '(']);
-    // A plain `OVA` counts even after a `+` or a number (#32). For the other spellings the
-    // number before them is read first, and `numbering` then sees the word.
-    let special = matches!(lower.as_str(), "ova" | "ovd" | "oav" | "ncop" | "nced")
+    // A plain `OVA` counts even after a `+` or a number, but not beside a batch: `01-12 + OVA`.
+    // For the other spellings the number before them is read first, and `numbering` then sees
+    // the word.
+    let beside_batch = || {
+        let batch = |j| absolute_at(words, j).is_some_and(|n| n.absolute_numbers.len() > 1);
+        words.added(i) && (1..i).any(batch)
+    };
+    let plain = matches!(lower.as_str(), "ova" | "ovd" | "oav" | "ncop" | "nced");
+    let special = (plain && !beside_batch())
         || (words.special_at(i) && (1..i).all(|j| absolute_at(words, j).is_none()))
         || (words.dash(i.wrapping_sub(1))
             && tags_follow
@@ -1059,6 +1089,17 @@ mod tests {
         for (name, title, year) in cases {
             let parsed = ShowParser.parse(name);
             assert_eq!((parsed.title(), parsed.year), (Some(title), year), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_tag_ends_the_title_the_group_is_looked_for_after() {
+        for (name, group) in [
+            ("Quiet Harbor 2019 1080p x264-GRP [h.265]", Some("GRP")),
+            ("Harbor-Man S01E02", None),
+            ("Harbor-Man S01E02 x264-GRP", Some("GRP")),
+        ] {
+            assert_eq!(ShowParser.parse(name).group.as_deref(), group, "{name}");
         }
     }
 

@@ -208,8 +208,10 @@ The list holds the best 20 (`job::ALTERNATIVES_KEPT`). A Feed's Release that arr
 
 ### An adopted file is told by its exact length, from the torrent's file list
 **Chose:** a Release listed within 0.1% of an adopted file, with nothing in its name against it, has its torrent file fetched once. Its File list is kept in `release_file_list`, by Release id, and `title_get` serves it with `file_lists`. The file is that Release when a video in the list has the same length, to the byte. A listed size equal to the file's also settles it (BEHAVIORS.md 2.21).
-**Over:** the listed size within 0.1% alone, since a listing counts the .nfo and pictures, and two encodes may be that near; the list inside `last_search_result`, which each search writes anew, so the list would be fetched again.
-**Because:** only an exact length is proof. A torrent file fetched and never added to a client announces nothing.
+
+Any other Release chosen over a file, adopted or placed, is judged again by its list at Fetch, before the add (`Engine::judged_by_list`). Shadow reads the list before it records the choice. The file held goes back to Decide with no Refusal: the kept list rules it out from then on.
+**Over:** the listed size within 0.1% alone, since a listing counts the .nfo and pictures, and two encodes may be that near; the list inside `last_search_result`, which each search writes anew, so the list would be fetched again; reading the list of every Release that might hold a held file, one call for each on every search.
+**Because:** only an exact length is proof. A torrent file fetched and never added to a client announces nothing. At Fetch the torrent file is needed anyway, so the check costs Active no call, and Shadow one for each choice over a file.
 **Revisit if:** a Tracker counts a fetched torrent file as a download.
 
 ### The same name on another Tracker may differ 4% in size

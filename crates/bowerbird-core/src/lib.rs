@@ -49,7 +49,9 @@ pub mod warning;
 pub mod watched;
 pub mod words;
 
-pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
+pub use access::{
+    Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_encode_marked,
+};
 pub use bowerbird_upstream::metadata_types::{UnknownVariant, Word, build, certificate, date};
 pub use bowerbird_upstream::text_enum;
 pub use comparison::{

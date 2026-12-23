@@ -152,7 +152,8 @@ impl AdapterIndexer {
     /// A page not newest first fails the poll: the Cursor stops at the first older
     /// Release, so sorting quietly would hide a broken Adapter. Each page is checked
     /// alone: a site paged by number repeats the last Listings of one page at the top of
-    /// the next when Releases arrive in between.
+    /// the next when Releases arrive in between. One dated ahead of now says nothing of the
+    /// order.
     pub(crate) async fn feed_checked(
         &self,
         next: Option<&PageToken>,
@@ -162,7 +163,8 @@ impl AdapterIndexer {
             .await
             .map_err(|e| self.redacted(e))?;
         let mut newer: Option<String> = None;
-        for release in &checked.releases {
+        let dated = (checked.releases.iter()).filter(|one| !checked.ahead.contains(&one.id));
+        for release in dated {
             let at = release.published_at.as_deref().and_then(timestamp);
             if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
                 && at > before
@@ -1326,6 +1328,7 @@ impl IndexerProtocol for AdapterIndexer {
             Ok(FeedPage {
                 next,
                 releases: checked.releases,
+                ahead: checked.ahead,
                 dropped: checked.dropped,
             })
         }

@@ -179,7 +179,7 @@ pub fn percent_encode_marked(text: &str) -> String {
 }
 
 /// Magnet parameters that never hold a key: the info hash, name and length.
-const MAGNET_PLAIN: [&str; 3] = ["xt", "dn", "xl"];
+pub const MAGNET_PLAIN: [&str; 3] = ["xt", "dn", "xl"];
 
 /// `link` with every place a key may sit and no marker stands for, other than a query
 /// parameter named in `plain`, replaced by a marker of its name: each query value, a

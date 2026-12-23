@@ -50,10 +50,13 @@ pub(crate) struct Group {
 }
 
 impl Group {
-    /// `cleaned` is `name::clean`'s answer.
-    pub(crate) fn of(cleaned: &str) -> Self {
+    /// `cleaned` is `name::clean`'s answer, and `past_title` what stands in it after the title,
+    /// when a year, a tag or a number says where that ends: the `Man` of `Spider-Man (2002)`
+    /// is the title's.
+    pub(crate) fn of(cleaned: &str, past_title: Option<&str>) -> Self {
+        let title_end = past_title.map_or(0, |rest| cleaned.len().saturating_sub(rest.len()));
         Self {
-            name: group(cleaned),
+            name: group(cleaned, title_end),
             leading: split_leading_group(cleaned).0.is_some(),
         }
     }
@@ -101,8 +104,9 @@ impl Blanked {
     }
 }
 
-/// `name` is already cleaned (`name::clean`).
-fn group(name: &str) -> Option<String> {
+/// `name` is already cleaned (`name::clean`); its title ends at `title_end`, or 0 if nothing
+/// says where.
+fn group(name: &str, title_end: usize) -> Option<String> {
     if let (Some(group), _) = split_leading_group(name) {
         return Some(group.to_owned());
     }
@@ -125,7 +129,7 @@ fn group(name: &str) -> Option<String> {
         .map(|inside| inside.as_str())
         .filter(|inside| !is_bracketed_tag(inside));
     bracket
-        .or_else(|| hyphen_groups(&name).last().copied())
+        .or_else(|| hyphen_groups(&name, title_end).last().copied())
         .filter(|group| !NUMBER_OR_CHECKSUM.is_match(group))
         .map(str::to_owned)
 }
@@ -166,11 +170,11 @@ fn marks_a_repost(word: &str) -> bool {
     done || signed
 }
 
-/// Every `-GROUP` or `-GROUP-PART` that is not a hyphenated tag, left to right.
-fn hyphen_groups(name: &str) -> Vec<&str> {
+/// Every `-GROUP` or `-GROUP-PART` from `from` on that is not a hyphenated tag, left to right.
+fn hyphen_groups(name: &str, from: usize) -> Vec<&str> {
     let mut groups = Vec::new();
-    let mut at = 0;
-    while let Some(offset) = name[at..].find('-') {
+    let mut at = from;
+    while let Some(offset) = name.get(at..).and_then(|rest| rest.find('-')) {
         let hyphen = at + offset;
         at = hyphen + 1;
         let prev = word_before(name, hyphen).to_ascii_lowercase();

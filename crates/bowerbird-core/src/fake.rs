@@ -2,7 +2,7 @@
 //! feature: add `bowerbird-core = { workspace = true, features = ["fake"] }` to
 //! `[dev-dependencies]`. They touch no disk and no network.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
+use crate::id::ReleaseId;
 use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
@@ -131,6 +132,8 @@ pub const PAGE: usize = 10;
 pub struct FakeFeed {
     pub has_feed: bool,
     pub feed: Mutex<Vec<Release>>,
+    /// Those of `feed` the site dates ahead of now.
+    pub ahead: Mutex<HashSet<ReleaseId>>,
     pub pages: Mutex<Vec<u32>>,
     pub searches: Mutex<Vec<SearchQuery>>,
     pub found: Mutex<Vec<Release>>,
@@ -317,6 +320,7 @@ impl IndexerProtocol for FakeFeed {
         future::ready(Ok(FeedPage {
             releases,
             next,
+            ahead: lock(&self.ahead).clone(),
             ..Default::default()
         }))
         .boxed()

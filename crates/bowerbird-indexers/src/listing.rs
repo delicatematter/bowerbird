@@ -1,11 +1,13 @@
 //! The contract: what a site's answer must become before Bowerbird judges it.
 
+use std::collections::HashSet;
+
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, InfoHash, Language, Release, SecretMarker, date,
-    mark_unlisted,
+    Access, DownloadLink, ExternalIds, InfoHash, Language, MAGNET_PLAIN, Release, SecretMarker,
+    date, mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -194,6 +196,8 @@ pub(crate) fn mostly_dropped(dropped: u32, kept: u32) -> bool {
 #[derive(Debug, Default)]
 pub struct Checked {
     pub releases: Vec<Release>,
+    /// Of `releases`, those the site dates ahead of now.
+    pub ahead: HashSet<ReleaseId>,
     pub dropped: Dropped,
     /// Each Listing in site order: what was read, and why it was dropped.
     pub listings: Vec<ListingReport>,
@@ -292,8 +296,16 @@ impl Contract<'_> {
                 read: listing.read(),
                 dropped: None,
             };
+            let ahead = (listing.published_at.as_deref())
+                .and_then(|text| text.trim().parse::<jiff::Timestamp>().ok())
+                .is_some_and(|at| at.as_second() > date::now_seconds());
             match self.release(listing) {
-                Ok(release) => checked.releases.push(release),
+                Ok(release) => {
+                    if ahead {
+                        checked.ahead.insert(release.id.clone());
+                    }
+                    checked.releases.push(release);
+                }
                 Err(dropped) => {
                     if self.counted {
                         metrics::counter!(
@@ -314,14 +326,21 @@ impl Contract<'_> {
 
     /// A magnet is never fetched, so no host check meets it, but its markers are filled
     /// before the download client announces it. A marker may sit only in a `tr=` tracker
-    /// on the Hosts: anywhere else it would hand the value to whoever the page named.
+    /// on the Hosts: anywhere else it would hand the value to whoever the page named. The
+    /// user name may also be a word of the Release's name in `dn`, or letters of its hash.
     fn magnet_keeps_markers_home(&self, link: &str) -> bool {
         let link = self.access.mark(link);
         let (head, query) = link.split_once('?').unwrap_or((&link, ""));
         let marked = |text: &str| SecretMarker::names_in(text).next().is_some();
+        let keys = self.access.clone().without(USERNAME);
         !marked(head)
             && query.split('&').filter(|pair| marked(pair)).all(|pair| {
                 let filled = self.access.fill_text(pair).unwrap_or_default();
+                let plain =
+                    (filled.split_once('=')).is_some_and(|(name, _)| MAGNET_PLAIN.contains(&name));
+                if plain && !marked(&keys.mark(&filled)) {
+                    return true;
+                }
                 url::form_urlencoded::parse(filled.as_bytes())
                     .next()
                     .is_some_and(|(name, tracker)| {
