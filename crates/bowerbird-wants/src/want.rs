@@ -243,12 +243,20 @@ pub struct Served {
 }
 
 impl Served {
-    /// Its files as `wanted` has them judged, read no more.
+    /// Its files as `wanted` has them judged, read no more; a Title not in it is judged as before.
     fn with_judged(self, wanted: Arc<WantedTitles>) -> Self {
-        let judged_of: JudgedOf = Arc::new(move |_, titles, _| {
-            let judged = &wanted.judged;
-            let of = |title: &&Title| Some((title.id.clone(), judged.get(&title.id)?.clone()));
-            Ok(titles.iter().filter_map(of).collect())
+        let rest_of = Arc::clone(&self.judged_of);
+        let judged_of: JudgedOf = Arc::new(move |connection, titles, parts| {
+            let (known, rest): (Vec<&Title>, Vec<&Title>) =
+                (titles.iter().copied()).partition(|title| wanted.titles.contains_key(&title.id));
+            let mut judged = match rest.is_empty() {
+                true => HashMap::new(),
+                false => rest_of(connection, &rest, parts)?,
+            };
+            let of =
+                |title: &Title| Some((title.id.clone(), wanted.judged.get(&title.id)?.clone()));
+            judged.extend(known.into_iter().filter_map(of));
+            Ok(judged)
         });
         Self { judged_of, ..self }
     }
@@ -4587,7 +4595,8 @@ const KEPT: &str = "json_extract(title.body, '$.first_file_id')";
 
 /// The id of the Title's first file, which the Added order and `added_at` read.
 fn added() -> String {
-    format!("coalesce(min({KEPT}, {FIRST}), {FIRST}, {KEPT})")
+    // The aggregate min passes over a null, and so reads each side once.
+    format!("(SELECT min(id) FROM (SELECT {FIRST} AS id UNION ALL SELECT {KEPT}))")
 }
 
 /// When each Title's first file arrived, in Unix seconds; a Title never holding one is left
@@ -4984,6 +4993,17 @@ pub fn titles(
     served: &Served,
     filter: &TitleFilter,
 ) -> Result<TitleListPage, StoreError> {
+    titles_from(connection, served, filter, None, None)
+}
+
+/// [`titles`], reading no more what `parts` and `wanted` hold.
+pub fn titles_from(
+    connection: &Connection,
+    served: &Served,
+    filter: &TitleFilter,
+    parts: Option<&Arc<StoredParts>>,
+    wanted: Option<&Arc<WantedTitles>>,
+) -> Result<TitleListPage, StoreError> {
     let params = FilterParams::new(connection, filter)?;
     let order = filter.sort.order_by();
     // The count rides on the page's own walk of the filter, not a second one (#2824).
@@ -5026,8 +5046,16 @@ pub fn titles(
         )?,
     };
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
-    let parts = PageParts::read(connection, &ids.iter().collect::<Vec<_>>())?;
-    let placed = media_paths_of_titles(connection, &ids.iter().collect::<Vec<_>>())?;
+    let id_refs: Vec<&TitleId> = ids.iter().collect();
+    let parts = match parts {
+        Some(parts) => PageParts::running(connection, &id_refs, Arc::clone(parts))?,
+        None => PageParts::read(connection, &id_refs)?,
+    };
+    let served = &match wanted {
+        Some(wanted) => served.clone().with_judged(Arc::clone(wanted)),
+        None => served.clone(),
+    };
+    let placed = media_paths_of_titles(connection, &id_refs)?;
     let wants = wants_of_page(connection, served, &ids, &parts, Some(&placed))?;
     // A Want's progress already judged its files: only a Title without one is judged again.
     let mut wanting_better: HashSet<TitleId> = (wants.iter())

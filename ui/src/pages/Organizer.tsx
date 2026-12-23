@@ -62,28 +62,41 @@ const ROW = 40;
 /** An open row's file lines, each one row tall, and the room around them. */
 const FILE_LINE = 32;
 const OPEN_PAD = 16;
+/** A dot's column: its room, and its least in a narrow window. */
 const DOT = 32;
+const DOT_MIN = 24;
 /** A box is never narrower than its head word, `Media path`. */
 const BOX_MIN = 96;
+/** A Title's name gives way after the dots do. */
+const TITLE = 260;
+const TITLE_MIN = 136;
 
-const trackOf = (values: string[]) => values.length * DOT;
+const trackOf = (values: string[]) => `min(100%, ${values.length * DOT}px)`;
 
 function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
+  const fixed = (width: number) => ({ width: `${width}px`, min: width });
+  const kind = { key: "kind", ...fixed(48), pinned: true } as const;
+  const after = [
+    { key: "locked", ...fixed(66) },
+    { key: "resolution", ...fixed(102) },
+    { key: "target", ...fixed(82) },
+    { key: "size", ...fixed(136) },
+    { key: "remove", ...fixed(72) },
+  ] as const;
+  const rest = [kind, ...after].reduce((sum, column) => sum + column.min, TITLE);
+  const dots = profiles.length + mediaPaths.length;
   // Every value keeps its own column, so each name stands over its dots: the list scrolls sideways, never a box (#3053).
   const box = (values: string[]) => {
-    const width = values.length > 0 ? Math.max(BOX_MIN, trackOf(values)) : 0;
-    return { width: `${width}px`, min: width };
+    if (values.length === 0) return fixed(0);
+    const [min, most] = [DOT_MIN, DOT].map((dot) => Math.max(BOX_MIN, values.length * dot));
+    return { width: `clamp(${min}px, (100% - ${rest}px) * ${values.length / dots}, ${most}px)`, min };
   };
   return [
-    { key: "kind", width: "64px", min: 64, pinned: true },
-    { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
+    kind,
+    { key: "title", width: `minmax(${TITLE_MIN}px, 1fr)`, min: TITLE_MIN, pinned: true },
     { key: "profile", values: profiles, ...box(profiles) },
     { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
-    { key: "locked", width: "72px", min: 72 },
-    { key: "resolution", width: "120px", min: 120 },
-    { key: "target", width: "96px", min: 96 },
-    { key: "size", width: "148px", min: 148 },
-    { key: "remove", width: "72px", min: 72 },
+    ...after,
   ];
 }
 
@@ -932,7 +945,7 @@ function FindingWord({ row, open }: { row: ListedTitle; open: boolean }) {
   const live = liveFindings(row);
   const word = live.length > 0 ? findingWords(live[0]) + (live.length > 1 ? ` +${live.length - 1}` : "") : "Ignored";
   return (
-    <button type="button" className={`link organizer-finding-word${live.length > 0 ? "" : " organizer-dim"}`} data-open aria-expanded={open}>
+    <button type="button" className={`link organizer-finding-word${live.length > 0 ? "" : " organizer-dim"}`} title={word} data-open aria-expanded={open}>
       {word}
     </button>
   );

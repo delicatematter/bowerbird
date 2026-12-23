@@ -893,31 +893,29 @@ pub type Listed = HashMap<TitleId, (Kind, HashMap<PartId, u32>)>;
 /// Title in `listed` is not read again.
 pub fn judged(
     connection: &Connection,
-    files: &[MediaFile],
+    files: &[&MediaFile],
+    titles_of: &HashMap<PartId, TitleId>,
     listed: &Listed,
 ) -> Result<(Vec<IncompleteFile>, Vec<LongerFile>), StoreError> {
+    let known = (titles_of, listed);
     Ok((
-        judge_among(connection, files, listed, incomplete_of)?,
-        judge_among(connection, files, listed, longer_of)?,
+        judge_among(connection, files, known, incomplete_of)?,
+        judge_among(connection, files, known, longer_of)?,
     ))
 }
 
-/// The live files of the Titles that a scan found where they were: one statement for them all.
-pub fn found_of_titles(
+/// The Title of each file's Part, in one read: a Media path may hold thousands (#2545).
+fn titles_of(
     connection: &Connection,
-    title_ids: &[&TitleId],
-) -> Result<Vec<MediaFile>, StoreError> {
-    read(
-        connection,
-        "SELECT media_file.id, media_file.body
-         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
-         WHERE part.title_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(media_file.body, '$.replaced_by') IS NULL
-             AND json_extract(media_file.body, '$.gone_at') IS NULL
-             AND json_extract(media_file.body, '$.not_found') IS NOT 1
-         ORDER BY media_file.media_path_id, media_file.path, part.id",
-        [serde_json::to_string(title_ids)?],
-    )
+    files: &[MediaFile],
+) -> Result<HashMap<PartId, TitleId>, StoreError> {
+    let part_ids: Vec<&PartId> = files.iter().map(|file| &file.part_id).collect();
+    let mut statement = connection
+        .prepare("SELECT id, title_id FROM part WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let rows = statement.query_map([serde_json::to_string(&part_ids)?], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// [`incomplete`] over `files`, ordered by path.
@@ -925,7 +923,13 @@ fn incomplete_among(
     connection: &Connection,
     files: &[MediaFile],
 ) -> Result<Vec<IncompleteFile>, StoreError> {
-    judge_among(connection, files, &Listed::new(), incomplete_of)
+    let known = (&titles_of(connection, files)?, &Listed::new());
+    judge_among(
+        connection,
+        &files.iter().collect::<Vec<_>>(),
+        known,
+        incomplete_of,
+    )
 }
 
 fn incomplete_of(first: &MediaFile, running: Option<(Kind, Duration, u32)>) -> Option<Incomplete> {
@@ -941,7 +945,13 @@ fn longer_among(
     connection: &Connection,
     files: &[MediaFile],
 ) -> Result<Vec<LongerFile>, StoreError> {
-    judge_among(connection, files, &Listed::new(), longer_of)
+    let known = (&titles_of(connection, files)?, &Listed::new());
+    judge_among(
+        connection,
+        &files.iter().collect::<Vec<_>>(),
+        known,
+        longer_of,
+    )
 }
 
 fn longer_of(_: &MediaFile, running: Option<(Kind, Duration, u32)>) -> Option<Longer> {
@@ -953,8 +963,8 @@ fn longer_of(_: &MediaFile, running: Option<(Kind, Duration, u32)>) -> Option<Lo
 /// for every Part it holds, when both are known.
 fn judge_among<T>(
     connection: &Connection,
-    files: &[MediaFile],
-    known: &Listed,
+    files: &[&MediaFile],
+    (titles_of, known): (&HashMap<PartId, TitleId>, &Listed),
     judge: impl Fn(&MediaFile, Option<(Kind, Duration, u32)>) -> Option<T>,
 ) -> Result<Vec<JudgedFile<T>>, StoreError> {
     let mut by_path: BTreeMap<&LibraryPath, Vec<&MediaFile>> = BTreeMap::new();
@@ -969,14 +979,6 @@ fn judge_among<T>(
             .zip(file.header.running_seconds)
             .map(|(a, b)| a.saturating_add(b));
     }
-    // One read, not one per file: a Media path may hold thousands (#2545).
-    let part_ids: Vec<&PartId> = files.iter().map(|file| &file.part_id).collect();
-    let titles_of: HashMap<PartId, TitleId> = connection
-        .prepare("SELECT id, title_id FROM part WHERE id IN (SELECT value FROM json_each(?1))")?
-        .query_map([serde_json::to_string(&part_ids)?], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
-        .collect::<Result<_, _>>()?;
     let mut listed_of: BTreeMap<TitleId, (Kind, HashMap<PartId, u32>)> = BTreeMap::new();
     let mut found = Vec::new();
     for (path, rows) in by_path {
@@ -2105,12 +2107,15 @@ const HELD_AT: &str = "media_file AS held
 fn weighed(files: &[MediaFile]) -> Option<MediaFile> {
     let mut file = files.first().cloned()?;
     if file.piece.is_some() {
-        file.bytes = files
-            .iter()
-            .filter(|other| other.piece.is_some())
-            .fold(0, |sum, other| sum.saturating_add(other.bytes));
+        file.bytes = pieces_bytes(files.iter());
     }
     Some(file)
+}
+
+fn pieces_bytes<'a>(files: impl Iterator<Item = &'a MediaFile>) -> u64 {
+    files
+        .filter(|file| file.piece.is_some())
+        .fold(0, |sum, file| sum.saturating_add(file.bytes))
 }
 
 /// The live media files of every Part of the Title, by Part.
@@ -2151,8 +2156,18 @@ pub fn on_disk_of_all(connection: &Connection) -> Result<OnDisk, StoreError> {
     on_disk_among(connection, "media_file AS file", "TRUE", [])
 }
 
-/// Each Part's file on disk, and the other Parts that file holds.
-pub type OnDisk = HashMap<PartId, (Arc<MediaFile>, Vec<PartId>)>;
+pub type OnDisk = HashMap<PartId, PartOnDisk>;
+
+/// A Part's file on disk.
+#[derive(Debug, Clone)]
+pub struct PartOnDisk {
+    /// As [`on_disk`] gives it.
+    pub file: Arc<MediaFile>,
+    /// The other Parts it holds.
+    pub others: Vec<PartId>,
+    /// Every live row of the Part, each piece of a file in pieces too.
+    pub rows: Vec<Arc<MediaFile>>,
+}
 
 /// [`OnDisk`] of the rows `file` in `from` that `condition` takes.
 fn on_disk_among(
@@ -2172,17 +2187,28 @@ fn on_disk_among(
         ),
         params,
     )?;
-    let mut by_part: HashMap<PartId, Vec<MediaFile>> = HashMap::new();
+    let mut by_part: HashMap<PartId, Vec<Arc<MediaFile>>> = HashMap::new();
     for file in files {
-        by_part.entry(file.part_id.clone()).or_default().push(file);
+        let rows = by_part.entry(file.part_id.clone()).or_default();
+        rows.push(Arc::new(file));
     }
     let mut on_disk = OnDisk::new();
     let mut weighed_ids = HashMap::new();
-    for (part_id, files) in by_part {
-        if let Some(file) = weighed(&files) {
-            weighed_ids.insert(file.id.clone(), part_id.clone());
-            on_disk.insert(part_id, (Arc::new(file), Vec::new()));
-        }
+    for (part_id, rows) in by_part {
+        let Some(first) = rows.first() else {
+            continue;
+        };
+        let file = match first.piece {
+            Some(_) => {
+                let mut file = MediaFile::clone(first);
+                file.bytes = pieces_bytes(rows.iter().map(Arc::as_ref));
+                Arc::new(file)
+            }
+            None => Arc::clone(first),
+        };
+        weighed_ids.insert(file.id.clone(), part_id.clone());
+        let others = Vec::new();
+        on_disk.insert(part_id, PartOnDisk { file, others, rows });
     }
     // Liveness of the other row is selected, as in `sharing`, so the UNIQUE key finds it.
     let mut statement = connection.prepare(&format!(
@@ -2205,9 +2231,9 @@ fn on_disk_among(
     for row in rows {
         let (file_id, other, live) = row?;
         if let (true, Some(part_id)) = (live, weighed_ids.get(&file_id))
-            && let Some((_, others)) = on_disk.get_mut(part_id)
+            && let Some(part) = on_disk.get_mut(part_id)
         {
-            others.push(other);
+            part.others.push(other);
         }
     }
     Ok(on_disk)

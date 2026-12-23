@@ -2090,7 +2090,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Size: its size and the distance from that target, such as `21.1GB +41%`.
   - Remove. It reads Delete while `storage.delete_files_of_removed_titles` is on.
 
-  When the columns do not fit, the whole list scrolls sideways. Kind and Title stay in place.
+  In a narrow window the Profile and Media path circles stand closer together, then a long name is cut. When the columns still do not fit, the whole list scrolls sideways. Kind and Title stay in place.
 
   A click on another profile, another media path, Locked or Remove marks the row. A second click clears the mark. A mark changes nothing until Apply. It is orange, like every change not yet applied, and the row's profile or media path now stays visible as a ring.
 

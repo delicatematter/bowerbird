@@ -120,14 +120,21 @@ type Other = (String, Vec<(Spot, MediaFile)>);
 pub fn findings(
     connection: &Connection,
     title_ids: &[&TitleId],
+    held: &[(TitleId, Arc<MediaFile>)],
     listed: &media_file::Listed,
     facts_of: &FactsOf,
 ) -> Result<HashMap<TitleId, Vec<Finding>>, StoreError> {
-    let files = media_file::found_of_titles(connection, title_ids)?;
-    let title_of = titles_of_parts(connection, &files)?;
+    let title_of: HashMap<PartId, TitleId> = (held.iter())
+        .map(|(title_id, file)| (file.part_id.clone(), title_id.clone()))
+        .collect();
+    let mut files: Vec<&MediaFile> = (held.iter())
+        .map(|(_, file)| file.as_ref())
+        .filter(|file| !file.not_found)
+        .collect();
+    files.sort_by_key(|file| (&file.media_path_id, &file.path, &file.part_id));
     // A file's first row, by path.
     let mut first: BTreeMap<(&MediaPathId, &LibraryPath), &MediaFile> = BTreeMap::new();
-    for file in &files {
+    for file in files.iter().copied() {
         first
             .entry((&file.media_path_id, &file.path))
             .or_insert(file);
@@ -159,15 +166,15 @@ pub fn findings(
         ));
     };
     // The judged files of each Media path, as a scan judges them.
-    let mut by_media_path: BTreeMap<&MediaPathId, Vec<MediaFile>> = BTreeMap::new();
-    for file in &files {
+    let mut by_media_path: BTreeMap<&MediaPathId, Vec<&MediaFile>> = BTreeMap::new();
+    for file in files.iter().copied() {
         by_media_path
             .entry(&file.media_path_id)
             .or_default()
-            .push(file.clone());
+            .push(file);
     }
     for (media_path_id, files) in &by_media_path {
-        let (incomplete, longer) = media_file::judged(connection, files, listed)?;
+        let (incomplete, longer) = media_file::judged(connection, files, &title_of, listed)?;
         let row = |path: &LibraryPath| first.get(&(*media_path_id, path)).copied();
         for judged in incomplete {
             let Some(file) = row(&judged.path) else {
@@ -314,23 +321,10 @@ fn minutes(seconds: u64) -> u32 {
     u32::try_from(seconds / 60).unwrap_or(u32::MAX)
 }
 
-fn titles_of_parts(
-    connection: &Connection,
-    files: &[MediaFile],
-) -> Result<HashMap<PartId, TitleId>, StoreError> {
-    let part_ids: Vec<&PartId> = files.iter().map(|file| &file.part_id).collect();
-    let mut statement = connection
-        .prepare("SELECT id, title_id FROM part WHERE id IN (SELECT value FROM json_each(?1))")?;
-    let rows = statement.query_map([serde_json::to_string(&part_ids)?], |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
 /// The paths of `files` a person ignored.
 fn ignored_of<'a>(
     connection: &Connection,
-    files: &'a [MediaFile],
+    files: &[&'a MediaFile],
 ) -> Result<HashSet<(&'a MediaPathId, &'a LibraryPath)>, StoreError> {
     let ids: Vec<&MediaFileId> = files.iter().map(|file| &file.id).collect();
     let mut statement = connection.prepare(

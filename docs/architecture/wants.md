@@ -145,7 +145,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a caller needs the counts on a later page.
 
 ### A page works out its rows' states and counts in reads of the whole page (#2830)
-**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`, #2836, #2842). A held file's name is parsed only when its audio tracks do not state its languages.
+**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`, #2836, #2842). While the kept Parts, files or judged library ([store.md](store.md)) are up to date, the page takes them from there; it never waits for them to be read anew. A held file's name is parsed only when its audio tracks do not state its languages.
 **Over:** reads per Title, with each Part decoded three times.
 **Because:** a page then runs as many statements for 500 rows as for 2. On a store of 650 Titles (450 shows of 60 to 150 episodes, 45,000 files), the whole Library read went from about 1 s to 0.55 s, and a 500-row page from 0.75 s to 0.38 s. What is left is mostly judging each held file by its Profile, about 130 ms of a 500-row page of shows, which no statement can do. A page's cost follows its Parts and files, so a page of long shows costs far more than one of films.
 **Revisit if:** judging passes half of a page's time.

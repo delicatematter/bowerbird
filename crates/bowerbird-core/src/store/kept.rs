@@ -80,6 +80,12 @@ impl<K: PartialEq, T> Kept<K, T> {
 }
 
 impl Store {
+    /// The last answer of [`Store::read_kept`] while it is still good; never reads, never waits.
+    pub fn kept<K: PartialEq, T>(&self, kept: &Kept<K, T>, key: &K) -> Option<Arc<T>> {
+        let answer = kept.0.try_lock().ok()?;
+        Kept::fresh(answer.as_ref(), key, self.changes())
+    }
+
     /// [`Store::read`], or its last answer while `key` and every table it read are as they
     /// were. `key` holds all `f` reads that is not in the store. Callers at once wait for one
     /// read.
@@ -224,6 +230,10 @@ mod tests {
         write(&store, "DELETE FROM thing WHERE id = 'y'").await;
         assert_eq!(read("a").await, (0, 4), "a row removed");
         assert_eq!(read("b").await, (0, 5), "another key");
+        assert_eq!(store.kept(&kept, &"b").as_deref(), Some(&0));
+        assert_eq!(store.kept(&kept, &"a"), None, "another key, not read");
+        write(&store, "INSERT INTO thing (id) VALUES ('z')").await;
+        assert_eq!(store.kept(&kept, &"b"), None, "a row added, not read");
     }
 
     #[tokio::test]

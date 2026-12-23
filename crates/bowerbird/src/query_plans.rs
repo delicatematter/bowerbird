@@ -629,4 +629,54 @@ async fn every_page_finds_its_rows_through_an_index() {
         }
     }
     assert!(faults.is_empty(), "\n{}", faults.join("\n"));
+    library_after_wants(&app).await;
+}
+
+/// Once the Wants page has judged the library, `title_list` answers the same and reads no Part or
+/// file again; Recently added finds each Title's first file in an index alone.
+async fn library_after_wants(app: &App) {
+    let call = async |operation: &str| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        (app.registry
+            .call(context, operation, json!({"held": true, "sort": "added"})))
+        .await
+        .unwrap_or_else(|error| panic!("{operation}: {error:?}"))
+    };
+    let first = call("title_list").await;
+    assert_eq!(first["total"], json!(1), "{first}");
+    // The background may write between the two reads: then the kept answer is out of date.
+    for _ in 0..50 {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let wants = app.registry.call(context, "want_list", json!({})).await;
+        wants.expect("want_list");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let start = move |connection: &mut Connection| {
+            record(connection, &sink);
+            Ok(())
+        };
+        app.store.read(start).await.expect("trace starts");
+        let listed = call("title_list").await;
+        let statements = seen.lock().expect("statements lock").clone();
+        let reads = |sql: &String| sql.contains("file.body FROM") || sql.contains("body FROM part");
+        if statements.iter().any(reads) {
+            continue;
+        }
+        assert_eq!(listed, first);
+        let added = (statements.into_iter())
+            .find(|sql| sql.contains("MIN(media_file.id)"))
+            .expect("Recently added reads each first file");
+        let lines = (app.store)
+            .call(move |connection| Ok(plan(connection, &added)))
+            .await
+            .expect("plan");
+        let seeks = "COVERING INDEX media_file_part_first (part_id=?)";
+        assert!(lines.iter().any(|line| line.detail.contains(seeks)));
+        return;
+    }
+    panic!("title_list never answered from the kept library");
 }

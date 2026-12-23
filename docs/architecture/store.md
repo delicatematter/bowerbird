@@ -149,7 +149,7 @@ A query uses an expression index only when it spells the expression exactly as t
 **Revisit if:** EXPLAIN QUERY PLAN shows a busy `media_file` query reading the body.
 
 ### The Library's rare marks are read from partial indexes
-**Chose:** `media_file_live_not_found`, `media_file_live_unchecked` and `part_download` hold only the few rows with a mark: files marked not found, unfinished files, and Parts in a Download.
+**Chose:** `media_file_part_first` holds each Part's rows by id, so the Recently added order of every Title reads no table row. `media_file_live_not_found`, `media_file_live_unchecked` and `part_download` hold only the few rows with a mark: files marked not found, unfinished files, and Parts in a Download.
 **Over:** reading every file's and Part's body for a mark few carry.
 **Because:** a `title_list` page of 500 shows read 35,000 bodies for them, 15 to 32 ms per mark. With the indexes each takes under 5 ms (#2830). `media_file_live_unchecked` keeps the order of `media_file_live_bytes`, which decides the reason a Title with several unfinished files shows. The cost: a write that sets or clears a mark updates its index.
 **Revisit if:** most files carry a mark.

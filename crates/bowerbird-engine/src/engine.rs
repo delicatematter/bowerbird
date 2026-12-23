@@ -29,7 +29,7 @@ use bowerbird_core::{
     TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
-use bowerbird_library::media_file::Header;
+use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
     FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
     MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
@@ -9818,6 +9818,27 @@ pub(crate) fn measured_over(
 /// A file measured as a Release is: its bytes over the running time of every Part it holds,
 /// its Quality's size per Part. A file whose container gave its running time is measured
 /// over that, as Verify measured it, so it is held at the Level it was let in at.
+fn measured_file(
+    file: &media_file::MediaFile,
+    part_id: &PartId,
+    others: &[PartId],
+    kind: Kind,
+    running: &HashMap<PartId, u32>,
+) -> (Quality, Measured) {
+    let parts: Vec<PartId> = std::iter::once(part_id.clone())
+        .chain(others.iter().cloned())
+        .collect();
+    let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
+    let bytes = file.judged_bytes.unwrap_or(file.bytes);
+    let measured = Measured {
+        bytes: Some(bytes),
+        running: measured_over(file, kind, running, &parts),
+        hdr_unread: file.hdr_unread(),
+    };
+    (file.quality.with_size(Some(bytes / count)), measured)
+}
+
+/// [`measured_file`], with the languages it holds.
 fn held_file(
     file: &media_file::MediaFile,
     part_id: &PartId,
@@ -9825,11 +9846,7 @@ fn held_file(
     kind: Kind,
     running: &HashMap<PartId, u32>,
 ) -> Held {
-    let parts: Vec<PartId> = std::iter::once(part_id.clone())
-        .chain(others.iter().cloned())
-        .collect();
-    let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
-    let bytes = file.judged_bytes.unwrap_or(file.bytes);
+    let (quality, measured) = measured_file(file, part_id, others, kind, running);
     // Its audio tracks over its name, where they state every language (#2565): then the name
     // is not parsed, the costliest step of judging a Library page (#2830).
     let heard =
@@ -9857,12 +9874,8 @@ fn held_file(
         indexer_id: file.from_tracker().cloned(),
         placed_from: PlacedFrom::of(file),
         bytes: file.bytes,
-        quality: file.quality.with_size(Some(bytes / count)),
-        measured: Measured {
-            bytes: Some(bytes),
-            running: measured_over(file, kind, running, &parts),
-            hdr_unread: file.hdr_unread(),
-        },
+        quality,
+        measured,
     }
 }
 
@@ -10222,8 +10235,14 @@ pub(crate) fn judge_titles_with(
             let judged = if kept.contains(part_id) {
                 HeldJudgment::default()
             } else {
-                let file = read.on_disk.get(part_id).map(|(_, held)| held);
-                judge_file(profiles, &mut compiled, profile_id, file, &languages)
+                let file = read.held(part_id);
+                judge_file(
+                    profiles,
+                    &mut compiled,
+                    profile_id,
+                    file.as_ref(),
+                    &languages,
+                )
             };
             parts.insert(part_id.clone(), judged);
         }
@@ -10233,25 +10252,46 @@ pub(crate) fn judge_titles_with(
 }
 
 /// A Title's Parts and the file each holds on disk, measured as Decide measures a Release.
-#[derive(Default)]
 pub(crate) struct TitleFiles {
     /// Each Part's state, in [`want::parts`] order.
     pub parts: Vec<(PartId, PartState)>,
-    pub on_disk: HashMap<PartId, (Arc<media_file::MediaFile>, Held)>,
+    pub on_disk: media_file::OnDisk,
+    kind: Kind,
+    running: HashMap<PartId, u32>,
 }
 
 impl TitleFiles {
+    /// The Part's file as a Release is judged; reads its name when its tracks state no language.
+    fn held(&self, part_id: &PartId) -> Option<Held> {
+        let PartOnDisk { file, others, .. } = self.on_disk.get(part_id)?;
+        Some(held_file(file, part_id, others, self.kind, &self.running))
+    }
+
+    /// The Part's file and its measure, its name not read.
+    pub(crate) fn measured(
+        &self,
+        part_id: &PartId,
+    ) -> Option<(&media_file::MediaFile, Quality, Measured)> {
+        let PartOnDisk { file, others, .. } = self.on_disk.get(part_id)?;
+        let (quality, measured) = measured_file(file, part_id, others, self.kind, &self.running);
+        Some((file, quality, measured))
+    }
+
     /// Each Title's, in one read for them all; its Parts from `page` when given.
     fn read(
         connection: &rusqlite::Connection,
         titles: &[&Title],
         page: Option<&want::StoredParts>,
+        on_disk: Option<&media_file::OnDisk>,
     ) -> Result<HashMap<TitleId, Self>, StoreError> {
         let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
         let parts = match page {
             Some(page) => page.title_parts(&ids),
             None => want::parts_of_titles(connection, &ids)?,
         };
+        if let Some(on_disk) = on_disk {
+            return Ok(Self::of(titles, parts, on_disk));
+        }
         let on_disk = media_file::on_disk_of_titles(connection, &ids)?;
         Ok(Self::of(titles, parts, &on_disk))
     }
@@ -10267,22 +10307,17 @@ impl TitleFiles {
             if read.contains_key(&title.id) {
                 continue;
             }
-            let Some(want::TitleParts { states, running }) = parts.remove(&title.id) else {
-                read.insert(title.id.clone(), Self::default());
-                continue;
-            };
+            let want::TitleParts { states, running } = parts.remove(&title.id).unwrap_or_default();
             let on_disk = (states.iter())
-                .filter_map(|(part_id, _)| {
-                    let (file, others) = on_disk.get(part_id)?;
-                    let held = held_file(file, part_id, others, title.kind, &running);
-                    Some((part_id.clone(), (Arc::clone(file), held)))
-                })
+                .filter_map(|(part_id, _)| Some((part_id.clone(), on_disk.get(part_id)?.clone())))
                 .collect();
             read.insert(
                 title.id.clone(),
                 Self {
                     parts: states,
                     on_disk,
+                    kind: title.kind,
+                    running,
                 },
             );
         }
@@ -10296,8 +10331,8 @@ impl TitleFiles {
         titles: &[&Title],
         page: Option<&want::StoredParts>,
     ) -> Result<HashMap<TitleId, Arc<Self>>, StoreError> {
-        let Some(PageFiles(files)) = files else {
-            let read = Self::read(connection, titles, page)?;
+        let Some(PageFiles { files, on_disk }) = files else {
+            let read = Self::read(connection, titles, page, None)?;
             return Ok(read
                 .into_iter()
                 .map(|(id, read)| (id, Arc::new(read)))
@@ -10308,7 +10343,7 @@ impl TitleFiles {
             .filter(|title| !files.contains_key(&title.id))
             .collect();
         if !unread.is_empty() {
-            for (id, read) in Self::read(connection, &unread, page)? {
+            for (id, read) in Self::read(connection, &unread, page, on_disk.as_deref())? {
                 files.insert(id, Arc::new(read));
             }
         }
@@ -10323,7 +10358,20 @@ impl TitleFiles {
 /// measured from one read (#2813). Made per request and dropped with it, so no write can
 /// leave it stale.
 #[derive(Clone, Default)]
-pub(crate) struct PageFiles(Arc<std::sync::Mutex<HashMap<TitleId, Arc<TitleFiles>>>>);
+pub(crate) struct PageFiles {
+    files: Arc<std::sync::Mutex<HashMap<TitleId, Arc<TitleFiles>>>>,
+    /// The library's, when it is kept: no file is read again.
+    on_disk: Option<Arc<media_file::OnDisk>>,
+}
+
+impl PageFiles {
+    pub(crate) fn of(on_disk: Option<Arc<media_file::OnDisk>>) -> Self {
+        Self {
+            on_disk,
+            ..Self::default()
+        }
+    }
+}
 
 /// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
 /// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a

@@ -34,11 +34,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, judge_held, measured_over,
+    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, TitleFiles, judge_held,
+    measured_over,
 };
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
+use crate::judged_library::KeptPageOf;
 use crate::match_attempt::{self, MatchAttempt};
 use crate::moving::{MoveFile, TitleMoveOutput};
 use crate::plugins::SeedingRules;
@@ -82,6 +84,7 @@ pub fn register(
             ),
             profiles: engine.inner.plugins.profiles.clone(),
             facts_of: engine.facts_of(),
+            kept_page: engine.kept_page_of(),
         })?
         .register(TitleGet {
             store: store.clone(),
@@ -1181,6 +1184,7 @@ pub struct TitleList {
     judging: JudgedThrough,
     profiles: Profiles,
     facts_of: doctor::FactsOf,
+    kept_page: KeptPageOf,
 }
 
 impl Operation for TitleList {
@@ -1228,6 +1232,7 @@ impl Operation for TitleList {
         let judging = Arc::clone(&self.judging);
         let profiles = self.profiles.clone();
         let facts_of = self.facts_of.clone();
+        let kept = (self.kept_page)();
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
@@ -1267,12 +1272,13 @@ impl Operation for TitleList {
                     counts = first.then_some(counted);
                 }
                 // Judged and measured from one read of each row's files (#2813).
-                let files = PageFiles::default();
+                let files = PageFiles::of(kept.on_disk.clone());
                 let served = Served {
                     judged_of: judging(Some(files.clone())),
                     ..served
                 };
-                let page = want::titles(connection, &served, &filter)?;
+                let (parts, wanted) = (kept.parts.as_ref(), kept.titles.as_ref());
+                let page = want::titles_from(connection, &served, &filter, parts, wanted)?;
                 let held: Vec<&Title> = (page.titles.iter())
                     .filter(|summary| summary.held)
                     .map(|summary| &summary.title)
@@ -1294,7 +1300,17 @@ impl Operation for TitleList {
                         (title.id.clone(), (title.kind, parts.running))
                     })
                     .collect();
-                let mut findings = doctor::findings(connection, &held_ids, &listed, &facts_of)?;
+                // Read already for the rates.
+                let stored = Some(page.parts.stored.as_ref());
+                let on_disk = TitleFiles::of_titles(Some(&files), connection, &held, stored)?;
+                let rows: Vec<_> = (on_disk.iter())
+                    .flat_map(|(id, files)| {
+                        (files.on_disk.values().flat_map(|part| &part.rows))
+                            .map(|row| (id.clone(), Arc::clone(row)))
+                    })
+                    .collect();
+                let mut findings =
+                    doctor::findings(connection, &held_ids, &rows, &listed, &facts_of)?;
                 let wanting = page.wanting_better;
                 let mut placed = page.placed;
                 let titles = (page.titles.into_iter())
@@ -2217,6 +2233,7 @@ mod tests {
     use bowerbird_wants::want::NewWant;
 
     use super::*;
+    use crate::judged_library::KeptPage;
 
     /// A long show's page reads summaries, then the seasons it opens (#779).
     #[tokio::test]
@@ -2661,6 +2678,7 @@ mod tests {
             judging,
             profiles,
             facts_of: Arc::new(|_, _, _| Ok(None)),
+            kept_page: Arc::new(KeptPage::default),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2819,6 +2837,7 @@ mod tests {
             judging,
             profiles,
             facts_of: Arc::new(|_, _, _| Ok(None)),
+            kept_page: Arc::new(KeptPage::default),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2991,6 +3010,7 @@ mod tests {
             judging,
             profiles,
             facts_of: Arc::new(|_, _, _| Ok(None)),
+            kept_page: Arc::new(KeptPage::default),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -3228,6 +3248,7 @@ mod tests {
             judging,
             profiles,
             facts_of: Arc::new(|_, _, _| Ok(None)),
+            kept_page: Arc::new(KeptPage::default),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -3392,6 +3413,7 @@ mod tests {
                 judging,
                 profiles,
                 facts_of: Arc::new(|_, _, _| Ok(None)),
+                kept_page: Arc::new(KeptPage::default),
             };
             let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
             let sink = Arc::clone(&seen);

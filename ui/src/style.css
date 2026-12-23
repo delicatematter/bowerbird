@@ -6451,7 +6451,7 @@ td.row-actions {
 .organizer-row > * {
   overflow: hidden;
   height: 100%;
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-4);
   line-height: var(--row-height-dense);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6495,6 +6495,7 @@ td.row-actions {
 
 .organizer-band > .organizer-names {
   position: relative;
+  min-width: 0;
   overflow: visible;
 }
 
@@ -6505,14 +6506,14 @@ td.row-actions {
 
 .slant {
   position: relative;
-  flex: 0 0 32px;
+  flex: 1 1 0;
 }
 
 /* From its dot's center, rising to the right; the tail leans over the columns after it. */
 .slant-name {
   position: absolute;
   bottom: 6px;
-  left: 16px;
+  left: 50%;
   max-width: 160px;
   overflow: hidden;
   color: var(--ink);
@@ -6663,6 +6664,17 @@ button.link.organizer-planned,
   color: var(--pending);
 }
 
+/* Here a word at its full width would leave the name one letter. */
+@media (width <= 64rem) {
+  .organizer-title > :is(button.link.organizer-finding-word, .organizer-planned) {
+    display: block;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* A row's expanded view: the table's `tr.more` ground. */
 .organizer-files {
   position: absolute;
@@ -6671,14 +6683,14 @@ button.link.organizer-planned,
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 0 var(--space-6) 0 76px;
+  padding: 0 var(--space-4) 0 56px;
   border-bottom: 1px solid var(--line-faint);
   background: var(--panel);
 }
 
 .organizer-file {
   position: sticky;
-  left: 76px;
+  left: 56px;
   display: flex;
   align-items: center;
   gap: var(--space-7);
@@ -6739,7 +6751,7 @@ table.file-copies .file-copies-path {
    a button, so its circle is drawn by a 6px radius on 12px: the round-shape test reads 50% as a state mark. */
 .organizer-row .dot {
   display: flex;
-  flex: 0 0 32px;
+  flex: 1 1 0;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -6767,7 +6779,7 @@ table.file-copies .file-copies-path {
   background: var(--pending);
 }
 
-/* A Profile or Media path box: one 32px column per value. */
+/* A Profile or Media path box: one column per value, 24 to 32px. */
 .organizer-row > .organizer-box {
   display: flex;
   flex-direction: row;
@@ -6784,7 +6796,7 @@ table.file-copies .file-copies-path {
   position: relative;
   z-index: var(--layer-raised);
   flex: 0 0 0;
-  padding-left: var(--space-6);
+  padding-left: var(--space-4);
   white-space: nowrap;
   overflow: visible;
 }

@@ -51,7 +51,7 @@ pub(crate) fn held_rates(
         // A file of several episodes weighs once.
         let mut at_target = HashMap::new();
         for (part_id, _) in &read.parts {
-            let Some((file, held)) = read.on_disk.get(part_id) else {
+            let Some((file, quality, measured)) = read.measured(part_id) else {
                 continue;
             };
             hdrs.push(HdrSeen::of(file.quality.hdr, file.hdr_unread()));
@@ -59,16 +59,13 @@ pub(crate) fn held_rates(
                 continue;
             };
             // One that meets no Level is held to the first, as on its Title's page.
-            let level = (compiled.fit(&held.quality, held.measured)).map_or(0, |fit| fit.level);
+            let level = (compiled.fit(&quality, measured)).map_or(0, |fit| fit.level);
             let aim = config.levels.get(level).and_then(|level| level.target);
-            if let (Some(rate), Some(aim)) = (held.measured.bytes_per_hour(), aim) {
+            if let (Some(rate), Some(aim)) = (measured.bytes_per_hour(), aim) {
                 per_hour += u128::from(rate);
                 target += u128::from(aim.bytes());
                 counted += 1;
-                at_target.insert(
-                    (&file.media_path_id, &file.path),
-                    held.measured.bytes_at(aim),
-                );
+                at_target.insert((&file.media_path_id, &file.path), measured.bytes_at(aim));
             }
         }
         if hdrs.is_empty() {

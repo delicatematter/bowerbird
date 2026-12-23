@@ -61,11 +61,49 @@ impl PartialEq for JudgedBy {
 
 pub(crate) type KeptLibrary = Kept<JudgedBy, JudgedLibrary>;
 
+/// What a Library page takes from here in place of reading its own rows, each only while it is
+/// up to date: the page's own rows are far fewer than the library's.
+#[derive(Clone, Default)]
+pub(crate) struct KeptPage {
+    pub parts: Option<Arc<StoredParts>>,
+    pub on_disk: Option<Arc<OnDisk>>,
+    pub titles: Option<Arc<WantedTitles>>,
+}
+
+pub(crate) type KeptPageOf = Arc<dyn Fn() -> KeptPage + Send + Sync>;
+
 impl Engine {
+    pub(crate) fn kept_page_of(&self) -> KeptPageOf {
+        let engine = self.clone();
+        Arc::new(move || {
+            let inner = &engine.inner;
+            let parts = inner.store.kept(&inner.stored_parts, &());
+            let on_disk = inner.store.kept(&inner.on_disk, &());
+            let library = (parts.clone().zip(on_disk.clone())).and_then(|(parts, on_disk)| {
+                let by = engine.judged_by(parts, on_disk);
+                inner.store.kept(&inner.judged_library, &by)
+            });
+            KeptPage {
+                parts,
+                on_disk,
+                titles: library.map(|library| Arc::clone(&library.titles)),
+            }
+        })
+    }
+
+    fn judged_by(&self, parts: Arc<StoredParts>, on_disk: Arc<OnDisk>) -> JudgedBy {
+        let (profiles, scoring) = self.inner.plugins.profiles.saved();
+        JudgedBy {
+            parts,
+            on_disk,
+            profiles,
+            scoring,
+            languages: self.listed_languages(),
+        }
+    }
+
     pub(crate) async fn judged_library(&self) -> Result<Arc<JudgedLibrary>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let (saved, scoring) = profiles.saved();
-        let languages = self.listed_languages();
         let inner = &self.inner;
         let parts = (inner.store)
             .read_kept(&inner.stored_parts, (), |c| StoredParts::all(c))
@@ -73,13 +111,8 @@ impl Engine {
         let on_disk = (inner.store)
             .read_kept(&inner.on_disk, (), |c| media_file::on_disk_of_all(c))
             .await?;
-        let by = JudgedBy {
-            parts: Arc::clone(&parts),
-            on_disk: Arc::clone(&on_disk),
-            profiles: saved,
-            scoring,
-            languages: languages.clone(),
-        };
+        let by = self.judged_by(Arc::clone(&parts), Arc::clone(&on_disk));
+        let languages = by.languages.clone();
         let kept = &self.inner.judged_library;
         (self.inner.store)
             .read_kept(kept, by, move |connection| {
