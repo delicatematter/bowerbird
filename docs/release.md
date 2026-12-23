@@ -11,7 +11,7 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 
 ## Cutting a release
 
-Run `release.yml` by hand. It starts as a dry run and publishes only with `dry_run` off. `.github/release.sh` does the work:
+`release.yml` cuts a release each day at 07:00 UTC. You can also run it by hand: that is a dry run unless you turn `dry_run` off. `.github/release.sh` does the work:
 
 1. It takes the newest commit on main whose image run passed. With none since the last `v` tag, it does nothing.
 2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.

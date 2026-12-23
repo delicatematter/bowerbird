@@ -2,9 +2,9 @@ name: release
 
 # Cuts a GitHub release of the newest main commit whose image is built (docs/release.md).
 on:
-  # The daily run starts once the first release is done.
-  # schedule:
-  #   - cron: "0 7 * * *"
+  # A scheduled run has no inputs, so dry_run is unset and it publishes.
+  schedule:
+    - cron: "0 7 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
