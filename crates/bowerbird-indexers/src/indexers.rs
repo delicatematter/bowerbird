@@ -372,6 +372,40 @@ impl Indexers {
         (self.built_with(id, &item, adapter, values, sessions)).map(Ok)
     }
 
+    /// The saved Trackers a save of `adapters` and `trackers` lets reach a host they do not
+    /// reach now, each with the first field whose stored Secret `given` lacks: an Adapter
+    /// that gained a host, or a Tracker moved to another Adapter.
+    pub fn reaching_further(
+        &self,
+        adapters: &[(AdapterId, Adapter)],
+        trackers: &BTreeMap<IndexerId, Option<Tracker>>,
+        given: impl Fn(&SecretName) -> bool,
+    ) -> Vec<(IndexerId, String)> {
+        let mut further = Vec::new();
+        for (id, saved) in self.items().iter() {
+            let Some(item) = trackers.get(id).map_or(Some(saved), Option::as_ref) else {
+                continue;
+            };
+            let written = adapters
+                .iter()
+                .find(|(adapter, _)| *adapter == item.adapter);
+            let Some(adapter) = (written.map(|(_, adapter)| adapter.clone()))
+                .or_else(|| self.adapters.get(&item.adapter))
+            else {
+                // An id no Adapter has is refused by the Tracker's own check.
+                continue;
+            };
+            let needed =
+                (item.access.iter()).find(|(_, name)| self.secrets.is_set(name) && !given(name));
+            if let Some((field, _)) = needed
+                && !matches!(self.beyond(saved, item, &adapter), Ok(None))
+            {
+                further.push((id.clone(), field.clone()));
+            }
+        }
+        further
+    }
+
     /// How `item` with `adapter` reaches past what the `saved` Tracker does.
     fn beyond(
         &self,

@@ -101,10 +101,12 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 **Chose:** `settings_save` refuses a save that would send a stored Secret to another scheme, host or port, unless the save gives the Secret again (`config/secret_address.rs`). For plain http, another proxy counts as a move. `indexer_test` sends no Secret past what the saved Tracker reaches ([indexers.md](indexers.md)).
 
 A stored Secret that has no address yet may get one from a person. A Token has to give the Secret again, or it could clear the address in one save and set its own in the next. A new Tracker is the exception (`ConfigKind::SECRETS_FIRST`), because an agent stores a Tracker's keys before it adds the Tracker ([adapters.md](../adapters.md)).
-**Over:** clearing the Secret on a move; asking a Token alone.
+A Token also gives a Tracker's Secrets again when its save lets the Tracker reach a new host: the Tracker's Adapter gains one, or the Tracker moves to an Adapter that lists one. `Indexers::reaching_further` compares what each saved Tracker reaches before and after the save, on or off, as `indexer_test` does.
+**Over:** clearing the Secret on a move; asking a Token alone; comparing an Adapter's `hosts` only when that Adapter is saved, which misses a Tracker that moves to another one.
 **Because:** whoever may save an address could otherwise have the stored Secret sent to theirs.
-**Not covered:** an Adapter's `hosts` may get its Trackers' keys, and a Token may save an Adapter or add a removed Tracker again. Activity names the hosts a save adds.
-**Revisit if:** an agent's Adapter should wait for a person.
+The cost: an agent that adds a host to a working Adapter asks the person for the keys, or has them save it.
+**Not covered:** a person's own save sends the keys to the hosts it adds. Its answer and Activity name them.
+**Revisit if:** agents often stop here for a host the site plainly owns.
 
 ### Credentials follow no redirect to another place
 **Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on the default ports. Any other fails and names where it led. Metadata calls follow the same rule.

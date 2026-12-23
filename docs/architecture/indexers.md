@@ -85,12 +85,13 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 | Limit | Past it |
 |---|---|
 | 2000 levels of nesting while parsing | the page is refused |
+| 200,000 elements made while parsing | the page is refused |
 | 2 s to parse | the page is refused |
 | 256 levels in the tree | deeper elements are left out |
 | 256 characters in a selector | the selector is refused |
 
 **Over:** `scraper`; regexes over the page; a full CSS engine.
-**Because:** most sites that sign in with a form list in HTML and have no API. html5ever parses as browsers do, so sloppy HTML reads the same as in a browser. It is pure Rust, under MIT or Apache-2.0. `scraper` pulls in `selectors` and `cssparser`, which are MPL-2.0, and deny.toml allows that only per crate. The parser's time grows with the square of the nesting and of one tag's attributes, and the 4 MB body limit bounds neither. The Script host cannot stop a host function, so the page is parsed in pieces and both limits are checked between them. Counting tags first does not work: it misses what a browser's repairs do to the nesting.
+**Because:** most sites that sign in with a form list in HTML and have no API. html5ever parses as browsers do, so sloppy HTML reads the same as in a browser. It is pure Rust, under MIT or Apache-2.0. `scraper` pulls in `selectors` and `cssparser`, which are MPL-2.0, and deny.toml allows that only per crate. The parser's time grows with the square of the nesting and of one tag's attributes, and the 4 MB body limit bounds neither. The Script host cannot stop a host function, so the page is parsed in pieces and the limits are checked between them. Counting tags first does not work: a browser's repairs nest deeper and make more elements than the page has tags.
 **Revisit if:** an Adapter needs a pseudo-class (`:nth-child`) or a sibling combinator; or rcdom, a test DOM without support, stops following html5ever's releases.
 
 ## Variables, categories and searches

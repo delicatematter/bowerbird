@@ -229,8 +229,8 @@ Each takes exactly one argument. Name it as you like.
 | `response.` | |
 |---|---|
 | `status` | A number. Redirects are not followed: you get the 302 |
-| `url` | The address asked |
-| `headers` | By lowercase name: `response.headers.location`, `response.headers["content-type"]` |
+| `url` | The address asked, as you wrote it: a key in it is still its marker |
+| `headers` | By lowercase name: `response.headers.location`, `response.headers["content-type"]`. A `set-cookie` reads `<set-cookie>` |
 | `body` | Text, at most 4 MB. Empty for a redirect |
 | `state` | What your request put in `state` |
 | `received_at` | When the answer came, like `"2026-12-23T12:05:00Z"` |
@@ -257,6 +257,7 @@ It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no
 - A map holds each name once. For a parameter that repeats, like `cat[]=1&cat[]=2`, write it into the path yourself. `url` then adds the rest with `&`. Some sites take a list in one value, like `cat=1,2`.
 - Set `terms` to the words or id you search for. A person sees them when a search finds nothing. For a film, Bowerbird asks a second time by name if the search by id finds nothing, but only when the two `terms` differ.
 - A request may go only to the host of the Tracker's `url` and to `hosts`, over https. Plain http or another port works only if the Tracker's `url` has it.
+- Bowerbird sets the headers `host`, `content-length`, `transfer-encoding` and `connection`. A request that sets one is refused.
 
 ### Keys and Secrets
 
@@ -399,12 +400,12 @@ One map per torrent. Leave out, or set to `()`, what the site does not say. Neve
 |---|---|
 | `name` | The full name. Needed. Lists often cut it short: look for the whole one in a `title` attribute |
 | `link` | The full address of the torrent file, or a magnet. Needed |
-| `published_at` | When it was uploaded. Needed on the newest list |
+| `published_at` | When it was uploaded. Needed on the newest list. One in the future becomes now |
 | `site_id` | The site's number for it. Always give it if there is one |
 | `bytes` | The size, a whole number above 0. Use `size()` |
 | `seeders`, `leechers` | Whole numbers. `0` means none, `()` means unknown. If the site counts both together, subtract |
 | `ids` | `#{ imdb_id: "tt0000001", tmdb_id: 1, tvdb_id: 1 }`, any of them. They help Bowerbird match the right film or show |
-| `info_url` | The torrent's page on the site |
+| `info_url` | The torrent's page on the site. Left out unless it is on the Tracker's host or one in `hosts` |
 | `info_hash` | 40 hex digits. If the torrent file turns out to have another, it is refused |
 | `category` | The site's own category, as text |
 | `language` | The audio language, only if the *category* states it, like `"hungarian"`. `"not_english"` for a category that says only that |
@@ -453,7 +454,7 @@ All text between must match exactly. `GMT` and `UTC` are plain text: write them 
 
 ### When the site says no
 
-`parse` and `login` throw one of four failures. The right one decides what Bowerbird does next, so choose with care.
+`parse` and `login` throw one of four failures. The right one decides what Bowerbird does next, so choose with care. A message is cut to 300 characters: give the site's own short words, never a whole page.
 
 | Throw | When | Bowerbird then |
 |---|---|---|
@@ -800,6 +801,8 @@ If the person would rather not give you the keys, save the Adapter alone ([step 
 | `signed out`, on a Tracker with a pasted cookie that worked before | The cookie has expired. The person [copies a new one](#a-site-where-only-a-person-can-sign-in). Do not change the script |
 | `signed out: the site ended a fresh session` | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
 | ``the Adapter's `search` does not list show`` | Nothing was sent. Add the kind to `search` if the site has it |
+| `its Adapter reaches a new host: give this Tracker's Secrets again` | The save adds a host for a Tracker that has its keys. Ask the person for the keys and give them in `secrets`, or ask them to save the Adapter on its page |
+| `not HTML an Adapter can read: more than ... elements` | Ask the site for fewer rows on a page |
 | `errors` with `saved Secret ... not sent` | Give the value in `secrets`, or save first |
 
 A problem from `adapter_check` says where: `source:41:17` is line 41, column 17 of the script, and `line` shows that line.
@@ -888,7 +891,7 @@ After a minute, look at the result:
 1. `indexer_response` shows what the site answers now. After a restart, first call `indexer_test` once.
 2. `adapter_contract` with `{"adapter": "<id>"}` gives the Adapter as `item`.
 3. Fix it. `adapter_check` with both `id` and `adapter` runs your version on the pages that were kept. Add the new page in `responses`.
-4. `settings_save` with the whole item. The save is refused while a kept page fails and a Tracker that is on uses the Adapter. If the site has really changed, keep the new page under the old one's name first.
+4. `settings_save` with the whole item. The save is refused while a kept page fails and a Tracker that is on uses the Adapter. If the site has really changed, keep the new page under the old one's name first. If you add a host, the save must give the Tracker's keys again in `secrets`.
 
 To remove a Tracker, save it with `"item": null`. Its Secrets go with it.
 

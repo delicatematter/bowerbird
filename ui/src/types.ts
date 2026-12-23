@@ -134,6 +134,8 @@ export type AdapterContractLimits = {
   feed_pages: number;
   /** Elements nested deeper are left out of `html`. */
   html_depth: number;
+  /** A page that makes more elements fails `html`. */
+  html_elements: number;
   /** A page nested deeper by its tags fails `html`. */
   html_nesting: number;
   /** Each call of an Adapter function. */
@@ -3947,6 +3949,7 @@ export type SiteRequest = {
   /** At most one of `body`, `json` and `form`. */
   body: string | null;
   form: Record<string, string> | null;
+  /** Not `host`, `content-length`, `transfer-encoding` or `connection`. */
   headers: Record<string, string>;
   json: unknown;
   method: SiteMethod;
@@ -3969,7 +3972,7 @@ export type SiteRequest = {
 export type SiteResponse = {
   /** Empty for a 3xx. */
   body: string;
-  /** Names lowercased. */
+  /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
   /**
    * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
@@ -3978,6 +3981,7 @@ export type SiteResponse = {
   received_at: string | null;
   state: unknown;
   status: number;
+  /** The one asked, as the Adapter wrote it, `query` included. */
   url: string;
 };
 
@@ -3988,7 +3992,7 @@ export type SiteResponse = {
 export type SiteResponseInput = {
   /** Empty for a 3xx. */
   body: string;
-  /** Names lowercased. */
+  /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
   /**
    * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
@@ -3997,6 +4001,7 @@ export type SiteResponseInput = {
   received_at?: string | null;
   state?: unknown;
   status: number;
+  /** The one asked, as the Adapter wrote it, `query` included. */
   url: string;
 };
 
