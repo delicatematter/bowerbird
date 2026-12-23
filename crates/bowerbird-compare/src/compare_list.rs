@@ -3,7 +3,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::import::ImportSource;
 use bowerbird_core::comparison::episode_span;
@@ -330,6 +330,28 @@ struct NamedNumbers {
     numbers: Vec<u32>,
 }
 
+/// What [`NamedNumbers::read`] gives.
+type NameRead = (Option<String>, NamedNumbers, Quality);
+
+/// Each Release name read, for the next call: a week's names are mostly the same ones, and
+/// reading them is half of a call. Emptied at [`MOST_NAMES`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct NameReads(Arc<Mutex<HashMap<(Kind, String), NameRead>>>);
+
+const MOST_NAMES: usize = 10_000;
+
+impl NameReads {
+    fn read(&self, kind: Kind, release: &str) -> NameRead {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.len() >= MOST_NAMES {
+            kept.clear();
+        }
+        kept.entry((kind, release.to_owned()))
+            .or_insert_with(|| NamedNumbers::read(kind, release))
+            .clone()
+    }
+}
+
 impl NamedNumbers {
     /// `named`, the numbers `named_differs` reads, and the quality the name reads to.
     fn read(kind: Kind, release: &str) -> (Option<String>, Self, Quality) {
@@ -425,6 +447,7 @@ pub(crate) struct CompareList {
     pub(crate) store: Store,
     pub(crate) explain: ReleaseExplain,
     pub(crate) order_of: TrackerOrderOf,
+    pub(crate) names: NameReads,
 }
 
 impl Operation for CompareList {
@@ -464,6 +487,7 @@ impl Operation for CompareList {
         let (profiles, chain) = (self.explain.profiles(), self.explain.settings());
         let (store_profiles, store_languages) = (profiles.clone(), chain.languages.clone());
         let order_of = self.order_of.clone();
+        let names = self.names.clone();
         let (found, warnings, reads) = self
             .store
             .read(move |connection| {
@@ -484,6 +508,7 @@ impl Operation for CompareList {
                     &store_languages,
                     since,
                     &sources,
+                    &names,
                 )?;
                 let warnings: u32 = connection.query_row(
                     &format!(
@@ -793,6 +818,7 @@ fn compare(
     languages: &[LanguagePoints],
     since: i64,
     sources: &[ImportSource],
+    names: &NameReads,
 ) -> Result<Vec<(CompareRow, Pending)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
@@ -831,9 +857,7 @@ fn compare(
         };
         let step = chosen.get(&(job_id.clone(), release_name.clone()));
         let taken = !gone.contains(&(job_id.clone(), release_name.clone()));
-        let read = bowerbird_profiles::parser::for_kind(title.kind)
-            .parse(&release_name)
-            .quality;
+        let (_, _, read) = names.read(title.kind, &release_name);
         let held = held_by_job.get(&job_id);
         for part in parts {
             let key = match (title.kind, title.ids.tmdb_id, title.ids.tvdb_id) {
@@ -881,7 +905,7 @@ fn compare(
             ComparedPart::Episode { .. } => Kind::Show,
             ComparedPart::Film { .. } => Kind::Film,
         };
-        let (named, numbers, read) = NamedNumbers::read(kind, &record.release_name);
+        let (named, numbers, read) = names.read(kind, &record.release_name);
         let key = Key::of(&record.part);
         let search = searches.get(&(source, id));
         let entry = joined.entry(key.clone()).or_default();
@@ -889,9 +913,7 @@ fn compare(
             let took = (search.took.as_ref())
                 .filter(|took| !chosen_by_us.contains(&(key.clone(), took.to_lowercase())));
             if let Some(took) = took {
-                let took_read = bowerbird_profiles::parser::for_kind(kind)
-                    .parse(took)
-                    .quality;
+                let (_, _, took_read) = names.read(kind, took);
                 entry.bowerbird.push((
                     record.at,
                     BowerbirdLine {

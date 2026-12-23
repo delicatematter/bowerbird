@@ -43,6 +43,7 @@ pub fn register(
             decide_of,
         ),
         order_of,
+        names: Default::default(),
     })?;
     registry.register(ShadowPlan {
         store: store.clone(),

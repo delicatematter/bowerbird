@@ -1501,7 +1501,8 @@ impl PageParts {
         let ids =
             serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
         // A Job's `Job::choosing`, one in Fetch that has not reached the client, and one with a
-        // Shadow choice. From the Parts to their Jobs, so a Part with none costs one lookup.
+        // Shadow choice. From the running Jobs to their Parts: they are few, and the Parts of a
+        // page of Titles are thousands.
         let mut statement = connection.prepare(
             "SELECT job_part.part_id,
                  json_extract(job.body, '$.choose_at') IS NOT NULL
@@ -1509,10 +1510,10 @@ impl PageParts {
                  json_extract(job.body, '$.stage') = 'fetch'
                      AND json_extract(job.body, '$.client_download_id') IS NULL,
                  json_extract(job.body, '$.shadowed_at') IS NOT NULL
-             FROM part CROSS JOIN job_part ON job_part.part_id = part.id
-             CROSS JOIN job ON job.id = job_part.job_id
-             WHERE part.title_id IN (SELECT value FROM json_each(?1))
-                 AND json_extract(job.body, '$.state') = 'running'",
+             FROM job CROSS JOIN job_part ON job_part.job_id = job.id
+             CROSS JOIN part ON part.id = job_part.part_id
+             WHERE json_extract(job.body, '$.state') = 'running'
+                 AND part.title_id IN (SELECT value FROM json_each(?1))",
         )?;
         let mut rows = statement.query([ids])?;
         while let Some(row) = rows.next()? {
@@ -7391,7 +7392,9 @@ fn running_upgrades(
     let mut statement = connection.prepare(&format!(
         "SELECT part.id, part.body, json_extract(job.body, '$.stage'),
              json_extract(job.body, '$.client_download_id') IS NULL
-         FROM part {UPGRADE} {WORKING_UPGRADE}
+         FROM job CROSS JOIN job_part ON job_part.job_id = job.id
+             CROSS JOIN part ON part.id = job_part.part_id
+         WHERE {UPGRADING} {WORKING_UPGRADE}
              AND part.title_id IN (SELECT value FROM json_each(?1))"
     ))?;
     let rows = statement.query_map([ids], |row| {
@@ -7434,11 +7437,22 @@ fn running_upgrades(
         .collect())
 }
 
-/// An upgrade, joined from `part`: a running Job on an available Part.
-const UPGRADE: &str = "JOIN job_part ON job_part.part_id = part.id
+/// An upgrade, `job` and `part` its rows: a running Job on an available Part.
+macro_rules! upgrading {
+    () => {
+        "json_extract(part.body, '$.state') = 'available'
+        AND json_extract(job.body, '$.state') = 'running'"
+    };
+}
+const UPGRADING: &str = upgrading!();
+
+/// [`UPGRADING`], joined from `part`.
+const UPGRADE: &str = concat!(
+    "JOIN job_part ON job_part.part_id = part.id
     JOIN job ON job.id = job_part.job_id
-    WHERE json_extract(part.body, '$.state') = 'available'
-        AND json_extract(job.body, '$.state') = 'running'";
+    WHERE ",
+    upgrading!()
+);
 
 /// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow choice,
 /// which fetches nothing. Search and Decide may yet find nothing, so the Want is `available` until
