@@ -65,6 +65,19 @@ docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
 
 qBittorrent must already run beside it and see the same media folder. Then open `http://<machine>:7979`, create your account and walk through setup.
 
+## Security
+
+- The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
+- Few dependencies. CI refuses one with a known advisory or an unapproved license.
+- Automated patching: updates are opened, tested and merged by a bot, and each merge publishes a new image.
+- No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.
+- Sign in with a password or through OIDC.
+- Secrets are encrypted before they are stored and are never shown again.
+- HTTPS is built in, through Let's Encrypt. It is off until you set it up, and it needs a public DNS name that reaches Bowerbird on port 443.
+- The metadata relay needs no account. A call carries Bowerbird's version, a random install id and the title being looked up.
+- Images are signed by GitHub and come with a list of what they contain. See [how to verify one](docs/release.md#verify-an-image).
+- To report a security problem, see [SECURITY.md](SECURITY.md).
+
 ## Agents
 
 MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a film is still missing.
