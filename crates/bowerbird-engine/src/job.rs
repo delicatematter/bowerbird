@@ -2365,7 +2365,7 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
     for step in steps_of(connection, id, Some(REFUSE_STEP))? {
         let release_name = step.release_name.unwrap_or_default();
         let kept: bool = statement.query_row((id, &release_name), |row| row.get(0))?;
-        // A canceled Download refuses nothing; an older build's did.
+        // Some older builds stored no Refusal for a canceled Download.
         if !kept && matches!(step.detail, Some(StepDetail::Canceled { .. })) {
             continue;
         }

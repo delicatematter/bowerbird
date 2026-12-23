@@ -28,8 +28,8 @@ pub struct Refusal {
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
-    /// Blocked: who picked another over its Download. Best Release skips it, and a pick may
-    /// still take it.
+    /// Blocked: who canceled its Download, or picked another over it. Best Release skips it
+    /// for the whole Title, and a pick may still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
     /// A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
@@ -60,7 +60,7 @@ pub(crate) struct NewRefusal {
 pub(crate) struct Refused {
     pub release_name: String,
     pub reason: String,
-    /// A person canceled its Download: a pick may still take it.
+    /// A person canceled its Download, or picked another over it: a pick may still take it.
     pub blocked: bool,
     /// Its file list is Unsure: a pick may still take it.
     pub unsure: bool,
@@ -112,19 +112,28 @@ fn write(connection: &Connection, refusal: &Refusal) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Each Part's Refusals, newest first; a Part with none is left out.
+/// Each Part's Refusals, newest first; a Part with none is left out. `parts` are one Title's.
+/// A Blocked one counts for each of them: a person turned the Release down, not what it held
+/// for one Part.
 pub(crate) fn refused(
     connection: &Connection,
     parts: &[PartId],
 ) -> Result<HashMap<PartId, Vec<Refused>>, StoreError> {
     let mut refused: HashMap<PartId, Vec<Refused>> = HashMap::new();
     for refusal in list(connection, parts)? {
-        refused.entry(refusal.part_id).or_default().push(Refused {
+        let read = Refused {
             release_name: refusal.release_name,
             reason: refusal.reason,
             blocked: refusal.blocked_by.is_some(),
             unsure: refusal.unsure,
-        });
+        };
+        let of = match read.blocked {
+            true => parts,
+            false => std::slice::from_ref(&refusal.part_id),
+        };
+        for part_id in of {
+            (refused.entry(part_id.clone()).or_default()).push(read.clone());
+        }
     }
     Ok(refused)
 }
@@ -223,5 +232,49 @@ mod tests {
             record::decode("refusal", "refusal_0VdmV2s9Qk3RtYbZa", body).expect("decodes");
         assert_eq!(refusal.blocked_by, None);
         assert!(!refusal.unsure);
+    }
+
+    /// A season pack canceled while it brought E01 stays blocked when E02 is missing later. A
+    /// Release refused for E01 may still hold a good E02.
+    #[test]
+    fn only_a_blocked_release_is_refused_for_every_part() {
+        let connection = Connection::open_in_memory().expect("opens");
+        connection
+            .execute_batch(
+                "CREATE TABLE refusal (id TEXT, part_id TEXT, job_id TEXT, body TEXT) STRICT",
+            )
+            .expect("creates");
+        let parts = [PartId::generate(), PartId::generate()];
+        for (release_name, blocked_by) in [("pack", Some("user:ada".to_owned())), ("short", None)] {
+            let refusal = NewRefusal {
+                parts: vec![parts[0].clone()],
+                release_id: ReleaseId::of(
+                    &bowerbird_core::id::IndexerId::new("fake"),
+                    release_name,
+                ),
+                release_name: release_name.to_owned(),
+                client_download_id: None,
+                reason: String::new(),
+                blocked_by,
+                unsure: false,
+                compared: None,
+            };
+            record(&connection, &JobId::generate(), &refusal).expect("records");
+        }
+        let refused = refused(&connection, &parts).expect("reads");
+        let names = |part: &PartId| {
+            let mut names: Vec<_> = refused[part]
+                .iter()
+                .map(|r| r.release_name.as_str())
+                .collect();
+            names.sort_unstable();
+            names
+        };
+        assert_eq!(
+            names(&parts[0]),
+            ["pack", "short"],
+            "the Part it was refused for"
+        );
+        assert_eq!(names(&parts[1]), ["pack"], "another Part of the Title");
     }
 }

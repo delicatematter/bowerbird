@@ -901,6 +901,9 @@ impl Engine {
         tokio::spawn(async move {
             loop {
                 library.probe_media_paths(&mut probes, probing).await;
+                if let Err(error) = library.close_media_paths_with_room().await {
+                    tracing::error!(%error, "closing the Warnings of full Media paths");
+                }
                 tokio::select! {
                     Ok(()) = changes.changed() => {}
                     () = tokio::time::sleep(poll) => {}
@@ -1115,9 +1118,13 @@ impl Engine {
     pub(crate) async fn disk_fault_line(
         &self,
         media_path_id: &MediaPathId,
+        source: &Path,
         error: &OperationError,
     ) -> Option<String> {
         let mut fault = error.disk_fault?;
+        if fault == DiskFault::Full {
+            self.media_path_full(media_path_id, source).await;
+        }
         if matches!(fault, DiskFault::ReadOnly | DiskFault::NoPermission)
             && self.turned_read_only(media_path_id).await
         {
@@ -1135,12 +1142,73 @@ impl Engine {
         ))
     }
 
+    /// Raises the Media path's `media_path_full`: it had no room for `source`.
+    async fn media_path_full(&self, media_path_id: &MediaPathId, source: &Path) {
+        let source = source.to_path_buf();
+        let read = tokio::task::spawn_blocking(move || std::fs::metadata(source));
+        let bytes = read.await.ok().and_then(Result::ok).map_or(0, |m| m.len());
+        let id = media_path_id.clone();
+        let raised = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let logged = warning::media_path_full(&transaction, &id, bytes)?;
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await;
+        match raised {
+            Ok(logged) => logged.into_iter().for_each(|e| self.inner.bus.publish(e)),
+            Err(error) => {
+                tracing::error!(media_path = %media_path_id, %error, "raising a full Media path")
+            }
+        }
+    }
+
+    /// Closes the `media_path_full` of each Media path that has room again for the file that
+    /// did not fit, or left the Library. One whose free space cannot be read stays. Never in
+    /// the worker's round: a hung mount would hold it.
+    pub async fn close_media_paths_with_room(&self) -> Result<(), StoreError> {
+        let open = (self.inner.store)
+            .call(|c| warning::full_media_paths(c))
+            .await?;
+        let library = self.inner.library_config.library();
+        let mut settled = Vec::new();
+        for full in open {
+            let media_path = (library.as_ref()).and_then(|l| l.media_path(&full.media_path_id));
+            let Some(path) = media_path.map(|media_path| media_path.path.clone()) else {
+                settled.push(full.id);
+                continue;
+            };
+            let placer = self.inner.plugins.placer.clone();
+            let free = tokio::task::spawn_blocking(move || placer.free_bytes(&path)).await;
+            if matches!(free, Ok(Some(free)) if free > full.bytes) {
+                settled.push(full.id);
+            }
+        }
+        if settled.is_empty() {
+            return Ok(());
+        }
+        let closed = (self.inner.store).call(move |c| {
+            let transaction = c.transaction()?;
+            let logged = (settled.iter())
+                .map(|id| warning::close(&transaction, id))
+                .collect::<Result<Vec<_>, _>>()?;
+            transaction.commit()?;
+            Ok(logged)
+        });
+        for event in closed.await? {
+            self.inner.bus.publish(event);
+        }
+        Ok(())
+    }
+
     async fn not_placed(
         &self,
         media_path_id: &MediaPathId,
+        source: &Path,
         error: OperationError,
     ) -> NewStepResult {
-        let line = self.disk_fault_line(media_path_id, &error).await;
+        let line = self.disk_fault_line(media_path_id, source, &error).await;
         let mut step = NewStepResult::failed(Stage::Place, "placer", error);
         if let Some(line) = line {
             let error = std::mem::replace(&mut step.reason, line);
@@ -6913,9 +6981,8 @@ impl Engine {
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,
     /// and ends the Job. One that completed since the cancel was asked is placed: the cancel is
-    /// forgotten. Its Release is not refused: the next backlog search or Feed may take
-    /// it again (BEHAVIORS.md 5.15). `None` while the client is unreachable: the person asked
-    /// it gone.
+    /// forgotten. Its Release is blocked: only a pick takes it again (BEHAVIORS.md 5.15).
+    /// `None` while the client is unreachable: the person asked it gone.
     async fn cancel_download(
         &self,
         job: &Job,
@@ -6959,7 +7026,7 @@ impl Engine {
                 return None;
             }
         };
-        let reason = "download canceled".to_owned();
+        let reason = format!("{} · download stopped by hand", cause.as_str());
         let mut step = NewStepResult::new(
             job.stage,
             job::REFUSE_STEP,
@@ -6979,11 +7046,21 @@ impl Engine {
             parts: held.to_vec(),
             release_id: release.id.clone(),
             release_name: release.name.clone(),
-            reason,
+            reason: reason.clone(),
             cause,
         };
         Some(Transition {
             events: vec![event],
+            refused: Some(NewRefusal {
+                parts: held.iter().map(|part| part.id.clone()).collect(),
+                release_id: release.id.clone(),
+                release_name: release.name.clone(),
+                client_download_id: job.client_download_id.clone(),
+                reason,
+                blocked_by: Some(cancel.by.clone()),
+                unsure: false,
+                compared: None,
+            }),
             seed_out: let_go.seed_out,
             ..ended(job.stage, JobState::Failed, PartState::Missing, steps)
         })
@@ -8963,7 +9040,7 @@ impl Engine {
         if error.kind == ErrorKind::Conflict {
             return Err(NewStepResult::failed(Stage::Place, job::GUARD_STEP, error));
         }
-        Err(self.not_placed(media_path_id, error).await)
+        Err((self.not_placed(media_path_id, source.as_path(), error)).await)
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new

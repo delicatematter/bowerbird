@@ -1885,7 +1885,7 @@ export type ListedRelease = {
   rule: string | null;
   /**
    * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-   * `Blocked`: a person picked another over its Download, and a pick may still take it. `Unsure`: its
+   * `Blocked`: its Download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
    * numbers read as several episodes, and a pick settles it for this one.
    */
   ruled_out: string | null;
@@ -3272,8 +3272,8 @@ export type RefreshedTitle = {
 
 export type Refusal = {
   /**
-   * Blocked: who picked another over its Download. Best Release skips it, and a pick may
-   * still take it.
+   * Blocked: who canceled its Download, or picked another over it. Best Release skips it
+   * for the whole Title, and a pick may still take it.
    */
   blocked_by?: string | null;
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
@@ -4995,7 +4995,7 @@ export type Warning = {
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
+  /** The Media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
@@ -5017,7 +5017,7 @@ export type Warning = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -5053,7 +5053,7 @@ export type WarningDetail = {
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
+  /** The Media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
@@ -5075,7 +5075,7 @@ export type WarningDetail = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -5103,7 +5103,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -6590,7 +6590,7 @@ export type WarningGetOutput = {
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
+  /** The Media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
@@ -6612,7 +6612,7 @@ export type WarningGetOutput = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */

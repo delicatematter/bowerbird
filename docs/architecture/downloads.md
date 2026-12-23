@@ -142,11 +142,11 @@ Once the cause is gone, the next search takes the same Release. The client answe
 
 ## Cancels and picks
 
-### A canceled Download refuses nothing
-**Chose:** a download cancel removes the Download with its files and ends the Job. Its Parts go back to `missing`, or stay held. The next backlog search or Feed may take the same Release.
-**Over:** a mark on each Part that held every search back until a person searched or picked ([#1899]); blocking its Release.
-**Because:** the Want is the one switch for what is fetched. To stop fetching something, a person turns Wanted off.
-**Revisit if:** people cancel to get another Release and the same one comes back. Select different Release is for that.
+### A canceled Download blocks its Release
+**Chose:** a download cancel removes the Download with its files, ends the Job and writes a Blocked Refusal. Its Parts go back to `missing`, or stay held. Decide reads a Blocked Refusal for every Part of the Title, so a season pack canceled while it brought one episode stays blocked for the others.
+**Over:** blocking nothing, which this doc had until a Feed brought a canceled Release back seven minutes later; a mark on each Part that held every search back until a person searched or picked ([#1899]).
+**Because:** a cancel says "not this one". The Want still says whether to look for another. Canceling the Want, or a season of it, turns no Release down, so it blocks none.
+**Revisit if:** people cancel to stop a Download for now, and miss the Release later.
 
 ### Nothing cancels a complete Download on its way into the Library
 **Chose:** these could stop a Download: `download_cancel`, `want_cancel`, `want_rescope`, `title_save`, `title_set`, `title_remove`, and a pick over it. Each makes its change, then asks `want::refuse_to_stop_moving` in the same transaction, and is refused with `want::MOVING`. `download_cancel` reads the client first, so the refusal starts at the last byte and not at the next round. The worker drops a cancel whose Download completed after it was asked.

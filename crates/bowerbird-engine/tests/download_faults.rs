@@ -1218,14 +1218,14 @@ impl Offered {
     }
 }
 
-/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and refuses nothing. Its Job
-/// reads Canceled, naming who canceled (#1879, #1899), and the person's search may take the
-/// same Release again.
+/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and its Release blocked.
+/// Its Job reads Canceled, naming who canceled (#1879, #1899), and the next search takes
+/// another Release.
 #[tokio::test]
-async fn a_canceled_download_is_removed_and_its_release_not_refused() {
+async fn a_canceled_download_is_removed_and_its_release_blocked() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
-        let [first, _] = offered.names;
+        let [first, second] = offered.names;
         let ada = offered.person("Ada").await;
         let early = offered.cancel_download(ada.clone()).await.unwrap_err();
         let kind = early.kind;
@@ -1239,14 +1239,14 @@ async fn a_canceled_download_is_removed_and_its_release_not_refused() {
         assert_eq!(offered.client.removed(), [id(1)], "{of:?}: canceled");
         let kept = offered.client.kept_files();
         assert_eq!(kept, [], "{of:?}: canceled, with its files");
-        let canceled = "download canceled".to_owned();
+        let canceled = "canceled · download stopped by hand".to_owned();
         assert_eq!(
             offered.refused(),
             [(first.to_owned(), RefusalCause::Canceled, canceled)],
             "{of:?}: canceled, logged"
         );
         let refusals = offered.count("SELECT count(*) FROM refusal").await;
-        assert_eq!(refusals, 0, "{of:?}: canceled");
+        assert_eq!(refusals, 1, "{of:?}: canceled");
         offered.round().await;
         assert_eq!(offered.taken(), [first], "{of:?}: nothing at once");
         let state = offered.part_state().await;
@@ -1258,7 +1258,7 @@ async fn a_canceled_download_is_removed_and_its_release_not_refused() {
 
         offered.search().await;
         offered.round().await;
-        assert_eq!(offered.taken(), [first, first], "{of:?}: searched again");
+        assert_eq!(offered.taken(), [first, second], "{of:?}: searched again");
         let state = offered.part_state().await;
         assert_eq!(state, PartState::Downloading, "{of:?}: searched again");
     }

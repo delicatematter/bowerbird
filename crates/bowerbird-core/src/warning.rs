@@ -18,7 +18,7 @@ pub struct Warning {
     /// Indexer or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
-    /// The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about.
+    /// The Media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_path_id: Option<MediaPathId>,
     /// The Metadata source a `metadata_unavailable` is about; a gone source's word as stored.
@@ -40,7 +40,7 @@ pub struct Warning {
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-    /// or `file_longer`'s expected and found; a `no_match`'s ids tried.
+    /// or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
     pub reason: Option<String>,
     /// The Release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,6 +210,10 @@ text_enum! {
         /// no answer: Change match fixes a wrong match. It closes when the file is gone,
         /// replaced or no longer that long.
         FileLonger = "file_longer",
+        /// A Media path had no room for a file: one per Media path, `reason` naming the largest
+        /// that did not fit. It takes no answer: room for that file closes it, and so does the
+        /// Media path leaving the Library.
+        MediaPathFull = "media_path_full",
     }
 }
 
@@ -257,7 +261,8 @@ impl WarningKind {
             | Self::PasswordSignIn
             | Self::OidcAllowsNoOne
             | Self::NoMatch
-            | Self::FileLonger => &[],
+            | Self::FileLonger
+            | Self::MediaPathFull => &[],
         }
     }
 }

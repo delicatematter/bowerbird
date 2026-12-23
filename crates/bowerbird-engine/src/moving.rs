@@ -497,7 +497,7 @@ impl Engine {
         };
         if let Err(error) = placed {
             self.remove_copy(&to_dir, &staging).await;
-            let Some(line) = self.disk_fault_line(&moved.to, &error).await else {
+            let Some(line) = self.disk_fault_line(&moved.to, source, &error).await else {
                 return Err(format!("copying {}: {}", moved.path, error.message));
             };
             tracing::warn!(path = %moved.path, media_path = %moved.to, %error, "copying a file");

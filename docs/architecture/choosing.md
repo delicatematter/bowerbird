@@ -206,7 +206,7 @@ A person picks one Release from the list instead of letting Decide choose.
 | `same_named`: the pick names the Title (#1564) | `reject_disc`: placement would refuse it |
 | `min_seeders`, `languages`, `reject_hardcoded_subs`, `reject_3d` | other episodes, a Refusal, or a file shared with an episode it lacks: the pick would lose or misfile a Part |
 
-A Blocked Release can be picked though it is a Refusal. It has no fault: a person only picked another over it. So can an Unsure one.
+A Blocked Release can be picked though it is a Refusal. It has no fault: a person only canceled its Download or picked another over it. So can an Unsure one.
 
 ### A pick that finds nothing
 
@@ -218,7 +218,7 @@ A Blocked Release can be picked though it is a Refusal. It has no fault: a perso
 
 ## Cancel a download, settled in #1517
 
-A cancel blocks nothing ([why](downloads.md#a-canceled-download-refuses-nothing)). A pick over a running Download blocks the Release it replaces.
+A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-release)), and so does a pick over a running Download.
 
 | Rule | Why |
 |---|---|

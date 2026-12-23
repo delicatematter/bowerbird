@@ -1675,6 +1675,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   oidc_allows_no_one: "No one allowed",
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
+  media_path_full: "Full",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1702,6 +1703,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   oidc_allows_no_one: "closed",
   no_match: "matched",
   file_longer: "closed",
+  media_path_full: "no longer full",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so. */

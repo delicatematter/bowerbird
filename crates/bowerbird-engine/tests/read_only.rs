@@ -1,13 +1,14 @@
 //! A Media path the probe found read-only: nothing is added or searched for a Title placed there,
 //! until a probe finds it writable again (#523). CI runs as root, where a directory's mode
 //! does not stop writes, so each test records the probe's result rather than running it.
+//! Also a Media path that is full.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::FakeFeed;
@@ -502,4 +503,97 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
         assert!(why.starts_with(reason), "{case}: {step}");
         assert_eq!(step["detail"]["name"], "not_placed", "{case}: {step}");
     }
+}
+
+/// Every Media path has `free` bytes, and a file it has no room for fails as a full disk's does.
+struct Filling {
+    free: AtomicU64,
+}
+
+impl Placer for Filling {
+    fn place(
+        &self,
+        source: SourcePath,
+        _: DestinationPath,
+        _: &JobId,
+        _: &[PlacementMethod],
+        _: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let bytes = std::fs::metadata(source.as_path()).unwrap().len();
+        assert!(bytes > self.free.load(Ordering::SeqCst), "only full here");
+        let error = PlacementError::Method {
+            method: PlacementMethod::Copy,
+            source: std::io::ErrorKind::StorageFull.into(),
+        };
+        Box::pin(std::future::ready(Err(error.into())))
+    }
+
+    fn probe(&self, _: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        Box::pin(std::future::ready(Ok(probe(false))))
+    }
+
+    fn free_bytes(&self, _: &Path) -> Option<u64> {
+        Some(self.free.load(Ordering::SeqCst))
+    }
+}
+
+/// BEHAVIORS.md 5.6: a full Media path has one Warning, for the largest file that did not fit.
+/// Dismissed, it shows again for a larger one, and after it closed for any.
+#[tokio::test]
+async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
+    let films = ["Dune", "Arrival", "Sicario", "Enemy"];
+    let named = |film: &str| format!("{film}.2021.1080p.WEB-DL-GROUP");
+    let found = (films.iter())
+        .map(|film| release_from("tracker", &named(film)))
+        .collect();
+    let placer = Arc::new(Filling {
+        free: AtomicU64::new(5),
+    });
+    let rig = Rig::with(World::new(), hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.placer = placer.clone();
+    });
+    let fills = async |n: usize, bytes: usize| {
+        let (want, _) = rig
+            .matched_film(films[n], 2021, "hd", PartState::Missing, None)
+            .await;
+        rig.engine.search(want.id).await.unwrap();
+        rig.engine.tick().await.unwrap();
+        let path = rig.path(format!("downloads/{}.mkv", named(films[n])));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![0; bytes]).unwrap();
+        let file = DownloadFile {
+            path,
+            bytes: bytes as u64,
+        };
+        let id = ClientDownloadId::new(format!("fake-{}", n + 1));
+        rig.client.complete(&id, vec![file]);
+        rig.engine.tick().await.unwrap();
+    };
+    // Each open one's Media path and whether it shows.
+    let open = async || {
+        rig.engine.close_media_paths_with_room().await.unwrap();
+        let open = rig.open_warnings(WarningKind::MediaPathFull).await;
+        (open.into_iter())
+            .map(|w| (w.media_path_id.unwrap().to_string(), w.dismissed.is_none()))
+            .collect::<Vec<_>>()
+    };
+    let shown = [("films".to_owned(), true)];
+    let dismissed = [("films".to_owned(), false)];
+
+    fills(0, 8).await;
+    assert_eq!(open().await, shown, "full");
+    rig.call("warning_dismiss", json!({})).await;
+    fills(1, 7).await;
+    assert_eq!(open().await, dismissed, "a smaller file: as it was");
+    fills(2, 9).await;
+    assert_eq!(open().await, shown, "a larger file");
+    placer.free.store(9, Ordering::SeqCst);
+    assert_eq!(open().await, shown, "still no room for it");
+    rig.call("warning_dismiss", json!({})).await;
+    placer.free.store(10, Ordering::SeqCst);
+    assert_eq!(open().await, [], "room again");
+    placer.free.store(5, Ordering::SeqCst);
+    fills(3, 6).await;
+    assert_eq!(open().await, shown, "full again");
 }

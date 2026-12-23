@@ -18,8 +18,9 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
+use bowerbird_core::words;
 use bowerbird_core::{
-    Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
+    DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
     WarningAnswer, WarningKind, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -100,6 +101,9 @@ pub(crate) struct WarningRecord {
     /// A `not_merged`'s reason constant; rows from before it have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_apart: Option<KeptApart>,
+    /// A `media_path_full`'s: the largest file that did not fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 /// The one write of a Warning.
@@ -181,6 +185,7 @@ fn insert_kept_apart(
         release_id: new.release_id.clone(),
         release_name: new.release_name.clone(),
         kept_apart,
+        bytes: None,
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
@@ -1079,6 +1084,59 @@ pub fn save_path_overlaps(
         )?);
     }
     Ok(logged)
+}
+
+/// Raises the Media path's `media_path_full`: a file of `bytes` did not fit. An open one stays
+/// as it is, dismissed or not, unless this file is larger: then it is reworded and shows
+/// again. Logs `warning_raised` in the caller's transaction.
+pub fn media_path_full(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    bytes: u64,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let kind = WarningKind::MediaPathFull;
+    let subject = Subject::MediaPath(media_path_id.clone());
+    for id in open_ids(connection, &subject, kind)? {
+        if read(connection, &id)?.bytes >= Some(bytes) {
+            return Ok(None);
+        }
+    }
+    let size = words::size(bytes);
+    let logged = raise_or_reword(
+        connection,
+        (subject.clone(), &[]),
+        kind,
+        (&format!("{} · no room for {size}", DiskFault::Full), None),
+        format!("Media path {media_path_id} is full: no room for {size}"),
+    )?;
+    for id in open_ids(connection, &subject, kind)? {
+        let mut record = read(connection, &id)?;
+        record.bytes = Some(bytes);
+        write(connection, &record)?;
+    }
+    Ok(logged)
+}
+
+/// An open `media_path_full`: `bytes` is the largest file that did not fit.
+#[derive(Debug, Clone)]
+pub struct FullMediaPath {
+    pub id: WarningId,
+    pub media_path_id: MediaPathId,
+    pub bytes: u64,
+}
+
+pub fn full_media_paths(connection: &Connection) -> Result<Vec<FullMediaPath>, StoreError> {
+    let mut full = Vec::new();
+    for open in open_of_kinds(connection, &[WarningKind::MediaPathFull])? {
+        if let Some(media_path_id) = open.media_path_id {
+            full.push(FullMediaPath {
+                bytes: read(connection, &open.id)?.bytes.unwrap_or_default(),
+                id: open.id,
+                media_path_id,
+            });
+        }
+    }
+    Ok(full)
 }
 
 /// Raises the download client's `client_unavailable`, or rewords the open one when its

@@ -338,7 +338,9 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     };
     let read = tokio::time::timeout(Duration::from_secs(59), searching).await;
     running.abort();
-    assert_eq!(read.unwrap(), "Amber Field", "before the alive mark");
+    // The three search at once, so any may be first.
+    let read = read.expect("before the alive mark");
+    assert!(names.iter().any(|name| read == *name), "{read}");
 
     lib.rig.restart();
     lib.engine.requeue_cut_short_tasks().await;

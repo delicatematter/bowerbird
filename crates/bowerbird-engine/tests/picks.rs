@@ -505,17 +505,11 @@ async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
     }
 }
 
-/// BEHAVIORS.md 5.15: nothing takes a canceled Download's place at once, and no Release is
-/// blocked: a Feed takes the same one again, the backlog search too, and with the Want
-/// canceled nothing does.
+/// BEHAVIORS.md 5.15: no Feed, automatic search or search by hand takes a canceled Download's
+/// Release again. The list says why, and a pick takes it. Forgotten, Bowerbird may choose it.
 #[tokio::test(start_paused = true)]
-async fn a_canceled_downloads_release_is_taken_again_until_its_want_is_canceled() {
-    let h = Harness::new();
-    // Each with an id of its own, so the Feed reads it as new.
-    let posted = |post: &str| Release {
-        id: common::release_from("tracker", post).id,
-        ..release(BEST)
-    };
+async fn a_canceled_downloads_release_is_taken_again_only_by_a_pick_or_once_forgotten() {
+    let h = Harness::with(OUT, vec![release(BEST)]);
     let start = now();
     let added = h.add_best("hd").await;
     h.run(start).await;
@@ -528,49 +522,51 @@ async fn a_canceled_downloads_release_is_taken_again_until_its_want_is_canceled(
         [ClientDownloadId::new("fake-1")],
         "canceled"
     );
-    assert_eq!(h.taken(), [BEST], "canceled: nothing at once");
     let got = h.want(&added["id"]).await;
     assert_eq!(got["want"]["state"], "missing", "canceled: {got:#}");
     let jobs = h.call("job_list", json!({})).await;
     let job = &jobs["items"][0];
     assert_eq!(job["state"], "failed", "canceled: {jobs:#}");
     assert!(job["canceled"].is_object(), "who canceled: {jobs:#}");
+
+    // With an id of its own, so the Feed reads it as new.
+    h.tracker.publish([Release {
+        id: common::release_from("tracker", "posted again").id,
+        ..release(BEST)
+    }]);
+    for at in (0..2 * DAY).step_by(common::LOOK) {
+        h.run(start + 4 * MINUTE + at).await;
+        h.engine.search_missing(start + at, false).await.unwrap();
+    }
+    assert_eq!(h.taken(), [BEST], "the Feed and the automatic search");
+    let search = json!({ "want_id": added["id"] });
+    h.call("want_search", search.clone()).await;
+    let start = start + 2 * DAY;
+    h.minutes(start, 5..=7).await;
+    assert_eq!(h.taken(), [BEST], "a search by hand");
+
     let listed = h.list().await;
     let best = row(&listed, BEST);
     assert_eq!(
-        (&best["ruled_out"], &best["best"]),
-        (&Value::Null, &json!(true)),
-        "canceled: {listed:#}"
+        (&best["ruled_out"], &best["best"], &best["pickable"]),
+        (&json!("Blocked"), &json!(false), &json!(true)),
+        "{listed:#}"
     );
-
-    let searches = h.tracker.searches();
-    h.tracker.publish([posted("first post")]);
-    for at in (0..DAY / 2).step_by(common::LOOK) {
-        h.run(start + 4 * MINUTE + at).await;
-    }
-    assert_eq!(h.taken(), [BEST; 2], "the Feed takes it again");
-    assert_eq!(h.tracker.searches(), searches, "from the Feed alone");
+    let why = best["reason"].as_str().unwrap();
+    assert!(why.contains("canceled · "), "{why}");
+    let pick = json!({ "want_id": added["id"], "release_name": BEST });
+    h.call("want_search", pick).await;
+    h.minutes(start, 8..=9).await;
+    assert_eq!(h.taken(), [BEST; 2], "a pick");
 
     h.cancel_download().await;
-    let start = start + DAY / 2;
-    for at in (0..2 * DAY).step_by(common::LOOK) {
-        h.run(start + 4 * MINUTE + at).await;
-        h.engine.search_missing(start + at, false).await.unwrap();
-    }
-    assert_eq!(h.taken(), [BEST; 3], "the backlog search takes it again");
-
-    h.cancel_download().await;
-    let start = start + 2 * DAY;
-    h.run(start + 5 * MINUTE).await;
-    let taken = h.taken().len();
-    h.call("want_cancel", json!({ "want_id": added["id"] }))
-        .await;
-    h.tracker.publish([posted("second post")]);
-    for at in (0..2 * DAY).step_by(common::LOOK) {
-        h.run(start + 6 * MINUTE + at).await;
-        h.engine.search_missing(start + at, false).await.unwrap();
-    }
-    assert_eq!(h.taken().len(), taken, "the Want canceled");
+    h.minutes(start, 10..=11).await;
+    let refused = h.call("refusal_list", search.clone()).await;
+    let part = &refused["refusals"][0]["part_id"];
+    h.call("refusal_clear", json!({ "part_id": part })).await;
+    h.call("want_search", search).await;
+    h.minutes(start, 12..=13).await;
+    assert_eq!(h.taken(), [BEST; 3], "forgotten");
 }
 
 /// A canceled pick is no longer the person's choice: their Best Release takes the best, and
@@ -596,10 +592,10 @@ async fn a_canceled_pick_goes_on_to_best_release() {
     assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
 }
 
-/// BEHAVIORS.md 5.15: canceling a held film's upgrade keeps the held file, and the same
-/// upgrade is taken again when a Feed offers it.
+/// BEHAVIORS.md 5.15: canceling a held film's upgrade keeps the held file, and a Feed's same
+/// upgrade is not taken again.
 #[tokio::test(start_paused = true)]
-async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
+async fn a_canceled_upgrade_keeps_the_held_file_and_is_not_taken_again() {
     let h = Harness::with(OUT, vec![release(LOW)]);
     let start = now();
     let added = h.add_best("any").await;
@@ -623,7 +619,7 @@ async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
     for at in (0..DAY / 2).step_by(common::LOOK) {
         h.run(start + 8 * MINUTE + at).await;
     }
-    assert_eq!(h.taken(), [LOW, BEST, BEST]);
+    assert_eq!(h.taken(), [LOW, BEST]);
 }
 
 /// BEHAVIORS.md 1.24: a list for what a running Download holds lists what the Trackers have,

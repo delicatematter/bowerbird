@@ -213,7 +213,7 @@ pub struct ListedRelease {
     /// The one Best Release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-    /// `Blocked`: a person picked another over its Download, and a pick may still take it. `Unsure`: its
+    /// `Blocked`: its Download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
     /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
@@ -485,7 +485,8 @@ fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<
     shared.then_some("Shared file")
 }
 
-/// Refused only because a person canceled its Download, for every Part it holds.
+/// Refused only because a person canceled its Download or picked another over it, for every
+/// Part it holds.
 fn blocked(judged: &Judged, subject: &Subject) -> bool {
     let mut refusals = (judged.held.iter())
         .filter_map(|part| subject.inputs.refused.get(part))

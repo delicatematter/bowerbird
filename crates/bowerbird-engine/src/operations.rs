@@ -277,8 +277,8 @@ pub struct DownloadCancelOp {
 impl Operation for DownloadCancelOp {
     const NAME: &'static str = "download_cancel";
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
-        removes it from the client with its files. Nothing in the Library changes, and the next automatic search or Feed may take the same Release again: cancel \
-        the Want to stop that. Refused (a conflict) for a complete one moving into the Library, \
+        removes it from the client with its files. Nothing in the Library changes. The Release is blocked for its Title: only a pick takes it \
+        again, or Bowerbird after refusal_clear. Refused (a conflict) for a complete one moving into the Library, \
         and for a Job with no Download in the client: one seeding after placing, or ended. `change` is null when this cancel was asked already. Call with plan: true first: tell the person its `hit_and_run`.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
@@ -467,7 +467,7 @@ pub struct RefusalList {
 impl Operation for RefusalList {
     const NAME: &'static str = "refusal_list";
     const DESCRIPTION: &'static str = "The Releases given up on for a Title's Parts, with why. \
-        They are never picked until refusal_clear.";
+        Bowerbird never chooses them until refusal_clear; one with `blocked_by` can be picked.";
     const READ_ONLY: bool = true;
     type Input = RefusalListInput;
     type Output = RefusalListOutput;
