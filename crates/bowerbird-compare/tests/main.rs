@@ -7,3 +7,4 @@ mod hourly;
 mod no_media_path;
 mod poller;
 mod searches;
+mod unseen;

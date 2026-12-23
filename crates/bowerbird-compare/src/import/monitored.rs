@@ -21,6 +21,8 @@ pub struct SourceItem {
     pub tags: Vec<String>,
     /// The source's root folder it lies under, at the path the source sees.
     pub root_folder: Option<PathBuf>,
+    /// Its own folder, at the path the source sees.
+    pub folder: Option<PathBuf>,
     /// Its root folder's Media path: the Title's pick unless it has one.
     pub media_path_id: Option<MediaPathId>,
     /// The source's quality profile id.
@@ -38,6 +40,8 @@ impl SourceItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFile {
     pub path: PathBuf,
+    /// Its size as the source recorded it.
+    pub bytes: Option<u64>,
     /// The episodes in it; empty for a film.
     pub episodes: Vec<PartNumber>,
     /// The source says its quality cutoff is met; none when it did not say.

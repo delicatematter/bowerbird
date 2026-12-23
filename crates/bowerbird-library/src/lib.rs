@@ -41,8 +41,8 @@ pub use library_config::LibraryConfig;
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,
     LibraryScanStarted, LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput,
-    MediaPathScan, MediaPathUnmatched, ReadCount, Unmatched, certain, missing_from_disk,
-    numbered_set, refuse_absent,
+    MediaPathScan, MediaPathUnmatched, ReadCount, Unmatched, certain, folders_in,
+    missing_from_disk, numbered_set, refuse_absent,
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{

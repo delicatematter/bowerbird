@@ -9,6 +9,7 @@ mod monitored;
 mod operations;
 mod root_folder;
 mod source_profile;
+mod unseen;
 
 pub use arr::{ApiKey, Arr, ArrAccess};
 pub use import_item::{
@@ -21,3 +22,4 @@ pub use monitored::{
 };
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
 pub use source_profile::{ProfileMapped, rename_profile};
+pub use unseen::{FolderLooked, UnseenFolder};

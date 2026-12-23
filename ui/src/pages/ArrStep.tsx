@@ -17,12 +17,13 @@ import { ListHead } from "../page-head";
 import { ProfileSelect } from "../profile-select";
 import { SecretBox } from "../secret-box";
 import { atFields, saveSettings } from "../settings-save";
-import { arrInput, type Arr } from "../setup-arr";
+import { arrInput, foldersPlaced, type Arr } from "../setup-arr";
 import { TableRow } from "../table-row";
 import type { ImportCheckOutput, ImportCounts, ImportGetOutput, Mode, SaveFieldError, SettingsSaveInput, SkipReason, SourceFound } from "../types";
 import { REQUIRED } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { fieldAt, useSettings } from "./SettingsBlocks";
+import { UnseenFolders } from "./UnseenFolders";
 
 export const ARR_SOURCES: { source: Source; name: string; titles: string }[] = [
   { source: "radarr", name: "Radarr", titles: "Films" },
@@ -390,6 +391,10 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
           )}
           {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
           <ImportRan state={state} />
+          <UnseenFolders
+            unseen={state.unseen}
+            onPlaced={(placed) => onArr((now) => ({ ...now, folders: foldersPlaced(now.folders, placed, media_paths.value.media_paths.map((one) => ({ id: one.media_path_id, path: one.path }))) }))}
+          />
           <p className="actions">
             {found && (
               <SubmitButton disabled={waits} onClick={pathless ? next : bringIn}>
@@ -399,7 +404,7 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
             <HeldButton primary={!found} disabled={none || waits} ask={check}>
               {found ? "Check again" : "Check"}
             </HeldButton>{" "}
-            {!pathless && (ran || shadow) ? <HeldNext disabled={state.running || save.pending} held={shadow} onClick={next} /> : skip}
+            {!pathless && (ran || shadow) ? <HeldNext disabled={state.running || state.unseen.length > 0 || save.pending} held={shadow} onClick={next} /> : skip}
           </p>
         </FormHold>
       </form>

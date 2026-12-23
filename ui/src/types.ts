@@ -1331,6 +1331,25 @@ export type FixtureSource = {
   };
 };
 
+/** Where a folder of import_get's `unseen` is here. */
+export type FolderAnswer = {
+  folder: string;
+  /** The same folder here: a Media path, or a folder in one. Always given: null imports without its files. */
+  path?: string | null;
+  source: ImportSource;
+};
+
+/** What a folder here holds of an [`UnseenFolder`]'s files. */
+export type FolderLooked = {
+  /** In the same place in it, at another size. */
+  files_differ: number;
+  /** In the same place in it, at the size the source gives. */
+  files_found: number;
+  path: string;
+  /** Why it is not taken as the same folder; null when it can be. */
+  refused: string | null;
+};
+
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
   /** Set when it is a Title Bowerbird has; want_add would change that Title. */
@@ -4910,6 +4929,18 @@ export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "e
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "not_imported" | "auto_adopt_off" | "unscanned" | "removed";
 
+/** A folder of Radarr's or Sonarr's none of whose files are found here. */
+export type UnseenFolder = {
+  files: number;
+  /** As the source gave it. */
+  folder: string;
+  source: ImportSource;
+  /** The same folder here, once enough of its files prove it; null when none do. */
+  suggested: FolderLooked | null;
+  /** Films or shows with a file in it. */
+  titles: number;
+};
+
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -5483,6 +5514,16 @@ export type ImportCheckOutput = {
   sonarr: SourceFound | null;
 };
 
+export type ImportFolderCheckOutput = {
+  /** In the same place in it, at another size. */
+  files_differ: number;
+  /** In the same place in it, at the size the source gives. */
+  files_found: number;
+  path: string;
+  /** Why it is not taken as the same folder; null when it can be. */
+  refused: string | null;
+};
+
 export type ImportGetOutput = {
   /**
    * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
@@ -5500,6 +5541,35 @@ export type ImportGetOutput = {
   /** The first films and shows left out, and why; `counts.skipped_by` has the totals. */
   skipped: SkippedItem[];
   started_at: string | null;
+  /**
+   * In setup alone: the folders none of whose files are found. The run waits, and nothing is
+   * brought in, until import_rescan has an answer for each.
+   */
+  unseen: UnseenFolder[];
+};
+
+export type ImportRescanOutput = {
+  /**
+   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * Null while one runs.
+   */
+  compared: LibraryCompared | null;
+  /** So far while running; zero before the first run. */
+  counts: ImportCounts;
+  /** Why the run stopped short, its message led by the input field to fix. */
+  error: OperationError | null;
+  finished_at: string | null;
+  /** The first files under no Media path, as their source gave them. */
+  outside: string[];
+  running: boolean;
+  /** The first films and shows left out, and why; `counts.skipped_by` has the totals. */
+  skipped: SkippedItem[];
+  started_at: string | null;
+  /**
+   * In setup alone: the folders none of whose files are found. The run waits, and nothing is
+   * brought in, until import_rescan has an answer for each.
+   */
+  unseen: UnseenFolder[];
 };
 
 export type ImportRunOutput = {
@@ -5519,6 +5589,11 @@ export type ImportRunOutput = {
   /** The first films and shows left out, and why; `counts.skipped_by` has the totals. */
   skipped: SkippedItem[];
   started_at: string | null;
+  /**
+   * In setup alone: the folders none of whose files are found. The run waits, and nothing is
+   * brought in, until import_rescan has an answer for each.
+   */
+  unseen: UnseenFolder[];
 };
 
 export type IndexerResponseOutput = {
@@ -6982,7 +7057,20 @@ export type ImportCheckInput = {
   sonarr_url?: string | null;
 };
 
+export type ImportFolderCheckInput = {
+  /** One of import_get's `unseen`. */
+  folder: string;
+  /** The folder here that may be the same. */
+  path: string;
+  source: ImportSource;
+};
+
 export type ImportGetInput = Record<string, never>;
+
+export type ImportRescanInput = {
+  /** Those to answer; one not named is looked for again as it is. */
+  folders?: FolderAnswer[];
+};
 
 export type ImportRunInput = {
   /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
@@ -7901,6 +7989,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "event_list",
   "feed_list",
   "import_check",
+  "import_folder_check",
   "import_get",
   "indexer_response",
   "jellyfin_test",

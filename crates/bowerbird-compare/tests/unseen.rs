@@ -1,0 +1,465 @@
+//! Setup's Import while Radarr and Sonarr name folders Bowerbird sees somewhere else
+//! (BEHAVIORS.md 8.7).
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Json;
+use axum::response::IntoResponse as _;
+use bowerbird_compare::import::{ImportInput, Importer, register};
+use bowerbird_core::id::{LibraryId, UserId};
+use bowerbird_core::store::Store;
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, EventBus, Library, Nudge, OperationError, Registry,
+};
+use bowerbird_http::HttpClient;
+use bowerbird_http::testing::{Answer, Call, replay};
+use bowerbird_library::LibraryConfig;
+use serde_json::{Value, json};
+
+/// A film as Radarr names it: its folder's name and its file's size.
+type Film = (&'static str, u64);
+
+const HEAT: Film = ("Heat (1995)", 5);
+const RONIN: Film = ("Ronin (1998)", 6);
+const FLOW: Film = ("Flow (2024)", 7);
+
+/// Ends the name of a film Radarr keeps in `/data/copies`, its folder named without it.
+const COPY: &str = " copy";
+
+struct World {
+    dir: tempfile::TempDir,
+    store: Store,
+    bus: EventBus,
+    importer: Importer,
+    registry: Registry,
+    url: String,
+}
+
+impl World {
+    /// Setup with the Media paths `movies`, `more` and `tv`, a Radarr with `films` in
+    /// `/data/movies` and a Sonarr with `shows` in `/data/tv`, one episode each.
+    async fn new(films: &[Film], shows: &[Film]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let ids = ["movies", "more", "tv"];
+        let media_paths = ids.map(|id| {
+            std::fs::create_dir_all(dir.path().join(id)).unwrap();
+            json!({"id": id, "path": dir.path().join(id)})
+        });
+        let store = bowerbird_wants::testing::store(dir.path());
+        let library: Library =
+            serde_json::from_value(json!({"media_paths": media_paths.to_vec()})).unwrap();
+        let libraries = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
+        let bus = EventBus::default();
+        let importer = Importer::new(
+            &HttpClient::new().unwrap(),
+            &store,
+            &bus,
+            &bowerbird_profiles::Profiles::shipped(),
+            &LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1),
+        );
+        let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
+        store.call(begin).await.unwrap();
+        let mut registry = Registry::default();
+        register(&mut registry, &importer).unwrap();
+        let (films, shows) = (films.to_vec(), shows.to_vec());
+        let url = replay(dir.path().to_owned(), move |call| {
+            answer(&films, &shows, call)
+        });
+        let url = url.await.unwrap();
+        Self {
+            dir,
+            store,
+            bus,
+            importer,
+            registry,
+            url,
+        }
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.dir.path().join(path)
+    }
+
+    /// Writes each film's file under `folder`.
+    fn put(&self, folder: &str, films: &[Film]) {
+        for (name, bytes) in films {
+            write(&self.at(folder).join(name).join("film.mkv"), *bytes);
+        }
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let caller = Caller::User(UserId::generate());
+        self.registry
+            .call(CallContext { caller }, name, input)
+            .await
+    }
+
+    fn input(&self) -> Value {
+        json!({
+            "radarr_url": format!("{}/radarr", self.url), "radarr_api_key": "hand-written",
+            "sonarr_url": format!("{}/sonarr", self.url), "sonarr_api_key": "hand-written",
+        })
+    }
+
+    /// Makes the call, then waits until the import it starts ends or waits.
+    async fn settled(&self, name: &str, input: Value) -> Value {
+        let mut nudges = self.bus.subscribe_nudges();
+        let answer = self.call(name, input).await.unwrap();
+        if answer["running"] == true {
+            while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {}
+        }
+        self.call("import_get", json!({})).await.unwrap()
+    }
+
+    /// An import_run, up to where it ends or waits.
+    async fn import(&self) -> Value {
+        self.settled("import_run", self.input()).await
+    }
+
+    async fn titles(&self) -> u32 {
+        let count = |c: &mut rusqlite::Connection| {
+            Ok(c.query_row("SELECT count(*) FROM title", [], |row| row.get(0))?)
+        };
+        self.store.call(count).await.unwrap()
+    }
+
+    async fn run_sql(&self, sql: &'static str) {
+        let run = move |c: &mut rusqlite::Connection| Ok(c.execute_batch(sql)?);
+        self.store.call(run).await.unwrap();
+    }
+
+    /// What `/data/movies` is suggested to be, under the temp folder.
+    fn suggested(&self, state: &Value) -> Option<String> {
+        let unseen = state["unseen"].as_array().unwrap();
+        assert_eq!(unseen[0]["folder"], "/data/movies", "{state}");
+        let path = unseen[0]["suggested"]["path"].as_str()?;
+        let inside = Path::new(path).strip_prefix(self.dir.path()).unwrap();
+        Some(inside.display().to_string())
+    }
+}
+
+fn write(path: &Path, bytes: u64) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::File::create(path).unwrap().set_len(bytes).unwrap();
+}
+
+fn answer(films: &[Film], shows: &[Film], call: &Call) -> Answer {
+    let numbered = |all: &[Film], one: &dyn Fn(usize, &Film) -> Value| -> Value {
+        all.iter()
+            .enumerate()
+            .map(|(at, film)| one(at + 1, film))
+            .collect()
+    };
+    let show = call
+        .query
+        .get("seriesId")
+        .and_then(|id| id.parse::<usize>().ok());
+    let show = show.map(|id| shows[id - 1]);
+    let body = match call.path.rsplit('/').next().unwrap() {
+        "movie" => numbered(films, &|id, (name, bytes)| {
+            let root = name
+                .strip_suffix(COPY)
+                .map_or("/data/movies", |_| "/data/copies");
+            let folder = format!("{root}/{}", name.trim_end_matches(COPY));
+            json!({
+                "title": name, "tmdbId": id, "monitored": true, "rootFolderPath": root,
+                "path": folder,
+                "movieFile": {"path": format!("{folder}/film.mkv"), "size": bytes},
+            })
+        }),
+        "series" => numbered(shows, &|id, (name, _)| {
+            json!({
+                "id": id, "title": name, "tvdbId": id, "monitored": true,
+                "rootFolderPath": "/data/tv", "path": format!("/data/tv/{name}"),
+                "seasons": [{"seasonNumber": 1, "monitored": true}],
+            })
+        }),
+        "episode" => json!([{
+            "seasonNumber": 1, "episodeNumber": 1, "monitored": true, "hasFile": true,
+            "episodeFileId": 1,
+        }]),
+        "episodefile" => show.map_or(json!([]), |(name, bytes)| {
+            let path = format!("/data/tv/{name}/Season 1/S01E01.mkv");
+            json!([{"id": 1, "path": path, "size": bytes}])
+        }),
+        _ => json!([]),
+    };
+    Answer::Made(Json(body).into_response())
+}
+
+/// The import waits with nothing brought in, suggests both folders, and once they are
+/// confirmed brings everything in at once. An import after setup still finds the files, and
+/// asks nothing.
+#[tokio::test]
+async fn a_confirmed_folder_brings_in_everything_that_was_missing_under_it() {
+    let shows = [("Andor", 8), ("Severance", 9)];
+    let world = World::new(&[HEAT, RONIN], &shows).await;
+    // Inside its Media path, at another name.
+    world.put("movies/films", &[HEAT, RONIN]);
+    for (name, bytes) in shows {
+        write(&world.at(&format!("tv/{name}/Season 1/S01E01.mkv")), bytes);
+    }
+
+    let state = world.import().await;
+    assert_eq!(
+        (world.titles().await, &state["finished_at"]),
+        (0, &Value::Null)
+    );
+    let folder = |source: &str, folder: &str, here: &str| {
+        json!({
+            "source": source, "folder": folder, "titles": 2, "files": 2,
+            "suggested": {
+                "path": world.at(here), "files_found": 2, "files_differ": 0, "refused": null,
+            },
+        })
+    };
+    let films = folder("radarr", "/data/movies", "movies/films");
+    let tv = folder("sonarr", "/data/tv", "tv");
+    assert_eq!(state["unseen"], json!([films, tv]));
+    let shadow: ImportInput = serde_json::from_value(world.input()).unwrap();
+    let refused = world.importer.run(shadow).await.unwrap_err();
+    assert_eq!(
+        refused.kind,
+        ErrorKind::Conflict,
+        "Shadow's own run leaves it waiting"
+    );
+
+    let confirm = json!({"folders": [
+        {"source": "radarr", "folder": "/data/movies", "path": world.at("movies/films")},
+        {"source": "sonarr", "folder": "/data/tv", "path": world.at("tv")},
+    ]});
+    let state = world.settled("import_rescan", confirm).await;
+    let counts = |state: &Value| {
+        let counts = &state["counts"];
+        let held = ["files_adopted", "files_known", "files_outside"];
+        (
+            state["unseen"].clone(),
+            held.map(|key| counts[key].as_u64().unwrap()),
+        )
+    };
+    assert_eq!(counts(&state), (json!([]), [4, 0, 0]), "{state}");
+    assert_eq!(world.titles().await, 4);
+
+    world
+        .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
+        .await;
+    let mut later = world.input();
+    later["radarr_root_folders"] = json!({"/data/movies": "movies"});
+    let state = world.settled("import_run", later).await;
+    assert_eq!(counts(&state), (json!([]), [0, 4, 0]), "kept: {state}");
+}
+
+/// Only files that cannot be there by chance suggest a folder.
+#[tokio::test]
+async fn a_folder_is_suggested_only_when_its_files_prove_it() {
+    let other_size = (RONIN.0, 60);
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a [Film])], Option<&'a str>);
+    let cases: &[Case] = &[
+        (
+            "proven",
+            &[("movies", &[HEAT, RONIN, FLOW])],
+            Some("movies"),
+        ),
+        (
+            "more than half",
+            &[("movies", &[HEAT, RONIN])],
+            Some("movies"),
+        ),
+        ("one film only", &[("movies", &[HEAT])], None),
+        (
+            "one at another size",
+            &[("movies", &[HEAT, FLOW, other_size])],
+            None,
+        ),
+        (
+            "two folders alike",
+            &[("movies", &[HEAT, RONIN]), ("more", &[HEAT, RONIN])],
+            None,
+        ),
+        (
+            "the fuller of two",
+            &[("movies", &[HEAT, RONIN]), ("more", &[HEAT, RONIN, FLOW])],
+            Some("more"),
+        ),
+        ("nowhere", &[], None),
+    ];
+    for (case, here, expected) in cases {
+        let world = World::new(&[HEAT, RONIN, FLOW], &[]).await;
+        for (folder, films) in *here {
+            world.put(folder, films);
+        }
+        let state = world.import().await;
+        assert_eq!(world.suggested(&state).as_deref(), *expected, "{case}");
+    }
+    let films = [HEAT, RONIN, FLOW, ("Up (2009)", 8)];
+    let world = World::new(&films, &[]).await;
+    world.put("movies", &films[..2]);
+    let state = world.import().await;
+    assert_eq!(world.suggested(&state), None, "only half");
+}
+
+/// A folder a person types is taken by the same files. Refused, it changes nothing.
+#[tokio::test]
+async fn a_typed_folder_is_checked_before_it_is_taken() {
+    let world = World::new(&[HEAT, RONIN, FLOW], &[]).await;
+    world.put("movies/same", &[HEAT, RONIN, (FLOW.0, 70)]);
+    world.put("movies/other", &[(HEAT.0, 50), RONIN]);
+    world.put("outside", &[HEAT, RONIN]);
+    let state = world.import().await;
+    assert_eq!(world.suggested(&state), None, "Flow is another size");
+    let answered = |path: &str| {
+        let path = world.at(path);
+        json!({"source": "radarr", "folder": "/data/movies", "path": path})
+    };
+    let cases = [
+        ("movies/same", 2, 1, None),
+        (
+            "movies/other",
+            1,
+            1,
+            Some("most of the files have another size here"),
+        ),
+        ("movies", 0, 0, Some("none of the files are in this folder")),
+        ("movies/gone", 0, 0, Some("no such folder")),
+        ("outside", 0, 0, Some("in no Media path")),
+    ];
+    for (path, found, differ, refused) in cases {
+        let looked = world
+            .call("import_folder_check", answered(path))
+            .await
+            .unwrap();
+        let expected = json!({
+            "path": world.at(path), "files_found": found, "files_differ": differ,
+            "refused": refused,
+        });
+        assert_eq!(looked, expected, "{path}");
+        if refused.is_some() {
+            let input = json!({"folders": [answered(path)]});
+            let error = world.call("import_rescan", input).await.unwrap_err();
+            assert_eq!(error.kind, ErrorKind::InvalidInput, "{path}");
+        }
+    }
+    let forgotten = json!({"folders": [{"source": "radarr", "folder": "/data/movies"}]});
+    let error = world.call("import_rescan", forgotten).await.unwrap_err();
+    assert_eq!(
+        error.kind,
+        ErrorKind::InvalidInput,
+        "no path is not leaving it out"
+    );
+    let state = world.call("import_get", json!({})).await.unwrap();
+    assert_eq!(state["unseen"].as_array().unwrap().len(), 1, "{state}");
+    let input = json!({"folders": [answered("movies/same")]});
+    let state = world.settled("import_rescan", input).await;
+    assert_eq!(state["counts"]["files_adopted"], 3, "{state}");
+}
+
+/// Files a film in the Library holds are never a second film's.
+#[tokio::test]
+async fn a_folder_with_another_titles_files_is_refused() {
+    let world = World::new(&[HEAT, RONIN], &[HEAT, RONIN]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    let folder = |source: &str, folder: &str| json!({"source": source, "folder": folder, "path": world.at("movies")});
+    let state = world.import().await;
+    assert_eq!(world.suggested(&state).as_deref(), Some("movies"));
+    let input = json!({"folders": [folder("radarr", "/data/movies")]});
+    let state = world.settled("import_rescan", input).await;
+    assert_eq!(state["unseen"][0]["folder"], "/data/tv", "{state}");
+    let aside = json!({"folders": [{"source": "sonarr", "folder": "/data/tv", "path": null}]});
+    world.settled("import_rescan", aside).await;
+
+    // The two films now read as other ones, and their folder as not placed.
+    world
+        .run_sql(
+            "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', 900 + rowid);
+             DELETE FROM import_root_folder;",
+        )
+        .await;
+    let state = world.import().await;
+    assert_eq!(world.suggested(&state), None);
+    let looked = world.call("import_folder_check", folder("radarr", "/data/movies"));
+    let refused = looked.await.unwrap()["refused"].clone();
+    assert_eq!(refused, "another film or show has files here");
+}
+
+/// Two folders of Radarr's with the same films: the files here are one's, so neither is
+/// suggested, and only one can take them.
+#[tokio::test]
+async fn two_folders_never_take_the_same_files() {
+    let copies = [("Heat (1995) copy", HEAT.1), ("Ronin (1998) copy", RONIN.1)];
+    let world = World::new(&[HEAT, RONIN, copies[0], copies[1]], &[]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    let suggested = |state: &Value| -> Vec<Value> {
+        let unseen = state["unseen"].as_array().unwrap().iter();
+        unseen
+            .map(|one| json!([one["folder"], one["suggested"]]))
+            .collect()
+    };
+    let state = world.import().await;
+    let neither = [json!(["/data/copies", null]), json!(["/data/movies", null])];
+    assert_eq!(suggested(&state), neither);
+
+    let place =
+        |folder: &str| json!({"source": "radarr", "folder": folder, "path": world.at("movies")});
+    let both = json!({"folders": [place("/data/movies"), place("/data/copies")]});
+    let error = world.call("import_rescan", both).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::InvalidInput);
+    let named = error.message.starts_with("folders.1.path: ");
+    assert!(named, "the page shows it under that row: {error:?}");
+    let state = world.call("import_get", json!({})).await.unwrap();
+    assert_eq!(suggested(&state), neither, "refused, it kept neither");
+
+    let one = json!({"folders": [place("/data/movies")]});
+    let state = world.settled("import_rescan", one).await;
+    assert_eq!(suggested(&state), [json!(["/data/copies", null])]);
+    let error = world
+        .call("import_rescan", json!({"folders": [place("/data/copies")]}))
+        .await;
+    assert_eq!(error.unwrap_err().kind, ErrorKind::InvalidInput);
+}
+
+/// Set aside, the import goes on without the files. A rescan alone finds a folder that is there
+/// by now, and an import a person starts asks again.
+#[tokio::test]
+async fn a_folder_set_aside_stops_nothing_until_a_person_imports_again() {
+    let world = World::new(&[HEAT, RONIN], &[]).await;
+    let aside = json!({"folders": [{"source": "radarr", "folder": "/data/movies", "path": null}]});
+    world.import().await;
+    let state = world.settled("import_rescan", aside.clone()).await;
+    assert_eq!(
+        (&state["unseen"], &state["counts"]["files_outside"]),
+        (&json!([]), &json!(2))
+    );
+    let shadow: ImportInput = serde_json::from_value(world.input()).unwrap();
+    let ran = world.importer.run(shadow).await.unwrap();
+    assert!(
+        ran.unseen.is_empty() && ran.finished_at.is_some(),
+        "{ran:?}"
+    );
+
+    let state = world.import().await;
+    assert_eq!(world.suggested(&state), None, "asked again");
+    world.put("movies", &[HEAT, RONIN]);
+    let state = world.settled("import_rescan", json!({})).await;
+    assert_eq!(world.suggested(&state).as_deref(), Some("movies"));
+}
+
+/// After setup an import neither waits nor suggests: the files count as outside.
+#[tokio::test]
+async fn an_import_after_setup_asks_about_no_folder() {
+    let world = World::new(&[HEAT, RONIN], &[]).await;
+    world.put("movies", &[HEAT, RONIN]);
+    world
+        .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
+        .await;
+    let state = world.import().await;
+    assert_eq!(
+        (&state["unseen"], &state["counts"]["files_outside"]),
+        (&json!([]), &json!(2))
+    );
+}

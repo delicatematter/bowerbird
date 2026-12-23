@@ -149,6 +149,10 @@ impl MediaPaths {
         absent.map(|(id, _)| id.clone()).collect()
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &(MediaPathId, PathBuf)> {
+        self.0.iter()
+    }
+
     fn leads_outside(&self, id: &MediaPathId, path: &Path) -> bool {
         let root = self.0.iter().find(|(each, _)| each == id);
         root.is_some_and(|(_, root)| confined::leads_outside(root, path))
@@ -594,6 +598,7 @@ mod tests {
         let media_paths = media_paths(&[("films", link.to_str().unwrap())]);
         let files = ["film.mkv", "out.mkv"].map(|name| SourceFile {
             path: link.join(name),
+            bytes: None,
             episodes: Vec::new(),
             cutoff_met: None,
         });
@@ -645,6 +650,7 @@ mod tests {
             files: Vec::new(),
             tags: vec!["4K Kids".into()],
             root_folder: None,
+            folder: None,
             media_path_id: None,
             quality_profile: None,
         }
@@ -694,6 +700,7 @@ mod tests {
             files: Vec::new(),
             tags: Vec::new(),
             root_folder: None,
+            folder: None,
             media_path_id: None,
             quality_profile: None,
         }
@@ -894,6 +901,7 @@ mod tests {
             files: Vec::new(),
             tags: Vec::new(),
             root_folder: None,
+            folder: None,
             media_path_id: None,
             quality_profile: None,
         }
@@ -1808,6 +1816,7 @@ mod tests {
                 .zip(1..)
                 .map(|(path, number)| SourceFile {
                     path: PathBuf::from("/media").join(path),
+                    bytes: None,
                     episodes: vec![PartNumber { season: 1, number }],
                     cutoff_met: None,
                 })
@@ -1870,6 +1879,7 @@ mod tests {
             let mut item = film("Gull Harbour", 41, true);
             item.files = vec![SourceFile {
                 path: PathBuf::from("/media").join(path),
+                bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
             }];
@@ -2024,6 +2034,7 @@ mod tests {
             let mut elsewhere = film("Far Shore", 3, true);
             elsewhere.files = vec![SourceFile {
                 path: PathBuf::from("/elsewhere/Far Shore.mkv"),
+                bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
             }];
@@ -2031,6 +2042,7 @@ mod tests {
             let mut gone = film("Low Tide", 4, false);
             gone.files = vec![SourceFile {
                 path: PathBuf::from("/srv/media/Low Tide.mkv"),
+                bytes: None,
                 episodes: Vec::new(),
                 cutoff_met: None,
             }];

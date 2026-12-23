@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { libraryWithout } from "../src/placement-rules.ts";
-import { NO_ARR, allScanned, arrInput, folderNames, folderRows, foldersConfirmed, foldersWithout, libraryWith, missingHere, muchMore, usualFolder, type Arr } from "../src/setup-arr.ts";
+import { NO_ARR, allScanned, answerRefused, arrInput, folderNames, folderRows, foldersConfirmed, foldersPlaced, foldersWithout, libraryWith, missingHere, muchMore, unseenAnswers, unseenKey, usualFolder, type Arr } from "../src/setup-arr.ts";
 
 const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
 const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
@@ -93,4 +93,31 @@ test("a removed Media path leaves the Library and the confirmed root folders", (
   const item = { media_paths: [{ id: "films", path: "/a" }, { id: "shows", path: "/b" }], default_for_films: "films", default_for_shows: "shows", keep: 1 };
   assert.deepEqual(libraryWithout(item, "shows", { default_for_shows: "films" }), { media_paths: [{ id: "films", path: "/a" }], default_for_films: "films", default_for_shows: "films", keep: 1 });
   assert.deepEqual(foldersWithout({ radarr: { "/data/movies": "films", "/data/docs": "shows" }, sonarr: { "/data/tv": "shows" } }, "shows"), { radarr: { "/data/movies": "films" }, sonarr: {} });
+});
+
+test("Rescan answers with what was typed, else the suggestion, and leaves an empty row waiting", () => {
+  const one = (folder: string, suggested?: string) => ({
+    source: "radarr" as const, folder, titles: 2, files: 2,
+    suggested: suggested === undefined ? null : { path: suggested, files_found: 2, files_differ: 0, refused: null },
+  });
+  const unseen = [one("/a", "/media/a"), one("/b", "/media/b"), one("/c"), one("/d", "/media/d"), one("/e", "/media/e")];
+  const at = (folder: string) => unseenKey({ source: "radarr", folder });
+  const typed = { [at("/b")]: { path: " /media/other " }, [at("/d")]: { path: "/media/d", out: true }, [at("/e")]: { path: "" } };
+  assert.deepEqual(unseenAnswers(unseen, typed), [
+    { source: "radarr", folder: "/a", path: "/media/a" },
+    { source: "radarr", folder: "/b", path: "/media/other" },
+    { source: "radarr", folder: "/d", path: null },
+  ]);
+});
+
+test("a placed folder goes to the Media path that holds it, and to no other with a like name", () => {
+  const saved = [{ id: "movies", path: "/media/movies" }, { id: "old", path: "/media/movies-old" }];
+  const placed = [{ source: "radarr" as const, folder: "/data/films", path: "/media/movies-old/a" }, { source: "sonarr" as const, folder: "/data/tv", path: "/elsewhere" }];
+  assert.deepEqual(foldersPlaced({ radarr: { "/data/movies": "movies" }, sonarr: {} }, placed, saved), { radarr: { "/data/movies": "movies", "/data/films": "old" }, sonarr: {} });
+});
+
+test("a refused Rescan names the row it was sent for, and any other error names none", () => {
+  const sent = [{ source: "radarr" as const, folder: "/a", path: "/x" }, { source: "sonarr" as const, folder: "/b", path: "/x" }];
+  assert.deepEqual(answerRefused("folders.1.path: no such folder", sent), { key: unseenKey({ source: "sonarr", folder: "/b" }), why: "no such folder" });
+  for (const message of [undefined, "no import waits for a folder", "folders.2.path: no such folder"]) assert.equal(answerRefused(message, sent), undefined);
 });

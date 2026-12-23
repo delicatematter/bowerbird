@@ -708,11 +708,13 @@ async fn import_upgrade(lib: &Lib) {
                 show: None,
                 files: vec![SourceFile {
                     path: full,
+                    bytes: None,
                     episodes: vec![],
                     cutoff_met: None,
                 }],
                 tags: vec![],
                 root_folder: None,
+                folder: None,
                 media_path_id: None,
                 quality_profile: None,
             };

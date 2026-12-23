@@ -368,6 +368,7 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
         files: Vec::new(),
         tags: Vec::new(),
         root_folder: None,
+        folder: None,
         media_path_id: None,
         quality_profile: None,
     };

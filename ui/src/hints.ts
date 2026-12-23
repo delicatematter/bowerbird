@@ -124,6 +124,8 @@ export const HINTS: Record<string, string> = {
   "import.locked": "Not monitored there: the file is never upgraded.",
   "setup.missing": "Searched for as soon as a Tracker is added.",
   "setup.difference": "There with a file, or only imported from disk here.",
+  "import.leave_out": "The import goes on without these files.",
+  "setup.unseen": "Radarr and Sonarr keep these at another path than here.",
   "import.ignored": "Asked about again only once renamed or restored.",
 
   // The Library and its Media paths

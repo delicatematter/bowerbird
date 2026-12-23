@@ -3348,6 +3348,16 @@ table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
 tr.changed > :first-child {
   box-shadow: inset 2px 0 0 var(--pending);
 }
+@media (max-width: 40rem) {
+  /* A stacked row's cells have no side padding: the row draws the edge, clear of their words. */
+  .stack:not(.schedules) tr.changed {
+    box-shadow: inset 2px 0 0 var(--pending);
+  }
+
+  .stack:not(.schedules) tr.changed > :first-child {
+    box-shadow: none;
+  }
+}
 
 /* A row's expanded view, under it. */
 table:not(.rows) > tbody > tr.more,
