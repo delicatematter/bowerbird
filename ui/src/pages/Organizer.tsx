@@ -46,7 +46,7 @@ import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, heldPicture, removalFilesWords, rateLabel, sizeLabel, NOT_SET, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -872,7 +872,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       <div className="apply-list">
         <Group
           head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
-          lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? "None"} → ${to}`])}
+          lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])}
         />
         <Group
           head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}

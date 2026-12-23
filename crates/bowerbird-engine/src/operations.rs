@@ -979,24 +979,14 @@ impl Operation for WarningAnswerOp {
 #[serde(deny_unknown_fields)]
 pub struct TitleSetInput {
     pub title_id: TitleId,
-    /// A Title with no Want gets one over the Parts it holds. null takes a held Title's
-    /// Profile away and cancels its Want.
-    #[serde(default, deserialize_with = "given")]
-    #[schemars(with = "Option<ProfileId>")]
-    pub profile_id: Option<Option<ProfileId>>,
+    /// A Title with no Want gets one over the Parts it holds.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
     /// True: no Release replaces a held file but by file.replace. Missing Parts are
     /// still fetched under its Profile, and no scan changes that Profile. False clears
     /// that, and an Import then leaves it as set.
     #[serde(default)]
     pub locked: Option<bool>,
-}
-
-/// A field given, null included: `Some(None)` apart from a field left out, which `default`
-/// reads as `None`.
-pub(crate) fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1030,23 +1020,8 @@ impl Operation for TitleSet {
         input: TitleSetInput,
     ) -> Result<TitleSetOutput, OperationError> {
         let by = context.caller.to_string();
-        let profile_id = match input.profile_id {
-            Some(None) => {
-                let (title, changed) = self
-                    .engine
-                    .set_no_profile(input.title_id, input.locked, by)
-                    .await?;
-                return Ok(TitleSetOutput {
-                    title,
-                    changed,
-                    want_added: None,
-                });
-            }
-            Some(Some(profile_id)) => Some(profile_id),
-            None => None,
-        };
         let change = want::TitleChange {
-            profile_id,
+            profile_id: input.profile_id,
             locked: input.locked,
         };
         let (title, changed, want_added) =

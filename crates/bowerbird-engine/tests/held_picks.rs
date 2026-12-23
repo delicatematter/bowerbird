@@ -497,50 +497,25 @@ async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
 }
 
 /// A Profile picked for a held film with no Want asks for what it holds, a Want done at once,
-/// Locked as it was (#1802). None puts it back as it was: its Want canceled, so nothing is
-/// looked for, and no Profile. A Profile picked again asks on the same Want (#2619).
+/// Locked as it was (#1802). None is no Profile: a call that names none takes no Profile away.
 #[tokio::test]
-async fn a_profile_for_a_held_film_asks_for_it_and_none_puts_it_back() {
+async fn a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away() {
     let lib = lib(false).await;
     let asked = lib.set(json!({ "profile_id": "up" })).await;
-    assert_eq!(asked["change"], "profile none → up", "asked: {asked:#}");
-    let got = lib.title().await;
-    assert_eq!(got["title"]["profile_id"], "up", "asked: {got:#}");
-    assert_eq!(got["title"]["locked"], true, "asked");
-    assert_eq!(got["want"]["state"], "available", "asked: {got:#}");
-    assert_eq!(lib.events("want_added").await, 1, "asked");
-
-    let answer = lib.set(json!({ "profile_id": null })).await;
-    assert_eq!(answer["change"], "profile up → none", "none: {answer:#}");
-    let got = lib.title().await;
-    assert_eq!(got["title"]["profile_id"], Value::Null, "none: {got:#}");
-    assert_eq!(got["want"]["state"], "canceled", "none: {got:#}");
-    assert_eq!(got["want_state"], Value::Null, "reads as never asked for");
-    assert_eq!(lib.events("want_canceled").await, 1, "none");
-
-    let again = lib.set(json!({ "profile_id": "up" })).await;
-    assert_eq!(
-        again["want_added"], asked["want_added"],
-        "asked again: {again:#}"
-    );
-    let got = lib.title().await;
-    assert_eq!(got["title"]["profile_id"], "up", "asked again: {got:#}");
-    assert_eq!(got["want"]["state"], "available", "asked again: {got:#}");
-    assert_eq!(lib.events("want_added").await, 1, "asked again");
-}
-
-/// #2619: None on a Title that holds no file is refused: there is nothing to put back.
-#[tokio::test]
-async fn none_on_a_title_holding_no_file_is_refused() {
-    let lib = lib(true).await;
-    let part = lib.part.clone();
-    lib.store
-        .call(move |c| want::set_part_state(c, &part, PartState::Missing))
-        .await
-        .unwrap();
-    let none = json!({"title_id": lib.title, "profile_id": null});
-    let refused = lib.try_call("title_set", none).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    assert_eq!(asked["change"], "profile none → up", "{asked:#}");
+    assert_eq!(lib.events("want_added").await, 1);
+    for (call, state) in [
+        ("asked", None),
+        ("null", Some(json!({ "profile_id": null }))),
+    ] {
+        if let Some(input) = state {
+            lib.set(input).await;
+        }
+        let got = lib.title().await;
+        assert_eq!(got["title"]["profile_id"], "up", "{call}: {got:#}");
+        assert_eq!(got["title"]["locked"], true, "{call}");
+        assert_eq!(got["want"]["state"], "available", "{call}: {got:#}");
+    }
 }
 
 /// #1802: Locked is a switch beside the Profile: on and off, the Profile and the

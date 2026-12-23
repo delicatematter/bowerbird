@@ -867,7 +867,7 @@ export function Input(props: {
         </select>
       );
     case "profile":
-      return <ProfileSelect empty={NOT_SET} label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
+      return <ProfileSelect label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
     case "media_path": {
       const media_paths = props.media_paths ?? [];
       const id = typeof value === "string" ? value : "";

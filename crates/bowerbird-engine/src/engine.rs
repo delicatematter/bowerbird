@@ -3251,53 +3251,6 @@ impl Engine {
         }
     }
 
-    /// `title_set` with no Profile: [`want::set_no_profile_in`], logging the change as
-    /// `title_changed`.
-    pub async fn set_no_profile(
-        &self,
-        title_id: TitleId,
-        locked: Option<bool>,
-        by: String,
-    ) -> Result<(Title, Changed), OperationError> {
-        let unplaceable_of = self.unplaceable_of();
-        let (title, change, events) = self
-            .inner
-            .store
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                let before = want::title(&transaction, &title_id)?;
-                let (title, mut events) =
-                    want::set_no_profile_in(&transaction, &title_id, locked, &by)?;
-                want::refuse_to_stop_moving(&transaction, &unplaceable_of, &title_id)?;
-                let said: Vec<String> = before
-                    .profile_id
-                    .iter()
-                    .map(|from| format!("profile {from} → none"))
-                    .chain(settings_words(&before, &title))
-                    .collect();
-                let change = (!said.is_empty()).then(|| said.join(" · "));
-                if let Some(change) = &change {
-                    let event = Event::TitleChanged {
-                        by: Some(by),
-                        title: title.clone(),
-                        change: change.clone(),
-                    };
-                    events.push(event_log::append(&transaction, &event)?);
-                }
-                transaction.commit()?;
-                Ok((title, change, events))
-            })
-            .await?;
-        for event in events {
-            self.inner.bus.publish(event);
-        }
-        let changed = Changed {
-            change,
-            ..Changed::default()
-        };
-        Ok((title, changed))
-    }
-
     /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again
     /// (choosing, or a Feed's Job not yet judged) changed before its write: a Feed collected
     /// or offered more for it, or its Profile moved (#674). Answers too whether it only unlocked

@@ -196,7 +196,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const again = wantableAgain(got.file_incomplete);
   const gone = !show && parts[0]?.state === "skipped" ? got.file_gone.find((warning) => warning.parts.some(({ id }) => id === parts[0].id)) : undefined;
   const film = edits.move?.folder && !show && edits.move.files.length === 1 ? edits.move.files[0].path.slice(edits.move.folder.length + 1) : undefined;
-  const profileId = edits.profile === undefined ? title.profile_id : edits.profile || null;
+  const profileId = edits.profile ?? title.profile_id;
   const wanted = wantedAfter(got, edits);
   const fits = useFits(got, profileId);
   const looks = useLooks(got, edits);

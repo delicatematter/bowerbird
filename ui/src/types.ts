@@ -7407,7 +7407,7 @@ export type TitleSaveInput = {
   new_episodes?: boolean | null;
   /** Say what saving would do, change nothing. Asks no Tracker. */
   plan?: boolean;
-  /** As title_set's: null takes it away and cancels the Want. */
+  /** As title_set's. */
   profile_id?: ProfileId | null;
   /** Releases to take, as want_search's `release_name`: one each for different episodes. */
   release_names?: string[];
@@ -7455,10 +7455,7 @@ export type TitleSetInput = {
    * that, and an Import then leaves it as set.
    */
   locked?: boolean | null;
-  /**
-   * A Title with no Want gets one over the Parts it holds. null takes a held Title's
-   * Profile away and cancels its Want.
-   */
+  /** A Title with no Want gets one over the Parts it holds. */
   profile_id?: ProfileId | null;
   title_id: TitleId;
 };

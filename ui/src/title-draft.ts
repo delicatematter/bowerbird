@@ -2,7 +2,7 @@
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
 import type { SaveLooks, SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
-import { barredBy, countOf, dotJoined, isShow, nameAndYear, seasonLabel, soughtWords } from "./words.ts";
+import { barredBy, countOf, dotJoined, isShow, nameAndYear, NOT_SET, seasonLabel, soughtWords } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
 
@@ -107,7 +107,6 @@ export function seasonSelected(got: Got, edits: TitleEdits, group: TitleSeason, 
 
 /** Whether a Save leaves the Title wanted. */
 export function wantedAfter(got: Got, edits: TitleEdits): boolean {
-  if (edits.profile === "") return false;
   if (!isShow(got.title.kind)) return edits.wanted ?? !asks(got.want);
   return newEpisodesOn(got, edits) || got.seasons.some(({ season, wanted }) => (season === null ? wanted : seasonWanted(got, edits, season)));
 }
@@ -153,7 +152,7 @@ export function saveInput(title: Pick<Title, "id">, edits: TitleEdits): TitleSav
     match_ids: edits.match?.ids,
     tags_added: edits.tags?.added,
     tags_removed: edits.tags?.removed,
-    profile_id: edits.profile === undefined ? undefined : edits.profile || null,
+    profile_id: edits.profile,
     locked: edits.locked,
     wanted: edits.wanted,
     seasons_wanted: those(({ wanted }) => wanted),
@@ -203,7 +202,6 @@ export function draftedWords(
   const held = got.media_files.length > 0;
   if (edits.wanted === false && !held) return NOT_ONCE_SAVED;
   if (!edits.wanted && (!held || (edits.profile === undefined && edits.locked === undefined))) return undefined;
-  if (edits.profile === "") return NOT_ONCE_SAVED;
   if (!looks) return undefined;
   const barred = barredBy(looks.not_searched);
   // A film asked for before it is out misses nothing yet.
@@ -277,7 +275,7 @@ export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }:
   const row = (name: string, now: string, after: string) => void rows.push({ name, now, after });
   const profileSaid = (id: string | null) => {
     const near = id && aim(id);
-    return near ? `${id}, near ${near}` : id || "None";
+    return near ? `${id}, near ${near}` : id || NOT_SET;
   };
   if (edits.match) row("Match", nameAndYear(title.name, title.year), nameAndYear(edits.match.name, edits.match.year));
   if (edits.profile !== undefined) row("Profile", profileSaid(title.profile_id), profileSaid(edits.profile));

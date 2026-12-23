@@ -65,7 +65,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED, withoutYear } from "../words";
+import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow } from "../table-row";
@@ -1000,7 +1000,7 @@ function TitleRow(props: {
           {title.year != null && <span className="muted">{title.year}</span>}
         </button>
         <span className="muted">
-          {title.profile_id ?? "None"}
+          {title.profile_id ?? NOT_SET}
           {rank && rank.profile_id !== title.profile_id && ` · ${rank.profile_id}`}
         </span>
         {rank && rank.searched_at !== null && (

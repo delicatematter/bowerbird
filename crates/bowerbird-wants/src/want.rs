@@ -2641,49 +2641,6 @@ pub fn ask_held_in(
     Ok(Some((record.id, vec![logged])))
 }
 
-/// Takes a held Title's Profile away, and sets its Locked when given, in the caller's
-/// transaction. Its Want, if open, is canceled as [`cancel_in`] cancels it, so nothing more is
-/// looked for and it reads as never asked for (1.29). The Want stays, the Title's one for life
-/// (1.4): a Profile given again asks for what it holds on it ([`ask_held_in`]). Answers the
-/// Title and the Events to publish after commit.
-pub fn set_no_profile_in(
-    transaction: &Connection,
-    id: &TitleId,
-    locked: Option<bool>,
-    by: &str,
-) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
-    let mut record = read_title(transaction, id)?;
-    if record.removed_at.is_some() {
-        return Err(StoreError::Conflict(format!(
-            "{} is removed; want_add brings it back",
-            record.name
-        )));
-    }
-    let held = parts_where(
-        transaction,
-        "title_id = ?1 AND json_extract(body, '$.state') = ?2",
-        params![id, PartState::Available.as_str()],
-    )?;
-    if held.is_empty() {
-        return Err(StoreError::Conflict(format!(
-            "{} holds no file: want_cancel cancels its Want",
-            record.name
-        )));
-    }
-    let mut logged = Vec::new();
-    if let Some(want_id) = held_by(transaction, id, None)? {
-        logged.extend(cancel_in(transaction, &want_id, by)?.1);
-        record = read_title(transaction, id)?;
-    }
-    record.profile_id = None;
-    if let Some(locked) = locked {
-        record.locked = locked;
-        record.locked_chosen = true;
-    }
-    write_title(transaction, &record)?;
-    Ok((record.title(), logged))
-}
-
 /// A film, or the seasons of a show whose every listed Part is `held`, which its new episodes
 /// join when `future`. A show not matched lists only what a scan found, so none is known whole.
 pub(crate) fn held_scope(

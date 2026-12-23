@@ -44,7 +44,6 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 **Over:** one transaction for every adoption; chunks for every scan.
 **Because:** on a debug build, one transaction over 10,000 new episodes held the only connection for 464 s, with every page waiting. In chunks the longest hold was 2.1 s.
 - Each chunk commits whole files, so a scan stopped between chunks leaves the store consistent, and the next scan adopts the rest.
-- A Title a chunk created has no Profile or follow setting until the last commit, or until the next scan's after a stop.
 - With a file missing, whether a new file stands in for it decides a refusal, and a refused scan must have adopted nothing.
 
 **Revisit if:** a scan with thousands of files missing and new at once, like a library renamed whole, holds the store too long.

@@ -30,7 +30,6 @@ use crate::engine::{
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
-use crate::operations::given;
 use crate::pick::ChosenPick;
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -49,10 +48,9 @@ pub struct TitleSaveInput {
     /// Tags to take off, as tag_remove does.
     #[serde(default)]
     pub tags_removed: Vec<Tag>,
-    /// As title_set's: null takes it away and cancels the Want.
-    #[serde(default, deserialize_with = "given")]
-    #[schemars(with = "Option<ProfileId>")]
-    pub profile_id: Option<Option<ProfileId>>,
+    /// As title_set's.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
     /// As title_set's.
     #[serde(default)]
     pub locked: Option<bool>,
@@ -98,11 +96,6 @@ impl TitleSaveInput {
         }
         if !self.seasons_wanted.is_disjoint(&self.seasons_unwanted) {
             return invalid("a season is in both seasons_wanted and seasons_unwanted");
-        }
-        if self.profile_id == Some(None) && self.asks() {
-            return invalid(
-                "profile_id null wants nothing: name no season, new episodes or Release with it",
-            );
         }
         Ok(())
     }
@@ -329,7 +322,7 @@ impl Engine {
                 None
             }
         };
-        if let Some(Some(profile_id)) = &input.profile_id
+        if let Some(profile_id) = &input.profile_id
             && let Err(error) =
                 bowerbird_wants::check_profile(&self.inner.plugins.profiles, profile_id)
         {
@@ -378,27 +371,17 @@ impl Engine {
             said.extend(job.release_name.iter().map(|name| format!("taking {name}")));
             jobs.push(job);
         }
-        match &input.profile_id {
-            Some(None) => {
-                let changed = self
-                    .set_no_profile(title_id.clone(), input.locked, writing.by.clone())
-                    .await?
-                    .1;
-                said.extend(changed.change);
-            }
-            profile_id if profile_id.is_some() || input.locked.is_some() => {
-                let change = TitleChange {
-                    profile_id: profile_id.clone().flatten(),
-                    locked: input.locked,
-                };
-                let changed = self
-                    .set_title(title_id.clone(), change, writing.by.clone())
-                    .await?
-                    .1;
-                said.extend(changed.change);
-                jobs.extend(changed.jobs);
-            }
-            _ => {}
+        if input.profile_id.is_some() || input.locked.is_some() {
+            let change = TitleChange {
+                profile_id: input.profile_id.clone(),
+                locked: input.locked,
+            };
+            let changed = self
+                .set_title(title_id.clone(), change, writing.by.clone())
+                .await?
+                .1;
+            said.extend(changed.change);
+            jobs.extend(changed.jobs);
         }
         let matched = writing.matched.is_some();
         if matched || input.searches() {
@@ -561,8 +544,8 @@ impl Engine {
                     SavePart::Locked
                 };
                 let wider = part(&transaction, &mut written, changes, |c| {
-                    let wider = set_profile(c, &asked, &title_id, &saving.by)?;
-                    if asked.profile_id == Some(None) || asked.locked == Some(true) {
+                    let wider = set_profile(c, &asked, &title_id)?;
+                    if asked.locked == Some(true) {
                         let unplaceable_of = saving.engine.unplaceable_of();
                         want::refuse_to_stop_moving(c, &unplaceable_of, &title_id)?;
                     }
@@ -851,8 +834,8 @@ fn write(
             }
         }
     }
-    let profiled = matches!(input.profile_id, Some(Some(_)))
-        || want::title(transaction, &title_id)?.profile_id.is_some();
+    let profiled =
+        input.profile_id.is_some() || want::title(transaction, &title_id)?.profile_id.is_some();
     let asked = part(transaction, &mut written, SavePart::Wanted, |c| {
         if input.asks() && !profiled {
             return Err(StoreError::Conflict("no Profile: give profile_id".into()));
@@ -1089,23 +1072,15 @@ enum Wider {
     Whole,
 }
 
-/// The Profile and Locked as [`Engine::set_title`] and [`Engine::set_no_profile`] set them, for a
-/// plan, and what that searches for.
+/// The Profile and Locked as [`Engine::set_title`] sets them, for a plan, and what that
+/// searches for.
 fn set_profile(
     transaction: &Connection,
     input: &TitleSaveInput,
     title_id: &TitleId,
-    by: &str,
 ) -> Result<Wider, StoreError> {
     let before = want::title(transaction, title_id)?;
-    let profile_id = match &input.profile_id {
-        Some(None) => {
-            want::set_no_profile_in(transaction, title_id, input.locked, by)?;
-            return Ok(Wider::No);
-        }
-        Some(Some(profile_id)) => Some(profile_id),
-        None => None,
-    };
+    let profile_id = input.profile_id.as_ref();
     if profile_id.is_none() && input.locked.is_none() {
         return Ok(Wider::No);
     }

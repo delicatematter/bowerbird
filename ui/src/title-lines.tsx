@@ -62,8 +62,6 @@ export function TitleLines(props: {
           brief
           value={edits.profile ?? title.profile_id ?? ""}
           onChange={(profile) => onEdit({ profile })}
-          // None puts a held Title back with no Profile and its Want canceled (BEHAVIORS 2.17).
-          none={got.parts_available > 0}
         />
       </SettingLine>
       {!show && got.media_files.length === 0 && isWantable(title) && (

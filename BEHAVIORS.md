@@ -75,7 +75,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
   You cancel on the film's or show's page, and it happens when you save (1.40):
   - For a film with no file, turn off Wanted.
   - For a show, untick every season and turn off New episodes.
-  - For a film or show with files, you can also set its profile to None.
 
   Preview names the downloads that will stop.
 
@@ -481,11 +480,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `want::set_title_in`; `Engine::set_title`, `Engine::locked_searches` (`bowerbird-engine/src/engine.rs`); `TitleSetLocked` (`bowerbird-engine/src/task_handlers.rs`); `TitleRecord::locked` (`bowerbird-wants/src/want.rs`); the Locked switch of `TitlePage` (`ui/src/pages/TitlePage.tsx`); `LOCKED_HELP` (`ui/src/words.ts`); `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`); `stop_reason`, `stops_now` (`bowerbird-engine/src/engine.rs`)
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it already holds, under that profile: the film, or each season of the show that is held whole. A show with no whole season is refused until you choose its seasons. Bowerbird then searches at once, as for any new profile (2.8).
 
-  You can also set the profile back to None. That cancels the request, so Bowerbird searches for nothing more. The film or show then reads as one never asked for (1.29). If you give it a profile again, it is asked for again on the same request (1.4).
-
-  A film or show with no file cannot be set to None. Cancel its request instead.
-  - Tests: `a_profile_for_a_held_film_asks_for_it_and_none_puts_it_back` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`), `none_on_a_title_holding_no_file_is_refused` (`crates/bowerbird-engine/tests/held_picks.rs`)
-  - Code: `Engine::set_title`; `want::ask_held_in`; `want::set_no_profile_in`, `want::ask_held_in` (`bowerbird-wants/src/want.rs`); `Engine::set_no_profile`, `Engine::set_title`
+  None is not a profile. A profile can be changed but not taken away. Lock the film or show to stop upgrades (2.10), or cancel its request (1.4). One from an older version may have no profile. It reads Not set until you give it one.
+  - Tests: `a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`)
+  - Code: `Engine::set_title`; `want::ask_held_in` (`bowerbird-wants/src/want.rs`)
 - **2.12** Click a profile's name on the Tuner to rename it. You can rename any profile. Save or Enter renames it at once, and other edits you have not saved stay on the page. Escape puts the old name back. An empty name and a name another profile has are refused at the box.
 
   Everything that uses the profile follows the new name:
@@ -1317,7 +1314,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Once qBittorrent has all of it, the download reads Moving… on every page until its files are in the library, and it has no Cancel. Until then, Bowerbird refuses anything that would stop it, with one reason:
   - canceling the request, or unchecking its season
-  - setting the profile to None
   - turning Locked on, when the download is a better file for one you hold
   - picking another release in its place
   - removing the film or show.
@@ -1530,7 +1526,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   You and your agents can always stop a download that is not finished (5.15). From the share on, the dialog or the agent's plan first says "This will likely trigger a Hit&Run on" and the tracker's name. It says so when you:
   - cancel the download
   - pick another release in its place
-  - uncheck its season, or set the profile to None
+  - uncheck its season
   - turn Locked on while it is a better file for one you hold
   - remove the film or show.
   - Tests: `a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go`, `a_flagged_title_is_searched_once_its_download_is_placed`, `a_ruled_out_download_past_the_share_finishes`, `a_stuck_download_is_canceled_only_under_the_share`, `stopping_a_download_past_the_share_says_so_first` (`crates/bowerbird-engine/tests/must_finish.rs`); `a_tracker_takes_its_own_share_to_finish_from_else_its_adapters` (`crates/bowerbird-indexers/src/indexers.rs`); `a_share_to_finish_from_is_above_0_and_at_most_100_percent` (`crates/bowerbird-indexers/src/tracker.rs`)

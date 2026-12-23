@@ -51,10 +51,10 @@ test("a season selected again is not deleted, and one taken off takes no Release
 });
 
 test("a save sends only the edits, each season in its own list", () => {
-  const edits: TitleEdits = { profile: "", tags: { added: ["a"], removed: [] }, seasons: { 13: { release: { name: "Pack", sizeText: "9 GB" } }, 12: { wanted: false, delete: true }, 11: { wanted: true } } };
+  const edits: TitleEdits = { profile: "1080p", tags: { added: ["a"], removed: [] }, seasons: { 13: { release: { name: "Pack", sizeText: "9 GB" } }, 12: { wanted: false, delete: true }, 11: { wanted: true } } };
   assert.deepEqual(saveInput(show.title, edits), {
     title_id: "title_x",
-    profile_id: null,
+    profile_id: "1080p",
     tags_added: ["a"],
     tags_removed: [],
     seasons_wanted: [11],
@@ -84,7 +84,6 @@ test("it stays wanted while a season or new episodes are", () => {
   const none = { 12: { wanted: false }, 13: { wanted: false } };
   assert.equal(wantedAfter(show, { seasons: none }), true);
   assert.equal(wantedAfter(show, { seasons: none, newEpisodes: false }), false);
-  assert.equal(wantedAfter(show, { profile: "" }), false);
 });
 
 test("a season says what its edit does to its files", () => {
@@ -101,7 +100,6 @@ test("wanting something takes a Profile, saved or drafted", () => {
   assert.equal(needsProfile(bare, ticked), true);
   assert.equal(needsProfile(bare, { ...ticked, profile: "1080p" }), false);
   assert.equal(needsProfile(show.title, ticked), false);
-  assert.equal(needsProfile(show.title, { ...ticked, profile: "" }), true);
   assert.equal(needsProfile(bare, { seasons: { 11: { wanted: false, delete: true } }, locked: true }), false);
   assert.notEqual(seasonNote(half, { wanted: true }, false), seasonNote(half, { wanted: true }));
 });
@@ -153,7 +151,6 @@ test("the Release line promises only what the save's plan looks for", () => {
   assert.equal(said(profile, looks(), heldShow), notLooking, "a held season not wanted is not looked at, whatever its size");
   assert.deepEqual(numbersIn(said(profile, looks({ missing: 8, better: 3, seeks: "better" }), heldShow)), ["8", "3"]);
   assert.notEqual(said(profile, looks(), held, "on"), notLooking);
-  assert.equal(said({ profile: "" }, looks({ better: 1 })), notLooking, "no Profile looks for nothing");
   assert.equal(said({ ...profile, locked: true }, looks()), said({ locked: true }, looks()));
   assert.equal(said(profile), undefined, "nothing is said before the plan answers");
   assert.equal(said({ tags: { added: ["x"], removed: [] } }, looks({ better: 1 })), undefined);

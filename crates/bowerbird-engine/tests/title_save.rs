@@ -309,14 +309,6 @@ async fn a_refused_save_changes_nothing() {
     for (input, kind) in [
         (three, ErrorKind::Conflict),
         (json!({"seasons_deleted": [1]}), ErrorKind::Conflict),
-        (
-            json!({"profile_id": null, "seasons_wanted": [1]}),
-            ErrorKind::InvalidInput,
-        ),
-        (
-            json!({"profile_id": null, "new_episodes": true}),
-            ErrorKind::InvalidInput,
-        ),
     ] {
         let error = page.save(input.clone()).await.unwrap_err();
         assert_eq!(error.kind, kind, "{input}");
@@ -551,10 +543,6 @@ async fn a_download_is_canceled_with_its_season_until_it_moves_into_the_library(
         ("download_cancel", json!({"job_id": job_id})),
         ("want_cancel", json!({"want_id": want_id})),
         ("want_rescope", json!({"want_id": want_id, "scope": scope})),
-        (
-            "title_set",
-            json!({"title_id": title_id, "profile_id": null}),
-        ),
         ("title_remove", json!({"title_id": title_id})),
         ("title_remove", json!({"title_id": title_id, "plan": true})),
     ] {
@@ -565,16 +553,12 @@ async fn a_download_is_canceled_with_its_season_until_it_moves_into_the_library(
             "moving in: {name}"
         );
     }
-    for (input, part) in [
-        (json!({"seasons_unwanted": [3]}), "wanted"),
-        (json!({"profile_id": null}), "profile"),
-    ] {
-        let plan = page.plan(input.clone()).await;
-        let refusal = json!([{"part": part, "cause": "conflict", "reason": want::MOVING}]);
-        assert_eq!(plan["refused"], refusal, "{plan}");
-        assert_eq!(plan["canceled"], json!([]));
-        page.save(input).await.unwrap_err();
-    }
+    let input = json!({"seasons_unwanted": [3]});
+    let plan = page.plan(input.clone()).await;
+    let refusal = json!([{"part": "wanted", "cause": "conflict", "reason": want::MOVING}]);
+    assert_eq!(plan["refused"], refusal, "{plan}");
+    assert_eq!(plan["canceled"], json!([]));
+    page.save(input).await.unwrap_err();
     let after = page.got().await;
     assert_eq!(after["want"]["scope"], got["want"]["scope"], "moving in");
 
@@ -703,8 +687,6 @@ async fn a_plan_looks_for_better_only_over_what_stays_wanted() {
         said(1, 3, json!([1, 2]), json!("better")),
         "files that meet the new Profile are searched for too"
     );
-    let none = page.plan(json!({"profile_id": null})).await;
-    assert_eq!(none["looks"], said(0, 0, json!([]), Value::Null));
     let locked = page
         .plan(json!({"profile_id": "uhd", "locked": true}))
         .await;

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ErrorWords, Loading, useChoices } from "./common";
 import { Link } from "./router";
 import { levelBrief, ProfileLevels } from "./profile-levels";
-import { DEFAULT_PROFILE_LABEL } from "./words";
+import { DEFAULT_PROFILE_LABEL, NOT_SET } from "./words";
 
 export function ProfileSelect(props: {
   value: string;
@@ -17,14 +17,10 @@ export function ProfileSelect(props: {
   beside?: ReactNode;
   /** A film's running time: its Levels read in GB. */
   minutes?: number | null;
-  /** None stays a choice beside a chosen Profile. */
-  none?: boolean;
   /** What it aims for in a few words, in place of its Levels and the Tuner link. */
   brief?: boolean;
-  /** The empty choice's word. */
-  empty?: string;
 }) {
-  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none, brief, empty = "None" } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, brief } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
@@ -47,7 +43,11 @@ export function ProfileSelect(props: {
           disabled={disabled || failed}
           onChange={(e) => onChange(e.target.value)}
         >
-          {(value === "" || none) && <option value="">{empty}</option>}
+          {value === "" && (
+            <option value="" disabled>
+              {NOT_SET}
+            </option>
+          )}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
               {profileId === defaultId ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
