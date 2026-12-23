@@ -1416,7 +1416,6 @@ export const HARDLINK_LABEL: Record<HardlinkState, string> = {
   works: "Works",
   refused: "Refused",
   not_checked: "Unchecked",
-  impossible: "Copied",
   not_needed: "Shared",
 };
 

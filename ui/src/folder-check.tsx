@@ -73,7 +73,7 @@ export function HardlinkWord({ folder, check }: { folder: string; check?: Check 
         {word} <Help text={link.reason ?? undefined} about={word} />
       </>
     );
-  const tip = { works: undefined, impossible: "storage.hardlinks_impossible", not_needed: "storage.shares_blocks" }[link.state];
+  const tip = { works: undefined, not_needed: "storage.shares_blocks" }[link.state];
   return (
     <>
       {word}

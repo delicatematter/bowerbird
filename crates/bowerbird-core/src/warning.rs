@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{IndexerId, MediaPathId, ReleaseId, WantId, WarningId};
 use crate::part::Part;
-use crate::plugin::{ClientState, MetadataSourceName};
+use crate::plugin::{ClientState, LinkRefusal, MetadataSourceName};
 use crate::title::Title;
 use crate::want::Want;
 use crate::{Word, text_enum};
@@ -121,11 +121,30 @@ text_enum! {
     }
 }
 
-/// What refused hard links cost and how to fix it: a `hardlink_refused`'s reason, and setup's.
-pub const HARDLINK_REFUSED: &str = "Bowerbird cannot hardlink the download client's files, so it \
-    copies them and they take their space twice. Run the download client as the same user as \
-    Bowerbird. Or run it in the same group and set its UMASK to 002, so that group may write its \
-    files. Then change the files it already has the same way.";
+impl LinkRefusal {
+    /// What the refusal costs and how to fix it: a `hardlink_refused`'s reason, and setup's.
+    pub fn fix(self) -> &'static str {
+        match self {
+            Self::Owner => {
+                "Bowerbird cannot hardlink the download client's files, so it copies them and \
+                 they take their space twice. Run the download client as the same user as \
+                 Bowerbird. Or run it in the same group and set its UMASK to 002, so that group \
+                 may write its files. Then change the files it already has the same way."
+            }
+            Self::Mount => {
+                "Bowerbird cannot hardlink between separate mounts, so it copies the download \
+                 client's files and they take their space twice. Keep downloads and media in one \
+                 folder on one disk, and mount that folder once, at the same path for Bowerbird \
+                 and the download client."
+            }
+            Self::Filesystem => {
+                "The media path's filesystem has no hardlinks, so Bowerbird copies the download \
+                 client's files and they take their space twice. Keep downloads and media on a \
+                 filesystem with hardlinks, such as ext4, XFS, Btrfs or ZFS."
+            }
+        }
+    }
+}
 
 text_enum! {
     pub enum WarningKind ("warning kind") {

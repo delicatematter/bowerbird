@@ -1448,7 +1448,7 @@ export type HardlinkCheck = {
   state: HardlinkState;
 };
 
-export type HardlinkState = "works" | "refused" | "not_checked" | "impossible" | "not_needed";
+export type HardlinkState = "works" | "refused" | "not_checked" | "not_needed";
 
 /**
  * Two facts in one value: whether Dolby Vision is held, and the HDR base under it, if any.

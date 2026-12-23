@@ -24,10 +24,10 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, Frequency, HARDLINK_REFUSED, Incomplete, Kind, LanguagePoints, Languages, Library,
-    LibraryPath, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
-    PartState, Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size,
-    Spoken, Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath,
+    MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
+    Percent, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
+    Title, TitleFlag, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
@@ -389,13 +389,11 @@ pub struct HardlinkCheck {
 pub enum HardlinkState {
     /// A finished download's file was linked, and the link removed.
     Works,
-    /// The kernel refused the link: each file placed is a second copy.
+    /// The link was refused: each file placed is a second copy.
     Refused,
     /// Not known: nothing was tried.
     NotChecked,
-    /// Another mount, or a filesystem without hard links: files are copied.
-    Impossible,
-    /// The Media path's filesystem shares blocks, so a placement links nothing.
+    /// A placement shares the file's blocks, so it links nothing.
     NotNeeded,
 }
 
@@ -843,13 +841,8 @@ impl Engine {
         let methods = (library.iter())
             .flat_map(|library| &library.media_paths)
             .find(|media_path| media_path.path == path)
-            .map_or_else(Vec::new, |media_path| media_path.storage.methods().to_vec());
-        if methods
-            .first()
-            .is_some_and(|m| *m != PlacementMethod::Hardlink)
-        {
-            return HardlinkState::NotNeeded.into();
-        }
+            .map(|media_path| media_path.storage.methods().to_vec())
+            .unwrap_or_else(|| bowerbird_core::Storage::default().methods().to_vec());
         let Some(client) = (self.inner.plugins.download_client)() else {
             return HardlinkCheck::not_checked("the download client is not set up");
         };
@@ -864,15 +857,15 @@ impl Engine {
             let beside = (seen.iter())
                 .find(|file| placer.same_filesystem(file, &path).unwrap_or(false))
                 .or(seen.first());
-            beside.map(|file| placer.try_hardlink(file, &path))
+            beside.map(|file| placer.try_hardlink(file, &path, &methods))
         })
         .await;
         match tried {
             Ok(Some(Ok(LinkTried::Works))) => HardlinkState::Works.into(),
-            Ok(Some(Ok(LinkTried::Impossible))) => HardlinkState::Impossible.into(),
-            Ok(Some(Ok(LinkTried::Refused))) => HardlinkCheck {
+            Ok(Some(Ok(LinkTried::Shares))) => HardlinkState::NotNeeded.into(),
+            Ok(Some(Ok(LinkTried::Refused(refusal)))) => HardlinkCheck {
                 state: HardlinkState::Refused,
-                reason: Some(HARDLINK_REFUSED.to_owned()),
+                reason: Some(refusal.fix().to_owned()),
             },
             Ok(Some(Err(error))) => HardlinkCheck::not_checked(error.to_string()),
             Ok(None) => {
@@ -1192,19 +1185,33 @@ impl Engine {
         ))
     }
 
-    /// Raises the one `hardlink_refused`, or closes it once a hard link worked.
-    async fn hardlink_refused(&self, refused: bool) {
+    /// Raises the one `hardlink_refused` for a second copy, or closes it once a file placed in
+    /// the same Media path took no space of its own.
+    async fn hardlink_refused(&self, media_path_id: &MediaPathId, placed: &Placed) {
+        let refusal = placed.copied_because;
+        if refusal.is_none()
+            && matches!(placed.method, PlacementMethod::Copy | PlacementMethod::Move)
+        {
+            return;
+        }
+        let library = self.inner.library_config.library();
+        let Some(media_path) =
+            library.and_then(|l| Some(l.media_path(media_path_id)?.path.clone()))
+        else {
+            return;
+        };
         let logged = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = warning::hardlink_refused(&transaction, refused)?;
+                let path = media_path.to_string_lossy();
+                let logged = warning::hardlink_refused(&transaction, &path, refusal)?;
                 transaction.commit()?;
                 Ok(logged)
             })
             .await;
         match logged {
             Ok(logged) => {
-                for event in logged {
+                if let Some(event) = logged {
                     self.inner.bus.publish(event);
                 }
             }
@@ -8947,9 +8954,7 @@ impl Engine {
         );
         let error = match placed {
             Ok(placed) => {
-                if placed.link_refused || placed.method == PlacementMethod::Hardlink {
-                    self.hardlink_refused(placed.link_refused).await;
-                }
+                self.hardlink_refused(media_path_id, &placed).await;
                 return Ok(placed);
             }
             Err(error) => error,

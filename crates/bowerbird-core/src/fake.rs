@@ -835,7 +835,7 @@ impl Placer for FakePlacer {
             method: PlacementMethod::Copy,
             bytes: *lock(&self.bytes),
             fell_back: Vec::new(),
-            link_refused: false,
+            copied_because: None,
         }))
         .boxed()
     }
