@@ -26,6 +26,12 @@ impl Access {
         self
     }
 
+    /// All but the value `name`.
+    pub fn without(mut self, name: &str) -> Self {
+        self.values.retain(|(known, _)| known != name);
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }

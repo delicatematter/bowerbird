@@ -121,7 +121,9 @@ A plain variable needs one of `optional`, `choices`, `default` or `example`. A s
 
 What is easy to miss:
 
-- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves. In the answer it puts the marker back before `parse` sees it.
+- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves. In the answer it puts the marker back before `parse` sees it, but for the user name (below).
+- The variable `username` is the one Secret whose value `parse` and `login` read in an answer as it is: a short user name is often part of Release names. `indexer_response` and a kept fixture hold its marker.
+- A site that shows only "2 hours ago" is read with `response.ago(text)`, which counts back from `received_at`, when the answer came.
 - The Script's own functions see only what they are passed: hand `variables` on.
 - A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
@@ -314,7 +316,7 @@ These hold for every Adapter. The numbers are in the contract's `limits`.
 | Limit | What happens |
 |---|---|
 | Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A Secret is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
-| Secrets | The Adapter sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
+| Secrets | The Adapter sees markers only, but for a user name the site's answer holds. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `pages_per_search`. A live `indexer_test` of an unsaved Tracker reads one. |

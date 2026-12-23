@@ -245,8 +245,13 @@ impl AdapterIndexer {
             let whose = (purpose, purpose.call());
             let response = self.send(&request, jar.as_mut(), whose).await?;
             self.renew(used.as_ref(), jar.as_ref()).await;
-            self.responses
-                .keep(&self.indexer_id, function, &request, &response);
+            (self.responses).keep(
+                &self.indexer_id,
+                function,
+                &request,
+                &response,
+                &self.access,
+            );
             let challenge = challenged_page(&response);
             let status = response.status;
             let input = ParseInput {
@@ -423,7 +428,7 @@ impl AdapterIndexer {
 
     /// Sends one Site request: only to the hosts, under the Rate limit, following no
     /// redirect, with markers filled on the wire alone. The answer comes back with every
-    /// value swapped back to its marker.
+    /// value but the user name swapped back to its marker.
     ///
     /// `jar`, the Site session, goes as the Cookie header and takes what the site sets;
     /// its values are marked like the Access, as are those the site just replaced. `purpose`
@@ -435,6 +440,7 @@ impl AdapterIndexer {
         purpose: (For, CallPurpose),
     ) -> Result<SiteResponse, SendFailed> {
         let response = self.send_raw(request, jar.as_deref(), purpose).await?;
+        let received_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
         let status = response.status().as_u16();
         let url = response.url().to_string();
         let headers: Vec<(String, String)> = (response.headers().iter())
@@ -473,7 +479,9 @@ impl AdapterIndexer {
             &self.adapter.link_access,
             texts,
         );
-        let marking = (jars.iter()).fold(learned, |marking, jar| jar.access(marking));
+        let marking = (jars.iter()).fold(learned.without(variable::USERNAME), |marking, jar| {
+            jar.access(marking)
+        });
         Ok(SiteResponse {
             status,
             url: marking.mark(&url),
@@ -483,6 +491,7 @@ impl AdapterIndexer {
                 .collect(),
             body: marking.mark(&body),
             state: request.state.clone(),
+            received_at: Some(received_at),
         })
     }
 
@@ -754,7 +763,7 @@ impl AdapterIndexer {
                 ..SignInFailed::new(failed.error, access_sent)
             })?;
             self.responses
-                .keep(&self.indexer_id, "login", &request, &sent);
+                .keep(&self.indexer_id, "login", &request, &sent, &self.access);
             // No `login` gets past a browser check, so the sign-in stops here. It is held
             // only once the Access went out, as for a site down.
             if challenged_page(&sent) {

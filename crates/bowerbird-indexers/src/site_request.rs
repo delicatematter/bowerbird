@@ -41,7 +41,8 @@ pub struct SiteRequest {
     pub terms: Option<String>,
 }
 
-/// Every Secret value the Indexer holds reads as its marker.
+/// Every Secret value the Indexer holds reads as its marker, but `username` in the one a
+/// Script gets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SiteResponse {
     pub status: u16,
@@ -51,4 +52,8 @@ pub struct SiteResponse {
     /// Empty for a 3xx.
     pub body: String,
     pub state: Option<serde_json::Value>,
+    /// When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
+    /// before Bowerbird noted it.
+    #[serde(default)]
+    pub received_at: Option<String>,
 }

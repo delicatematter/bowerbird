@@ -233,6 +233,7 @@ Each takes exactly one argument. Name it as you like.
 | `headers` | By lowercase name: `response.headers.location`, `response.headers["content-type"]` |
 | `body` | Text, at most 4 MB. Empty for a redirect |
 | `state` | What your request put in `state` |
+| `received_at` | When the answer came, like `"2026-12-23T12:05:00Z"` |
 | `variables` | As above |
 
 It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no).
@@ -259,7 +260,7 @@ It returns `#{ listings: [...], next: ... }`, or [throws](#when-the-site-says-no
 
 ### Keys and Secrets
 
-Write `access("api_key")` where the key belongs: in the URL, a header, `form` or `json`. It gives a marker, `⟦access:api_key⟧`. Bowerbird puts the real value in as the request leaves. In the answer, it turns every copy of the value back into the marker before `parse` runs. So you never see a key, and cannot leak one.
+Write `access("api_key")` where the key belongs: in the URL, a header, `form` or `json`. It gives a marker, `⟦access:api_key⟧`. Bowerbird puts the real value in as the request leaves. In the answer, it turns every copy of the value back into the marker before `parse` and `login` read it. So you never see a key, and cannot leak one.
 
 A link to a torrent file often holds a key. There are three cases:
 
@@ -271,7 +272,7 @@ A link to a torrent file often holds a key. There are three cases:
 
 In every link, each parameter after `?` must be a marker or be named in `plain_params`. Any other is taken for a key you missed, and the torrent is dropped as `bad_link`. Put `id` and the like in `plain_params`. Never put a key's name there. Copy a parameter you do not understand, like `v=2`, from the page's own link.
 
-A Secret that is a common short word, such as the user name `max`, is replaced everywhere on a page, in torrent names too. If you see `⟦access:username⟧` inside a name, tell the person: Bowerbird cannot tell the two apart yet.
+One Secret is left as it is in what your script reads: the user name, in the variable called `username`. It is often a common word, like `max`, that torrent names hold too. So always call that variable `username`. `indexer_response` still shows the user name as its marker, in names too, and so does a page you keep.
 
 ### A site with a sign-in form
 
@@ -379,6 +380,7 @@ There is no file, no network, no clock, no `eval`, no `import` and no `sleep`. E
 | `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go`, `1,234.5 GB` and `123456` too. `()` for anything else. A lone comma or dot is the decimal mark: `1,204 MB` is 1.204 MB. If the site means 1204 MB, remove the comma first. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
 | `number(" 12 ")` | A whole number, or `()`. Reads `1,204` and `1 204` too, but not `1.204`, which may be a decimal |
 | `date(text, format)`, `date(text, format, zone)` | See [Dates](#dates) |
+| `response.ago("2 hours ago")` | The date that long before the answer came. See [Dates](#dates) |
 | `from_unix(1797129580)` | A date from Unix seconds. Text needs `number()` first |
 | `regex_match(text, regex)` | `true` or `false` |
 | `regex_captures(text, regex)` | `[whole match, group 1, ...]`, or `()` for no match |
@@ -447,19 +449,7 @@ The newest list must be **newest first**, or the Feed fails with `Feed not newes
 
 All text between must match exactly. `GMT` and `UTC` are plain text: write them into the format. `%b` knows English names only. For others, replace the name with a number first. Text it cannot read comes back unchanged, and the torrent is dropped as `bad_published_at` with that text shown.
 
-**"2 hours ago"**: look for the exact time first, in a `title` or `datetime` attribute of that element or its parent. If there is none, a script has no clock, but every answer's `date` header has the time. Read it with `date(response.headers.date, "%a, %d %b %Y %H:%M:%S GMT")`, turn it into seconds with this function, subtract, and give the result to `from_unix`. Take 30 days for a month and 365 for a year. Handle words like "just now" and "yesterday" too:
-
-```rhai
-// "2026-12-23T12:05:00Z" as Unix seconds, to the minute
-fn unix(t) {
-    let y = parse_int(t.sub_string(0, 4));
-    let m = parse_int(t.sub_string(5, 2));
-    let d = parse_int(t.sub_string(8, 2));
-    if m <= 2 { y -= 1; m += 12; }
-    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d - 719469;
-    days * 86400 + parse_int(t.sub_string(11, 2)) * 3600 + parse_int(t.sub_string(14, 2)) * 60
-}
-```
+**"2 hours ago"**: look for the exact time first, in a `title` or `datetime` attribute of that element or its parent. If there is none, write `response.ago(text)`. It counts back from when the answer came. It reads English: `3 hours ago`, `1 day, 2 hours`, `2h`, `an hour ago`, `just now`, `yesterday`. `m` is minutes and `mo` is months. A month is 30 days and a year 365. For other languages, replace the words first. Text it cannot read comes back unchanged, as with `date`. A page you write by hand for `adapter_check` needs a `received_at`.
 
 ### When the site says no
 
