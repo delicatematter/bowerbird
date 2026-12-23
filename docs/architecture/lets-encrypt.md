@@ -40,4 +40,3 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 **Chose:** tests run against a stand-in for Let's Encrypt in the code. No flag or setting names another ACME directory or a root to trust.
 **Over:** a start input that points at Pebble or Let's Encrypt's staging server.
 **Because:** everyone who runs Bowerbird would see that input. One check by hand against Pebble found two faults, and both are now tests on the stand-in.
-**Watch for:** nobody has tried a public name on port 443 against Let's Encrypt itself. It may refuse something that Pebble accepts.
