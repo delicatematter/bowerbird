@@ -3376,7 +3376,7 @@ table.columns td {
   overflow-wrap: anywhere;
 }
 
-/* A connection name stays one word: Tracker One runs into its cell's padding rather than break. */
+/* A connection name stays one word: a long one runs into its cell's padding rather than break. */
 table.config-rows td {
   overflow-wrap: normal;
 }

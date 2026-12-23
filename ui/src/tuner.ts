@@ -142,7 +142,7 @@ export function rankInput(titleId: string, draft: Draft, saved: Saved): ReleaseR
 /** Where a save's refusal shows: a setting's key as is, a Config item's field under its kind and id. */
 export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind}/${error.id}/${error.field}` : error.field);
 
-/** A refusal no field shows, led by what it is about: `tracker.one.url: required`. */
+/** A refusal no field shows, led by what it is about: `tracker.alpha.url: required`. */
 export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
 
 /** The draft's Profiles with no Level, and sizes that are no number or out of order, by refusal key: `Profile::validate`'s rules and words, before the server is asked. */

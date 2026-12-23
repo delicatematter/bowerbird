@@ -505,7 +505,7 @@ mod tests {
         Arc::new(ScriptHost::new(ScriptLimits::default()))
     }
 
-    fn one(rate_limit: Option<RateLimit>) -> Tracker {
+    fn keyed(rate_limit: Option<RateLimit>) -> Tracker {
         serde_json::from_value(serde_json::json!({
             "adapter": "example-key", "url": "https://api.example-key.test/",
             "rate_limit": rate_limit,
@@ -528,8 +528,8 @@ mod tests {
         );
         assert!(indexers.indexers().is_empty());
 
-        let indexer = one(None);
-        let id = IndexerId::new("one");
+        let indexer = keyed(None);
+        let id = IndexerId::new("alpha");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer.clone())])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
 
@@ -552,12 +552,12 @@ mod tests {
         let all = BTreeMap::from([
             (
                 IndexerId::new("shipped"),
-                tracker(serde_json::json!({"adapter": "tracker_one", "url": url})),
+                tracker(serde_json::json!({"adapter": "example-key", "url": url})),
             ),
             (
                 IndexerId::new("own"),
                 tracker(serde_json::json!({
-                    "adapter": "tracker_one", "url": url, "name": "Mine", "must_finish_at": "50%",
+                    "adapter": "example-key", "url": url, "name": "Mine", "must_finish_at": "50%",
                 })),
             ),
             (
@@ -581,7 +581,7 @@ mod tests {
             Some((at.to_string(), name))
         };
         let expected = |at: &str, name: &str| Some((at.to_owned(), name.to_owned()));
-        assert_eq!(at("shipped"), expected("10%", "Tracker One"));
+        assert_eq!(at("shipped"), expected("10%", "Example Key"));
         assert_eq!(at("own"), expected("50%", "Mine"));
         assert_eq!(at("none"), None);
     }
@@ -593,7 +593,7 @@ mod tests {
             "adapter": "example-key", "url": "https://api.example-key.test/",
         }))
         .unwrap();
-        let id = IndexerId::new("one");
+        let id = IndexerId::new("alpha");
         let http = HttpClient::new().unwrap();
         let (_config, receiver) = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
         let (_db, store) = store();
@@ -629,10 +629,10 @@ mod tests {
     #[tokio::test]
     async fn each_apply_sets_the_rate_limits_without_a_search() {
         let own = RateLimit::per_minute(2, 1);
-        let id = IndexerId::new("one");
+        let id = IndexerId::new("alpha");
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
-            let indexer = one(rate_limit);
+            let indexer = keyed(rate_limit);
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
         };
         let http = HttpClient::new().unwrap();
@@ -672,8 +672,8 @@ mod tests {
 
     #[test]
     fn an_unchanged_config_keeps_its_indexer_until_the_next_apply() {
-        let indexer = one(None);
-        let id = IndexerId::new("one");
+        let indexer = keyed(None);
+        let id = IndexerId::new("alpha");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
         let (config, receiver) = watch::channel(items());
         let (_db, store) = store();

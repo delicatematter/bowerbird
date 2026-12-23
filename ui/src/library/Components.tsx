@@ -62,7 +62,7 @@ const SAVE_STATES: [string, Saving["now"]][] = [
   ["at rest", undefined],
   ["running", "running"],
   ["done", { ok: true }],
-  ["refused", { ok: false, reason: "tracker.one.url: required" }],
+  ["refused", { ok: false, reason: "tracker.alpha.url: required" }],
 ];
 const slowSave = () => new Promise<{ name: string }>((done) => setTimeout(done, 1500, { name: "Glass Harbour" }));
 

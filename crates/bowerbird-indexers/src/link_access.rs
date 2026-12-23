@@ -166,8 +166,8 @@ mod tests {
     #[test]
     fn values_are_forgotten_once_the_config_changes() {
         let links = LinkAccess::default();
-        let id = IndexerId::new("one");
-        let adapter = AdapterId::new("one");
+        let id = IndexerId::new("alpha");
+        let adapter = AdapterId::new("alpha");
         let config = Access::default().with("api_key", "first-key-value");
         let names = ["authkey".to_owned()];
         let learned = links.learn(&id, &adapter, &config, &names, ["x?authkey=0f3a9c27b1d8"]);
@@ -186,17 +186,17 @@ mod tests {
     #[test]
     fn values_are_forgotten_once_the_tracker_switches_adapter() {
         let links = LinkAccess::default();
-        let id = IndexerId::new("one");
+        let id = IndexerId::new("alpha");
         let config = Access::default().with("api_key", "first-key-value");
         let names = ["authkey".to_owned()];
         links.learn(
             &id,
-            &AdapterId::new("one"),
+            &AdapterId::new("alpha"),
             &config,
             &names,
             ["x?authkey=0f3a9c27b1d8"],
         );
-        let switched = links.access(&id, &AdapterId::new("one-copy"), &config);
+        let switched = links.access(&id, &AdapterId::new("alpha-copy"), &config);
         assert_eq!(switched.mark("0f3a9c27b1d8"), "0f3a9c27b1d8");
     }
 }

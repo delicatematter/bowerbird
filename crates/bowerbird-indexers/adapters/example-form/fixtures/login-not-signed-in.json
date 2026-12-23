@@ -1,0 +1,15 @@
+{
+  "function": "login",
+  "response": {
+    "body": "<html><body><form action=\"login.php\"></form></body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": "test",
+    "status": 200,
+    "url": "https://form.example/index.php"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

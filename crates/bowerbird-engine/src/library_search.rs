@@ -37,7 +37,7 @@ use crate::task_handlers::{
 /// The one row of `library_search`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct LibrarySearchRecord {
-    /// What the saves changed: `scoring.hdr`, `engine.languages`, `profile.hd`, `tracker.tracker_three`.
+    /// What the saves changed: `scoring.hdr`, `engine.languages`, `profile.hd`, `tracker.example`.
     changed: BTreeSet<String>,
     /// The last one's time, RFC 3339, UTC.
     changed_at: String,
@@ -82,7 +82,7 @@ pub struct LibrarySearchGetInput {
 pub struct LibrarySearchOutput {
     pub state: LibrarySearchState,
     /// What the saves since the last search changed: `scoring.hdr`, `engine.languages`,
-    /// `profile.hd`, `tracker.tracker_three`.
+    /// `profile.hd`, `tracker.example`.
     pub changed: Vec<String>,
     /// RFC 3339, UTC: the last such save.
     pub changed_at: Option<String>,

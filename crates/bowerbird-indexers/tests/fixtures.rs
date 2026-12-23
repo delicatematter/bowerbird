@@ -245,16 +245,13 @@ fn nexusphp_asks_by_name_with_the_tag_or_year_first() {
     );
 }
 
-/// A shipped Adapter for one site leaves nothing but its Secrets to type.
+/// A site's own Adapter is added as Config: what ships names no address and no host.
 #[test]
-fn a_shipped_adapter_with_an_address_asks_only_for_secrets() {
-    let single: Vec<_> = (shipped().iter())
-        .filter(|(id, adapter)| !id.as_str().starts_with("example-") && adapter.url.is_some())
-        .collect();
-    assert_eq!(single.len(), 3);
-    for (id, adapter) in single {
-        for variable in adapter.variables.as_slice() {
-            assert!(variable.secret, "{id}: {}", variable.name);
+fn a_shipped_adapter_is_for_no_single_site() {
+    for (id, adapter) in shipped() {
+        if !id.as_str().starts_with("example-") {
+            assert_eq!(adapter.url, None, "{id}");
+            assert!(adapter.hosts.is_empty(), "{id}: {:?}", adapter.hosts);
         }
     }
 }

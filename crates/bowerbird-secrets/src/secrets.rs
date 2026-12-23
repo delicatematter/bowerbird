@@ -700,7 +700,7 @@ mod tests {
     fn a_read_for_use_keeps_its_time_and_user_and_a_listing_keeps_nothing() {
         let at = folders();
         let secrets = Secrets::open_at(&at.key, &at.secrets, || 1_000).unwrap();
-        let key = name("tracker.two.api_key");
+        let key = name("tracker.site.api_key");
         secrets.set_blocking(&key, &value("v")).unwrap();
 
         assert_eq!(secrets.names(), std::slice::from_ref(&key));
@@ -708,13 +708,13 @@ mod tests {
         assert!(secrets.peek(&key).is_some());
         assert_eq!(secrets.last_use(&key), None, "a listing kept a use");
 
-        let td = SecretUse::item(
+        let site = SecretUse::item(
             "tracker",
-            bowerbird_core::id::ConfigItemId::try_new("two").unwrap(),
+            bowerbird_core::id::ConfigItemId::try_new("site").unwrap(),
         );
-        assert!(secrets.get(&key, td.clone()).is_some());
+        assert!(secrets.get(&key, site.clone()).is_some());
         let used = secrets.last_use(&key).unwrap();
-        assert_eq!((used.at, used.by), (1_000, td));
+        assert_eq!((used.at, used.by), (1_000, site));
 
         let unset = name("unset");
         assert!(secrets.get(&unset, SecretUse::part("tmdb")).is_none());

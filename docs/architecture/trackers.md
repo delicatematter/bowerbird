@@ -231,7 +231,7 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 ### A Feed is paged back to a Cursor
 **Chose:** a poll asks for one page at a time, newest first. It stops at the Cursor, at a Release published before it, at an empty page, or after 20 pages (`feed_max_pages`). A first poll reads one page. Not reaching the Cursor is a Gap: the Cursor moves to the newest Release all the same, and `feed_list` says Releases may have been missed until the next good poll. A Gap that missed 2 hours or more is logged, and queues [a search of what is missing](searching.md#an-added-tracker-or-a-gap-queues-it), at most once a day.
 **Over:** a fixed number of pages each poll; paging until the Cursor however far.
-**Because:** 20 pages are 2,000 Releases on Tracker One and 500 on Tracker Three, whose pages are the smallest. They are a sixth of Tracker One's 120 calls an hour and take about 8 minutes there, so one poll ends before the next is due. A quiet poll is then one request. The publish date stops a poll whose Cursor the site has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one that waits on the Rate limit never holds up Jobs.
+**Because:** 20 pages are 2,000 Releases where a page holds 100, and 500 where it holds 25. On a Tracker that allows 120 calls an hour they are a sixth of them and take about 8 minutes, so one poll ends before the next is due. A quiet poll is then one request. The publish date stops a poll whose Cursor the site has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one that waits on the Rate limit never holds up Jobs.
 **Revisit if:** a site's newest list leaves out Releases that its search has.
 
 ### Seen Release ids are forgotten after 14 days
@@ -294,6 +294,6 @@ A Release whose Tracker left Config is refused.
 **Revisit if:** people keep copying the same site's hit-and-run rule by hand.
 
 ### Where a download must finish comes from the Tracker, else its Adapter
-**Chose:** `must_finish_at` is on both. The Tracker's wins, and the Adapter's stands in for an empty one, read at each round. A shipped Adapter states one only where its site's rule is known.
+**Chose:** `must_finish_at` is on both. The Tracker's wins, and the Adapter's stands in for an empty one, read at each round. An Adapter for one site can state its rule. No shipped one does, because its sites differ.
 **Over:** the Tracker alone, as with `seeding`; copying the Adapter's onto a new Tracker.
 **Because:** the share is a fact of the site, and a person rarely knows it. When to remove a Download is the person's own choice.

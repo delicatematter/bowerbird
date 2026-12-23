@@ -65,7 +65,7 @@ fn listed(name: &str, seeders: u32, bytes: u64) -> Release {
     }
 }
 
-/// `name` as Tracker Three's Adapter lists it: there `HUN` marks a dub added to the original.
+/// `name` from a Tracker where `HUN` marks a dub added to the original.
 fn added_dub(name: &str, seeders: u32) -> Release {
     Release {
         added_dub: Some(Language::Hungarian),
@@ -232,9 +232,9 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
     }
 }
 
-/// Not known is not wrong: `und` states no language, so the name's reading stands. An Tracker Three
-/// name stating only Hungarian holds the original too, so `[original]` takes it, and its
-/// English track keeps it (BEHAVIORS.md 4.12).
+/// Not known is not wrong: `und` states no language, so the name's reading stands. Where
+/// Hungarian marks an added dub, a name stating only it holds the original too, so
+/// `[original]` takes it, and its English track keeps it (BEHAVIORS.md 4.12).
 #[tokio::test(start_paused = true)]
 async fn a_download_with_a_wanted_or_unstated_track_among_several_is_kept() {
     for (release, second) in [

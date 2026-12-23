@@ -47,7 +47,7 @@ pub struct Listing {
     /// the languages its name states. `not_english` for a category that says only that.
     #[serde(default)]
     pub language: Option<Language>,
-    /// The site's category it is listed under, as the site names it, such as `hd_dub`.
+    /// The site's category it is listed under, as the site names it, such as `film_hun`.
     #[serde(default)]
     pub category: Option<String>,
 }

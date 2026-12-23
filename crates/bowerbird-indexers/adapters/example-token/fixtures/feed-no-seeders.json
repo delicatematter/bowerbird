@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "[{\"t\": 61, \"name\": \"Made.Up.Show.S01E01.1080p.WEB-DL-NOONE\", \"c\": 3, \"size\": 1503238553, \"seeders\": 2, \"leechers\": 7, \"ctime\": 1797129519, \"imdb\": null}, {\"t\": 62, \"name\": \"Made.Up.Show.S01E02.1080p.WEB-DL-NOONE\", \"c\": 3, \"size\": 1503238553, \"leechers\": \"\", \"ctime\": 1797129518, \"imdb\": null}, {\"t\": 63, \"name\": \"Made.Up.Show.S01E03.1080p.WEB-DL-NOONE\", \"c\": 3, \"size\": 1503238553, \"seeders\": 0, \"leechers\": 1, \"ctime\": 1797129517, \"imdb\": null}]",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://token.example/t.json?1;2;3;4;q="
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1503238553,
+        "category": "3",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=61",
+        "language": null,
+        "leechers": 7,
+        "link": "https://token.example/download/61.torrent",
+        "name": "Made.Up.Show.S01E01.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T02:38:39Z",
+        "seeders": 2,
+        "site_id": 61
+      },
+      {
+        "bytes": 1503238553,
+        "category": "3",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=62",
+        "language": null,
+        "leechers": null,
+        "link": "https://token.example/download/62.torrent",
+        "name": "Made.Up.Show.S01E02.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T02:38:38Z",
+        "seeders": null,
+        "site_id": 62
+      },
+      {
+        "bytes": 1503238553,
+        "category": "3",
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://token.example/details?id=63",
+        "language": null,
+        "leechers": 1,
+        "link": "https://token.example/download/63.torrent",
+        "name": "Made.Up.Show.S01E03.1080p.WEB-DL-NOONE",
+        "published_at": "2026-12-13T02:38:37Z",
+        "seeders": 0,
+        "site_id": 63
+      }
+    ],
+    "next": null
+  }
+}

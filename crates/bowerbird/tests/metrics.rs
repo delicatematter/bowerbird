@@ -48,7 +48,7 @@ fn value(scrape: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("no {series}\n{scrape}"))
 }
 
-/// The built binary serving from its own folder, with a Media path `films` and a Tracker `one`
+/// The built binary serving from its own folder, with a Media path `films` and a Tracker `alpha`
 /// whose one search has failed.
 struct Run {
     child: std::process::Child,
@@ -109,12 +109,12 @@ async fn small_run() -> Run {
         "media_paths": [{"id": "films", "path": media, "placement": [{"kind": "film"}]}],
         "default_for_films": "films", "default_for_shows": "films",
     }});
-    let indexer = json!({"kind": "tracker", "id": "one", "item": {
+    let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
         "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
-        "url": "http://127.0.0.1:1/", "api_key": "tracker.one.api_key",
+        "url": "http://127.0.0.1:1/", "api_key": "tracker.alpha.api_key",
         "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
     }});
-    let secrets = json!({"tracker.one.api_key": "dummy"});
+    let secrets = json!({"tracker.alpha.api_key": "dummy"});
     let (status, answer) = client
         .call(
             "settings_save",
@@ -125,7 +125,10 @@ async fn small_run() -> Run {
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let query = json!({"kind": "show", "name": "Severance", "season": 2, "number": 5, "ids": {"tvdb_id": 371_980}});
     let (status, answer) = client
-        .call("indexer_test", json!({"indexer_id": "one", "query": query}))
+        .call(
+            "indexer_test",
+            json!({"indexer_id": "alpha", "query": query}),
+        )
         .await;
     assert_ne!(status, StatusCode::OK, "nothing answers there: {answer}");
     Run {
@@ -209,34 +212,37 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
 
     let failed = value(
         &scrape,
-        r#"bowerbird_indexer_requests_total{indexer="one",purpose="search",outcome="failed"}"#,
+        r#"bowerbird_indexer_requests_total{indexer="alpha",purpose="search",outcome="failed"}"#,
     );
     assert!(failed >= 1.0, "{scrape}");
     assert_eq!(
         value(
             &scrape,
-            r#"bowerbird_indexer_quota_remaining{indexer="one"}"#
+            r#"bowerbird_indexer_quota_remaining{indexer="alpha"}"#
         ),
         100.0,
         "a call that never connects spends no quota (#1523)"
     );
     assert_eq!(
-        value(&scrape, r#"bowerbird_indexer_quota_limit{indexer="one"}"#),
+        value(&scrape, r#"bowerbird_indexer_quota_limit{indexer="alpha"}"#),
         100.0
     );
     assert_eq!(
-        value(&scrape, r#"bowerbird_rate_limit_paused{service="one"}"#),
+        value(&scrape, r#"bowerbird_rate_limit_paused{service="alpha"}"#),
         0.0
     );
     assert!(
-        !scrape.contains(r#"bowerbird_rate_limit_resumes_timestamp_seconds{service="one"}"#),
+        !scrape.contains(r#"bowerbird_rate_limit_resumes_timestamp_seconds{service="alpha"}"#),
         "nothing to resume\n{scrape}"
     );
     let up =
         bowerbird_core::date::now_seconds() as f64 - value(&scrape, "process_start_time_seconds");
     assert!((0.0..300.0).contains(&up), "{scrape}");
     assert_eq!(
-        value(&scrape, r#"bowerbird_indexer_sign_in_held{indexer="one"}"#),
+        value(
+            &scrape,
+            r#"bowerbird_indexer_sign_in_held{indexer="alpha"}"#
+        ),
         0.0
     );
 
@@ -335,7 +341,7 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
         option_env!("BOWERBIRD_COMMIT"),
     );
     let version = bowerbird_core::build::version();
-    let config_names = ["one", "films", relay.as_str()];
+    let config_names = ["alpha", "films", relay.as_str()];
     let words = [
         "answer",
         "cause",

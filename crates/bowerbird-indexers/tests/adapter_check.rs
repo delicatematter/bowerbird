@@ -32,7 +32,7 @@ source: |
   }
 "#;
 
-/// The operations over Tracker `alpha` (on `example-form`), the shipped Adapters as a start places
+/// The operations over Tracker `form` (on `example-form`), the shipped Adapters as a start places
 /// them, and `half`.
 fn registry() -> (Registry, TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -48,7 +48,11 @@ fn registry() -> (Registry, TempDir) {
         serde_saphyr::from_str(HALF_DROPPED).unwrap(),
     );
     let indexers = Indexers::new(
-        watch::channel(Arc::new(BTreeMap::from([(IndexerId::new("alpha"), indexer)]))).1,
+        watch::channel(Arc::new(BTreeMap::from([(
+            IndexerId::new("form"),
+            indexer,
+        )])))
+        .1,
         Adapters::new(watch::channel(Arc::new(adapters)).1),
         Arc::new(host),
         HttpClient::new().unwrap(),

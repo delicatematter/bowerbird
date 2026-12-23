@@ -1,4 +1,4 @@
-adapter: tracker_one
+adapter: example-key
 must_finish_at: 10%
 seeding:
   managed: true

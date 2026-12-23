@@ -1850,7 +1850,7 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   failed: "no answer from",
 };
 
-/** As the server writes a call with no answer: `connection_closed · tracker-two.example`. */
+/** As the server writes a call with no answer: `connection_closed · tracker.example`. */
 const NO_ANSWER = /^([a-z_]+) · (\S+)$/;
 
 /**

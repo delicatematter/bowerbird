@@ -1,7 +1,7 @@
 {
   "function": "login",
   "response": {
-    "body": "<html><body><div class=\"captcha\"></div><form method=\"post\" action=\"/do-login.php\"><input type=\"hidden\" name=\"fk\" value=\"⟦access:session.form_key⟧\"><input type=\"hidden\" name=\"keep\" value=\"1\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>",
+    "body": "<html><body><div class=\"captcha\"></div><form method=\"post\" action=\"/do-login.php\"><input type=\"hidden\" name=\"token\" value=\"⟦access:session.form_token⟧\"><input type=\"hidden\" name=\"keep\" value=\"1\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>",
     "headers": {
       "content-type": "text/html; charset=utf-8"
     },

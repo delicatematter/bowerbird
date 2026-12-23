@@ -175,7 +175,7 @@ async fn cloudflare() -> (StatusCode, [(&'static str, &'static str); 1], &'stati
     )
 }
 
-/// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
+/// A form token the site also sets as a cookie.
 const TOKEN: &str = "f00dfeed0123456789";
 
 async fn token_form() -> ([(&'static str, String); 1], String) {

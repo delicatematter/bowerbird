@@ -126,13 +126,13 @@ async fn a_release_listed_under_a_category_shows_that_category() {
         "film",
         &["english"],
         json!([
-            { "name": bare, "category": "hd_dub", "category_language": "hungarian" },
+            { "name": bare, "category": "film_hun", "category_language": "hungarian" },
             { "name": ENGLISH_ALONE },
         ]),
     )
     .await;
     let listed = by_name(&explained, bare);
-    assert_eq!(listed["category"], "hd_dub", "{listed:#}");
+    assert_eq!(listed["category"], "film_hun", "{listed:#}");
     assert_eq!(
         listed["languages"],
         json!([{ "language": "hungarian", "from": "category" }]),

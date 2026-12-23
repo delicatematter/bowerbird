@@ -97,7 +97,7 @@ async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_wit
     let bare = "Dune.2021.1080p.WEB-DL-DUB";
     let plain = "Dune.2021.1080p.BluRay-GRP";
     let listed = Release {
-        category: Some("hd_dub".into()),
+        category: Some("film_hun".into()),
         category_language: Some(Language::Hungarian),
         ..release(bare, 5)
     };
@@ -113,7 +113,7 @@ async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_wit
         let category = judged(steps, name)["category"].clone();
         (category, rule(steps, name, "languages").0)
     };
-    assert_eq!(read(bare).await, (json!("hd_dub"), "reject".into()));
+    assert_eq!(read(bare).await, (json!("film_hun"), "reject".into()));
     assert_eq!(read(plain).await, (Value::Null, "accept".into()));
 
     rig.store

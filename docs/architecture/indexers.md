@@ -25,17 +25,16 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret. A fetch inside a Script would also escape its wall-time check ([plugins.md](plugins.md#wall-time-is-checked-between-operations)).
 **Revisit if:** a site needs a conversation that a request and its answer cannot describe. A form sign-in is one, and `login` describes it one request at a time ([trackers.md](trackers.md#signing-in)).
 
-### A shipped Adapter is for software, a protocol or one site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
-**Chose:** Bowerbird ships Adapters that many sites share, and three for one site each.
+### A shipped Adapter is for software or a protocol ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** Bowerbird ships only Adapters that many sites share.
 
-- A shared one's `variables` name what differs between sites, and each Tracker fills them in.
-- A single site's header holds its public address, and a Rate limit where one is known. A person types only the key or sign-in.
-- Any other site's Adapter is added as Config.
+- Its `variables` name what differs between sites, and each Tracker fills them in.
+- An Adapter for one site is added as Config. Its header can hold the site's address and Rate limit, so a person types only the key or sign-in.
 - The `example-*` Adapters are made up, and exist only in test builds (the `testing` feature). They hold what every shipped one is held to.
 
-**Over:** shared Adapters alone; one Adapter with a template language in the Tracker's settings.
-**Because:** shared Adapters alone made every member of a site with its own software add the same file. What ships must work for everyone who installs Bowerbird. A template in settings is a second language beside Rhai, with less to check it.
-**Revisit if:** many people add the same single-site Adapter.
+**Over:** shipping Adapters for single sites too; one Adapter with a template language in the Tracker's settings.
+**Because:** what ships must be of use to everyone who installs Bowerbird, and a site's own pages change on their own schedule. The cost: each member of a site with its own software adds its Adapter. A template in settings is a second language beside Rhai, with less to check it.
+**Revisit if:** another software or protocol is shared by many sites.
 
 ### A shipped Adapter is placed once, then a person's own
 **Chose:** a start writes each Adapter of `SHIPPED` into Config, with its fixtures, the first time it meets the id. This happens in `place_once`, before Config loads, and the id is noted in `config/adapters/.placed`. From then on it is edited, replaced and removed like one an agent added.
@@ -184,7 +183,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Because:** Bowerbird has already marked the answer, so a fixture from `indexer_response` holds markers, not the Tracker's values. It is quicker to read an expectation the Adapter wrote than to type one.
 
 ### A real site is recorded once, by a person's choice, and scrubbed
-**Chose:** a fixture is written by hand from the header's source, or it comes from `indexer_response` after one call that a person chose, under the Rate limit. A recorded one goes through the Fixture scrubber, and its titles, names, ids and hashes are made up in the same shape. `tests/fixtures.rs` holds every fixture's hosts to the Adapter's `url` and `hosts`. Tests never call a real site.
+**Chose:** a fixture is written by hand from the site's cited definition, or it comes from `indexer_response` after one call that a person chose, under the Rate limit. A recorded one goes through the Fixture scrubber, and its titles, names, ids and hashes are made up in the same shape. `tests/fixtures.rs` holds every fixture's hosts to the Adapter's `url` and `hosts`. Tests never call a real site.
 **Over:** recording in CI or in tests.
 **Because:** a tracker bans an account, not a test run.
 

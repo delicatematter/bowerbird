@@ -13,4 +13,6 @@ A kind made after 4ae39ba5 gets its row from the build that adds it: `capture/ex
 
 The Shadow state (#1292) is three films, Lantern Harbor, Quiet Meadow and Ember Road, with their Wants, Parts, files, Jobs, steps and Events. It is written by the engine of the build that changes it, on a fake Tracker, because the binary picks nothing without a metadata service and a Tracker that answer: `sh <this folder>/capture/shadow.sh` from the root of that checkout. Lantern Harbor's 1080p pick is replaced by a 2160p one, Quiet Meadow's 1080p pick waits beside its 720p file, and Ember Road's pick ends once its file appears. Only those Titles' rows are kept.
 
+The first Tracker's id was renamed by hand. Its script is hand-written for a made-up site, in the file and in the Event that saved it.
+
 A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)). When stored records may be reset: [store.md](../../../../../docs/architecture/store.md).

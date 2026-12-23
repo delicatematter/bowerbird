@@ -612,7 +612,7 @@ mod tests {
             Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
             bowerbird_secrets::testing::secrets().1,
         );
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         let access = Access::default().with("password", "one");
         let adapter = AdapterId::new("form");
         let mut session = SiteSession::default();
@@ -647,7 +647,7 @@ mod tests {
             Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
             bowerbird_secrets::testing::secrets().1,
         );
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         let access = Access::default().with("password", "one");
         let mut session = SiteSession::default();
         sessions
@@ -669,10 +669,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
         let sessions = SiteSessions::new(store.clone(), bowerbird_secrets::testing::secrets().1);
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         let access = Access::default().with("password", "one");
         let hold = |why| Hold {
-            error: OperationError::new(ErrorKind::Unavailable, "tracker-two.example: connection closed"),
+            error: OperationError::new(
+                ErrorKind::Unavailable,
+                "tracker.example: connection closed",
+            ),
             since: 1_766_276_902,
             why,
         };
@@ -701,7 +704,8 @@ mod tests {
     #[test]
     fn unanswered_sign_ins_are_capped_per_hour() {
         let mut unanswered = Unanswered::default();
-        let error = OperationError::new(ErrorKind::Unavailable, "tracker-two.example: connection closed");
+        let error =
+            OperationError::new(ErrorKind::Unavailable, "tracker.example: connection closed");
         for minute in 0..UNANSWERED_SIGN_INS_PER_HOUR as i64 {
             assert!(unanswered.spent(minute * 60).is_none());
             unanswered.note(minute * 60, &error);
@@ -711,7 +715,7 @@ mod tests {
         assert_eq!(spent.indexer_failing, None);
         assert_eq!(
             spent.message,
-            "4 sign-ins unanswered within the hour: tracker-two.example: connection closed"
+            "4 sign-ins unanswered within the hour: tracker.example: connection closed"
         );
         assert!(unanswered.spent(3600).is_none(), "the first is an hour old");
     }

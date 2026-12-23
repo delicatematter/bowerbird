@@ -944,7 +944,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     const VALUE: &str = "0123456789abcdef0123456789abcdef";
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let indexer = json!({"kind": "tracker", "id": "one", "item": {
+    let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
         "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": VALUE,
     }});
@@ -968,15 +968,15 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     hand_written(
         dir.path(),
         "trackers",
-        "one",
-        "adapter: example-key\nvariables: {key_header: X-Api-Key}\nurl: http://127.0.0.1:1/\napi_key: tracker.one.api_key\n",
+        "alpha",
+        "adapter: example-key\nvariables: {key_header: X-Api-Key}\nurl: http://127.0.0.1:1/\napi_key: tracker.alpha.api_key\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     let errors = &listed["kinds"][0]["items"][0]["errors"];
     assert!(errors.to_string().contains("is not set"), "{listed}");
 
-    let secrets = json!({"tracker.one.api_key": VALUE});
+    let secrets = json!({"tracker.alpha.api_key": VALUE});
     let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
@@ -990,7 +990,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
         assert!(!text.contains(VALUE), "echoed: {text}");
     }
     let used_by = &secrets["secrets"][1]["used_by"][0];
-    assert_eq!(used_by["id"], "one", "{secrets}");
+    assert_eq!(used_by["id"], "alpha", "{secrets}");
 }
 
 /// #552: an Indexer without its Secret is not in `tracker_list` (Settings reads it off);

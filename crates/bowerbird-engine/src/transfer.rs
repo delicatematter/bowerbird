@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn two_reads_add_the_difference_by_indexer() {
         let mut transfer = Transfer::default();
-        let indexers = held("a", "one");
+        let indexers = held("a", "alpha");
         let first = transfer.read(
             &[
                 listed("a", DownloadState::Downloading, 1_000, 10),
@@ -188,7 +188,11 @@ mod tests {
             ],
             &indexers,
         );
-        assert_eq!(first["one"], moved(0, 0), "a first sighting is a baseline");
+        assert_eq!(
+            first["alpha"],
+            moved(0, 0),
+            "a first sighting is a baseline"
+        );
         assert_eq!(first[NO_INDEXER], moved(0, 0));
 
         let second = transfer.read(
@@ -198,7 +202,7 @@ mod tests {
             ],
             &indexers,
         );
-        assert_eq!(second["one"], moved(3_000, 20));
+        assert_eq!(second["alpha"], moved(3_000, 20));
         assert_eq!(second[NO_INDEXER], moved(0, 400));
     }
 

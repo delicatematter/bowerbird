@@ -142,10 +142,10 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
 /// held, and the site never reached.
 async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
     let (indexers, _dir) = indexers(&[(
-        "alpha",
+        "form",
         json!({"url": "https://tracker.invalid/", "proxy": proxy}),
     )]);
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
     let adapter = adapter.unwrap();
     let address = proxy.trim_start_matches("http://");
@@ -188,10 +188,10 @@ async fn a_proxy_that_refuses_the_host_reads_as_not_answering_and_costs_no_sign_
 async fn a_proxy_that_refuses_is_tried_four_times_an_hour() {
     let refusing = StandInProxy::start(None).await.unwrap();
     let (indexers, _dir) = indexers(&[(
-        "alpha",
+        "form",
         json!({"url": "https://tracker.invalid/", "proxy": refusing.url}),
     )]);
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
     let adapter = adapter.unwrap();
     let cap = bowerbird_indexers::UNANSWERED_SIGN_INS_PER_HOUR;

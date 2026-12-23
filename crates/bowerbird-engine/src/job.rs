@@ -442,7 +442,7 @@ impl JobRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StepResult {
     pub stage: Stage,
-    /// Which plugin ran, e.g. `indexer one`, `rule chain`, `placer`.
+    /// Which plugin ran, e.g. `indexer alpha`, `rule chain`, `placer`.
     pub step: String,
     pub outcome: StepOutcome,
     /// For a person: never prefixed with an error kind, which is `error_kind`.

@@ -320,14 +320,9 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// Starting content, each `adapters/<id>/adapter.yaml`: for software and protocols many
-/// sites run, and for single sites, whose headers fill in all but the sign-in. A start places
-/// each once as a Config item, and from then on it is one like any other.
+/// Starting content, each `adapters/<id>/adapter.yaml`, for software and protocols many sites
+/// run. A start places each once as a Config item, and from then on it is one like any other.
 pub const SHIPPED: &[(&str, &str)] = &[
-    (
-        "tracker_one",
-        include_str!("../adapters/tracker_one/adapter.yaml"),
-    ),
     // Made-up sites, in no shipped build: they hold what every shipped one is held to.
     #[cfg(any(test, feature = "testing"))]
     (
@@ -344,14 +339,9 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "example-token",
         include_str!("../adapters/example-token/adapter.yaml"),
     ),
-    ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
     (
         "nexusphp",
         include_str!("../adapters/nexusphp/adapter.yaml"),
-    ),
-    (
-        "tracker_two",
-        include_str!("../adapters/tracker_two/adapter.yaml"),
     ),
     ("torznab", include_str!("../adapters/torznab/adapter.yaml")),
     ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),

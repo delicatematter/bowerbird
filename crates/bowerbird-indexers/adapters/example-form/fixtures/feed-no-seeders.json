@@ -1,0 +1,72 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "<html><body><a href=\"profile.php\">⟦access:username⟧</a>\n<div class=\"torrent\"><a class=\"name\" href=\"torrents.php?action=details&amp;id=401\" title=\"Made.Up.Show.S01E01.1080p.WEB.H264-NOONE\">Made.Up.Show</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">2.8 GiB</span><span class=\"seeders\">10</span><span class=\"leechers\">3</span></div>\n<div class=\"torrent\"><a class=\"name\" href=\"torrents.php?action=details&amp;id=402\" title=\"Made.Up.Show.S01E02.1080p.WEB.H264-NOONE\">Made.Up.Show</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">2.8 GiB</span><span class=\"leechers\"></span></div>\n<div class=\"torrent\"><a class=\"name\" href=\"torrents.php?action=details&amp;id=403\" title=\"Made.Up.Show.S01E03.1080p.WEB.H264-NOONE\">Made.Up.Show</a><span class=\"added\">2026-12-12 20:00:00</span><span class=\"size\">2.8 GiB</span><span class=\"seeders\">0</span><span class=\"leechers\">1</span></div>\n</body></html>",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "state": null,
+    "status": 200,
+    "url": "https://form.example/torrents.php?cat[]=film&cat[]=film_hun&cat[]=show&cat[]=show_hun&in=name&words="
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 3006477107,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=401",
+        "language": null,
+        "leechers": 3,
+        "link": "https://form.example/torrents.php?action=download&id=401&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S01E01.1080p.WEB.H264-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": 10,
+        "site_id": "401"
+      },
+      {
+        "bytes": 3006477107,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=402",
+        "language": null,
+        "leechers": null,
+        "link": "https://form.example/torrents.php?action=download&id=402&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S01E02.1080p.WEB.H264-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": null,
+        "site_id": "402"
+      },
+      {
+        "bytes": 3006477107,
+        "category": null,
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://form.example/torrents.php?action=details&id=403",
+        "language": null,
+        "leechers": 1,
+        "link": "https://form.example/torrents.php?action=download&id=403&key=⟦access:key:pct⟧",
+        "name": "Made.Up.Show.S01E03.1080p.WEB.H264-NOONE",
+        "published_at": "2026-12-12T19:00:00Z",
+        "seeders": 0,
+        "site_id": "403"
+      }
+    ],
+    "next": null
+  }
+}

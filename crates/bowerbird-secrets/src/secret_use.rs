@@ -74,10 +74,10 @@ mod tests {
     fn a_use_reads_as_what_and_where() {
         let item = SecretUse {
             by: "tracker".to_owned(),
-            id: Some(ConfigItemId::try_new("one").unwrap()),
+            id: Some(ConfigItemId::try_new("alpha").unwrap()),
             field: Some("access.api_key".to_owned()),
         };
-        assert_eq!(item.to_string(), "tracker one access.api_key");
+        assert_eq!(item.to_string(), "tracker alpha access.api_key");
         assert_eq!(SecretUse::part("session").to_string(), "session");
     }
 }

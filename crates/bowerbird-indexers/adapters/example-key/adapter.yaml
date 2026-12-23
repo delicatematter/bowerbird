@@ -8,6 +8,7 @@ name: Example Key
 url: https://key.example/
 # At most at_once - 1 + 96 = 100 calls in any hour.
 rate_limit: {calls: 96/h, at_once: 5}
+must_finish_at: 10%
 variables:
   - {name: api_key, label: API Key, secret: true, help: On the site's account page.}
   - {name: key_header, label: Key Header Name, help: The header the site reads its key from., example: X-Api-Key}

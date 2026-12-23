@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
     }
 
-    /// #2902: A Tracker gave a show its own's imdb id and a tmdb id from elsewhere.
+    /// #2902: a Tracker gave a show its own imdb id and a tmdb id from elsewhere.
     #[test]
     fn night_garden_an_equal_imdb_id_outweighs_a_different_tmdb_id() {
         let ids = |tmdb: Option<u64>, imdb: Option<&str>| ExternalIds {

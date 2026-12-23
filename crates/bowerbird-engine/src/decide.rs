@@ -2320,7 +2320,7 @@ mod tests {
             .collect();
         let file = |part: &Part| Held {
             quality: (ShowParser.parse(&format!(
-                "Who.Hid.the.Lantern.{}.1080p.WEB-DL-GRP",
+                "Who.Hid.the.Lantern.{}.1080p.WEB-DL-NTb",
                 label(part)
             )))
             .quality,
@@ -2390,7 +2390,7 @@ mod tests {
     }
 
     const FIVE_SEASONS: &str = "Who Hid The Lantern S07-S11 720p HDTV WEBRip,x264-Mixed";
-    const SEASON_SIX: &str = "Who.Hid.the.Lantern.S06.720p.HDTV.x264-GRP";
+    const SEASON_SIX: &str = "Who.Hid.the.Lantern.S06.720p.HDTV.x264-NTb";
 
     /// #2869: the S07-S11 pack would fill S07E09 and S09E09 alone, one per
     /// season, so it is refused as the S06 pack is for S06E09.
@@ -2949,7 +2949,7 @@ mod tests {
             terms: "Made Up Show S01E07".to_owned(),
             releases: 0,
         };
-        let both = vec![terms("tracker_three"), terms("tracker_two")];
+        let both = vec![terms("a"), terms("b")];
         let miss = missed(
             &[],
             &job_id(1),
@@ -3079,7 +3079,7 @@ mod tests {
         }
     }
 
-    /// A held film file and a Tracker's listing of it, sizes made up.
+    /// The held Brasswick (2009).mkv and a Tracker's listing of it.
     const BRASSWICK: u64 = 4_900_000_000;
     const BRASSWICK_LISTED: u64 = 4_900_136_000;
     const BRASSWICK_NAME: &str = "Brasswick 2009 1080p BluRay x264-OFT";

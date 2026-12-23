@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-/// The form token: the page's `fk`, which is the value of its `form_key` cookie.
+/// The form token: the page's `token`, which is the value of its `form_token` cookie.
 const TOKEN: &str = "0123456789abcdef0123";
 
 fn fixture(case: &str) -> Value {
@@ -177,8 +177,8 @@ async fn answer(
         (Method::GET, "/login.php") => {
             let page = fixture("login-form");
             let body = (page["response"]["body"].as_str().unwrap())
-                .replace("⟦access:session.form_key⟧", TOKEN);
-            let cookie = format!("form_key={TOKEN}; path=/; HttpOnly; SameSite=Lax");
+                .replace("⟦access:session.form_token⟧", TOKEN);
+            let cookie = format!("form_token={TOKEN}; path=/; HttpOnly; SameSite=Lax");
             ([("set-cookie", cookie)], body).into_response()
         }
         (Method::POST, "/do-login.php") if mode == Mode::DropsPost => drop_connection(),
@@ -266,7 +266,7 @@ impl Run {
         };
         let site = common::serve(Router::new().fallback(answer).with_state(site)).await;
         let url = cut_front(&site).await;
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         let (_, dir) = common::indexers("example-token", &id, &url);
         let (indexers, secrets) = common::open("example-token", &id, &url, dir.path());
         Self {
@@ -283,7 +283,7 @@ impl Run {
     fn restart(&mut self) {
         let (indexers, secrets) = common::open(
             "example-token",
-            &IndexerId::new("two"),
+            &IndexerId::new("site"),
             &self.url,
             self.dir.path(),
         );
@@ -294,7 +294,7 @@ impl Run {
     /// The same site under `tracker.invalid`, reached only through `proxy`, with a Store
     /// of its own.
     fn with_proxy(&self, proxy: &str) -> Self {
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         let (dir, _) = bowerbird_secrets::testing::secrets_with(&[
             ("username", USERNAME),
             ("password", PASSWORD),
@@ -338,7 +338,7 @@ impl Run {
     }
 
     fn indexer(&self) -> Arc<dyn IndexerProtocol> {
-        let id = IndexerId::new("two");
+        let id = IndexerId::new("site");
         Arc::new(
             self.indexers
                 .adapter_indexer(&id, &self.indexers.get(&id).unwrap())
@@ -366,7 +366,7 @@ impl Run {
 fn the_post() -> BTreeMap<String, String> {
     BTreeMap::from(
         [
-            ("fk", TOKEN),
+            ("token", TOKEN),
             ("keep", "1"),
             ("username", USERNAME),
             ("password", PASSWORD),
@@ -401,9 +401,9 @@ async fn the_recorded_form_is_posted_to_its_action_with_its_token_and_cookie() {
         the_post(),
         "every field, under the form's names"
     );
-    let token_cookie = format!("form_key={TOKEN}");
+    let token_cookie = format!("form_token={TOKEN}");
     assert_eq!(asked[1].cookie.as_deref(), Some(token_cookie.as_str()));
-    let session = format!("pass=fedcba9876543210fedcba; form_key={TOKEN}; uid=4096");
+    let session = format!("form_token={TOKEN}; pass=fedcba9876543210fedcba; uid=4096");
     for after in &asked[2..] {
         assert_eq!(after.cookie.as_deref(), Some(session.as_str()), "{after:?}");
     }
@@ -626,7 +626,7 @@ async fn a_hold_outlasts_a_restart_and_once_cleared_the_next_search_posts_once()
 
     *run.mode.lock().unwrap() = Mode::SignsIn;
     let cleared = run
-        .call("sign_in_hold_clear", json!({"indexer_id": "two"}))
+        .call("sign_in_hold_clear", json!({"indexer_id": "site"}))
         .await;
     assert_eq!(cleared.unwrap()["why"], "refused");
     assert_eq!(run.hold().await, Value::Null);
@@ -637,7 +637,7 @@ async fn a_hold_outlasts_a_restart_and_once_cleared_the_next_search_posts_once()
     assert_eq!(run.posts(), 2, "one sign-in for both searches");
 
     let again = run
-        .call("sign_in_hold_clear", json!({"indexer_id": "two"}))
+        .call("sign_in_hold_clear", json!({"indexer_id": "site"}))
         .await;
     assert_eq!(again.unwrap_err().kind, ErrorKind::NotFound);
 }
@@ -671,7 +671,7 @@ async fn a_changed_secret_releases_a_hold_with_one_post_restarted_or_not() {
 #[tokio::test]
 async fn the_feed_names_the_headers_categories_and_a_search_its_kinds_or_every_category() {
     let run = Run::new(Mode::SignsIn).await;
-    let id = IndexerId::new("two");
+    let id = IndexerId::new("site");
     let adapter = (run.indexers)
         .adapter_indexer(&id, &run.indexers.get(&id).unwrap())
         .unwrap();
@@ -768,7 +768,7 @@ async fn a_trackers_debug_lines_hold_no_access_cookie_or_query() {
     )
     .unwrap();
     let run = Run::new(Mode::SignsIn).await;
-    let id = IndexerId::new("two");
+    let id = IndexerId::new("site");
     let adapter = (run.indexers)
         .adapter_indexer(&id, &run.indexers.get(&id).unwrap())
         .unwrap();

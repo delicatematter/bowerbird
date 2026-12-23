@@ -34,12 +34,12 @@ test("a rename sends the Profile as it is saved, the Library follows it, and uns
 test("an edit is sent on the item it began on, as its file holds it, and still after a rename", () => {
   const file = { levels: [{ resolution: "1080p" }], description: "mine" };
   const filled: Profile = { ...profile("1080p"), description: "mine", tolerance: "10%" };
-  const one = { adapter: "one", film_points: 5 };
-  const from: Saved = { ...saved, draft: { ...draft, profiles: { mine: filled }, trackers: { one: { film_points: 5, show_points: 0 } } }, profileItems: { mine: file }, trackerItems: { one } };
+  const alpha = { adapter: "alpha", film_points: 5 };
+  const from: Saved = { ...saved, draft: { ...draft, profiles: { mine: filled }, trackers: { alpha: { film_points: 5, show_points: 0 } } }, profileItems: { mine: file }, trackerItems: { alpha } };
   const levels = profile("sd").levels;
-  const edited: Draft = { ...from.draft, profiles: { mine: { ...filled, levels } }, trackers: { one: { film_points: 0, show_points: 7 } } };
+  const edited: Draft = { ...from.draft, profiles: { mine: { ...filled, levels } }, trackers: { alpha: { film_points: 0, show_points: 7 } } };
   assert.deepEqual(changesOf(edited, from).config, [
-    { kind: "tracker", id: "one", item: { adapter: "one", show_points: 7 }, was: one },
+    { kind: "tracker", id: "alpha", item: { adapter: "alpha", show_points: 7 }, was: alpha },
     { kind: "profile", id: "mine", item: { levels, description: "mine" }, was: file },
   ]);
   const moved = changesOf(renamed(edited, "mine", "ours"), renamedSaved(from, "mine", "ours")).config;

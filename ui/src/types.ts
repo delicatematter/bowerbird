@@ -2096,7 +2096,7 @@ export type ListedWant = {
  */
 export type Listing = {
   bytes: number | null;
-  /** The site's category it is listed under, as the site names it, such as `hd_dub`. */
+  /** The site's category it is listed under, as the site names it, such as `film_hun`. */
   category: string | null;
   ids: ListingIds | null;
   /**
@@ -3342,16 +3342,16 @@ export type RefusalId = string;
 /** One offering as an Indexer found it. */
 export type Release = {
   /**
-   * The language its Tracker marks only as a dub added to the original, as Tracker Three marks
+   * The language its Tracker marks only as a dub added to the original, as some mark
    * Hungarian: a Release stating that one alone holds the original too.
    */
   added_dub?: Language | null;
   bytes: number | null;
-  /** The Tracker category it was listed under, as the Tracker names it: Tracker Three's `hd_dub`. */
+  /** The Tracker category it was listed under, as the Tracker names it, such as `film_hun`. */
   category?: string | null;
   /**
-   * The audio language its Category states, as Tracker Three's `_hun` ones do. Held beside those
-   * the name states.
+   * The audio language its Category states, as one ending in `_hun` may. Held beside
+   * those the name states.
    */
   category_language: Language | null;
   /** The same for every sighting: a hash of the Indexer and the name. */
@@ -4121,7 +4121,7 @@ export type StepResult = {
   /** The Release the Step was about, when it was about one. */
   release_name?: string | null;
   stage: Stage;
-  /** Which plugin ran, e.g. `indexer one`, `rule chain`, `placer`. */
+  /** Which plugin ran, e.g. `indexer alpha`, `rule chain`, `placer`. */
   step: string;
 };
 
@@ -5490,7 +5490,7 @@ export type LibrarySearchGetOutput = {
   bytes: number;
   /**
    * What the saves since the last search changed: `scoring.hdr`, `engine.languages`,
-   * `profile.hd`, `tracker.tracker_three`.
+   * `profile.hd`, `tracker.example`.
    */
   changed: string[];
   /** RFC 3339, UTC: the last such save. */
@@ -7180,7 +7180,7 @@ export type SettingsSaveInput = {
   search?: boolean;
   /**
    * By name: lower case letters, digits, `.`, `_` and `-`, e.g.
-   * `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
+   * `tracker.alpha.api_key`. Trailing line endings are dropped; never shown again.
    * Bowerbird's own Secrets are never set.
    */
   secrets?: Record<string, string>;

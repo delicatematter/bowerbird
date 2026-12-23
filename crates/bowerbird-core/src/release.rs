@@ -32,15 +32,15 @@ pub struct Release {
     /// Lowercase, when the Indexer gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
-    /// The audio language its Category states, as Tracker Three's `_hun` ones do. Held beside those
-    /// the name states.
+    /// The audio language its Category states, as one ending in `_hun` may. Held beside
+    /// those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
-    /// The language its Tracker marks only as a dub added to the original, as Tracker Three marks
+    /// The language its Tracker marks only as a dub added to the original, as some mark
     /// Hungarian: a Release stating that one alone holds the original too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_dub: Option<Language>,
-    /// The Tracker category it was listed under, as the Tracker names it: Tracker Three's `hd_dub`.
+    /// The Tracker category it was listed under, as the Tracker names it, such as `film_hun`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     /// The Tracker's own id for the torrent.

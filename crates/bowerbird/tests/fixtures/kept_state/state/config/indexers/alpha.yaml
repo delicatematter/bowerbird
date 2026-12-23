@@ -1,0 +1,7 @@
+script: keyed
+site:
+  access:
+    api_key: indexer.alpha.access.api_key
+  url: http://127.0.0.1:9/
+searching:
+  feed: false

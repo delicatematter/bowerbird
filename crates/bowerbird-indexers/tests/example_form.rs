@@ -64,7 +64,7 @@ async fn site(
 }
 
 fn adapter_indexer(url: &str) -> (Arc<dyn IndexerProtocol>, tempfile::TempDir) {
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let (indexers, dir) = common::indexers("example-form", &id, url);
     let adapter = indexers
         .adapter_indexer(&id, &indexers.get(&id).unwrap())
@@ -73,7 +73,7 @@ fn adapter_indexer(url: &str) -> (Arc<dyn IndexerProtocol>, tempfile::TempDir) {
 }
 
 async fn search(url: &str, calls: usize) -> Vec<OperationError> {
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let (indexers, _dir) = common::indexers("example-form", &id, url);
     let adapter = indexers
         .adapter_indexer(&id, &indexers.get(&id).unwrap())
@@ -160,7 +160,7 @@ async fn a_sign_in_that_sets_no_pass_is_held_and_never_posted_again() {
 #[tokio::test]
 async fn a_hun_category_carries_hungarian_to_the_release() {
     let (url, _) = site(&["pass=made-up-pass-0123456789; path=/"], "search-dubbed").await;
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let (indexers, _dir) = common::indexers("example-form", &id, &url);
     let adapter = indexers
         .adapter_indexer(&id, &indexers.get(&id).unwrap())
@@ -217,7 +217,7 @@ async fn the_search_terms_are_the_words_sent() {
 #[tokio::test]
 async fn every_release_carries_hungarian_as_the_added_dub() {
     let (url, _) = site(&["pass=made-up-pass-0123456789; path=/"], "search-dubbed").await;
-    let id = IndexerId::new("alpha");
+    let id = IndexerId::new("form");
     let (indexers, _dir) = common::indexers("example-form", &id, &url);
     let adapter = indexers
         .adapter_indexer(&id, &indexers.get(&id).unwrap())

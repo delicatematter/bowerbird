@@ -305,7 +305,7 @@ fn old_names_copy() -> tempfile::TempDir {
 fn seal_moved_secrets(dir: &Path) {
     let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     for name in [
-        "tracker.one.access.api_key",
+        "tracker.alpha.access.api_key",
         "tracker.example.access.username",
         "tracker.example.access.password",
         "jellyfin_sink.home.api_key",
@@ -996,7 +996,7 @@ async fn a_newer_build_reads_every_kept_row() {
             "profile/4k-web",
             "profile/any",
             "profile/kept-hd",
-            "tracker/one",
+            "tracker/alpha",
             "tracker/example",
         ],
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
@@ -1332,7 +1332,7 @@ async fn starts_with_trackers(dir: &Path) {
         [
             "adapter/example",
             "adapter/keyed",
-            "tracker/one",
+            "tracker/alpha",
             "tracker/example"
         ],
         "Trackers in Config"
@@ -1346,7 +1346,7 @@ async fn starts_with_trackers(dir: &Path) {
         .map(|secret| secret["name"].as_str().unwrap())
         .collect();
     for name in [
-        "tracker.one.access.api_key",
+        "tracker.alpha.access.api_key",
         "tracker.example.access.username",
         "tracker.example.access.password",
     ] {
@@ -1414,12 +1414,12 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
     let trackers = dir.path().join("state/config/trackers");
     std::fs::create_dir_all(&trackers).unwrap();
     std::fs::write(
-        trackers.join("one.yaml"),
+        trackers.join("alpha.yaml"),
         "adapter: keyed\nurl: http://127.0.0.1:9/\n",
     )
     .unwrap();
     let stderr = refused_start(dir.path(), &[]);
-    for path in ["config/indexers/one.yaml", "config/trackers/one.yaml"] {
+    for path in ["config/indexers/alpha.yaml", "config/trackers/alpha.yaml"] {
         assert!(stderr.contains(path), "{path} named in: {stderr}");
     }
 }
@@ -1496,8 +1496,8 @@ fn a_store_with_old_names_refuses_the_start_naming_each_key() {
         let named = format!("file {}: unknown key `{key}`", file.display());
         assert!(stderr.contains(&named), "{named} in: {stderr}");
     };
-    named("one.yaml", "searching");
-    named("one.yaml", "site");
+    named("alpha.yaml", "searching");
+    named("alpha.yaml", "site");
     named("example.yaml", "site");
 }
 
@@ -1553,14 +1553,14 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
     let mut adapters = clean("adapter");
     adapters.retain(|id| !placed_at_start("adapter", id));
     assert_eq!(adapters, ["example", "keyed"]);
-    assert_eq!(clean("tracker"), ["one", "example"]);
+    assert_eq!(clean("tracker"), ["alpha", "example"]);
 
     let secrets = bowerbird.call("secret_list", json!({})).await;
     let names: BTreeSet<&str> = (secrets["secrets"].as_array().unwrap().iter())
         .map(|secret| secret["name"].as_str().unwrap())
         .collect();
     for name in [
-        "tracker.one.access.api_key",
+        "tracker.alpha.access.api_key",
         "tracker.example.access.username",
         "tracker.example.access.password",
     ] {
@@ -1637,7 +1637,7 @@ async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker(
             assert_eq!(item["errors"], json!([]), "{keys}: {item}");
             (item["item"].get("seeding").cloned()).map(as_rule)
         };
-        assert_eq!(rule("one"), seeding.map(as_rule), "{keys}");
+        assert_eq!(rule("alpha"), seeding.map(as_rule), "{keys}");
         assert_eq!(
             rule("example"),
             Some(as_rule(own.clone())),

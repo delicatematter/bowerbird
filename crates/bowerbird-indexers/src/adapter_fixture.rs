@@ -127,30 +127,20 @@ macro_rules! shipped_fixtures {
 type FixtureFiles = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
 const SHIPPED_FIXTURES: FixtureFiles = shipped_fixtures! {
-    "tracker_one": ["call-limit", "feed", "feed-no-seeders", "reshaped", "wrong-key"],
     #[cfg(any(test, feature = "testing"))]
     "example-form": [
-        "feed", "feed-empty", "feed-signed-out", "login-sent", "login-signed-in",
-        "login-wrong-password", "search-dubbed", "search-show",
+        "feed", "feed-empty", "feed-no-seeders", "feed-signed-out", "login-not-signed-in",
+        "login-sent", "login-signed-in", "login-wrong-password", "search-dubbed", "search-show",
     ],
     #[cfg(any(test, feature = "testing"))]
-    "example-key": ["feed", "last-page", "reshaped", "search-nothing", "wrong-key"],
+    "example-key": ["feed", "feed-no-seeders", "last-page", "reshaped", "search-nothing", "wrong-key"],
     #[cfg(any(test, feature = "testing"))]
     "example-token": [
-        "feed", "feed-signed-out", "login-captcha", "login-form", "login-redirect",
-        "login-sent-back", "login-signed-in", "search-nothing",
-    ],
-    "tracker_three": [
-        "feed-empty", "feed-no-seeders", "feed-signed-out", "login-not-signed-in", "login-sent",
-        "login-signed-in", "login-wrong-password", "search-dubbed", "search-episode",
-        "search-episode-none",
+        "feed", "feed-no-seeders", "feed-signed-out", "login-captcha", "login-form",
+        "login-redirect", "login-sent-back", "login-signed-in", "login-wrong-password",
+        "search-nothing",
     ],
     "nexusphp": ["feed", "refused", "search-nothing", "wrong-key"],
-    "tracker_two": [
-        "feed-escaped-apostrophe", "feed-escaped-backslash", "feed-no-seeders",
-        "feed-plain-apostrophe", "feed-signed-out", "login-captcha", "login-form",
-        "login-redirect", "login-signed-in", "login-wrong-password",
-    ],
     "torznab": ["feed", "search-cdata", "search-nothing", "wrong-key"],
     "unit3d": ["feed", "search-nothing", "wrong-key"],
 };

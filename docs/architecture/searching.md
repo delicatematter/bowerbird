@@ -98,8 +98,8 @@ The searches are `title.search_missing` Tasks, queued in the transaction that st
 ### A season missing more than one episode is one search
 **Chose:** a season with more than one episode missing is asked for once ([#1641]), one with a single episode missing by that episode. A search a person asks for, and a new Profile, group the same way ([#1645]), held episodes too. What a season search leaves waits for a Feed or an ask. Specials and shows searched by air date are asked one episode at a time.
 **Over:** one search per episode; searching each episode a season search left, alone, afterwards.
-**Because:** a show missing 400 episodes in 20 seasons is 20 calls per Tracker, not 400. Most Adapters' season search also lists single episodes: Tracker One's asks for both, UNIT3D's and Torznab's filter by season, NexusPHP's reads `S02` anywhere in the name.
-**Revisit if:** a Tracker's season search leaves its single episodes out. Tracker Three's and Tracker Two's are free text, and what they do with `S02` is not recorded.
+**Because:** a show missing 400 episodes in 20 seasons is 20 calls per Tracker, not 400. Most Adapters' season search also lists single episodes: UNIT3D's and Torznab's filter by season, NexusPHP's reads `S02` anywhere in the name.
+**Revisit if:** a Tracker's season search leaves its single episodes out. Where a site searches by free text, what `S02` finds is up to it.
 
 ## How a search asks
 

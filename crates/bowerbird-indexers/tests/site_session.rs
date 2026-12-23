@@ -211,10 +211,10 @@ fn items_on(url: &str, loaded: &[&str], adapter: &str) -> Arc<BTreeMap<IndexerId
 }
 
 impl Instance {
-    /// With Tracker `td` in Config, or none.
-    fn start(folders: &Folders, url: &str, with_td: bool) -> Self {
-        let td: &[&str] = if with_td { &["two"] } else { &[] };
-        Self::with(folders, url, td, td)
+    /// With Tracker `site` in Config, or none.
+    fn start(folders: &Folders, url: &str, with_site: bool) -> Self {
+        let site: &[&str] = if with_site { &["site"] } else { &[] };
+        Self::with(folders, url, site, site)
     }
 
     /// The Trackers `loaded`, and those with a file in Config: a file that fails to load is
@@ -266,10 +266,10 @@ impl Instance {
         });
     }
 
-    /// A save that switches `td` to `adapter`, keeping its Access.
+    /// A save that switches `site` to `adapter`, keeping its Access.
     fn switch(&self, adapter: &str) {
         self.config
-            .send_replace(items_on(&self.url, &["two"], adapter));
+            .send_replace(items_on(&self.url, &["site"], adapter));
     }
 
     async fn poll(&self) {
@@ -277,7 +277,7 @@ impl Instance {
     }
 
     async fn feed(&self) -> Result<FeedPage, OperationError> {
-        self.feed_of("two").await
+        self.feed_of("site").await
     }
 
     async fn feed_of(&self, id: &str) -> Result<FeedPage, OperationError> {
@@ -330,7 +330,11 @@ async fn a_restart_signs_in_once_at_first_need_however_many_wait() {
     first.poll().await;
     first.poll().await;
     assert_eq!(sign_ins(&site), 1);
-    assert_eq!(folders.sealed_of("two"), "{}", "the Store keeps no session");
+    assert_eq!(
+        folders.sealed_of("site"),
+        "{}",
+        "the Store keeps no session"
+    );
     drop(first);
 
     let restarted = Arc::new(Instance::start(&folders, &url, true));
@@ -390,18 +394,18 @@ async fn a_tracker_left_out_of_config_loses_its_days_sign_ins() {
     assert_eq!(sign_ins(&site), 2);
 }
 
-/// `gone`'s file is removed and `td`'s fails to load (#1993). Fixing `td` costs no sign-in.
+/// `gone`'s file is removed and `site`'s fails to load (#1993). Fixing `site` costs no sign-in.
 #[tokio::test]
 async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
-    let both = &["gone", "two"];
+    let both = &["gone", "site"];
     let instance = Instance::with(&folders, &url, both, both);
     instance.poll().await;
     instance.feed_of("gone").await.unwrap();
     assert_eq!(sign_ins(&site), 2);
 
-    instance.save(&[], &["two"]);
+    instance.save(&[], &["site"]);
     // One delete drops every forgotten row: `gone`'s going proves the cleanup ran.
     let cleaned = tokio::time::timeout(Duration::from_secs(5), async {
         while folders.has_sign_ins("gone") {
@@ -409,9 +413,9 @@ async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
         }
     });
     assert!(cleaned.await.is_ok(), "gone's row was kept");
-    assert!(folders.has_sign_ins("two"), "td's row was forgotten");
+    assert!(folders.has_sign_ins("site"), "site's row was forgotten");
 
-    instance.save(&["two"], &["two"]);
+    instance.save(&["site"], &["site"]);
     assert_eq!(instance.standing().await, "signed_in");
     instance.poll().await;
     assert_eq!(sign_ins(&site), 2, "fixing the file cost a sign-in");
