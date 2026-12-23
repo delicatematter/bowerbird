@@ -8,6 +8,8 @@ use crate::replay;
 
 use std::collections::BTreeSet;
 
+use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
@@ -15,9 +17,11 @@ use bowerbird_core::tag::{Tag, classify};
 use bowerbird_core::{ExternalIds, Kind, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
+use bowerbird_http::testing::Answer;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_metadata::{NoMatch, find};
 use bowerbird_settings::Live;
+use serde_json::{Value, json};
 
 /// The day the tests take for today.
 const TODAY: &str = "2026-12-12";
@@ -309,4 +313,53 @@ async fn an_ampersand_in_a_name_is_sent_whole_and_matches_and() {
 async fn a_stand_up_special_has_the_standup_tag() {
     let special = by_id(Kind::Film, 9_300_006).await;
     assert!(tags(&special).iter().any(|t| t == "standup"));
+}
+
+/// Size alone breaks a reader that stops early: a long season, a long list of names.
+#[tokio::test]
+async fn a_season_past_episode_99_and_a_twelfth_name_are_read_whole() {
+    let episodes: Vec<Value> = (1..=120)
+        .map(|number| json!({"season_number": 1, "episode_number": number, "name": format!("Night {number}")}))
+        .collect();
+    let names: Vec<Value> = (1..=12)
+        .map(|number| json!({"iso_3166_1": "US", "title": format!("Late Lamp {number}"), "type": ""}))
+        .collect();
+    let show = json!({
+        "id": 9_400_101, "name": "The Late Lamp", "original_name": "The Late Lamp",
+        "seasons": [{"season_number": 1}], "season/1": {"episodes": episodes},
+        "alternative_titles": {"results": names},
+    });
+    let replay = answering(vec![("/3/tv/9400101", show)]).await;
+    let ids = ExternalIds {
+        tmdb_id: Some(9_400_101),
+        ..ExternalIds::default()
+    };
+    let lamp = replay.tmdb.lookup(Kind::Show, &ids).await.unwrap();
+    one_part_per_episode(&lamp);
+    assert_eq!(lamp.parts.len(), 120);
+    let last = lamp.parts.last().unwrap();
+    assert_eq!((last.season, last.number), (Some(1), Some(120)));
+    let twelfth = lamp.aliases.iter().any(|alias| alias == "Late Lamp 12");
+    assert!(twelfth, "{:?}", lamp.aliases);
+}
+
+/// Nineteen namesakes of other years are listed around the one asked for.
+#[tokio::test]
+async fn a_show_listed_fifteenth_of_twenty_is_found_by_its_year() {
+    let rows: Vec<Value> = (1..=20)
+        .map(|row| {
+            let year = if row == 15 { 2013 } else { 1960 + row };
+            json!({"id": 9_400_200 + row, "name": "The Tin Ledger", "original_name": "The Tin Ledger",
+                "first_air_date": format!("{year}-03-01"), "vote_count": 40})
+        })
+        .collect();
+    let show = json!({"id": 9_400_215, "name": "The Tin Ledger", "first_air_date": "2013-03-01"});
+    let replay = answering(vec![
+        ("/3/search/tv", json!({"results": rows})),
+        ("/3/tv/9400215", show),
+    ])
+    .await;
+    let asked = wanted(Kind::Show, "The Tin Ledger", Some(2013));
+    let ledger = find(&replay.tmdb, &asked, &[]).await.unwrap().metadata;
+    assert_eq!(ledger.ids.tmdb_id, Some(9_400_215));
 }

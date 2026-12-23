@@ -49,16 +49,23 @@ Two settings:
 | additionally | also |
 | approximately | about |
 | assist | help |
-| assist | help |
 | attempt | try |
+| besides | also |
 | commence | start |
 | determine | find or decide |
+| display | show |
+| e.g. | like |
+| ensure | make sure |
 | however | but |
 | in order to | to |
+| in the event that | if |
 | indicate | show |
+| initiate | start |
+| is able to | can |
 | modify | change |
 | numerous | many |
 | obtain | get |
+| perform | do |
 | permit | let |
 | prior to | before |
 | provide | give |
@@ -68,16 +75,15 @@ Two settings:
 | retain | keep |
 | select | pick |
 | subsequently | then |
-| subsequently | then |
 | sufficient | enough |
-| terminate | stop |
 | terminate | stop |
 | the majority of | most |
 | therefore | so |
-| therefore | so |
-| utilize | use |
 | utilize | use |
 | verify | check |
+| via | through |
+| whether | if |
+| with regard to | about |
 
 ## The check
 

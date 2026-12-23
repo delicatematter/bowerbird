@@ -2699,4 +2699,5 @@ These numbers are never used again.
 - ~~**9.45** The certificate's state.~~ Merged into 9.42 (#3307).
 - ~~**9.46** Let's Encrypt switched off.~~ Merged into 9.42 (#3307).
 - ~~**9.48** Secrets of a deleted tracker.~~ Merged into 9.36 (#3307).
+- ~~**10.6** Nothing runs against a real library until you say so.~~ Removed (#1247): how a person works, not what Bowerbird does; when a library is first scanned is 8.12.
 - ~~**10.7** The web UI does not offer numbering an anime by absolute episode number until it works on a real one.~~ Removed (#465): shown live on a real anime; the web UI offers anime (3.35).

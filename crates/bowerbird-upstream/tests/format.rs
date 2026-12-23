@@ -30,6 +30,8 @@ struct Format {
     read: fn(&Value) -> Result<TitleMetadata, Error>,
     /// TheTVDB sends `null` for an empty list. TMDB sends `[]`, so its `null` may be refused.
     null_lists: bool,
+    /// Fields another one stands in for, or read only to ask for more: alone, each costs nothing.
+    costs_nothing: &'static [&'static str],
     fields: &'static [Field],
 }
 
@@ -39,6 +41,9 @@ impl Format {
         for (at, holds, loses) in self.fields {
             let mut without = whole.clone();
             loses(&mut without);
+            // A field read from the wrong key is empty in both.
+            let costs = !matches!(at, [one] if self.costs_nothing.contains(one));
+            assert_eq!(whole != without, costs, "{at:?} is read into the Title");
             let with = |value: Option<Value>| {
                 let mut answer = self.answer.clone();
                 for pointer in *at {
@@ -121,6 +126,7 @@ fn a_tmdb_film_loses_only_what_a_field_holds() {
         answer: tmdb_film(),
         read: read_tmdb_film,
         null_lists: false,
+        costs_nothing: &["/release_date", "/imdb_id", "/external_ids"],
         fields: &[
             (&["/original_title"], Text, |t| {
                 t.original_name = None;
@@ -229,6 +235,7 @@ fn a_tmdb_show_loses_only_what_a_field_holds() {
         answer: tmdb_show(),
         read: read_tmdb_show,
         null_lists: false,
+        costs_nothing: &["/show/seasons"],
         fields: &[
             (&["/show/original_name"], Text, |t| {
                 t.original_name = None;
@@ -297,6 +304,7 @@ fn a_tmdb_search_row_loses_only_what_a_field_holds() {
             Ok(serde_json::from_value::<tmdb::SearchResult>(answer.clone())?.into_metadata())
         },
         null_lists: false,
+        costs_nothing: &[],
         fields: &[
             (&["/original_title"], Text, |t| {
                 t.original_name = None;
@@ -316,6 +324,7 @@ fn a_tmdb_search_row_loses_only_what_a_field_holds() {
             Ok(row.into_metadata(Kind::Show))
         },
         null_lists: false,
+        costs_nothing: &[],
         fields: &[
             (&["/original_name"], Text, |t| {
                 t.original_name = None;
@@ -378,6 +387,7 @@ fn a_tvdb_show_loses_only_what_a_field_holds() {
         answer: tvdb_show(),
         read: read_tvdb_show,
         null_lists: true,
+        costs_nothing: &["/series/year", "/series/overview"],
         fields: &[
             (&["/series/year"], Text, |_| {}),
             (&["/series/year", "/series/firstAired"], Text, |t| {

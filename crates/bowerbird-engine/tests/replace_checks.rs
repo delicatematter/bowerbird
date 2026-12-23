@@ -321,7 +321,6 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_with_film_audio_is_p
         "Kingdom of Heaven (2005)",
         "Kingdom.of.Heaven.2005",
     );
-    let kingdom = ("Kingdom of Heaven", 2005, "Kingdom of Heaven (2005)", "Kingdom.of.Heaven.2005");
     for (library, runs, audio) in [
         // The right file coming back over the wrong one: far from the held file, near the
         // listed time.
