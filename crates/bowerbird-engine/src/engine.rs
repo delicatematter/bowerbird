@@ -4858,6 +4858,7 @@ impl Engine {
         drop(turn);
         match searched {
             Ok(releases) => {
+                count_search(id);
                 let reason = format!("{} Releases", releases.len());
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
                 step.detail = Some(Box::new(StepDetail::Searched {
@@ -4873,6 +4874,7 @@ impl Engine {
             Err(error) => {
                 let wait = held_back(indexer, &error).await;
                 if wait.is_none() {
+                    count_search(id);
                     metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
                         .increment(1);
                 }
@@ -9300,6 +9302,11 @@ fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
 /// no failing cause.
 pub(crate) fn unanswered(error: &OperationError) -> bool {
     error.unanswered() && failing_cause(error).is_none()
+}
+
+/// A search `id` answered or failed; one its limits held back was not made.
+fn count_search(id: &IndexerId) {
+    metrics::counter!("bowerbird_indexer_searches_total", "indexer" => id.to_string()).increment(1);
 }
 
 /// The wait a search that failed with `error` meets at the Tracker: its limits refused the

@@ -23,7 +23,7 @@ use crate::episode_matcher;
 use crate::film_matcher::{self, Clues, is_main_video, named_folder};
 use crate::folder_id;
 use crate::in_flight;
-use crate::library_scan::{entries, season_folder};
+use crate::library_scan::{ReadCount, entries, season_folder};
 use crate::media_file::{self, Header, MediaFile};
 use crate::recognize;
 
@@ -88,6 +88,7 @@ pub(crate) async fn follow(
     store: &Store,
     bus: &EventBus,
     reader: &dyn ContainerReader,
+    reads: &ReadCount,
     library: &Library,
     scanned: &BTreeSet<MediaPathId>,
     left_out: &BTreeSet<MediaPathId>,
@@ -117,12 +118,13 @@ pub(crate) async fn follow(
             Ok(loaded)
         })
         .await?;
+    let counted = reads.clone();
     let (mut present, lost, emptied) = tokio::task::spawn_blocking(move || {
         let mut present = BTreeMap::new();
         let mut lost = Vec::new();
         let mut emptied = Vec::new();
         for ((id, root), (recorded, live, followable, own)) in roots.into_iter().zip(loaded) {
-            match absent::top(&root, live) {
+            match absent::top(&root, live, &counted) {
                 Ok(_) => {}
                 Err(Absent::Empty { .. }) if own && confirm_gone => {}
                 Err(Absent::Empty { .. }) => {
@@ -171,7 +173,7 @@ pub(crate) async fn follow(
     // The file's own Media path.
     let own: BTreeSet<MediaPathId> = off_path.iter().map(|m| m.media_path_id.clone()).collect();
     for id in &own {
-        unrecorded.extend(list(&mut present, id).await?);
+        unrecorded.extend(list(&mut present, id, reads).await?);
     }
     read_headers(reader, &present, &off_path, &mut unrecorded).await;
     let first = settle(&off_path, &unrecorded, |m, c| {
@@ -181,7 +183,7 @@ pub(crate) async fn follow(
     // The others, only for files nothing in their own Media path fit, or a refused one's.
     if first.fitted_off_path.contains(&false) || !refused.is_empty() {
         for id in present.keys().cloned().collect::<Vec<_>>() {
-            unrecorded.extend(list(&mut present, &id).await?);
+            unrecorded.extend(list(&mut present, &id, reads).await?);
         }
         let open = |m: usize| !first.fitted_off_path[m];
         let unfit: Vec<OffPath> = (0..off_path.len())
@@ -277,6 +279,7 @@ fn not_found(path: &Path) -> bool {
 async fn list(
     present: &mut BTreeMap<MediaPathId, Present>,
     id: &MediaPathId,
+    reads: &ReadCount,
 ) -> Result<Vec<Unrecorded>, OperationError> {
     let Some(media_path) = present.get_mut(id) else {
         return Ok(Vec::new());
@@ -284,10 +287,10 @@ async fn list(
     if std::mem::replace(&mut media_path.listed, true) {
         return Ok(Vec::new());
     }
-    let root = media_path.root.clone();
+    let (root, reads) = (media_path.root.clone(), reads.clone());
     let found = tokio::task::spawn_blocking(move || {
         let mut found = Vec::new();
-        videos(&root, "", &mut found);
+        videos(&root, "", &mut found, &reads);
         found
     })
     .await
@@ -313,8 +316,8 @@ const RECYCLE_BINS: [&str; 3] = ["#recycle", "@Recycle", "$RECYCLE.BIN"];
 /// Every video under `dir`, at any depth, with its size. A symlinked folder is not
 /// entered, so a loop of links ends. A recycle bin is not entered: a deleted file kept
 /// there is gone, not moved.
-fn videos(root: &Path, dir: &str, found: &mut Vec<(LibraryPath, u64)>) {
-    let Ok(inside) = entries(root, &root.join(dir)) else {
+fn videos(root: &Path, dir: &str, found: &mut Vec<(LibraryPath, u64)>, reads: &ReadCount) {
+    let Ok(inside) = entries(root, &root.join(dir), reads) else {
         return;
     };
     for entry in inside.into_iter().filter(|entry| !entry.leads_outside) {
@@ -335,7 +338,7 @@ fn videos(root: &Path, dir: &str, found: &mut Vec<(LibraryPath, u64)>) {
             }
             let link = fs::symlink_metadata(root.join(&path)).is_ok_and(|m| m.is_symlink());
             if !link {
-                videos(root, &path, found);
+                videos(root, &path, found, reads);
             }
         } else if is_main_video(Path::new(name)) {
             found.push((LibraryPath::new(path), entry.bytes));
@@ -549,7 +552,7 @@ mod tests {
         std::os::unix::fs::symlink("../../outside.mkv", root.join("Film/out.mkv")).unwrap();
         std::os::unix::fs::symlink(dir.path(), root.join("up")).unwrap();
         let mut found = Vec::new();
-        videos(&root, "", &mut found);
+        videos(&root, "", &mut found, &ReadCount::default());
         assert_eq!(found, [(LibraryPath::new("Film/film.mkv"), 4)]);
     }
 
@@ -712,7 +715,7 @@ mod tests {
             fs::write(dir.path().join(folder).join("Dune.mkv"), b"x").unwrap();
         }
         let mut found = Vec::new();
-        videos(dir.path(), "", &mut found);
+        videos(dir.path(), "", &mut found, &ReadCount::default());
         assert_eq!(found, [(LibraryPath::new("Dune (2021)/Dune.mkv"), 1)]);
     }
 }

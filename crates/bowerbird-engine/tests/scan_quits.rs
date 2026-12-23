@@ -1,5 +1,4 @@
-//! #2690: a `media_path.scan` Task quits by its own rule. The rule reads a count every scan
-//! in the process adds to, so another test's scan only delays it.
+//! #2690: a `media_path.scan` Task quits by what its own scan reads.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -34,10 +33,14 @@ impl ContainerReader for Hangs {
     }
 }
 
-/// A scan stuck on a header read for 10 minutes quits, fails saying so, and frees the queue.
+/// A scan stuck on a header read for 10 minutes quits, fails saying so, and frees the queue,
+/// whatever another scan beside it reads.
 #[tokio::test(start_paused = true)]
 async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
-    let world = World::new();
+    let world = World::with_media_paths(|dir| {
+        vec![("films", dir.join("films")), ("shows", dir.join("shows"))]
+    });
+    std::fs::write(world.path("shows/notes.txt"), b"read by every scan").unwrap();
     let film = world.path("films/Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
     std::fs::write(&film, b"a film").unwrap();
@@ -50,9 +53,22 @@ async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
     };
     rig.engine.queue_scans(input, OWN).await.unwrap();
 
-    tokio::time::timeout(Duration::from_secs(60 * 60), rig.engine.run_tasks())
-        .await
-        .expect("the scan quit on its own");
+    let beside = async {
+        let mut every = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            let shows = LibraryScanInput {
+                media_path_id: Some(MediaPathId::new("shows")),
+                ..LibraryScanInput::default()
+            };
+            rig.engine.library_scan().scan(shows).await.unwrap();
+        }
+    };
+    let tasks = tokio::time::timeout(Duration::from_secs(60 * 60), rig.engine.run_tasks());
+    tokio::select! {
+        ran = tasks => ran.expect("the scan quit on its own"),
+        () = beside => {}
+    }
 
     let listed = rig
         .engine

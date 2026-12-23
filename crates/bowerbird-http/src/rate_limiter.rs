@@ -133,9 +133,9 @@ impl RateLimitKey {
 
     /// One Indexer request that went: `outcome` is `ok`, `client_error`, `rate_limited`,
     /// `server_error` or `failed` (no answer).
-    pub(crate) fn count_sent(&self, outcome: &'static str) {
+    pub(crate) fn count_sent(&self, purpose: CallPurpose, outcome: &'static str) {
         if let Self::Indexer(id) = self {
-            metrics::counter!("bowerbird_indexer_requests_total", "indexer" => id.to_string(), "outcome" => outcome)
+            metrics::counter!("bowerbird_indexer_requests_total", "indexer" => id.to_string(), "purpose" => purpose.as_str(), "outcome" => outcome)
                 .increment(1);
         }
     }
@@ -154,6 +154,30 @@ impl fmt::Display for RateLimitKey {
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Import(source) => f.write_str(source),
             Self::Relay(address) => write!(f, "The relay at {address}"),
+        }
+    }
+}
+
+/// What a Tracker is called for, as `/metrics` counts its requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CallPurpose {
+    Search,
+    Feed,
+    SignIn,
+    TorrentFile,
+    /// A call to anything but a Tracker, which is not counted by purpose.
+    #[default]
+    Other,
+}
+
+impl CallPurpose {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::Feed => "feed",
+            Self::SignIn => "sign_in",
+            Self::TorrentFile => "torrent_file",
+            Self::Other => "other",
         }
     }
 }
@@ -432,19 +456,7 @@ impl RateLimiter {
     /// else its spent daily quota until 00:00 UTC. `None` while the stored state cannot be
     /// read, as for [`Self::quota`].
     pub(crate) async fn refused_until(&self, key: &RateLimitKey) -> Option<i64> {
-        self.restore(key).await.ok()?;
-        let now = Instant::now();
-        let now_seconds = (self.now_seconds)();
-        let paused = self
-            .services()
-            .get(key)
-            .and_then(|service| service.paused_until)
-            .filter(|&until| until > now)
-            .map(|until| {
-                let left = until.duration_since(now);
-                let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
-                now_seconds + seconds.cast_signed()
-            });
+        let paused = self.paused_until(key).await.ok()?;
         let spent = self
             .quota(key)
             .await
@@ -453,17 +465,25 @@ impl RateLimiter {
         paused.max(spent)
     }
 
-    /// Whether `key` is paused now; `None` while its stored state cannot be read, as for
-    /// [`Self::quota`].
-    pub(crate) async fn paused(&self, key: &RateLimitKey) -> Option<bool> {
-        self.restore(key).await.ok()?;
+    /// When `key`'s pause ends, Unix seconds; `None` while it is not paused. An error while
+    /// its stored state cannot be read.
+    pub(crate) async fn paused_until(
+        &self,
+        key: &RateLimitKey,
+    ) -> Result<Option<i64>, RateLimitError> {
+        self.restore(key).await?;
         let now = Instant::now();
-        Some(
-            self.services()
-                .get(key)
-                .and_then(|service| service.paused_until)
-                .is_some_and(|until| until > now),
-        )
+        let now_seconds = (self.now_seconds)();
+        Ok(self
+            .services()
+            .get(key)
+            .and_then(|service| service.paused_until)
+            .filter(|&until| until > now)
+            .map(|until| {
+                let left = until.duration_since(now);
+                let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                now_seconds + seconds.cast_signed()
+            }))
     }
 
     /// Every service given a limit or called since start.

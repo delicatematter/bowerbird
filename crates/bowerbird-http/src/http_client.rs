@@ -8,7 +8,8 @@ use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 
 use crate::rate_limiter::{
-    Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter, retry_after,
+    CallPurpose, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter,
+    retry_after,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -373,7 +374,14 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
 /// A turn [`HttpClient::turn`] gave under a Rate limit, spent by one
 /// [`HttpClient::send_in_turn`]: nothing else makes one, so no request skips the limit.
 #[must_use]
-pub struct Turn(());
+pub struct Turn(CallPurpose);
+
+impl Turn {
+    /// A Tracker's turn says what its request is for.
+    pub fn used_for(self, purpose: CallPurpose) -> Self {
+        Self(purpose)
+    }
+}
 
 /// Shared by everything that calls out. Cloning shares the connection pool and the Rate limits.
 #[derive(Clone)]
@@ -569,9 +577,10 @@ impl HttpClient {
         self.rate_limiter.search_held(key, for_feed).await
     }
 
-    /// Whether `key` is paused now; `None` while its stored state cannot be read.
-    pub async fn paused(&self, key: &RateLimitKey) -> Option<bool> {
-        self.rate_limiter.paused(key).await
+    /// When `key`'s pause ends, Unix seconds; `None` while it is not paused. An error while
+    /// its stored state cannot be read.
+    pub async fn paused_until(&self, key: &RateLimitKey) -> Result<Option<i64>, RateLimitError> {
+        self.rate_limiter.paused_until(key).await
     }
 
     /// Every service given a Rate limit or called since start.
@@ -643,19 +652,19 @@ impl HttpClient {
                 "waited for the Rate limit"
             );
         }
-        Ok(Turn(()))
+        Ok(Turn(CallPurpose::default()))
     }
 
     /// [`HttpClient::send_limited`] with the `turn` [`HttpClient::turn`] gave.
     pub async fn send_in_turn(
         &self,
-        _turn: Turn,
+        Turn(purpose): Turn,
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         let started = Instant::now();
         let response = self.send(request).await.inspect_err(|error| {
-            key.count_sent("failed");
+            key.count_sent(purpose, "failed");
             if let HttpError::Request { error, .. } = error
                 && error.is_connect()
             {
@@ -674,13 +683,14 @@ impl HttpClient {
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .and_then(retry_after);
-        key.count_sent(match status {
+        let outcome = match status {
             StatusCode::TOO_MANY_REQUESTS => "rate_limited",
             StatusCode::SERVICE_UNAVAILABLE if wait.is_some() => "rate_limited",
             status if status.is_server_error() => "server_error",
             status if status.is_client_error() => "client_error",
             _ => "ok",
-        });
+        };
+        key.count_sent(purpose, outcome);
         let pause = match (status, wait) {
             // A zero wait pauses nothing; the caller sees the status like any other.
             (_, Some(Duration::ZERO)) => return Ok(response),
@@ -764,7 +774,8 @@ impl HttpClient {
             if url.origin() == first.origin() {
                 request = request.headers(headers.clone());
             }
-            let response = self.send_limited(key, request).await?;
+            let turn = self.turn(key).await?.used_for(CallPurpose::TorrentFile);
+            let response = self.send_in_turn(turn, key, request).await?;
             let status = response.status();
             let location = response
                 .headers()

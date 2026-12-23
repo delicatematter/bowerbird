@@ -12,8 +12,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::want::SearchWait;
 use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
 use bowerbird_http::{
-    CHALLENGE_HINT, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge, read_body,
-    refused_for_good, refuses_the_key,
+    CHALLENGE_HINT, CallPurpose, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge,
+    read_body, refused_for_good, refuses_the_key,
 };
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
@@ -43,6 +43,16 @@ enum For {
     Search,
     Feed,
     Link,
+}
+
+impl For {
+    fn call(self) -> CallPurpose {
+        match self {
+            Self::Search => CallPurpose::Search,
+            Self::Feed => CallPurpose::Feed,
+            Self::Link => CallPurpose::TorrentFile,
+        }
+    }
 }
 
 /// One configured Indexer, built with its Adapter.
@@ -243,7 +253,8 @@ impl AdapterIndexer {
         let (status, parsed, signed_in, challenge) = loop {
             let used = self.cookies(purpose).await?;
             let mut jar = used.clone();
-            let response = self.send(&request, jar.as_mut(), purpose).await?;
+            let whose = (purpose, purpose.call());
+            let response = self.send(&request, jar.as_mut(), whose).await?;
             self.renew(used.as_ref(), jar.as_ref()).await;
             self.responses
                 .keep(&self.indexer_id, function, &request, &response);
@@ -426,12 +437,13 @@ impl AdapterIndexer {
     /// value swapped back to its marker.
     ///
     /// `jar`, the Site session, goes as the Cookie header and takes what the site sets;
-    /// its values are marked like the Access, as are those the site just replaced.
+    /// its values are marked like the Access, as are those the site just replaced. `purpose`
+    /// is whose turn it takes and what the request itself is for.
     async fn send(
         &self,
         request: &SiteRequest,
         jar: Option<&mut Jar>,
-        purpose: For,
+        purpose: (For, CallPurpose),
     ) -> Result<SiteResponse, SendFailed> {
         let response = self.send_raw(request, jar.as_deref(), purpose).await?;
         let status = response.status().as_u16();
@@ -489,7 +501,7 @@ impl AdapterIndexer {
         &self,
         request: &SiteRequest,
         jar: Option<&Jar>,
-        purpose: For,
+        (purpose, call): (For, CallPurpose),
     ) -> Result<reqwest::Response, SendFailed> {
         let builder = self
             .site_request(request, jar)
@@ -499,7 +511,9 @@ impl AdapterIndexer {
         } else {
             self.http.turn(&self.rate_limit_key).await
         };
-        let turn = turn.map_err(|error| SendFailed::unsent(error.into()))?;
+        let turn = turn
+            .map_err(|error| SendFailed::unsent(error.into()))?
+            .used_for(call);
         (self
             .http
             .send_in_turn(turn, &self.rate_limit_key, builder)
@@ -742,7 +756,7 @@ impl AdapterIndexer {
                 }
                 return Ok(jar);
             };
-            let sent = (self.send(&request, Some(&mut jar), purpose)).await;
+            let sent = (self.send(&request, Some(&mut jar), (purpose, CallPurpose::SignIn))).await;
             let left = !matches!(sent, Err(SendFailed { left: false, .. }));
             access_sent |= left && self.carries_access(&request);
             let sent = sent.map_err(|failed| SignInFailed {

@@ -20,7 +20,8 @@ pub use http_client::{
 pub use key_scan::{KeyRun, key_runs};
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
-    Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
+    CallPurpose, Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState,
+    RateLimitStore,
 };
 pub use redact::{redact, redact_error, redact_names};
 pub use relay::{

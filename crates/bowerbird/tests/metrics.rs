@@ -209,7 +209,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
 
     let failed = value(
         &scrape,
-        r#"bowerbird_indexer_requests_total{indexer="one",outcome="failed"}"#,
+        r#"bowerbird_indexer_requests_total{indexer="one",purpose="search",outcome="failed"}"#,
     );
     assert!(failed >= 1.0, "{scrape}");
     assert_eq!(
@@ -221,9 +221,20 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         "a call that never connects spends no quota (#1523)"
     );
     assert_eq!(
+        value(&scrape, r#"bowerbird_indexer_quota_limit{indexer="one"}"#),
+        100.0
+    );
+    assert_eq!(
         value(&scrape, r#"bowerbird_rate_limit_paused{service="one"}"#),
         0.0
     );
+    assert!(
+        !scrape.contains(r#"bowerbird_rate_limit_resumes_timestamp_seconds{service="one"}"#),
+        "nothing to resume\n{scrape}"
+    );
+    let up =
+        bowerbird_core::date::now_seconds() as f64 - value(&scrape, "process_start_time_seconds");
+    assert!((0.0..300.0).contains(&up), "{scrape}");
     assert_eq!(
         value(&scrape, r#"bowerbird_indexer_sign_in_held{indexer="one"}"#),
         0.0
@@ -334,6 +345,7 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
         "method",
         "operation",
         "outcome",
+        "purpose",
         "reason",
         "schedule",
         "source",
@@ -388,7 +400,7 @@ fn names_in_code(root: &Path) -> BTreeSet<String> {
                         continue;
                     };
                     let name = &rest[..rest.find('"').unwrap()];
-                    if name.starts_with("bowerbird_") {
+                    if name.starts_with("bowerbird_") || name.starts_with("process_") {
                         names.insert(name.to_owned());
                     }
                 }

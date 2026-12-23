@@ -15,6 +15,7 @@ use axum::routing::get;
 use bowerbird_core::id::UserId;
 use bowerbird_core::id::{AdapterId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
+use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::{
@@ -1214,9 +1215,11 @@ source: |
 /// Invariant 4 on each path an Adapter Indexer calls out by: the sign-in's two requests,
 /// a search and its next page, the `.torrent` link and its redirect. Six requests at one
 /// turn per 200 ms with no burst take at least five turns; one sent outside the limit
-/// saves a turn.
+/// saves a turn. `/metrics` says what each was for.
 #[tokio::test]
 async fn every_request_to_an_indexer_waits_its_turn() {
+    let recorder = PrometheusRecorder::default();
+    let _recorder = metrics::set_default_local_recorder(&recorder);
     let run = Run::paced(&[("token", PACED)], json!({"calls": "300/m", "at_once": 1})).await;
     let tokened = run.indexer("tokened");
     let started = Instant::now();
@@ -1237,12 +1240,21 @@ async fn every_request_to_an_indexer_waits_its_turn() {
     );
     assert_eq!(run.arrived.load(Ordering::SeqCst), 6);
     assert!(took >= Duration::from_millis(5 * 200), "{took:?}");
+    let scrape = recorder.render();
+    for purpose in ["sign_in", "search", "torrent_file"] {
+        let sent = format!(
+            r#"bowerbird_indexer_requests_total{{indexer="tokened",purpose="{purpose}",outcome="ok"}} 2"#
+        );
+        assert!(scrape.contains(&sent), "{purpose}: {scrape}");
+    }
 }
 
 /// #999: once a 429 pauses an Indexer, a search, a `.torrent` fetch and a sign-in each
-/// answer rate limited and the site hears nothing more.
+/// answer rate limited and the site hears nothing more. `/metrics` says when it resumes.
 #[tokio::test]
 async fn a_paused_indexer_sends_nothing_by_any_path() {
+    let recorder = PrometheusRecorder::default();
+    let _recorder = metrics::set_default_local_recorder(&recorder);
     let run = Run::new(&[("token", PACED), ("other", SIGN_IN_BUSY)]).await;
     let heard = || run.arrived.load(Ordering::SeqCst);
     let paused = |error: &bowerbird_core::OperationError| {
@@ -1255,6 +1267,19 @@ async fn a_paused_indexer_sends_nothing_by_any_path() {
     let tokened = run.indexer("tokened");
     let found = tokened.search(&mecanajje()).await.unwrap();
     paused(&tokened.feed_page(None).await.unwrap_err());
+    let polled = r#"bowerbird_indexer_requests_total{indexer="tokened",purpose="feed",outcome="rate_limited"} 1"#;
+    let sent = recorder.render();
+    assert!(sent.contains(polled), "{sent}");
+    let gauges = PrometheusRecorder::default();
+    run.indexers.set_gauges(Arc::new(gauges.clone())).await;
+    let gauges = gauges.render();
+    let resumes = (gauges.lines())
+        .find_map(|line| {
+            let series = r#"bowerbird_rate_limit_resumes_timestamp_seconds{service="tokened"} "#;
+            line.strip_prefix(series)?.parse::<i64>().ok()
+        })
+        .unwrap_or_else(|| panic!("no end of the pause in {gauges}"));
+    assert!(resumes > bowerbird_core::date::now_seconds(), "{gauges}");
     let before = heard();
     paused(&tokened.search(&mecanajje()).await.unwrap_err());
     paused(&tokened.fetch_link(&found[0]).await.unwrap_err());

@@ -76,8 +76,12 @@ pub struct Observability {
 impl Observability {
     /// Installs the process-wide log subscriber, metrics recorder and panic hook, and follows
     /// the saved log level. Call once, inside the runtime, as soon as settings load. `commit`
-    /// is the build's, for every JSON line.
-    pub fn init(settings: Live<ServerSettings>, commit: &str) -> Result<Self, ObservabilityError> {
+    /// is the build's, for every JSON line; `started_at` the process's start, Unix seconds.
+    pub fn init(
+        settings: Live<ServerSettings>,
+        commit: &str,
+        started_at: i64,
+    ) -> Result<Self, ObservabilityError> {
         let (filter, handle) = reload::Layer::new(filter(settings.get().log_level));
         let json = !io::stderr().is_terminal();
         let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
@@ -97,6 +101,8 @@ impl Observability {
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
         metrics::gauge!("bowerbird_build_info", "version" => bowerbird_upstream::metadata_types::build::version())
             .set(1.0);
+        // Prometheus's own name for it, which ready-made dashboards read.
+        metrics::gauge!("process_start_time_seconds").set(started_at as f64);
         Ok(Self { metrics, settings })
     }
 

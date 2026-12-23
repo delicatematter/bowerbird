@@ -385,7 +385,7 @@ async fn a_missing_search_run_searches_only_when_the_feed_does_not_work() {
     assert_eq!(h.indexer.searches(), 2, "a failed poll");
 }
 
-/// #1436: a failed search counts for its Tracker; one that answers, even with nothing, does not.
+/// #1436: a search that failed counts as a failure of its Tracker, and every search as made.
 #[tokio::test]
 async fn a_failed_search_counts_for_its_tracker_only() {
     let recorder = PrometheusRecorder::default();
@@ -409,6 +409,10 @@ async fn a_failed_search_counts_for_its_tracker_only() {
         !scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="good"}"#),
         "{scrape}"
     );
+    for tracker in ["good", "down"] {
+        let made = format!(r#"bowerbird_indexer_searches_total{{indexer="{tracker}"}} 1"#);
+        assert!(scrape.contains(&made), "{tracker}: {scrape}");
+    }
 }
 
 #[tokio::test]

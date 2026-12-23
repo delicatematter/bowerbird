@@ -70,13 +70,16 @@ A Session or an agent's Token works too, until it ends.
 | `bowerbird_new_releases_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its Adapter out of step)? |
 | `bowerbird_indexer_gap_open` | `indexer` | Is the backlog search catching up after a missed stretch of Feed? |
-| `bowerbird_indexer_requests_total` | `indexer`, `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | How does each Tracker answer the requests that went? `failed`: no answer at all. |
+| `bowerbird_indexer_requests_total` | `indexer`; `purpose`: `search`, `feed`, `sign_in`, `torrent_file`; `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | What is each Tracker called for, and how does it answer the requests that went? One search can take several requests. `failed`: no answer at all. |
 | `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a Tracker with a Daily quota? |
+| `bowerbird_indexer_quota_limit` | `indexer` | How many calls a day does its Daily quota allow? No series without one. |
 | `bowerbird_indexer_sign_in_held` | `indexer` | Does a Sign-in hold stop it signing in? |
 | `bowerbird_rate_limit_paused` | `service`: a Tracker, a Metadata source, an Import's source, or a relay address | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a Metadata source or relay)? |
+| `bowerbird_rate_limit_resumes_timestamp_seconds` | `service`, as above | When does the pause end, in Unix seconds? No series while the service is not paused. |
 | `bowerbird_feed_releases_seen_total` | `indexer` | Is the Feed bringing anything? New Releases each Feed poll read; a Release a search found is not counted. |
 | `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? Of the Releases seen, the ones that started a Job. |
 | `bowerbird_new_releases_failures_total` | `indexer` | How often does a Feed poll fail? |
+| `bowerbird_indexer_searches_total` | `indexer` | How many Job searches did each Tracker answer or fail? A search its limits held back is not counted. |
 | `bowerbird_indexer_search_failures_total` | `indexer` | Which Tracker fails its searches? Each Job search that failed; an empty answer is no failure. |
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Adapter out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
@@ -88,6 +91,7 @@ A Session or an agent's Token works too, until it ends.
 | Metric | Labels | Answers |
 |---|---|---|
 | `bowerbird_build_info` | `version` | Which build is running? Always 1. |
+| `process_start_time_seconds` | | When did Bowerbird start, in Unix seconds? |
 | `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_schedule_last_success_age_seconds` | `schedule` | How long since each Schedule last ran without failing? None while none of its last 10 runs succeeded. |
 | `bowerbird_schedule_failing` | `schedule` | Did its last finished run fail? |
@@ -128,11 +132,17 @@ The buckets for operation and HTTP durations: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms,
   for: 10m
 ```
 
-## Example query
+## Example queries
 
 Uploaded against downloaded, per Tracker, over a week:
 
 ```promql
 sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="up"}[7d]))
   / sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="down"}[7d]))
+```
+
+How much of each Tracker's daily quota is used, in percent:
+
+```promql
+100 * (1 - bowerbird_indexer_quota_remaining / bowerbird_indexer_quota_limit)
 ```

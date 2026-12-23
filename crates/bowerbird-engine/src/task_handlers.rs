@@ -10,7 +10,7 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
 use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError, Title};
 use bowerbird_library::doctor;
 use bowerbird_library::media_path_storage::unplaceable_of;
-use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
+use bowerbird_library::{LibraryScanInput, LibraryScanStarted, ReadCount};
 use bowerbird_wants::want::{self, Commit};
 use bowerbird_wants::warning;
 use futures::future::BoxFuture;
@@ -992,7 +992,9 @@ impl TaskHandler for MediaPathScanTask {
             let by = (task.by != OWN).then(|| task.by.clone());
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
             // finds missing for the daily missing search (BEHAVIORS 8.8).
-            match unless_quiet(engine.library_scan().scan_by(input, by)).await {
+            let reads = ReadCount::default();
+            let scan = engine.library_scan().counting(&reads);
+            match unless_quiet(&reads, scan.scan_by(input, by)).await {
                 Some(Ok(_)) => Ok(None),
                 Some(Err(error)) => Err(error.message),
                 None => Err(SCAN_QUIET.to_owned()),
@@ -1001,18 +1003,18 @@ impl TaskHandler for MediaPathScanTask {
     }
 }
 
-/// `scan`, unless no scan reads anything for [`SCAN_QUIET_AFTER`]: then None, and `scan` is
+/// `scan`, unless it reads nothing for [`SCAN_QUIET_AFTER`] by its `reads`: then None, and `scan` is
 /// dropped. What it adopted stays: a scan commits as it goes. Its walk runs on a blocking
 /// thread and goes on after the drop; it only reads, so a later scan beside it is harmless.
-async fn unless_quiet<T>(scan: impl Future<Output = T>) -> Option<T> {
+async fn unless_quiet<T>(reads: &ReadCount, scan: impl Future<Output = T>) -> Option<T> {
     let mut check = tokio::time::interval_at(Instant::now() + SCAN_CHECK_EVERY, SCAN_CHECK_EVERY);
-    let (mut read, mut read_at) = (bowerbird_library::entries_read(), Instant::now());
+    let (mut read, mut read_at) = (reads.get(), Instant::now());
     tokio::pin!(scan);
     loop {
         tokio::select! {
             scanned = &mut scan => return Some(scanned),
             _ = check.tick() => {
-                let now = bowerbird_library::entries_read();
+                let now = reads.get();
                 if now != read {
                     (read, read_at) = (now, Instant::now());
                 } else if read_at.elapsed() >= SCAN_QUIET_AFTER {

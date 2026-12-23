@@ -1,4 +1,4 @@
-//! Each Indexer's daily quota and Sign-in hold, and every rate-limited service's pause, as
+//! Each Indexer's daily quota and its limit, and Sign-in hold, and every rate-limited service's pause, as
 //! `/metrics` shows them. Read on a scrape, as `tracker_list` reads them.
 
 use std::sync::Arc;
@@ -16,31 +16,37 @@ impl Indexers {
         let mut indexers = Vec::new();
         for (id, item) in items.iter() {
             let key = RateLimitKey::Indexer(id.clone());
-            let left = http.quota(&key).await.map(|quota| quota.left());
+            let quota = http.quota(&key).await;
             let held = matches!(self.standing(id, item).await, StandingDetail::Held(_));
-            indexers.push((id.to_string(), left, held));
+            indexers.push((id.to_string(), quota, held));
         }
         let mut paused = Vec::new();
         for key in http.rate_limit_keys() {
             if matches!(&key, RateLimitKey::Indexer(id) if !items.contains_key(id)) {
                 continue;
             }
-            if let Some(now) = http.paused(&key).await {
-                paused.push((key.service(), now));
+            if let Ok(until) = http.paused_until(&key).await {
+                paused.push((key.service(), until));
             }
         }
         metrics::with_local_recorder(&*recorder, || {
-            for (indexer, left, held) in indexers {
-                if let Some(left) = left {
+            for (indexer, quota, held) in indexers {
+                if let Some(quota) = quota {
                     metrics::gauge!("bowerbird_indexer_quota_remaining", "indexer" => indexer.clone())
-                        .set(f64::from(left));
+                        .set(f64::from(quota.left()));
+                    metrics::gauge!("bowerbird_indexer_quota_limit", "indexer" => indexer.clone())
+                        .set(f64::from(quota.per_day));
                 }
                 metrics::gauge!("bowerbird_indexer_sign_in_held", "indexer" => indexer)
                     .set(f64::from(u8::from(held)));
             }
-            for (service, now) in paused {
-                metrics::gauge!("bowerbird_rate_limit_paused", "service" => service)
-                    .set(f64::from(u8::from(now)));
+            for (service, until) in paused {
+                metrics::gauge!("bowerbird_rate_limit_paused", "service" => service.clone())
+                    .set(f64::from(u8::from(until.is_some())));
+                if let Some(until) = until {
+                    metrics::gauge!("bowerbird_rate_limit_resumes_timestamp_seconds", "service" => service)
+                        .set(until as f64);
+                }
             }
         });
     }

@@ -833,7 +833,8 @@ async fn run() -> anyhow::Result<Exit> {
         Loaded::new(settings)
     })
     .await??;
-    let observability = Observability::init(server.clone(), bowerbird_core::build::commit())?;
+    let observability =
+        Observability::init(server.clone(), bowerbird_core::build::commit(), started_at)?;
     secrets.log_opened();
     renamed.log();
     rewritten.log();

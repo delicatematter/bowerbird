@@ -127,6 +127,7 @@ pub struct LibraryScan {
     library_config: LibraryConfig,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
+    reads: ReadCount,
     scanning: Scanning,
     /// Awaited after each chunk of [`adopt_chunk`] commits.
     #[cfg(test)]
@@ -194,10 +195,21 @@ impl LibraryScan {
             store,
             bus,
             library_config,
-            reader: Arc::new(Counted(reader)),
+            reader,
+            reads: ReadCount::default(),
             scanning: Scanning::default(),
             #[cfg(test)]
             between_chunks: None,
+        }
+    }
+
+    /// This scan with its reads counted in `reads`, apart from every other scan's.
+    #[must_use]
+    pub fn counting(&self, reads: &ReadCount) -> Self {
+        Self {
+            reader: Arc::new(Counted(Arc::clone(&self.reader), reads.clone())),
+            reads: reads.clone(),
+            ..self.clone()
         }
     }
 
@@ -306,6 +318,7 @@ impl LibraryScan {
             &self.store,
             &self.bus,
             reader,
+            &self.reads,
             &library,
             &scanning,
             &left_out,
@@ -562,14 +575,15 @@ impl LibraryScan {
         // so the walk tells film folders from show folders itself.
         let walk_media_path = media_path.clone();
         let confirm_gone = options.confirm_gone;
+        let reads = self.reads.clone();
         let walked = tokio::task::spawn_blocking(move || {
-            let top = match absent::top(&walk_media_path, recorded.len()) {
+            let top = match absent::top(&walk_media_path, recorded.len(), &reads) {
                 Ok(top) => top,
                 // Confirmed: every recorded file is marked gone.
                 Err(Absent::Empty { .. }) if confirm_gone => Vec::new(),
                 Err(absent) => return Err(absent),
             };
-            let walked = walk(&walk_media_path, top);
+            let walked = walk(&walk_media_path, top, &reads);
             Ok((walked, on_disk(&walk_media_path, recorded)))
         })
         .await
@@ -2254,7 +2268,7 @@ pub(crate) fn season_folder(name: &str) -> Option<u32> {
 /// folder holding a season folder or a file named like an episode is a show's. A film
 /// folder's subfolders hold extras, as do a show folder's other than its season folders,
 /// so they are not entered.
-fn walk(media_path: &Path, top: Vec<Entry>) -> Walked {
+fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount) -> Walked {
     let mut walked = Walked {
         empty: top.is_empty(),
         ..Walked::default()
@@ -2271,14 +2285,14 @@ fn walk(media_path: &Path, top: Vec<Entry>) -> Walked {
             continue;
         }
         if entry.is_dir {
-            let Ok(inside) = entries(media_path, &media_path.join(name)) else {
+            let Ok(inside) = entries(media_path, &media_path.join(name), reads) else {
                 walked.unmatched(name, Unmatchable::Unreadable);
                 continue;
             };
             if looks_like_show(&inside) {
-                show_folder(media_path, name, inside, &mut walked);
+                show_folder(media_path, name, inside, &mut walked, reads);
             } else {
-                film_folder(media_path, name, inside, &mut walked);
+                film_folder(media_path, name, inside, &mut walked, reads);
             }
         } else if is_main_video(Path::new(name)) {
             if EPISODE_MARK.is_match(name) {
@@ -2305,10 +2319,15 @@ fn looks_like_show(inside: &[Entry]) -> bool {
 }
 
 /// Whether a folder inside holds a video, a disc or a season (`Unmatchable::TitlesBelow`).
-fn holds_title_folders(media_path: &Path, folder: &Path, inside: &[Entry]) -> bool {
+fn holds_title_folders(
+    media_path: &Path,
+    folder: &Path,
+    inside: &[Entry],
+    reads: &ReadCount,
+) -> bool {
     let mut folders = (inside.iter()).filter(|entry| entry.is_dir && !entry.leads_outside);
     folders.any(|entry| {
-        let Ok(below) = entries(media_path, &folder.join(&entry.name)) else {
+        let Ok(below) = entries(media_path, &folder.join(&entry.name), reads) else {
             return false;
         };
         looks_like_show(&below)
@@ -2332,7 +2351,13 @@ fn holds_disc(entries: &[Entry]) -> bool {
     })
 }
 
-fn film_folder(media_path: &Path, name: &str, entries: Vec<Entry>, walked: &mut Walked) {
+fn film_folder(
+    media_path: &Path,
+    name: &str,
+    entries: Vec<Entry>,
+    walked: &mut Walked,
+    reads: &ReadCount,
+) {
     let disc = holds_disc(&entries);
     let (videos, rest): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| {
         let path = Path::new(&entry.name);
@@ -2353,7 +2378,7 @@ fn film_folder(media_path: &Path, name: &str, entries: Vec<Entry>, walked: &mut 
     if videos.is_empty() {
         let reason = if disc {
             Unmatchable::DiscFolder
-        } else if holds_title_folders(media_path, &media_path.join(name), &rest) {
+        } else if holds_title_folders(media_path, &media_path.join(name), &rest, reads) {
             Unmatchable::TitlesBelow
         } else {
             Unmatchable::NoVideo
@@ -2569,7 +2594,13 @@ struct EpisodeFile {
 
 /// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
 /// in season folders or loose in the show's.
-fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut Walked) {
+fn show_folder(
+    media_path: &Path,
+    name: &str,
+    inside: Vec<Entry>,
+    walked: &mut Walked,
+    reads: &ReadCount,
+) {
     let mut files = Vec::new();
     let mut add = |folder: &str, entry: Entry, season, walked: &mut Walked| {
         let Some(file) = entry.name.to_str() else {
@@ -2605,7 +2636,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
             walked.unmatched(folder, Unmatchable::LeadsOutside);
             continue;
         }
-        let Ok(season_files) = entries(media_path, &media_path.join(&folder)) else {
+        let Ok(season_files) = entries(media_path, &media_path.join(&folder), reads) else {
             walked.unmatched(folder, Unmatchable::Unreadable);
             continue;
         };
@@ -2707,17 +2738,23 @@ pub(crate) struct Entry {
     pub(crate) leads_outside: bool,
 }
 
-/// Folder entries and file headers read by every scan in this process: a scan Task that sees
-/// it stand still knows its scan is stuck (#2690).
-static READ: AtomicU64 = AtomicU64::new(0);
+/// How many folder entries and file headers one scan has read: standing still, the scan is
+/// stuck (#2690). A clone counts into the same number.
+#[derive(Debug, Clone, Default)]
+pub struct ReadCount(Arc<AtomicU64>);
 
-/// How many folder entries and file headers every scan has read.
-pub fn entries_read() -> u64 {
-    READ.load(Ordering::Relaxed)
+impl ReadCount {
+    pub fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn add(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
-/// Counts each read into [`READ`].
-struct Counted(Arc<dyn ContainerReader>);
+/// Counts each header read.
+struct Counted(Arc<dyn ContainerReader>, ReadCount);
 
 impl ContainerReader for Counted {
     fn read<'a>(
@@ -2727,7 +2764,7 @@ impl ContainerReader for Counted {
     {
         Box::pin(async move {
             let read = self.0.read(path).await;
-            READ.fetch_add(1, Ordering::Relaxed);
+            self.1.add();
             read
         })
     }
@@ -2735,11 +2772,11 @@ impl ContainerReader for Counted {
 
 /// Sorted by name so a report reads in order. Hidden names and dangling symlinks are skipped:
 /// a bare mount point may hold them. Follows symlinks that stay inside `media_path`.
-pub(crate) fn entries(media_path: &Path, dir: &Path) -> io::Result<Vec<Entry>> {
+pub(crate) fn entries(media_path: &Path, dir: &Path, reads: &ReadCount) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        READ.fetch_add(1, Ordering::Relaxed);
+        reads.add();
         let name = entry.file_name();
         if name.as_encoded_bytes().starts_with(b".") {
             continue;
@@ -2785,6 +2822,12 @@ mod tests {
         fs::File::create(&path).unwrap().set_len(bytes).unwrap();
     }
 
+    fn walk_all(media_path: &Path) -> Walked {
+        let reads = ReadCount::default();
+        let top = entries(media_path, media_path, &reads).unwrap();
+        walk(media_path, top, &reads)
+    }
+
     async fn scan(store: &Store, bus: &EventBus, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
         scan_with(store, bus, media_path, true).await
     }
@@ -2796,7 +2839,7 @@ mod tests {
         media_path: &Path,
         add_files_found_on_disk: bool,
     ) -> (Adoption, Vec<Unmatched>) {
-        let mut walked = walk(media_path, entries(media_path, media_path).unwrap());
+        let mut walked = walk_all(media_path);
         walked.settle_sets(&HashMap::new());
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
@@ -2867,7 +2910,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let walked = walk(&media_path, entries(&media_path, &media_path).unwrap());
+        let walked = walk_all(&media_path);
 
         touch(&media_path, new, 2000);
         let part = part_id.clone();
@@ -5986,7 +6029,7 @@ mod tests {
         touch(dir.path(), "Empty (2020)/Season 01/notes.nfo", 1);
         touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 100);
 
-        let walked = walk(dir.path(), entries(dir.path(), dir.path()).unwrap());
+        let walked = walk_all(dir.path());
         for (path, expected) in &cases {
             let found = walked.shows.iter().find_map(|show| {
                 let episode = show.episodes.iter().find(|e| e.path.as_str() == *path)?;

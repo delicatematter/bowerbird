@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::library_scan::{Entry, entries};
+use crate::library_scan::{Entry, ReadCount, entries};
 
 /// Why a Media path's folder may be a drive not mounted. The scan's refusal gives each variant
 /// as the [`ScanRefusalCause`](crate::ScanRefusalCause) of the same name.
@@ -37,8 +37,8 @@ pub fn absent<E>(
 }
 
 /// The Media path's top folder as the scan's walk reads it, unless it is absent.
-pub(crate) fn top(path: &Path, recorded: usize) -> Result<Vec<Entry>, Absent> {
-    let top = entries(path, path).map_err(|error| unreadable(path, &error))?;
+pub(crate) fn top(path: &Path, recorded: usize, reads: &ReadCount) -> Result<Vec<Entry>, Absent> {
+    let top = entries(path, path, reads).map_err(|error| unreadable(path, &error))?;
     if top.is_empty()
         && let Some(absent) = empty(path, recorded)
     {
@@ -92,7 +92,7 @@ mod tests {
 
     fn with(path: &Path, recorded: usize) -> Option<Absent> {
         let absent = absent(path, || Ok::<_, Infallible>(recorded)).unwrap();
-        let top = top(path, recorded).err();
+        let top = top(path, recorded, &ReadCount::default()).err();
         assert_eq!(absent, top, "the Guard and the scan agree");
         absent
     }

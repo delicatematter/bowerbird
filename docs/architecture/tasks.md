@@ -116,7 +116,7 @@ These stay out of the queue: `title_refresh` of one Title, since it answers with
 **Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
 **Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during a scan waits for that scan to end, but not for the scans after it.
 
-A scan's quit rule counts reads for the whole process (`entries_read`), so a scan called directly only makes a Task's scan look less quiet. A refresh has a limit per call and none on the whole lookup, which may make several calls and wait on the Rate limit. A paused test clock does not move while a blocking thread runs, so tests check these quit rules, not a stuck store.
+A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called directly can run beside a Task's. A refresh has a limit per call and none on the whole lookup, which may make several calls and wait on the Rate limit. A paused test clock does not move while a blocking thread runs, so tests check these quit rules, not a stuck store.
 **Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
 
 ### One search per Title of many is a bulk Task
