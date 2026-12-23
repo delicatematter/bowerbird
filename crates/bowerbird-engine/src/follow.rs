@@ -105,6 +105,9 @@ impl Targets {
 /// stretch at every poll.
 const MISSING_SEARCH_REST: i64 = 24 * 60 * 60;
 
+/// The shortest stretch a Gap must miss to be logged and searched for.
+const GAP_SEARCHED_FROM: i64 = 2 * 60 * 60;
+
 /// What one [`Engine::follow`] did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Polls {
@@ -136,6 +139,8 @@ struct Polled {
     unseen: Vec<Release>,
     seen: Vec<ReleaseId>,
     gap: bool,
+    /// The Gap missed at least [`GAP_SEARCHED_FROM`].
+    long_gap: bool,
     pages: u32,
 }
 
@@ -314,6 +319,8 @@ impl Engine {
             return Ok(ended);
         }
         let gap = row.cursor.is_some() && !read.reached;
+        let missed = (row.succeeded_at).map_or(0, |last_read| read.missed(last_read, now));
+        let long_gap = gap && missed >= GAP_SEARCHED_FROM;
         if let Some(newest) = read.releases.first() {
             row.cursor = Some(Cursor {
                 release_id: newest.id.clone(),
@@ -335,6 +342,7 @@ impl Engine {
             unseen = unseen.len(),
             reached = read.reached,
             gap,
+            long_gap,
             "read a Feed"
         );
         Ok(Poll::Read(Box::new(Polled {
@@ -343,6 +351,7 @@ impl Engine {
             unseen,
             seen,
             gap,
+            long_gap,
             pages,
         })))
     }
@@ -371,6 +380,7 @@ impl Engine {
             mut row,
             seen,
             gap,
+            long_gap,
             pages,
             ..
         } = polled;
@@ -384,7 +394,7 @@ impl Engine {
         row.succeeded_at = Some(now);
         row.gap_opened_at = gap.then_some(now);
         let mut gap_event = None;
-        if gap {
+        if long_gap {
             tracing::warn!(indexer_id = %id, pages, "the Feed moved past its Cursor");
             gap_event = Some(Event::FeedGap {
                 indexer_id: id.clone(),
@@ -392,10 +402,10 @@ impl Engine {
                 pages,
             });
         }
-        // The first poll of an added Tracker, or a stretch missed: what is missing may be there.
+        // The first poll of an added Tracker, or a long stretch missed: what is missing may be there.
         let rested = (row.missing_searched_at)
             .is_none_or(|at| at.saturating_add(MISSING_SEARCH_REST) <= now);
-        let missing = if first || (gap && rested) {
+        let missing = if first || (long_gap && rested) {
             row.missing_searched_at = Some(now);
             self.missing_searches(&id).await?
         } else {

@@ -629,7 +629,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Two things start one search of everything missing, on that tracker alone:
   - You add a tracker whose feed is on. The search starts after the first good read of its feed. The first tracker, at setup, counts too.
-  - A gap. A poll reads back to the newest release it saw last time, 20 pages at most. When it does not get that far, some releases may have been missed. A tracker's gaps start this search at most once a day.
+  - A gap of at least 2 hours. A poll reads back to the newest release it saw last time, 20 pages at most. When it does not get that far, some releases may have been missed. The gap runs from the last good poll to the oldest release this poll read. When the tracker gives no dates, it runs to this poll. A tracker's gaps start this search at most once a day.
 
   This search never takes a file you hold. The page that adds a tracker names Organize Library, where you can search again for what you hold.
   - It makes one search a minute: one for each film, and one for each season (3.4).
@@ -637,10 +637,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - What is no longer missing when its turn comes is not searched for.
   - Trackers added together share each search.
 
-  After a gap, the next poll reads on from the newest release. Activity logs the gap once. The feed there reads Some Releases may have been missed until its next good poll.
+  After a gap of any length, the next poll reads on from the newest release. The feed in Activity reads Some Releases may have been missed until its next good poll. Activity logs a gap only when it is at least 2 hours, and once.
 
   A restart starts no search.
-  - Tests: `an_added_tracker_is_asked_once_a_season_a_minute_apart`, `a_film_no_longer_missing_at_its_turn_is_not_searched`, `trackers_added_together_share_each_search`, `a_gap_searches_what_is_missing_at_most_once_a_day` (`crates/bowerbird-engine/tests/search_missing.rs`); `an_import_asking_one_season_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`); `only_a_part_never_searched_or_asked_for_is_due` (`crates/bowerbird-engine/src/pacing.rs`); `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound` (`crates/bowerbird-engine/tests/feeds.rs`); `want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than`; `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_film_goes_from_wanted_to_placed_across_a_restart` (`crates/bowerbird-engine/tests/flow.rs`)
+  - Tests: `an_added_tracker_is_asked_once_a_season_a_minute_apart`, `a_film_no_longer_missing_at_its_turn_is_not_searched`, `trackers_added_together_share_each_search`, `a_gap_of_two_hours_searches_what_is_missing_at_most_once_a_day` (`crates/bowerbird-engine/tests/search_missing.rs`); `what_a_gap_missed_ends_at_the_oldest_release_read` (`crates/bowerbird-engine/src/feed.rs`); `an_import_asking_one_season_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`); `only_a_part_never_searched_or_asked_for_is_due` (`crates/bowerbird-engine/src/pacing.rs`); `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound` (`crates/bowerbird-engine/tests/feeds.rs`); `want_search_for_a_title_searches_a_held_episode_its_profile_wants_better_than`; `a_season_asked_for_is_searched_at_once_and_the_rest_waits` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_film_goes_from_wanted_to_placed_across_a_restart` (`crates/bowerbird-engine/tests/flow.rs`)
   - Code: `Engine::search`, what `want_search` runs; `Engine::missing_searches` (`bowerbird-engine/src/engine.rs`); `queue_missing` (`bowerbird-engine/src/task.rs`); `TitleSearchTask` (`bowerbird-engine/src/task_handlers.rs`); `Engine::feed_read` (`bowerbird-engine/src/follow.rs`)
 - **3.3** Bowerbird takes better copies of files you have from the feeds. It searches for them only when you or an agent start that. One schedule does too: `needs_upgrading`, for a film or show whose download had to finish first (5.47). Whether a copy is better is decided in 2.3.
 

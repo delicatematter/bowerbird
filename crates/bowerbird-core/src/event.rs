@@ -438,8 +438,8 @@ pub enum Event {
         media_path_id: MediaPathId,
         path: String,
     },
-    /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
-    /// been missed.
+    /// An Indexer's Feed moved past what one poll reads, by 2 hours or more: Releases since
+    /// `since` may have been missed.
     FeedGap {
         indexer_id: IndexerId,
         /// RFC 3339, UTC: the last poll that read the Feed up to its Cursor.

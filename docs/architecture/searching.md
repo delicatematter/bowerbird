@@ -26,7 +26,7 @@ Release dates start no search, except that a Part becomes missing on the day it 
 
 A Tracker whose Feed is off is not monitored. Only an ask and a Part's first search reach it. Every other Job is `followed_only` and leaves it out.
 **Over:** a search every 15 minutes over everything missing, each Part once a day; a daily search while a Feed fails; a wait that grows with a Part's age ([#168]); a separate timer for upgrades.
-**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part, day after day, and still misses what appears between searches. The two cases a Feed cannot cover, a new Tracker's old Releases and a gap, get [one search each](#what-is-missing-is-searched-once-staggered). A person who switches a Feed off wants the site left alone.
+**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part, day after day, and still misses what appears between searches. The two cases a Feed cannot cover, a new Tracker's old Releases and a gap of 2 hours or more, get [one search each](#what-is-missing-is-searched-once-staggered). A person who switches a Feed off wants the site left alone.
 **Revisit if:** Parts stay missing for months while a Tracker holds a Release of them.
 
 ### Only a Want looks for better, by its Feeds or an ask
@@ -86,11 +86,11 @@ A season turned on searches that season alone. A repeated `want_add` that brings
 **Chose:** two things queue one search of everything missing, on their own Tracker alone (`Engine::missing_searches`):
 
 - the first good poll of a Tracker's Feed, so the first Tracker at setup too
-- a [Gap](trackers.md#a-feed-is-paged-back-to-a-cursor), at most once a day per Tracker (`FeedRow::missing_searched_at`)
+- a [Gap](trackers.md#a-feed-is-paged-back-to-a-cursor) that missed 2 hours or more (`GAP_SEARCHED_FROM`), at most once a day per Tracker (`FeedRow::missing_searched_at`)
 
 The searches are `title.search_missing` Tasks, queued in the transaction that stores the poll. Each has a `not_before` a minute after the one before it, starting after any still queued ([tasks.md](tasks.md)). It takes only what is missing when its turn comes, never a held file. A Tracker added while such Tasks wait joins those of the same Parts. A Tracker whose Feed is off queues nothing.
 **Over:** a timer over everything missing; starting them all at once; a list in memory; a guard against a suspiciously large number.
-**Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day.
+**Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day. A Gap under 2 hours is accepted, by the project's ruling.
 **Revisit if:** gaps are so common that a daily pass costs a Tracker real calls.
 
 ### A season missing more than one episode is one search

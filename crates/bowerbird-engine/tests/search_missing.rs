@@ -12,10 +12,11 @@ use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bowerbird_core::PartState;
+use bowerbird_core::date;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{PartState, Release};
 use bowerbird_engine::{EngineSettings, Indexers};
 use bowerbird_wants::want;
 use common::{DAY, GB, Rig, World, hd, now};
@@ -24,6 +25,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 const MINUTE: u64 = 60;
+const HOUR: i64 = 3600;
 /// More than the pages one poll reads back.
 const FLOOD: usize = 1000;
 
@@ -156,13 +158,16 @@ impl Harness {
         queued
     }
 
-    /// More Releases than one poll reads back.
-    fn flood(&mut self, tracker: &FakeFeed) {
+    /// More Releases than one poll reads back, published at `at`.
+    fn flood(&mut self, tracker: &FakeFeed, at: i64) {
         let from = self.published;
         self.published += FLOOD;
         tracker.publish((from..self.published).map(|n| {
             let name = format!("Filler.{n}.2020.720p-X");
-            common::release_from("tracker", &name)
+            Release {
+                published_at: Some(date::timestamp(at)),
+                ..common::release_from("tracker", &name)
+            }
         }));
     }
 }
@@ -245,24 +250,33 @@ async fn trackers_added_together_share_each_search() {
     assert_eq!(trackers.map(|tracker| tracker.searches()), [2, 2]);
 }
 
-/// A poll that cannot read back to where the last one stopped searches what is missing on that
-/// Tracker; gaps at every poll do so once a day.
+/// A poll that misses 2 hours or more searches what is missing on that Tracker, once a day at
+/// most. A shorter gap does not, however long ago the last poll was, and leaves the day's search
+/// unused.
 #[tokio::test(start_paused = true)]
-async fn a_gap_searches_what_is_missing_at_most_once_a_day() {
+async fn a_gap_of_two_hours_searches_what_is_missing_at_most_once_a_day() {
     let mut h = Harness::new();
     let tracker = h.add("tracker", true);
     let (start, clock) = (now(), Instant::now());
-    h.flood(&tracker);
+    h.flood(&tracker, start);
     h.engine.follow(start).await;
     h.film("Arrow Lake").await;
     h.engine.follow(start + 900).await;
     assert_eq!(h.queued().await.len(), 0, "read back: nothing missed");
 
-    for (at, searches) in [(DAY, 1), (DAY + 900, 1), (2 * DAY, 2)] {
-        h.flood(&tracker);
+    let mut last = start + 900;
+    let polls = [
+        ("just under 2 hours missed", DAY, 2 * HOUR - 1, 0),
+        ("2 hours missed", DAY + 3 * HOUR, 2 * HOUR, 1),
+        ("again the same day", DAY + 6 * HOUR, 2 * HOUR, 1),
+        ("a day later", 2 * DAY + 3 * HOUR, 2 * HOUR, 2),
+    ];
+    for (case, at, missed, searches) in polls {
+        h.flood(&tracker, last + missed);
+        last = start + at;
         tokio::time::sleep_until(clock + Duration::from_secs(at.unsigned_abs())).await;
         h.engine.follow(start + at).await;
         h.start().work(2 * MINUTE).await;
-        assert_eq!(tracker.searches(), searches, "{at} seconds on");
+        assert_eq!(tracker.searches(), searches, "{case}");
     }
 }

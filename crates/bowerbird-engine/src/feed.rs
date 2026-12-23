@@ -171,6 +171,15 @@ impl Read {
         }
         true
     }
+
+    /// Seconds nothing read, if the poll at `now` did not reach its Cursor: from `last_read`,
+    /// the last good poll, to the oldest Release read, or to `now` if none is dated.
+    pub fn missed(&self, last_read: i64, now: i64) -> i64 {
+        let oldest = (self.releases.iter())
+            .filter_map(|release| date::seconds(release.published_at.as_deref()?))
+            .min();
+        oldest.unwrap_or(now).saturating_sub(last_read)
+    }
 }
 
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
@@ -480,5 +489,29 @@ mod tests {
         );
         assert!(!read.reached);
         assert_eq!(names(&read), ["e"]);
+    }
+
+    #[test]
+    fn what_a_gap_missed_ends_at_the_oldest_release_read() {
+        let at = |time: &str| date::seconds(&format!("2026-12-11T{time}:00Z")).unwrap();
+        let dated = |time: &str| release(time, &format!("2026-12-11T{time}:00Z"));
+        let undated = || Release {
+            published_at: None,
+            ..release("undated", "")
+        };
+        let cases = [
+            ("dated", vec![dated("19:00"), dated("11:30")], 90),
+            ("the oldest undated", vec![dated("11:30"), undated()], 90),
+            ("none dated", vec![undated()], 600),
+            ("nothing read", vec![], 600),
+        ];
+        for (case, releases, minutes) in cases {
+            let read = Read {
+                releases,
+                reached: false,
+            };
+            let missed = read.missed(at("10:00"), at("20:00"));
+            assert_eq!(missed, minutes * 60, "{case}");
+        }
     }
 }
