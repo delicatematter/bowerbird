@@ -62,6 +62,7 @@ import {
   triesLabel,
   warningAnswerLabel,
   whenLabel,
+  reasonWords,
   shownError,
   levelName,
 } from "../words";
@@ -218,8 +219,12 @@ export function Activity() {
         chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(undefined, filter)) }] : []}
       />
       {!titleId && <Feeds />}
-      <h2 className="section-title">Jobs running</h2>
-      {jobs.value.running.length > 0 ? <Jobs jobs={jobs.value.running} /> : <Empty title="No Jobs running" />}
+      {jobs.value.running.length > 0 && (
+        <>
+          <h2 className="section-title">Jobs running</h2>
+          <Jobs jobs={jobs.value.running} />
+        </>
+      )}
       {(ended.length > 0 || jobsLeft > 0) && (
         <>
           <h2 className="section-title">Jobs ended</h2>
@@ -599,7 +604,7 @@ function Refusals({ job }: { job: JobSummary }) {
               <td data-label="Refused">
                 <ReleaseName name={refusal.release_name} />
               </td>
-              <td data-label="Why">{refusal.reason}</td>
+              <td data-label="Why">{reasonWords(refusal.reason)}</td>
             </TableRow>
           ))}
         </tbody>
@@ -753,7 +758,7 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {lead(event.by, event.cause === "canceled" ? "Canceled" : "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
-          {partsOf(event.parts)}: {event.reason}
+          {partsOf(event.parts)}: {reasonWords(event.reason)}
         </>
       );
     case "download_replaced":
@@ -761,14 +766,14 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {lead(null, "Replaced", who)} <ReleaseName name={event.release_name} className="inline" /> with <ReleaseName name={event.replacement} className="inline" /> for{" "}
           <TitleName title={event.title} />
-          {partsOf(event.parts)}: {event.reason}
+          {partsOf(event.parts)}: {reasonWords(event.reason)}
         </>
       );
     case "part_needs_help":
       return (
         <>
           <TitleName title={event.title} />
-          {partsOf([event.part])} needs help: {event.reason}
+          {partsOf([event.part])} needs help: {reasonWords(event.reason)}
         </>
       );
     case "refusal_cleared":
@@ -794,7 +799,8 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_scanned":
       return (
         <>
-          {lead(event.by, SCANNED_LABEL, who)} <b>{event.media_path_id}</b>: {scanWords(event)}
+          {lead(event.by, SCANNED_LABEL, who)} <b>{event.media_path_id}</b>
+          {scanWords(event) && `: ${scanWords(event)}`}
         </>
       );
     case "library_adopted":
@@ -879,14 +885,19 @@ function describe(event: LoggedEvent, who: Who) {
           ].join(", ")}
         </>
       );
-    case "shows_refreshed":
+    case "shows_refreshed": {
+      const found = [
+        event.added > 0 && `${countOf(event.added, "episode")} added`,
+        event.redated > 0 && `${event.redated} redated`,
+        event.failed.length > 0 && `failed: ${event.failed.map((show) => show.name).join(", ")}`,
+      ].filter(Boolean);
       return (
         <>
-          {who(event.by)} refreshed {countOf(event.refreshed, "show")}: {countOf(event.added, "episode")} added,{" "}
-          {event.redated} redated
-          {event.failed.length > 0 && <>, failed: {event.failed.map((show) => show.name).join(", ")}</>}
+          {who(event.by)} refreshed {event.refreshed > 0 ? countOf(event.refreshed, "show") : "shows"}
+          {found.length > 0 && `: ${found.join(", ")}`}
         </>
       );
+    }
     case "schedule_ran":
       return (
         <>

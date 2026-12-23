@@ -13,18 +13,18 @@ These twelve come first. Cite one as "first rule 6"; "rule 6" alone is a numbere
 
 0. **Be consistent above all.** The same thing looks and reads the same on every page. Build from the components and CSS classes already there wherever you can.
 1. **Show only text a person needs in order to act.** Keep explanations short, and put none in a sub-label.
-2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built.
+2. **Use words anyone understands.** The UI has no jargon and shows nothing of how the code is built. One exception: a setting is labeled with its key (rule 5).
 3. **A tooltip holds the tip or the explanation,** when there is one worth giving.
 4. **Write plain, literal English.** Say what a thing is. Leave out the contrast with what it is not, and leave out prose.
 5. **Take a fact off the page when it says little and a person can do nothing with it.** The same goes for text that explains too much.
-6. **Draw no glow and no gradient.** The curtain in the header is the one existing exception.
+6. **Draw no glow and no gradient.** The curtain in the header is the one existing exception. Two flat colors that meet at a hard edge are no gradient, such as the progress in a frame and the high-contrast stripes.
 7. **Let distance show what belongs together.** Things that are related stand near each other. More space between groups breaks up the page.
 8. **A 14-inch laptop shows a page's main content without scrolling.**
 9. **Input fields line up at the same width.**
 10. **A row under the pointer is highlighted from edge to edge.**
 11. **After a page refresh, the same tab is open and the same filters are on.**
 
-What carries them out: the shared components in [components.md](components.md) for 0, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for 1 and 2, `Help` (`help.tsx`) for 3, rule 44's widths for 9, and `tbody tr:hover` (`style.css`) for 10.
+What carries them out: the shared components in [components.md](components.md) for 0, `copy-check` (`ui/scripts/copy-check.mjs`) and the words in `words.ts` for 1 and 2, `Help` (`help.tsx`) for 3, rule 44's widths for 9, `tbody tr:hover`, `.settings-form > .field:hover` and `.setting-line:hover` (`style.css`) for 10, and the page's address for 11.
 
 ## How to pick a look
 
@@ -55,7 +55,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
 - **31. No page scrolls sideways,** unless a rule here allows it for that page.
   Checked: what may scroll sideways is listed.
-- **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (first rule 7) stays.
+- **32. No dead space, and nothing floats, is cut off or sits crooked.** A row, a field or a section leaves no empty room beside it: tighten the layout. A thing lines up with its neighbors and covers none of them. The gap between two groups (first rule 7) stays. A name that wraps on a card moves the lines under it down, since a second line kept free on every card would be dead space.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.**
   Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, on a phone, at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
@@ -86,7 +86,8 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `Loading` (`common.tsx`).
 - **16. An explainer uses a fixed example that ships with the binary,** never the Library.
   Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
-- **24. A decision (a pick, a refusal, a replacement) shows its reason constant,** one short technical line and a table of held against chosen. It has no generated sentence.
+- **24. A decision (a pick, a refusal, a replacement) shows its reason in fixed words,** one short line for each reason, over a table of held against chosen. The same reason reads the same on every page. It has no generated sentence, and only the API and MCP show the constant (`score_up`).
+  Code: `comparisonWords`, `reasonWords`, `chosenWords` (`words.ts`).
   Code: `Comparisons`, `FileCompared` (`comparison.tsx`).
 
 ## Settings pages
@@ -107,7 +108,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Code: `Checkbox` with `disabled`, its `?` saying why.
-- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.ask_when_missing_more_than`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
+- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.ask_when_missing_more_than`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
   Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
@@ -126,7 +127,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
   Code: `UnitInput` (`fields.tsx`), units in `units.ts`; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.
 - **45. Units are words:** secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`).
   Code: `timeWord`, `timeAmount` (`units.ts`), `durationLabel`, `momentLabel` (`words.ts`). Checked: a one-letter unit after a number fails.
-- **44. An input's width never depends on its value or its range.** Every number box has one width, narrow. Every text box and menu has one width. An address or a path is long.
+- **44. An input's width never depends on its value or its range.** Every number box has one width, narrow. Every text box and menu has one width. An address or a path is long. In a card too narrow for a long box, such as setup's Radarr and Sonarr, the boxes fill the card so that they line up (first rule 9).
   Code: `--number-box`, `--text-box` (`style.css`); `isLong` (`units.ts`) goes by the setting's key, example or default. A Tuner Level's row holds three numbers, so its boxes are one narrower width. Checked: a width of a field's own fails.
 - **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
   Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
@@ -344,7 +345,7 @@ The classes that change a thing's look. Rule 64.
 
 ## Fills
 
-The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65. The `gradient` line lists what the stylesheet still draws against first rule 6; add nothing to it.
+The fills that say something, the text on them, and what wears them. A surface (`--panel`, `--raised`) needs no line. Rule 65. The `gradient` line lists the hard edges first rule 6 allows.
 
 | Fill | Text on it | On |
 |---|---|---|
@@ -354,7 +355,7 @@ The fills that say something, the text on them, and what wears them. A surface (
 | `--error` | `--black` | `button.danger` |
 | `--selected` | `--selected-ink` | `.search-row.on` `.frame-held` `.bar-fill` `button.on` `.size-slider-dot` `.match-row[aria-pressed="true"]` `.match-row[aria-pressed="true"] *` `tr.current` `.settings-side::before` `a[aria-current="page"]` `.organizer-row.current` `.dot-now::after` |
 | `--beam` |  | `.frame-fetching` `.bar-fill.fetching` |
-| `gradient` |  | `.frame-fetching[style]` `.poster.drawn` |
+| `gradient` |  | `.frame-fetching[style]` |
 | `--success` |  | `.size-slider-target` |
 | `--pending` |  | `.setting-line.changed::before` `.field.changed::before` `.field.invalid::before` `.field::before` `.dot-to::after` `.tuner-profile-head.changed::before` |
 | `--recommended` | `--recommended-ink` | `tr.recommended` |
@@ -409,5 +410,4 @@ What `design-check` lets through, each with its reason.
 | `scroll` | `.source-editor` | Code, whose lines do not wrap |
 | `scroll` | `.organizer-scroll` `.organizer-foot` | The Organizer has a column per Profile and Media path |
 | `width` | `.toolbar input` `.toolbar.add-item input` `.search-for input` | A search box, not a setting |
-| `width` | `.setting-line select` `.setting-line .toolbar input` | The agreed Title page's setting lines |
 | `width` | `.tuner-levels select:not(.unit-menu)` | A Tuner Level's row (rule 44) |

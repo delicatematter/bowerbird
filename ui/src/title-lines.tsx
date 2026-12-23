@@ -1,4 +1,4 @@
-// The settings lines of a Title's page. Each edits the page's draft; Search now, Cancel… and Remove… act at once.
+// The settings lines of a Title's page. Each edits the page's draft; Search now and Cancel… act at once.
 import { useRef, type ReactNode } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
@@ -128,7 +128,6 @@ export function TitleLines(props: {
           <Checkbox type="switch" label="Locked" on={edits.locked ?? title.locked} onChange={(locked) => onEdit({ locked })} />
           Locked <Help about="Locked" tip="title.locked" />
         </span>
-        <ButtonSecondary onClick={() => onPanel({ remove: true })}>Remove…</ButtonSecondary>
       </SettingLine>
     </div>
   );

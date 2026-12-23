@@ -301,6 +301,8 @@ export function WarningPill({ warning }: { warning: Warning }) {
 /** One Warning and its answers; `control` (dismiss or restore) takes the place of its Dismissed pill. */
 export function WarningItem({ warning, compact, control }: { warning: WarningDetail; compact?: boolean; control?: ReactNode }) {
   const episodes = episodesLabel(partNumbers(warning.parts));
+  const answers = useAnswers(warning);
+  const aside = control ?? (warning.dismissed && <span className="pill">Dismissed</span>);
   return (
     <li className="panel warning">
       <div className="panel-head">
@@ -312,7 +314,12 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
           )}
           <WarningPill warning={warning} />
         </h2>
-        {control ?? (warning.dismissed && <span className="pill">Dismissed</span>)}
+        {(answers || aside) && (
+          <div className="warning-row-actions">
+            {answers && !answers.panel && answers.buttons}
+            {aside}
+          </div>
+        )}
       </div>
       <dl className="facts">
         {warning.media_path_id && <MediaPathPath mediaPathId={warning.media_path_id} />}
@@ -367,12 +374,14 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
           <When at={warning.raised_at} />
         </dd>
       </dl>
-      <WarningAnswers warning={warning} />
+      {answers?.panel}
+      {answers?.error}
     </li>
   );
 }
 
-const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind);
+// A client that is off says so in its pill.
+const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && warning.client !== "off";
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
@@ -502,18 +511,6 @@ function nextStep(warning: Warning): { label: string; to: string } | undefined {
   return undefined;
 }
 
-/** A Warning's answers in a card; `useAnswers` draws them. */
-function WarningAnswers({ warning }: { warning: WarningDetail }) {
-  const answers = useAnswers(warning);
-  if (!answers) return null;
-  return (
-    <div className={answers.open ? "warning-answers open" : "warning-answers"}>
-      {answers.panel ?? answers.buttons}
-      {answers.error}
-    </div>
-  );
-}
-
 /**
  * A Warning's answers, the same wherever it shows: its buttons, or in their place the panel an
  * answer opens. One sent shows at once; the list drops the Warning when the server agrees.
@@ -554,7 +551,6 @@ function useAnswers(warning: WarningDetail) {
     <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
   ) : undefined;
   return {
-    open: choosing || picking || !!action.error,
     panel,
     error: action.error && <ErrorBox error={action.error} />,
     buttons: (

@@ -1,13 +1,13 @@
-// Why a chosen Release won, beside its name: its constant and count.
+// Why a chosen Release won, beside its name: in the words its History has.
 import { call } from "./api";
 import { sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
 import type { ChosenWhy, JobGetOutput, StepDetail } from "./types";
-import { chosenReason } from "./words";
+import { chosenWords } from "./words";
 
 /** The line a `release_chosen` event carries; an event logged by an older build has none. */
 export function ChosenReason({ why }: { why: ChosenWhy }) {
-  return <code className="muted">{chosenReason(why)}</code>;
+  return <span className="muted">{chosenWords(why)}</span>;
 }
 
 /** The line from the Job's chosen step, with the comparisons against a held file (4.54); nothing while it loads, or when the Job chose nothing. */

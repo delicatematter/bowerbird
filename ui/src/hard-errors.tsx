@@ -9,7 +9,7 @@ import { WARNINGS_PATH } from "./pages/Warnings";
 import { ONBOARDING_PATH, stepPath, type Step } from "./onboarding";
 import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
-import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
+import { CLIENT_NOT_SET_UP, CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
 
 /** Every kind but a Config file's, whose line names the file. */
 type StateKind = Exclude<HardErrorKind, "config_item">;
@@ -33,7 +33,7 @@ const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string
 
 /** The client's own state, as its Settings page says it. */
 const CLIENT_BANNER: Record<ClientState, string> = {
-  off: "The download client is not set up",
+  off: CLIENT_NOT_SET_UP,
   down: "The download client is not answering",
   refused: "The download client refused the sign-in",
   error: "The download client answered with an error",

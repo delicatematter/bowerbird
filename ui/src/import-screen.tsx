@@ -11,10 +11,10 @@ import { keepChange } from "./file-keep";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { useMatches } from "./import-matches";
-import { adoptInput, IMPORTABLE, ignoredPaths, isTicked, needsMatch, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withSeason, type Ask, type Match } from "./import-rows";
+import { adoptInput, IMPORTABLE, ignoredPaths, importFilterOf, isTicked, needsMatch, noneUnticks, rowId, saysSeasons, seasonAsked, seasonAsks, shortPaths, unsureWords, waitingFirst, withImportFilter, withSeason, type Ask, type ImportFilter, type Match } from "./import-rows";
 import type { LiveMessage } from "./live";
-import { MoreOnScroll } from "./paged-list";
-import { Link } from "./router";
+import { MoreOnScroll, TextFilter } from "./paged-list";
+import { Link, redirect, useLocation } from "./router";
 import { offersNewEpisodes } from "./scope";
 import { Segment, Segmented } from "./segmented";
 import { SettingLine } from "./setting-line";
@@ -29,7 +29,6 @@ const DRAWN = 50;
 /** With `removed`, which waits on nobody and so is no part of the default. */
 const REASONS = Object.keys(UNMATCHABLE_SHORT) as Unmatchable[];
 
-type Tab = "all" | "match" | "ignored" | "left";
 type Run = { done: number; total: number; path: string };
 
 export const importChanged = (change: LiveMessage) =>
@@ -58,8 +57,9 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const choices = useChoices();
   const profiles = choices.status === "ready" ? choices.value.profiles.map((one) => one.id) : [];
   const usual = choices.status === "ready" ? choices.value.new_want_profile_id : "";
-  const [tab, setTab] = useState<Tab>("all");
-  const [name, setName] = useState("");
+  const { path, query } = useLocation();
+  const { tab, name } = importFilterOf(query);
+  const filter = (next: Partial<ImportFilter>) => redirect(`${path}?${withImportFilter(query, next)}`);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Match>>(new Map());
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
   const [asks, setAsks] = useState<ReadonlyMap<string, Ask>>(new Map());
@@ -83,7 +83,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   const match = (row: MediaPathUnmatched) => chosen.get(rowId(row)) ?? suggested.of(row);
   const ticked = (row: MediaPathUnmatched) => isTicked(match(row), ticks.get(rowId(row)));
   const profile = (row: MediaPathUnmatched) => picked.get(rowId(row)) ?? usual;
-  const typed = name.trim().toLowerCase();
+  const typed = name.toLowerCase();
   const named = (row: { path: string }) => row.path.toLowerCase().includes(typed);
   const waiting = rows.filter((row) => needsMatch(match(row)));
   // Not while suggestions come in, so no row moves under the pointer. By the suggestion, so a row a person settles keeps its place.
@@ -116,12 +116,12 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
     running.current = false;
     setRun(undefined);
     setRefused(failed);
-    setTab("all");
+    filter({ tab: "all" });
     announceChange();
     if (failed.size === 0) onDone?.();
   };
 
-  const tabs: [Tab, string, number][] = [
+  const tabs: [ImportFilter["tab"], string, number][] = [
     ["all", "To import", rows.length],
     ["match", "Needs a match", waiting.length + (also?.count ?? 0)],
     ["ignored", "Ignored", ignored.length],
@@ -130,10 +130,10 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   return (
     <div className={onDone ? "import-screen fill-window" : "import-screen"}>
       <div className="toolbar">
-        <input type="search" aria-label="Filter by name" placeholder="Filter by name" value={name} onChange={(event) => setName(event.target.value)} />
+        <TextFilter label="Filter by name" value={name} onChange={(next) => filter({ name: next })} />
         <Segmented label="Show">
           {tabs.map(([id, label, count]) => (
-            <Segment key={id} on={tab === id} count={count} onClick={() => busy || setTab(id)}>
+            <Segment key={id} on={tab === id} count={count} onClick={() => busy || filter({ tab: id })}>
               {label}
             </Segment>
           ))}

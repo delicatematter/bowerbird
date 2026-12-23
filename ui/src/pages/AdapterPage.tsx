@@ -1,6 +1,6 @@
 // An Adapter's own page, `/settings/adapters/<id>`.
 import { Th } from "../columns";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
@@ -13,7 +13,6 @@ import { ListHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
-import { redirect } from "../router";
 import { ButtonSecondary, type Asked } from "../button";
 import { TableRow } from "../table-row";
 import { TrackerNames, useAdapterList } from "../tracker-names";
@@ -28,7 +27,7 @@ import type {
   IndexerResponseOutput,
 } from "../types";
 import { ADAPTER_CHECK_WORDS, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
-import { ItemErrors, RemoveItem, useItemAccess } from "./SettingsBlocks";
+import { ItemErrors, RemovePageItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
 export const ADAPTERS = "/settings/adapters";
@@ -185,7 +184,7 @@ function AdapterForm({ id }: { id: string }) {
           return worked && { name };
         })
       }
-      after={removable && <RemoveAdapter id={id} name={name} />}
+      after={removable && <RemovePageItem kind={KIND} id={id} name={name} to={ADAPTERS_LIST} />}
     >
       {body}
     </FormPage>
@@ -368,13 +367,5 @@ function KeepAnswer(props: { adapter: AdapterId; tracker: string; index: number;
       </button>
       {action.error && <FieldError aside>{action.error.message}</FieldError>}
     </>
-  );
-}
-
-function RemoveAdapter({ id, name }: { id: AdapterId; name: string }): ReactNode {
-  return (
-    <div className="tracker-remove">
-      <RemoveItem kind={KIND} id={id} name={name} onDone={() => redirect(ADAPTERS_LIST)} />
-    </div>
   );
 }

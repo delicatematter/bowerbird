@@ -29,6 +29,7 @@ import {
   linesOutDate,
   pillClass,
   qualityLead,
+  WANTS_BETTER_LABEL,
   seasonLabel,
   sizeLabel,
 } from "../words";
@@ -207,22 +208,7 @@ function WantFacts({ want }: { want: WantDetail }) {
         <>
           <dt>Wants better</dt>
           <dd>
-            {/* Breaks at its underscores only, so the mark never stands alone. */}
-            <span className="nowrap">
-              <code className="muted">
-                {reason.split("_").map((word, at) => (
-                  <Fragment key={word}>
-                    {at > 0 && (
-                      <>
-                        _<wbr />
-                      </>
-                    )}
-                    {word}
-                  </Fragment>
-                ))}
-              </code>
-              <Help tip={`wants_better.${reason}`} about={reason} />
-            </span>
+            {WANTS_BETTER_LABEL[reason]} <Help tip={`wants_better.${reason}`} about={WANTS_BETTER_LABEL[reason]} />
           </dd>
         </>
       )}

@@ -44,7 +44,7 @@ import {
   qualityLabel,
   qualityLead,
   rateBytes,
-  reasonLine,
+  reasonWords,
   releaseWords,
   barredBy,
   seeksOf,
@@ -643,8 +643,9 @@ test("a comparison's cells read as the server writes them", () => {
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
   for (const c of cases) {
-    // The line is the server's, with no sentence.
-    assert.equal(reasonLine(c.comparison), c.line);
+    // A stored line and a served comparison read the same.
+    assert.equal(comparisonWords(c.comparison), reasonWords(read(c.line)));
+    assert.notEqual(reasonWords(c.line), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
       assert.equal(factCell(fact, c.comparison.held), read(held), `${c.line} ${fact}`);
       assert.equal(factCell(fact, c.comparison.release), read(release), `${c.line} ${fact}`);
@@ -672,6 +673,13 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.notEqual(differenceCell("level", comparison), differenceCell("level", swapped), "Level 1 is higher than Level 2");
   assert.equal(differenceCell("source", comparison), undefined);
   assert.deepEqual(numbersIn(comparisonWords(comparison)), ["541", "712"]);
+});
+
+test("a reason's constant is put in words where it opens a line or follows other text, and nothing else is", () => {
+  assert.doesNotMatch(reasonWords("measured WEB-DL 1080p: score_short · 675 → 560"), /score_short|·/);
+  assert.doesNotMatch(reasonWords("sample · runs 2 mins · shortest 3 mins"), /sample|·/);
+  assert.equal(reasonWords("disk_full · 3 GB free"), "disk_full · 3 GB free");
+  assert.equal(reasonWords("a plain reason"), "a plain reason");
 });
 
 test("a score's parts read by their keys, signed, a language by its name", () => {

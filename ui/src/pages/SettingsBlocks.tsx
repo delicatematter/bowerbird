@@ -5,11 +5,12 @@ import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { BinButton } from "../bin";
+import { AskDelete } from "../delete";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
-import { useLocation } from "../router";
+import { redirect, useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
@@ -47,15 +48,12 @@ import type {
   MediaPathCheckOutput,
 } from "../types";
 import {
-  ALWAYS_MATCHED,
-  ALWAYS_ON,
   CERTIFICATE_WORDS,
   DONE_LABEL,
   EXPLAIN_LABEL,
   FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
   GO_ACTIVE_WORDS,
-  MEDIA_PATH_PROMISE,
   UNSORTED_LABEL,
   PROBE_LABEL,
   NOT_SET,
@@ -213,7 +211,7 @@ const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (o
  * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
  * Session, and on only with the DNS name. Off, OIDC keeps its fields for turning on again.
  */
-export function SignInMethods({ signIn, account, password }: { signIn: SessionState; account: ReactNode; password: (on: boolean) => ReactNode }) {
+export function SignInMethods({ signIn, account, lists, password }: { signIn: SessionState; account: ReactNode; /** Users and Tokens, above the settings so a laptop shows them whole. */ lists: ReactNode; password: (on: boolean) => ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
   useLanding(loaded.status === "ready");
@@ -249,6 +247,7 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
   return (
     <>
       <SettingsGroup title="Account">{account}</SettingsGroup>
+      {lists}
       <SettingsGroup title="Password sign-in">
         <FeatureSwitch field={passwordField} access={access} lock={passwordLock} />
         {password(passwordOn)}
@@ -318,7 +317,7 @@ export function Server() {
   );
 }
 
-/** Advanced's Matching: the checks that are always on, then each `matching` safety net as a setting row. */
+/** Advanced's Matching: each `matching` safety net as a setting row. */
 export function Matching() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -329,11 +328,6 @@ export function Matching() {
   const access = settingsAccess(loaded.value, draft, "advanced");
   return (
     <SettingsGroup title="Matching" data-section="matching">
-      {ALWAYS_MATCHED.map(({ name, tip }) => (
-        <PlainRow key={tip} name={name} tip={tip} code>
-          {ALWAYS_ON}
-        </PlainRow>
-      ))}
       {section.fields.map((field) => (
         <FieldEditor key={field.key} field={field} access={access} />
       ))}
@@ -565,15 +559,6 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; in
   return { access, item, original, drafted, errors, replace };
 }
 
-export function MediaPathPromise() {
-  return (
-    <div className="media-path-promise">
-      <strong>{MEDIA_PATH_PROMISE.lead}</strong>
-      <p>{MEDIA_PATH_PROMISE.rest}</p>
-    </div>
-  );
-}
-
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. `base` as `Access.base`. */
 export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; elsewhere?: string[]; base?: string }) {
   const placed = (error: { field: string }) =>
@@ -731,16 +716,38 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; addres
   );
 }
 
-/** Delete for a Config item on disk. `onDone` follows a removal, as leaving the removed item's own page. */
-export function RemoveItem({ kind, id, name, onDone }: { kind: string; id: string; name?: string; onDone?: () => void }) {
+/** Delete for a Config item on disk, in its row; its own page has `RemovePageItem`. */
+export function RemoveItem({ kind, id, name }: { kind: string; id: string; name?: string }) {
   return (
     <BinButton
       what={`${configKindOne(kind) ?? kind} ${name ?? id}`}
       onDelete={async () => {
         await saveSettings({ config: [{ kind, id, item: null }] });
-        onDone?.();
       }}
     />
+  );
+}
+
+/** Delete at the foot of an item's own page: `to`, its list, follows. `children`: what else goes. */
+export function RemovePageItem({ kind, id, name, to, children }: { kind: string; id: string; name: string; to: string; children?: ReactNode }) {
+  return (
+    <div className="page-remove">
+      <AskDelete
+        what={`${configKindOne(kind) ?? kind} ${name}`}
+        onDelete={async () => {
+          await saveSettings({ config: [{ kind, id, item: null }] });
+          // Past the leave guard: unsaved edits to a deleted item have nothing to keep.
+          redirect(to);
+        }}
+        button={(ask) => (
+          <button type="button" aria-label={`Delete ${name}`} onClick={ask}>
+            Delete…
+          </button>
+        )}
+      >
+        {children}
+      </AskDelete>
+    </div>
   );
 }
 
@@ -1003,10 +1010,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
               return (
                 <section key={kind} className={over === kind ? "media-column drop" : "media-column"} data-kind={kind} {...drop}>
                   <h3 className="media-column-head">
-                    {capitalized(kindsWord(kind))}{" "}
-                    <span className="muted">
-                      {cards.length} by rule{fallback && " · 1 default"}
-                    </span>
+                    {capitalized(kindsWord(kind))}
                   </h3>
                   {cards.length > 0 && (
                     <ol className="media-cards">

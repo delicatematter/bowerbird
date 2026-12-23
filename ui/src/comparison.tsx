@@ -15,12 +15,12 @@ import {
   FILE_FACTS,
   factCell,
   fileFactLines,
-  reasonLine,
+  reasonWords,
   targetLabel,
 } from "./words";
 
-/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. `worded`: as Pick Release words it. */
-export function Comparisons({ compared, worded }: { compared: Comparison[]; worded?: boolean }) {
+/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. `current`: the held file's column is headed as Pick Release heads it. */
+export function Comparisons({ compared, current }: { compared: Comparison[]; current?: boolean }) {
   if (compared.length === 0) return null;
   return (
     <div className="comparisons">
@@ -28,10 +28,10 @@ export function Comparisons({ compared, worded }: { compared: Comparison[]; word
         const facts = shownFacts(comparison);
         const differences = facts.map((fact) => differenceCell(fact, comparison));
         const differ = differences.some((difference) => difference != null);
-        const columns: string[] = [worded ? RELEASE_ROW_LABEL.held : COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
+        const columns: string[] = [current ? RELEASE_ROW_LABEL.held : COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release];
         return (
           <details key={index} className="comparison" open>
-            <summary>{worded ? comparisonWords(comparison) : <code>{reasonLine(comparison)}</code>}</summary>
+            <summary>{comparisonWords(comparison)}</summary>
             <FactTable
               columns={differ ? [...columns, COMPARISON_COLUMN_LABEL.difference] : columns}
               rows={facts.map((fact, at) => {
@@ -66,9 +66,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
   const facts = FILE_FACTS.filter((fact) => !held || fact === compared.decided || lines(fact, held) !== lines(fact, compared.new));
   return (
     <details className="comparison" open>
-      <summary>
-        <code>{line}</code>
-      </summary>
+      <summary>{reasonWords(line)}</summary>
       <FactTable
         columns={held ? [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new] : [COMPARISON_COLUMN_LABEL.new]}
         rows={facts.map((fact) => ({
@@ -142,7 +140,7 @@ export function HeldFacts({ held }: { held: Facts }) {
   return (
     <details className="comparison" open>
       <summary>
-        <code>{COMPARISON_COLUMN_LABEL.held}: {factCell("level", held)}</code>
+        {COMPARISON_COLUMN_LABEL.held}: {factCell("level", held)}
       </summary>
       <FactTable
         columns={[]}

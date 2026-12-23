@@ -55,41 +55,6 @@
     "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
   },
   {
-    "file": "src/pages/MediaPathsStep.tsx",
-    "text": "Pick x . They can be the same folder. Bowerbird files new downloads into them. Keep qBittorrent's downloads outside them.",
-    "reason": "This setup step explains more than a page does, and makes clear that downloads stay outside the Library."
-  },
-  {
-    "file": "src/pages/MediaPathsStep.tsx",
-    "text": "A x is added",
-    "reason": "This setup step explains more than a page does."
-  },
-  {
-    "file": "src/pages/MediaPathsStep.tsx",
-    "text": "Folders for a Tag, such as stand-up, are tried first",
-    "reason": "This setup step explains more than a page does."
-  },
-  {
-    "file": "src/pages/MediaPathsStep.tsx",
-    "text": "None fits: it goes to its default below",
-    "reason": "This setup step explains more than a page does."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "A scan only reads the folder.",
-    "reason": "Onboarding's promise about files already in a Media path, true in Shadow and Active."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "Bowerbird moves, renames or deletes a file already in it only when you ask, or when a better copy replaces it.",
-    "reason": "Onboarding's promise about files already in a Media path, true in Shadow and Active."
-  },
-  {
-    "file": "src/pages/MediaPathsStep.tsx",
-    "text": "Folders for stand-up, documentaries or kids: add them after setup in x .",
-    "reason": "This setup step explains more than a page does."
-  },
-  {
     "file": "scripts/tooltips.json",
     "text": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",
     "reason": "A path mapping hint must say what it does and why it is needed."
@@ -165,7 +130,7 @@
     "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
   },
   {
-    "file": "src/hard-errors.tsx",
+    "file": "src/words.ts",
     "text": "The download client is not set up",
     "reason": "A Hard error banner: what is wrong, as a sentence; \"No Tracker on\" was not understood."
   },

@@ -254,6 +254,9 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         {!show && files.length > 0 && <ExtraVideos files={files} />}
         <Unchecked files={files} />
         <History title={title} />
+        <div className="page-remove">
+          <ButtonSecondary onClick={() => setPanel({ remove: true })}>Remove…</ButtonSecondary>
+        </div>
       </div>
       {previewing && (
         <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan, aim)}

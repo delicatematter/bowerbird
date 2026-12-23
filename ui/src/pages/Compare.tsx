@@ -61,6 +61,7 @@ import {
   levelName,
   sizeLabel,
   withoutYear,
+  reasonWords,
 } from "../words";
 
 const PAGE = 100;
@@ -368,7 +369,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
         <Comparisons compared={[compared]} />
       ) : (
         <>
-          {verdict?.help && <span className="muted compare-reason">{verdict.help}</span>}
+          {verdict?.help && <span className="muted compare-reason">{reasonWords(verdict.help)}</span>}
           {held && <HeldFacts held={held} />}
         </>
       )}
@@ -388,7 +389,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
               ]}
             />
           </span>
-          {nothing.reason && <span className="muted compare-reason">{nothing.reason}</span>}
+          {nothing.reason && <span className="muted compare-reason">{reasonWords(nothing.reason)}</span>}
         </>
       )}
     </>
