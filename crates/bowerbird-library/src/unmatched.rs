@@ -425,8 +425,8 @@ fn ask_for(
 
 /// Makes the one `not_imported` Warning name every film and show listed for import. Setup asks
 /// about them itself, so none opens until it ends.
-pub(crate) fn warn_not_imported(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
-    if crate::onboarding::unfinished(connection, Some(1))? {
+pub fn warn_not_imported(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+    if crate::onboarding::asking(connection)? {
         return Ok(Vec::new());
     }
     let mut statement = connection.prepare(&format!(
@@ -491,6 +491,33 @@ pub fn adopt_known(
     }
     settle(connection, media_path_id, path)?;
     Ok(Some(recorded))
+}
+
+/// Takes what a Title already holds off the list: an Import or a person took it in while the
+/// scan that lists it ran.
+pub(crate) fn settle_held(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<(), StoreError> {
+    let mut listed = connection.prepare(
+        "SELECT path FROM library_unmatched
+         WHERE media_path_id = ?1 AND json_extract(body, '$.reason') = 'not_imported'",
+    )?;
+    let listed: HashSet<String> = listed
+        .query_map([media_path_id.as_str()], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    if listed.is_empty() {
+        return Ok(());
+    }
+    for path in media_file::live_paths(connection, media_path_id)? {
+        let folders = std::iter::successors(Some(path.as_str()), |at| {
+            at.rsplit_once('/').map(|(folder, _)| folder)
+        });
+        if folders.into_iter().any(|at| listed.contains(at)) {
+            settle(connection, media_path_id, &path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Takes `path` and all under it off the list, and out of the show listed over it.

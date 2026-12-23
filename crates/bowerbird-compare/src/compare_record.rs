@@ -119,7 +119,7 @@ bowerbird_core::text_enum! {
 }
 
 /// The ids both sides hold for a film or an episode.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Hash)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ComparedPart {
     Film {

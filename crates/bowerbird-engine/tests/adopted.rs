@@ -629,6 +629,25 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
 }
 
+/// An import brings a library as Wants with ids. They fill in at the budget's pace, not one
+/// `start_spacing_seconds` apart, so what is missing is known in minutes.
+#[tokio::test]
+async fn wants_with_an_id_are_matched_by_the_budget_and_one_by_name_waits_its_turn() {
+    let h = Harness::over(catalog(), 3600);
+    let dune = h.want(Kind::Film, "Dune", Some(2021), tmdb(438_631)).await;
+    let old = h.want(Kind::Film, "Dune", Some(1984), tmdb(841)).await;
+    let by_name = h
+        .want(Kind::Film, "Die Hard", Some(1988), ExternalIds::default())
+        .await;
+    h.engine.match_named_at(now()).await.unwrap();
+    let matched = async |want: &Want| {
+        let got = h.call("want_get", json!({"want_id": want.id})).await;
+        got["want"]["matched"].as_bool().unwrap()
+    };
+    assert!(matched(&dune).await && matched(&old).await);
+    assert!(!matched(&by_name).await, "by name");
+}
+
 /// #573: a source that pauses mid-library holds the rest only until the pause ends, spaced
 /// by the budget, each asked once meanwhile; a name it does not know still backs off.
 #[tokio::test]

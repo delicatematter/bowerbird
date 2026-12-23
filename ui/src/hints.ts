@@ -125,6 +125,10 @@ export const HINTS: Record<string, string> = {
   // The Import screen
   "import.match": "The film or show the files are taken as.",
   "import.missing": "Searched for once a Tracker is on.",
+  "import.to_import": "On disk, and no film or show in the Library yet.",
+  "import.locked": "Not monitored there: the file is never upgraded.",
+  "setup.missing": "Searched for as soon as a Tracker is added.",
+  "setup.difference": "There with a file, or only imported from disk here.",
   "import.ignored": "Asked about again only once renamed or restored.",
 
   // The Library and its Media paths

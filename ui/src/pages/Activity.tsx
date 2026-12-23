@@ -347,7 +347,7 @@ const EVENTS: Record<EventName, Described> = {
   shows_refreshed: { label: "Shows refreshed", group: "library" },
   schedule_ran: { label: "Schedule ran", group: "settings" },
   schedule_changed: { label: "Schedule set", group: "settings" },
-  onboarding_skipped: { label: "Skipped onboarding", group: "settings" },
+  onboarding_skipped: { label: "Setup ended", group: "settings" },
   settings_saved: { label: "Settings saved", group: "settings" },
   secret_saved: { label: "Secret set", group: "settings" },
   secret_removed: { label: "Secret removed", group: "settings" },
@@ -902,7 +902,7 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "onboarding_skipped":
-      return <>{who(event.by)} skipped onboarding</>;
+      return <>{who(event.by)} ended setup</>;
     case "settings_saved":
       return (
         <>

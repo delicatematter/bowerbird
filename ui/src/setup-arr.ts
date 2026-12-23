@@ -1,0 +1,107 @@
+// What setup read from Radarr and Sonarr, kept while the page is open, and the Media paths it fills in.
+import type { Given, Source } from "./compare-connection";
+import { defaultKey } from "./placement-rules.ts";
+import type { ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus } from "./types";
+import { typedName } from "./words.ts";
+
+/** The addresses and keys as typed, what Check found, and what a person confirmed: a source's root folder to a Media path, its quality profile to a Profile. */
+export type Arr = {
+  given: Given;
+  found?: ImportCheckOutput;
+  folders: Record<Source, Record<string, string>>;
+  profiles: Record<Source, Record<string, string>>;
+};
+
+export const NO_ARR: Arr = {
+  given: { radarr: { url: "", api_key: "" }, sonarr: { url: "", api_key: "" } },
+  folders: { radarr: {}, sonarr: {} },
+  profiles: { radarr: {}, sonarr: {} },
+};
+
+const SOURCES = ["radarr", "sonarr"] as const;
+const KIND_OF: Record<Source, Kind> = { radarr: "film", sonarr: "show" };
+
+/** `import_check`'s and `import_run`'s input. Every Profile shown goes along, changed or not: Import confirms them all. */
+export function arrInput({ given, found, folders, profiles }: Arr, usual: string): ImportRunInput {
+  const access = (source: Source) =>
+    given[source].url.trim()
+      ? {
+          [`${source}_url`]: given[source].url,
+          [`${source}_api_key`]: given[source].api_key,
+          [`${source}_root_folders`]: folders[source],
+          [`${source}_profiles`]: { ...Object.fromEntries((found?.[source]?.profiles ?? []).map((theirs) => [theirs.name, theirs.profile_id])), ...profiles[source] },
+        }
+      : {};
+  return { ...access("radarr"), ...access("sonarr"), profile_id: usual };
+}
+
+export type SavedPath = { id: string; path: string };
+
+/** One row of the Media paths table: a root folder there with the same folder here, or one a person added. */
+export type FolderRow = { from?: { source: Source; path: string; titles: number }; folder: string };
+
+/** Each root folder at its own path, or at the Media path it goes to already; then the Media paths none of them is. */
+export function folderRows({ found, folders }: Arr, saved: SavedPath[]): FolderRow[] {
+  const rows: FolderRow[] = SOURCES.flatMap((source) =>
+    (found?.[source]?.root_folders ?? []).map(({ path, titles, media_path_id }) => {
+      const id = folders[source][path] ?? media_path_id;
+      return { from: { source, path, titles }, folder: saved.find((one) => one.id === id)?.path ?? path.replace(/(?<=.)\/+$/, "") };
+    }),
+  );
+  return [...rows, ...saved.filter((one) => !rows.some((row) => row.folder === one.path)).map((one) => ({ folder: one.path }))];
+}
+
+/** Each folder's Media path name: the saved one's, else its last part, with its parent's before it where two would read the same. */
+export function folderNames(folders: string[], saved: SavedPath[]): Map<string, string> {
+  const names = new Map(saved.map((one) => [one.path, one.id]));
+  const taken = new Set(saved.map((one) => one.id));
+  for (const folder of folders) {
+    if (folder === "" || names.has(folder)) continue;
+    const parts = folder.split("/").filter(Boolean);
+    const last = typedName(parts.at(-1) ?? "");
+    const wider = typedName(parts.slice(-2).join("-"));
+    let name = taken.has(last) ? wider : last;
+    for (let next = 2; taken.has(name); next++) name = `${wider}-${next}`;
+    names.set(folder, name);
+    taken.add(name);
+  }
+  return names;
+}
+
+/** The kind's default until a person picks one: the saved one, else the folder most of its Titles are in, else the first. */
+export function usualFolder(kind: Kind, rows: FolderRow[], item: Record<string, unknown>, saved: SavedPath[]): string | undefined {
+  const held = saved.find((one) => one.id === item[defaultKey(kind)])?.path;
+  if (held) return held;
+  const theirs = rows.filter((row) => row.from && KIND_OF[row.from.source] === kind).sort((a, b) => (b.from?.titles ?? 0) - (a.from?.titles ?? 0));
+  return (theirs[0] ?? rows[0])?.folder;
+}
+
+/** The Library as it is saved: the Media paths it has, then each new folder once. */
+export function libraryWith(item: Record<string, unknown>, folders: string[], names: Map<string, string>, defaults: Record<Kind, string>): Record<string, unknown> {
+  const has = (Array.isArray(item.media_paths) ? item.media_paths : []) as { path?: unknown }[];
+  const added = [...new Set(folders)].filter((path) => path !== "" && !has.some((one) => one.path === path)).map((path) => ({ id: names.get(path), path }));
+  const usual = Object.fromEntries((["film", "show"] as const).map((kind) => [defaultKey(kind), names.get(defaults[kind])]));
+  return { ...item, media_paths: [...has, ...added], ...usual };
+}
+
+/** What a person confirmed with the table: each root folder to its row's Media path. */
+export function foldersConfirmed(rows: FolderRow[], names: Map<string, string>): Arr["folders"] {
+  const folders: Arr["folders"] = { radarr: {}, sonarr: {} };
+  for (const { from, folder } of rows) {
+    const id = names.get(folder);
+    if (from && id) folders[from.source][from.path] = id;
+  }
+  return folders;
+}
+
+/** What is missing in all, how much of it Radarr and Sonarr miss too, and how many of their files are not found here. */
+export function missingHere({ media_paths }: LibraryCompared): { missing: number; there: number; notFound: number } {
+  const sum = (of: (row: LibraryCompared["media_paths"][number]) => number) => media_paths.reduce((total, row) => total + of(row), 0);
+  return { missing: sum((row) => row.missing), there: sum((row) => row.missing_there), notFound: sum((row) => row.theirs - row.found) };
+}
+
+/** A tenth more than is missing there, and more than ten, reads as a problem. */
+export const muchMore = (missing: number, there: number) => missing - there > Math.max(10, there / 10);
+
+/** Whether a Media path's scan has ended, taken in or refused; one saved a moment ago waits for its first. */
+export const scanEnded = ({ scanning, last_scan, refused }: Pick<MediaPathStatus, "scanning" | "last_scan" | "refused">) => !scanning && (!!last_scan || !!refused);

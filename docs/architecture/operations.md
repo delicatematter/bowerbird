@@ -161,7 +161,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** an answer must say which Parts it would search once the reason clears.
 
 ### `want_add` answers before the match
-**Chose:** `want_add` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts, one Want a minute (`want_matched`). `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick (#883).
+**Chose:** `want_add` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts (`want_matched`): at once for a Title given with an id, else one Want a minute. `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick (#883).
 **Over:** looking the Title up inside `want_add` when the caller gives an id.
 **Because:** the wants crate does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `want_add` with `want_match` when they have an id.
 **Revisit if:** agents keep reading the first answer as final.

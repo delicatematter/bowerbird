@@ -275,6 +275,10 @@ CREATE TABLE onboarding_skipped (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
 INSERT INTO onboarding_skipped VALUES(1);
+CREATE TABLE onboarding_begun (
+    id INTEGER PRIMARY KEY CHECK (id = 1)
+) STRICT;
+INSERT INTO onboarding_begun VALUES(1);
 CREATE TABLE onboarding_profiles_answered (
     id INTEGER PRIMARY KEY CHECK (id = 1)
 ) STRICT;
@@ -387,6 +391,20 @@ CREATE TABLE import_profile (
     PRIMARY KEY (source, name)
 ) STRICT;
 INSERT INTO import_profile VALUES('radarr','Kept As It Is','kept-hd');
+CREATE TABLE import_root_folder (
+    source TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    media_path_id TEXT NOT NULL,
+    PRIMARY KEY (source, folder)
+) STRICT;
+INSERT INTO import_root_folder VALUES('radarr','/data/movies','standup');
+CREATE TABLE import_title (
+    source TEXT NOT NULL,
+    external_id INTEGER NOT NULL,
+    path TEXT,
+    PRIMARY KEY (source, external_id)
+) STRICT;
+INSERT INTO import_title VALUES('radarr',603,'/data/movies/Paper Lanterns (2019)');
 CREATE TABLE compare_search (
     source TEXT NOT NULL,
     id INTEGER NOT NULL,

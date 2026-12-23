@@ -7,12 +7,12 @@ An Import brings what Radarr and Sonarr hold into Bowerbird: their films and sho
   <img src="../diagrams/import-light.svg" alt="One film or show from Radarr or Sonarr. With no id, or removed here before, it is skipped. Each of its files is sorted: on disk under a Media path is adopted, missing on disk can be wanted, under no Media path or on one not mounted is left alone and not wanted. The item then finds its Title by ids, else by the files a Title holds, else a new one. A monitored item gets a Want or widens the one it has. A canceled Want or a Locked Title stays as it is. A held item the source does not monitor is set Locked.">
 </picture>
 
-A run lists each source's films and shows, then takes them one at a time through the steps above. It only adds, so running it again is safe. Setup runs it once. In Shadow the Compare poller runs it again and again ([compare.md](compare.md)).
+A run lists each source's films and shows, then takes them one at a time through the steps above. It only adds, so running it again is safe. Setup runs it once, when its Media paths are saved. In Shadow the Compare poller runs it again and again ([compare.md](compare.md)).
 
 ## When it runs
 
 ### Radarr and Sonarr are read once, at setup; only Shadow follows them
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run. No setting, table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`). There the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
+**Chose:** an Import (`import_check`, `import_run`, and setup) reads them once. Address and API key come in the call's input and live in memory for that call or run. No setting, table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`). There the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
 **Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. A stored key would be a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key is needed.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
@@ -23,10 +23,15 @@ A run lists each source's films and shows, then takes them one at a time through
 **Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in (#1774). An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
+### Setup reads the sources first and imports once the Media paths are saved
+**Chose:** setup's first step only checks. Its root folders fill in the Media paths step, and saving that starts the scans and the Import together. What a scan finds that is no Title then waits on the Import step ([library.md](library.md)).
+**Over:** the Import before the Media paths, with every file outside.
+**Because:** a file counts only under a Media path, and the sources already know the folders. What an Import takes in leaves the list of what waits (`unmatched::settle_held`), whichever ends first.
+
 ### Setup's first scan does not wait for the Import
-**Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)); the First scan step shows that scan.
-**Over:** scanning only after the Import step, which spares each Title Radarr or Sonarr knows a match by name.
-**Because:** adding a Media path starts a scan everywhere else (#395). Waiting left a Library empty until its Schedule ran (#3312). An Import gives the Titles a scan made their ids.
+**Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)).
+**Over:** scanning only after the Import step, which spares each file Radarr or Sonarr knows a place on the list of what waits.
+**Because:** adding a Media path starts a scan everywhere else (#395). Waiting left a Library empty until its Schedule ran (#3312).
 
 ### Each item commits alone; the run's state is in memory
 **Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.
@@ -42,11 +47,11 @@ A run lists each source's films and shows, then takes them one at a time through
 
 ## Files
 
-### A file counts where the source says it is, with no path mapping
-**Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. Others are counted and the first 20 outside are listed (`outside`, `files_not_found`), never moved.
-**Over:** path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
+### A file counts where the source says it is, or at the same place under a root folder's Media path
+**Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. A file under a root folder a person named a Media path for is looked for at the same place under that Media path, and is taken from there when it is on disk. One that is not keeps its reported path, so it is outside and held, not missing: a wrong folder would else ask for a whole library again. Others are counted and the first 20 outside are listed (`outside`, `files_not_found`), never moved.
+**Over:** a setting for path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
 **Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
-**Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
+**Revisit if:** files a mapped root folder lacks should read missing, as those under a Media path do.
 
 ### A file under a Media path not mounted counts as held
 **Chose:** before its items, a run asks `absent` of each Media path, counting a file the source names there as recorded, so an empty folder is absent too. A file under an absent one is held: a show's Want leaves out its episodes, as for a file outside, and a film held only there gets none. The run counts it (`files_absent`) and raises the scan's `scan_refused` Warning; a scan that succeeds closes it.
@@ -64,7 +69,7 @@ A run lists each source's films and shows, then takes them one at a time through
 | neither | none, listed so: the placement rules choose |
 
 **Over:** the Tag the Media path held (#952 removed `holds`); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
-**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531). A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. The mapping only names a Media path; files still count at the path the source gives.
+**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531). A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. `import_run` keeps the names its input gives in the table `import_root_folder`, so Shadow's hourly run follows them.
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ## Titles

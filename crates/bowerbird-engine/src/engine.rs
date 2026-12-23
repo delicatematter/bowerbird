@@ -867,6 +867,9 @@ impl Engine {
         tokio::spawn(async move {
             loop {
                 let now = bowerbird_core::date::now_seconds();
+                if let Err(error) = adopted.match_named_at(now).await {
+                    tracing::error!(%error, "matching Wants by their ids");
+                }
                 if let Err(error) = adopted.match_adopted_at(now).await {
                     tracing::error!(%error, "matching adopted Titles");
                 }
@@ -899,6 +902,7 @@ impl Engine {
             // After the sweep: it would remove a move's copy folder a Task had just begun.
             let tasks = engine.clone();
             tokio::spawn(async move { tasks.work_tasks().await });
+            engine.begin_onboarding().await;
             engine.check_client_configured().await;
             engine.wait_for_client().await;
             loop {
@@ -1872,6 +1876,10 @@ impl Engine {
     }
 
     async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
+        // Held, `match_named_at` is matching Wants: the next tick is soon enough, and Jobs go on.
+        let Ok(_budget) = self.inner.adopted_budget.try_lock() else {
+            return Ok(());
+        };
         if !self.inner.match_pacer.lock().await.ready(now) {
             return Ok(());
         }
@@ -1917,17 +1925,21 @@ impl Engine {
                 Ok((pending, tried))
             })
             .await?;
-        let mut due: Vec<(i64, WantId)> = pending
-            .into_iter()
-            .map(|want| {
-                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
-                (at, want.id)
-            })
-            .collect();
+        let mut named: HashMap<WantId, i64> = HashMap::new();
+        let mut due: Vec<(i64, WantId)> = Vec::new();
+        for want in pending {
+            let at = match_attempt::due_of(&tried, &want.title.id, backoff);
+            if want.title.ids.is_empty() {
+                due.push((at, want.id));
+            } else {
+                named.insert(want.id, at.max(now));
+            }
+        }
         due.sort_by_key(|(at, _)| *at);
         let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
         let starts = self.inner.match_pacer.lock().await.starts(now, &ats);
-        Ok(due.into_iter().map(|(_, id)| id).zip(starts).collect())
+        named.extend(due.into_iter().map(|(_, id)| id).zip(starts));
+        Ok(named)
     }
 
     /// When each Title's next search starts at `now`, Unix seconds: the sooner of the due
@@ -2109,6 +2121,43 @@ impl Engine {
                 Ok(())
             })
             .await
+    }
+
+    /// Wants whose Title came with an id, as an import's do, matched at `now`, Unix seconds, on
+    /// the budget [`Engine::match_adopted_at`] spends: one a minute would leave an imported
+    /// library without its missing Parts for hours. One known by name alone waits for
+    /// `match_pending`.
+    pub async fn match_named_at(&self, now: i64) -> Result<(), StoreError> {
+        let mut budget = self.inner.adopted_budget.lock().await;
+        budget.set_calls(self.adopted_cap());
+        if !budget.has_room(now) {
+            return Ok(());
+        }
+        let backoff = self.inner.settings.get().match_backoff();
+        let (pending, tried) = self
+            .inner
+            .store
+            .call(|c| Ok((want::to_match(c)?, match_attempt::tried(c)?)))
+            .await?;
+        let named = pending
+            .into_iter()
+            .filter(|want| !want.title.ids.is_empty())
+            .map(|want| {
+                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
+                (want, Some(at))
+            });
+        let source = self.inner.plugins.metadata_source.as_ref();
+        for want in pacing::due(now, named) {
+            if !budget.has_room(now) {
+                break;
+            }
+            let before = source.requests_sent();
+            let matched = self.match_want(want, now).await;
+            let calls = source.requests_sent().saturating_sub(before);
+            budget.spend(u32::try_from(calls).unwrap_or(u32::MAX));
+            matched?;
+        }
+        Ok(())
     }
 
     /// Titles a scan adopted get their metadata as a Want's would, oldest first, as fast as
@@ -6889,6 +6938,17 @@ impl Engine {
                 }
             }
             Err(error) => tracing::error!(%error, "recording the download client's state"),
+        }
+    }
+
+    /// At start: see [`onboarding::begin`].
+    pub async fn begin_onboarding(&self) {
+        let media_paths = self.inner.library_config.media_paths();
+        let begun = (self.inner.store)
+            .call(move |c| onboarding::begin(c, media_paths))
+            .await;
+        if let Err(error) = begun {
+            tracing::error!(%error, "beginning Onboarding");
         }
     }
 

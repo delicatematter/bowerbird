@@ -23,10 +23,10 @@ use crate::import::import_item::{
 };
 use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{LibraryCompared, library_compared};
-use crate::import::monitored::{FileCutoff, SourceFile, SourceItem};
-use crate::import::root_folder::{RootFolderFound, RootFolders};
+use crate::import::monitored::{SourceFile, SourceItem};
+use crate::import::root_folder::{self, RootFolderFound, RootFolders};
 use crate::import::source_profile::{self, Confirmed, ProfileMapped};
-use crate::their_nothing;
+use crate::their_nothing::{self, TheirRead};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
 /// read, so they are paced far above an Indexer.
@@ -137,8 +137,9 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A root folder, as Radarr sees it, to the Media path its films go to; one not
-    /// named takes the Media path at its own path.
+    /// A root folder, as Radarr sees it, to the Media path that is the same folder here;
+    /// import_run keeps it for later Imports. One not named takes what was kept, else the Media
+    /// path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
     /// A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
@@ -171,7 +172,9 @@ pub struct SourceFound {
     pub files: u32,
     /// Monitored: gets its one Want.
     pub wanted: u32,
-    /// Files under no Media path of the Library.
+    /// Holding a file and not monitored: comes in Locked.
+    pub locked: u32,
+    /// Files under no Media path of the Library; zero while it has none.
     pub outside: u32,
     /// Files under a Media path that may not be mounted: held, so not wanted.
     pub absent: u32,
@@ -201,8 +204,8 @@ pub struct ImportState {
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
     pub error: Option<OperationError>,
-    /// `import_get` alone: each Media path's films and episodes, theirs beside what is here.
-    /// Null while one runs, and until one read all a Radarr or Sonarr holds.
+    /// `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+    /// Null while one runs.
     pub compared: Option<LibraryCompared>,
 }
 
@@ -267,15 +270,19 @@ impl Shared {
         Ok((sources, profile_id))
     }
 
-    /// Each source with the Profiles an earlier run kept for the quality profiles it does not
-    /// name.
+    /// Each source with what an earlier run kept for the quality profiles and root folders it
+    /// does not name.
     async fn with_kept(&self, mut sources: Vec<Source>) -> Result<Vec<Source>, OperationError> {
         for source in &mut sources {
             let of = source.arr.source();
-            let mut kept = self
+            let (mut kept, folders) = self
                 .store
-                .call(move |connection| source_profile::kept(connection, of))
+                .call(move |connection| {
+                    let folders = root_folder::kept(connection, of)?;
+                    Ok((source_profile::kept(connection, of)?, folders))
+                })
                 .await?;
+            source.root_folders.with_kept(folders);
             kept.append(&mut source.confirmed);
             source.confirmed = kept;
         }
@@ -284,11 +291,15 @@ impl Shared {
 
     async fn keep_confirmed(&self, sources: &[Source]) -> Result<(), OperationError> {
         let confirmed: Vec<_> = (sources.iter())
-            .map(|source| (source.arr.source(), source.confirmed.clone()))
+            .map(|source| {
+                let folders = source.root_folders.clone();
+                (source.arr.source(), source.confirmed.clone(), folders)
+            })
             .collect();
         let keep = move |connection: &mut _| {
-            for (source, confirmed) in &confirmed {
+            for (source, confirmed, folders) in &confirmed {
                 source_profile::keep(connection, *source, confirmed)?;
+                folders.keep(connection, *source)?;
             }
             Ok(())
         };
@@ -358,7 +369,7 @@ impl Shared {
     ) {
         let media_paths = self.media_paths();
         let mut held_absent = BTreeMap::new();
-        let mut cutoffs = Vec::new();
+        let mut read = TheirRead::default();
         let error = match listed {
             Ok(sources) => {
                 let names: Vec<_> = sources.iter().map(|(s, _)| s.arr.source()).collect();
@@ -367,11 +378,11 @@ impl Shared {
                     &media_paths,
                     &profile_id,
                     by.as_deref(),
-                    (&mut held_absent, &mut cutoffs),
+                    (&mut held_absent, &mut read),
                 );
                 let error = brought.await;
                 if all {
-                    self.keep_cutoffs(names, cutoffs, error.is_none()).await;
+                    self.keep_read(names, read, error.is_none()).await;
                 }
                 error
             }
@@ -415,26 +426,21 @@ impl Shared {
         self.bus.nudge(Nudge::Import { running: false });
     }
 
-    /// Keeps the cutoff of each file read, for Compare and [`library_compared`]; `whole` when
+    /// Keeps what was read of each source, for Compare and [`library_compared`]; `whole` when
     /// it read every item.
-    async fn keep_cutoffs(
-        &self,
-        sources: Vec<ImportSource>,
-        cutoffs: Vec<FileCutoff>,
-        whole: bool,
-    ) {
+    async fn keep_read(&self, sources: Vec<ImportSource>, read: TheirRead, whole: bool) {
         let read_at = date::now_seconds();
         let kept = self
             .store
             .call(move |connection| {
                 for source in sources {
-                    their_nothing::keep(connection, source, &cutoffs, whole, read_at)?;
+                    their_nothing::keep(connection, source, &read, whole, read_at)?;
                 }
                 Ok(())
             })
             .await;
         if let Err(error) = kept {
-            tracing::error!(%error, "keeping their file cutoffs");
+            tracing::error!(%error, "keeping what was read of theirs");
         }
     }
 
@@ -475,14 +481,14 @@ impl Shared {
     }
 
     /// Why it stopped short, if it did. `held_absent` counts, by Media path, the files
-    /// held under one that may not be mounted; `cutoffs` gains each file's.
+    /// held under one that may not be mounted; `read` gains each item.
     async fn bring_all(
         &self,
         sources: Vec<(Source, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
         by: Option<&str>,
-        (held_absent, cutoffs): (&mut BTreeMap<MediaPathId, usize>, &mut Vec<FileCutoff>),
+        (held_absent, read): (&mut BTreeMap<MediaPathId, usize>, &mut TheirRead),
     ) -> Option<OperationError> {
         let in_paths = media_paths.clone();
         let absent = match tokio::task::spawn_blocking(move || in_paths.absent()).await {
@@ -497,11 +503,13 @@ impl Shared {
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
-                        cutoffs.extend(FileCutoff::of(&item));
+                        read.add(&item);
                         source.root_folders.pick_for(&mut item);
                         let theirs = item.quality_profile.and_then(|id| profiles.get(&id));
                         let profile_id = theirs.map_or(profile_id, |theirs| &theirs.profile_id);
-                        let brought = self.bring(item, media_paths, &absent, profile_id, by);
+                        let folders = &source.root_folders;
+                        let brought =
+                            self.bring(item, folders, media_paths, &absent, profile_id, by);
                         brought.await.map(|held| {
                             for media_path_id in held {
                                 *held_absent.entry(media_path_id).or_default() += 1;
@@ -521,18 +529,22 @@ impl Shared {
     /// The Media path of each of the item's files held under one that may not be mounted.
     async fn bring(
         &self,
-        item: SourceItem,
+        mut item: SourceItem,
+        root_folders: &RootFolders,
         media_paths: &MediaPaths,
         absent: &BTreeSet<MediaPathId>,
         profile_id: &ProfileId,
         by: Option<&str>,
     ) -> Result<Vec<MediaPathId>, OperationError> {
-        let (media_paths, files) = (media_paths.clone(), item.files.clone());
+        let (media_paths, root_folders) = (media_paths.clone(), root_folders.clone());
         let absent = absent.clone();
-        let located =
-            tokio::task::spawn_blocking(move || find_files(&media_paths, &absent, &files))
-                .await
-                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let (item, located) = tokio::task::spawn_blocking(move || {
+            item.files = root_folders.here(&item);
+            let located = find_files(&media_paths, &absent, &item.files);
+            (item, located)
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
         let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();
@@ -660,6 +672,9 @@ impl Operation for ImportCheck {
         let absent = tokio::task::spawn_blocking(move || in_paths.absent())
             .await
             .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        // Setup reads them before it asks for the Media paths: nothing is outside yet.
+        let pathless =
+            media_path_storage::no_media_path_at_all(self.0.library_config.library().as_ref());
         let mut found = ImportFound {
             radarr: None,
             sonarr: None,
@@ -678,12 +693,21 @@ impl Operation for ImportCheck {
             let mut folders = Vec::new();
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
-                let item = item?;
+                let mut item = item?;
                 folders.extend(item.root_folder.clone());
+                let root_folders = source.root_folders.clone();
+                item = tokio::task::spawn_blocking(move || {
+                    item.files = root_folders.here(&item);
+                    item
+                })
+                .await
+                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+                counts.locked += u32::from(!item.files.is_empty() && !item.monitors_any());
                 counts.files += count(item.files.len());
                 let (mut outside, mut held_absent) = (0, 0);
                 let left_out: Vec<SourceFile> = (item.files.iter())
                     .filter(|f| match media_paths.locate(&f.path) {
+                        None if pathless => false,
                         None => {
                             outside += 1;
                             true
@@ -752,7 +776,7 @@ impl Operation for ImportGet {
     const NAME: &'static str = "import_get";
     const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
         started: its counts, what it did and why it stopped, if it did. `compared`: what is \
-        missing here beside what Radarr and Sonarr have files for; look at it before the first \
+        missing here, and how much of it Radarr and Sonarr have files for; look at it before the first \
         Tracker, which starts a search for all of it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -764,7 +788,7 @@ impl Operation for ImportGet {
             && !state.running
         {
             let read = move |connection: &mut _| library_compared(connection, &library);
-            state.compared = self.0.store.call(read).await?;
+            state.compared = Some(self.0.store.call(read).await?);
         }
         Ok(state)
     }

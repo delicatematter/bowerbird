@@ -34,7 +34,7 @@ export const importChanged = (change: LiveMessage) =>
   change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept"].includes(change.event.name);
 
 /** Every path the last scans listed, and those ignored. */
-async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignored: LibraryUnmatchedOutput["ignored"] }> {
+export async function everyListed(): Promise<{ rows: MediaPathUnmatched[]; ignored: LibraryUnmatchedOutput["ignored"] }> {
   const rows = new Map<string, MediaPathUnmatched>();
   let ignored: LibraryUnmatchedOutput["ignored"] = {};
   for (let offset: number | null = 0; offset !== null; ) {
@@ -140,7 +140,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
       </div>
       {suggested.error && (
         <ErrorBox error={suggested.error}>
-          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary>
+          <ButtonSecondary onClick={suggested.again}>Try again</ButtonSecondary> {onDone && <ButtonSecondary onClick={onDone}>Skip</ButtonSecondary>}
         </ErrorBox>
       )}
       {tab === "ignored" ? (
@@ -258,7 +258,7 @@ export function ImportScreen({ onDone, also }: { onDone?: () => void; also?: { c
   );
 }
 
-function Progress({ label, done, total }: { label: string; done: number; total: number }) {
+export function Progress({ label, done, total }: { label: string; done: number; total: number }) {
   return (
     <span className="import-progress" role="status" aria-label={`${label} ${done} of ${total}`}>
       <span className="tone-info">{label}</span>

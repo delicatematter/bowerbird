@@ -1,10 +1,12 @@
 //! Why their side chose nothing for a film or episode: the quality cutoff of the file
 //! their Sonarr or Radarr holds, as the last whole Import read it.
 
-use crate::import::{FileCutoff, ImportSource};
+use std::path::PathBuf;
+
+use crate::import::{FileCutoff, ImportSource, SourceItem};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Kind, date};
-use rusqlite::{Connection, OptionalExtension as _};
+use rusqlite::{Connection, OptionalExtension as _, Row};
 
 use crate::ComparedPart;
 
@@ -33,13 +35,64 @@ pub(crate) fn source_of(part: &ComparedPart) -> ImportSource {
     }
 }
 
-/// Keeps `source`'s cutoffs, read at `read_at`, in one transaction. A whole read replaces
+/// What an Import read of its sources' films and shows.
+#[derive(Debug, Default)]
+pub(crate) struct TheirRead {
+    cutoffs: Vec<FileCutoff>,
+    titles: Vec<(ImportSource, u64, Option<PathBuf>)>,
+}
+
+impl TheirRead {
+    pub(crate) fn add(&mut self, item: &SourceItem) {
+        self.cutoffs.extend(FileCutoff::of(item));
+        let (source, id) = match item.kind {
+            Kind::Film => (ImportSource::Radarr, item.ids.tmdb_id),
+            Kind::Show => (ImportSource::Sonarr, item.ids.tvdb_id),
+        };
+        if let Some(id) = id {
+            self.titles.push((source, id, lies_at(item)));
+        }
+    }
+}
+
+/// The folder all of the item's files lie in, or its one file.
+fn lies_at(item: &SourceItem) -> Option<PathBuf> {
+    let mut files = item.files.iter();
+    let mut at = files.next()?.path.clone();
+    for file in files {
+        while !file.path.starts_with(&at) && at.pop() {}
+    }
+    Some(at)
+}
+
+/// A film or show a source holds, and where its files lie there.
+#[derive(Debug)]
+pub(crate) struct TheirTitle {
+    pub show: bool,
+    pub id: u64,
+    pub path: Option<String>,
+}
+
+/// Every film and show each source held at its last whole read.
+pub(crate) fn titles(connection: &Connection) -> Result<Vec<TheirTitle>, StoreError> {
+    let mut statement = connection.prepare("SELECT source, external_id, path FROM import_title")?;
+    let read = |row: &Row<'_>| {
+        Ok(TheirTitle {
+            show: row.get::<_, String>(0)? == ImportSource::Sonarr.as_str(),
+            id: row.get::<_, i64>(1)?.unsigned_abs(),
+            path: row.get(2)?,
+        })
+    };
+    Ok(statement.query_map([], read)?.collect::<Result<_, _>>()?)
+}
+
+/// Keeps what was read of `source`, read at `read_at`, in one transaction. A whole read replaces
 /// what was kept, so a file they deleted reads no file; a read stopped short only adds and
 /// updates.
 pub(crate) fn keep(
     connection: &mut Connection,
     source: ImportSource,
-    cutoffs: &[FileCutoff],
+    read: &TheirRead,
     whole: bool,
     read_at: i64,
 ) -> Result<(), StoreError> {
@@ -54,13 +107,28 @@ pub(crate) fn keep(
              ON CONFLICT (source) DO UPDATE SET read_at = excluded.read_at",
             (source.as_str(), date::timestamp(read_at)),
         )?;
+        transaction.execute(
+            "DELETE FROM import_title WHERE source = ?1",
+            [source.as_str()],
+        )?;
+        for (_, id, path) in read.titles.iter().filter(|(of, ..)| *of == source) {
+            let Ok(id) = i64::try_from(*id) else { continue };
+            transaction.execute(
+                "INSERT OR REPLACE INTO import_title (source, external_id, path) VALUES (?1, ?2, ?3)",
+                (
+                    source.as_str(),
+                    id,
+                    path.as_ref().map(|path| path.display().to_string()),
+                ),
+            )?;
+        }
     }
     {
         let mut upsert = transaction.prepare(
             "INSERT INTO compare_cutoff (source, part, met) VALUES (?1, ?2, ?3)
              ON CONFLICT (source, part) DO UPDATE SET met = excluded.met",
         )?;
-        for cutoff in cutoffs {
+        for cutoff in &read.cutoffs {
             for part in parts(cutoff)
                 .into_iter()
                 .filter(|part| source_of(part) == source)

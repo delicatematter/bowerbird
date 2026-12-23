@@ -75,7 +75,7 @@ A lookup is one call, and 8 covers a show listed in half a dozen countries.
 ### The worker matches an adopted Title as it would a Want
 **Chose:** the worker takes each adopted Title with no Want and no metadata, oldest first, with the backoff Wants have (`find_for_adopted`). `needs_pick` and match attempts are kept per Title, so both kinds share them. `title_refresh` takes the same step. `metadata_at` marks a Title as filled, because ids alone can come from a container or an `.nfo` file.
 **Over:** a Want per adopted Title before its match; a second flag and attempt table; looking up during the scan.
-**Because:** films on disk should get Tags, ids and posters without asking (BEHAVIORS.md 8.6), but hundreds at once must not flood the source (7.4). A queue in the store resumes after a restart. [metadata.md](metadata.md#adopted-titles-have-their-own-budget-counted-in-requests) has their budget.
+**Because:** films on disk should get Tags, ids and posters without asking (BEHAVIORS.md 8.6), but hundreds at once must not flood the source (7.4). A queue in the store resumes after a restart. [metadata.md](metadata.md#adopted-titles-and-wants-with-an-id-have-their-own-budget-counted-in-requests) has their budget.
 **Revisit if:** many adopted Titles need a pick, so a person needs a queue.
 
 ### The folder's name is tried before the files' name
