@@ -169,6 +169,8 @@ pub(crate) struct Inner {
     /// What the Title's Profile last said of each running Download's Release, by Job.
     judgments: Mutex<HashMap<JobId, ProfileJudgment>>,
     pub(crate) judged_library: crate::judged_library::KeptLibrary,
+    pub(crate) stored_parts: bowerbird_core::store::Kept<(), want::StoredParts>,
+    pub(crate) on_disk: bowerbird_core::store::Kept<(), media_file::OnDisk>,
     /// [`Engine::settle_wants`]'s last run, by the day and `ask_if_still_wanted_after_days`.
     settled: bowerbird_core::store::Kept<(String, u32), ()>,
     /// What each waiting Shadow choice was last judged from in this process. Empty at start,
@@ -717,6 +719,8 @@ impl Engine {
                 aged: Mutex::default(),
                 missing_search_since: Mutex::default(),
                 judged_library: Default::default(),
+                stored_parts: Default::default(),
+                on_disk: Default::default(),
                 settled: Default::default(),
                 refresh_since: Mutex::default(),
                 run_now_since: Mutex::default(),
@@ -1804,7 +1808,7 @@ impl Engine {
             .read(move |c| job::history(c, &parts))
             .await?;
         let asked = &library.asked;
-        let (wanted, last, spent) = self.searchable((wanted, last)).await?;
+        let (wanted, last, spent) = self.searchable(&library.titles, (wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
@@ -2377,7 +2381,7 @@ impl Engine {
                 Ok((job::history(c, &parts)?, titles))
             })
             .await?;
-        let (wanted, last, _) = self.searchable((wanted, last)).await?;
+        let (wanted, last, _) = self.searchable(&library.titles, (wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let alone = |w: &WantedPart| {
             let numbering = titles
@@ -2544,7 +2548,6 @@ impl Engine {
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<BTreeMap<TitleId, Untracked>, StoreError> {
-        let indexers = (self.inner.plugins.indexers)();
         let titles = self
             .inner
             .store
@@ -2555,21 +2558,29 @@ impl Engine {
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
+        Ok(self.untracked_among(titles.iter()).await)
+    }
+
+    /// [`Engine::untracked`] of Titles already read.
+    async fn untracked_among(
+        &self,
+        titles: impl Iterator<Item = &Title>,
+    ) -> BTreeMap<TitleId, Untracked> {
+        let indexers = (self.inner.plugins.indexers)();
         let waits = self.tracker_waits().await;
-        Ok(titles
-            .into_iter()
+        titles
             .filter_map(|title| {
                 let used: Vec<&IndexerId> = (indexers.iter())
-                    .filter(|(_, indexer)| indexer.used_for(&title))
+                    .filter(|(_, indexer)| indexer.used_for(title))
                     .map(|(id, _)| id)
                     .collect();
                 if used.is_empty() {
-                    return Some((title.id, Untracked::NoTracker));
+                    return Some((title.id.clone(), Untracked::NoTracker));
                 }
                 let first = first_wait(&waits, used)?;
-                Some((title.id, Untracked::Waits(first)))
+                Some((title.id.clone(), Untracked::Waits(first)))
             })
-            .collect())
+            .collect()
     }
 
     /// Until when each of the queued `title.search` Tasks waits, by its Title and what it owes;
@@ -2606,9 +2617,11 @@ impl Engine {
 
     /// The two lists of [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog)
     /// without the Parts of a Title [`Engine::unplaceable`] or [`Engine::untracked`] names: else
-    /// one searched longest ago heads the queue every time. Last, the Titles left out while their Trackers wait, and the first wait to end.
+    /// one searched longest ago heads the queue every time. Last, the Titles left out while
+    /// their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
+        titles: &Arc<want::WantedTitles>,
         (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
     ) -> Result<
         (
@@ -2621,8 +2634,21 @@ impl Engine {
         let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
             .map(|w| w.part.title_id.clone())
             .collect();
-        let unplaceable = self.unplaceable(title_ids.clone()).await?;
-        let untracked = self.untracked(title_ids).await?;
+        let listed = title_ids.iter().filter_map(|id| titles.titles.get(id));
+        let untracked = self.untracked_among(listed).await;
+        let unplaceable = if self.inner.library_config.library().is_some() {
+            let (unplaceable_of, titles) = (self.unplaceable_of(), Arc::clone(titles));
+            (self.inner.store)
+                .read(move |c| {
+                    let listed: Vec<&Title> = (title_ids.iter())
+                        .filter_map(|id| titles.titles.get(id))
+                        .collect();
+                    unplaceable_of(c, &listed, Some(&titles.placed))
+                })
+                .await?
+        } else {
+            HashMap::new()
+        };
         let keep = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
             (parts.into_iter())
                 .filter(|w| {
@@ -10042,6 +10068,20 @@ pub(crate) fn judge_titles(
     titles: &[&Title],
     (files, page): (Option<&PageFiles>, Option<&want::StoredParts>),
 ) -> Result<HashMap<TitleId, JudgedTitle>, StoreError> {
+    judge_titles_with(connection, profiles, listed, titles, page, |titles| {
+        TitleFiles::of_titles(files, connection, titles, page)
+    })
+}
+
+/// [`judge_titles`], each Title's files as `files_of` gives them.
+pub(crate) fn judge_titles_with(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    listed: &[LanguagePoints],
+    titles: &[&Title],
+    page: Option<&want::StoredParts>,
+    files_of: impl FnOnce(&[&Title]) -> Result<HashMap<TitleId, Arc<TitleFiles>>, StoreError>,
+) -> Result<HashMap<TitleId, JudgedTitle>, StoreError> {
     let mut compiled = HashMap::new();
     let mut by_title = HashMap::new();
     let mut judging = Vec::new();
@@ -10061,7 +10101,7 @@ pub(crate) fn judge_titles(
         judging.push((*title, profile_id, looking));
     }
     let read: Vec<&Title> = judging.iter().map(|(title, ..)| *title).collect();
-    let mut reads = TitleFiles::of_titles(files, connection, &read, page)?;
+    let mut reads = files_of(&read)?;
     let ids: Vec<&TitleId> = read.iter().map(|title| &title.id).collect();
     let kept = match page {
         Some(page) => page.kept_as_is(&read),
@@ -10095,7 +10135,7 @@ pub(crate) fn judge_titles(
 pub(crate) struct TitleFiles {
     /// Each Part's state, in [`want::parts`] order.
     pub parts: Vec<(PartId, PartState)>,
-    pub on_disk: HashMap<PartId, (media_file::MediaFile, Held)>,
+    pub on_disk: HashMap<PartId, (Arc<media_file::MediaFile>, Held)>,
 }
 
 impl TitleFiles {
@@ -10106,11 +10146,20 @@ impl TitleFiles {
         page: Option<&want::StoredParts>,
     ) -> Result<HashMap<TitleId, Self>, StoreError> {
         let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-        let mut parts = match page {
+        let parts = match page {
             Some(page) => page.title_parts(&ids),
             None => want::parts_of_titles(connection, &ids)?,
         };
-        let mut on_disk = media_file::on_disk_of_titles(connection, &ids)?;
+        let on_disk = media_file::on_disk_of_titles(connection, &ids)?;
+        Ok(Self::of(titles, parts, &on_disk))
+    }
+
+    /// Each Title's, from its Parts and the files on disk already read.
+    pub(crate) fn of(
+        titles: &[&Title],
+        mut parts: HashMap<TitleId, want::TitleParts>,
+        on_disk: &media_file::OnDisk,
+    ) -> HashMap<TitleId, Self> {
         let mut read = HashMap::new();
         for title in titles {
             if read.contains_key(&title.id) {
@@ -10122,9 +10171,9 @@ impl TitleFiles {
             };
             let on_disk = (states.iter())
                 .filter_map(|(part_id, _)| {
-                    let (file, others) = on_disk.remove(part_id)?;
-                    let held = held_file(&file, part_id, &others, title.kind, &running);
-                    Some((part_id.clone(), (file, held)))
+                    let (file, others) = on_disk.get(part_id)?;
+                    let held = held_file(file, part_id, others, title.kind, &running);
+                    Some((part_id.clone(), (Arc::clone(file), held)))
                 })
                 .collect();
             read.insert(
@@ -10135,7 +10184,7 @@ impl TitleFiles {
                 },
             );
         }
-        Ok(read)
+        read
     }
 
     /// Each Title's, read once per `files` and anew without: those not read yet in one read.

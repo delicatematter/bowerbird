@@ -7,7 +7,7 @@ use bowerbird_core::comparison::episode_runs;
 use bowerbird_core::id::{IndexerId, JobId, MediaFileId, TitleId};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::{CallContext, Event, NoInput, Operation, OperationError, date};
-use bowerbird_library::media_file;
+use bowerbird_library::media_file::{self, WasOnDisk};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -93,6 +93,7 @@ fn plan(connection: &Connection) -> Result<ShadowPlanOutput, StoreError> {
     let now = date::now_seconds();
     let mut replaced: HashSet<MediaFileId> = HashSet::new();
     let mut out = ShadowPlanOutput::default();
+    let mut was_on_disk = WasOnDisk::prepare(connection)?;
     let mut trackers: BTreeMap<IndexerId, (u32, u64)> = BTreeMap::new();
     for (job_id, event) in choices {
         let Event::ReleaseShadowed {
@@ -122,7 +123,7 @@ fn plan(connection: &Connection) -> Result<ShadowPlanOutput, StoreError> {
         let mut replaced_bytes = 0u64;
         for part in &parts {
             let file = media_file::on_disk(connection, &part.id)?;
-            let kind = match replacing(connection, part, now, compared)? {
+            let kind = match replacing(&mut was_on_disk, part, now, compared)? {
                 Some(kind) => kind,
                 None if file.is_some() => ChoiceKind::SameLevel,
                 None => ChoiceKind::Missing,

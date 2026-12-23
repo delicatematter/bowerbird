@@ -211,9 +211,11 @@ pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 /// [`TrackerOrderOf`].
 pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
-/// Every Want's Title's Parts, and its held ones as [`Served::judged_of`] judges them.
+/// Every Want's Title, its Media paths and Parts, and its held ones as [`Served::judged_of`] judges them.
 #[derive(Debug, Default)]
 pub struct WantedTitles {
+    pub titles: HashMap<TitleId, Title>,
+    pub placed: HashMap<TitleId, TitleMediaPaths>,
     pub parts: Arc<StoredParts>,
     pub judged: JudgedByTitle,
 }
@@ -1549,6 +1551,58 @@ impl StoredParts {
             of_title.push(record);
         }
         Ok(Self(parts))
+    }
+
+    /// Every Title's.
+    pub fn all(connection: &Connection) -> Result<Self, StoreError> {
+        let mut parts: HashMap<TitleId, Vec<PartRecord>> = HashMap::new();
+        for record in part_records(connection, "TRUE", [])? {
+            let of_title = parts.entry(record.part.title_id.clone()).or_default();
+            of_title.push(record);
+        }
+        Ok(Self(parts))
+    }
+
+    /// [`missing`], [`available`] and [`available_done`], each Part from here: its row is not
+    /// decoded again.
+    pub fn wanted(&self, connection: &Connection) -> Result<[Vec<WantedPart>; 3], StoreError> {
+        let by_id: HashMap<&PartId, &Part> = (self.0.values().flatten())
+            .map(|record| (&record.part.id, &record.part))
+            .collect();
+        let read = |(state, condition): (PartState, String)| -> Result<_, StoreError> {
+            let sql = wanted_rows("part.id", &condition);
+            let mut statement = connection.prepare(&sql)?;
+            let rows = statement.query_map([state.as_str()], |row| {
+                Ok((ProfileId::new(row.get::<_, String>(0)?), row.get(1)?))
+            })?;
+            let mut wanted = Vec::new();
+            for row in rows {
+                let (profile_id, id): (ProfileId, PartId) = row?;
+                // One added since is read when these are: its table changed.
+                if let Some(part) = by_id.get(&id) {
+                    let part = (*part).clone();
+                    wanted.push(WantedPart { profile_id, part });
+                }
+            }
+            Ok(wanted)
+        };
+        Ok([
+            read(missing_parts())?,
+            read((PartState::Available, AVAILABLE.to_owned()))?,
+            read((PartState::Available, AVAILABLE_DONE.to_owned()))?,
+        ])
+    }
+
+    /// Those of the Parts still [`PartRecord::asked`], as [`asked`] reads them.
+    pub fn asked<'a>(&self, parts: impl Iterator<Item = &'a WantedPart>) -> HashSet<PartId> {
+        let asked: HashSet<&PartId> = (self.0.values().flatten())
+            .filter(|record| record.asked)
+            .map(|record| &record.part.id)
+            .collect();
+        parts
+            .filter(|wanted| asked.contains(&wanted.part.id))
+            .map(|wanted| wanted.part.id.clone())
+            .collect()
     }
 
     fn of(&self, title_id: &TitleId) -> &[PartRecord] {
@@ -4019,7 +4073,13 @@ pub fn list(
             let ids: Vec<&TitleId> = wants.iter().map(|detail| &detail.want.title.id).collect();
             let parts = PageParts::running(connection, &ids, Arc::clone(&wanted.parts))?;
             let served = served.clone().with_judged(Arc::clone(wanted));
-            with_state_of_page(connection, &served, &mut wants, &parts, None)?;
+            with_state_of_page(
+                connection,
+                &served,
+                &mut wants,
+                &parts,
+                Some(&wanted.placed),
+            )?;
         }
         None => with_state(connection, served, &mut wants)?,
     }
@@ -5439,14 +5499,16 @@ const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
 /// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
 /// [`SEARCHED`].
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
-    wanted(
-        connection,
-        PartState::Missing,
-        &format!(
-            "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND {MATCHED_WANT})
-             AND {SEARCHED}"
-        ),
-    )
+    let (state, condition) = missing_parts();
+    wanted(connection, state, &condition)
+}
+
+fn missing_parts() -> (PartState, String) {
+    let condition = format!(
+        "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND {MATCHED_WANT})
+         AND {SEARCHED}"
+    );
+    (PartState::Missing, condition)
 }
 
 /// The Title's `missing` Parts that are [`SEARCHED`].
@@ -5464,42 +5526,38 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
 /// is open: the gone file reopened the Want, and nothing downloads until a person answers
 /// (BEHAVIORS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
-    wanted(
-        connection,
-        PartState::Available,
-        concat!(
-            "json_extract(title.body, '$.removed_at') IS NULL
-             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
-            matched_want!(),
-            " AND ",
-            open_want!(),
-            ")
-             AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
-                 AND json_extract(warning.body, '$.kind') = 'file_gone')
-             AND NOT ",
-            kept_as_is!()
-        ),
-    )
+    wanted(connection, PartState::Available, AVAILABLE)
 }
+
+const AVAILABLE: &str = concat!(
+    "json_extract(title.body, '$.removed_at') IS NULL
+     AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+    matched_want!(),
+    " AND ",
+    open_want!(),
+    ")
+     AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
+         AND json_extract(warning.body, '$.kind') = 'file_gone')
+     AND NOT ",
+    kept_as_is!()
+);
 
 /// Every `available` Part of a matched, fulfilled Want. A Feed Release or an ask may still
 /// replace its file, and the backlog search takes only the off-target ones, last (#2142).
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
-    wanted(
-        connection,
-        PartState::Available,
-        concat!(
-            "json_extract(title.body, '$.removed_at') IS NULL
-             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
-            matched_want!(),
-            " AND ",
-            done_want!(),
-            ")
-             AND NOT ",
-            kept_as_is!()
-        ),
-    )
+    wanted(connection, PartState::Available, AVAILABLE_DONE)
 }
+
+const AVAILABLE_DONE: &str = concat!(
+    "json_extract(title.body, '$.removed_at') IS NULL
+     AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+    matched_want!(),
+    " AND ",
+    done_want!(),
+    ")
+     AND NOT ",
+    kept_as_is!()
+);
 
 /// Whether the Title's Want is open: then its held files are upgraded and searched for.
 pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
@@ -5684,19 +5742,23 @@ pub fn wants_none<'a>(
     held.all(|part| part.state == PartState::Skipped || kept(part))
 }
 
-fn wanted(
-    connection: &Connection,
-    state: PartState,
-    condition: &str,
-) -> Result<Vec<WantedPart>, StoreError> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT json_extract(title.body, '$.profile_id'), part.id, part.body
+fn wanted_rows(columns: &str, condition: &str) -> String {
+    format!(
+        "SELECT json_extract(title.body, '$.profile_id'), {columns}
          FROM title JOIN part ON part.title_id = title.id
          WHERE json_extract(title.body, '$.profile_id') IS NOT NULL
              AND json_extract(part.body, '$.state') = ?1 AND {condition}
          ORDER BY title.id, json_extract(part.body, '$.season'),
              json_extract(part.body, '$.number'), part.id"
-    ))?;
+    )
+}
+
+fn wanted(
+    connection: &Connection,
+    state: PartState,
+    condition: &str,
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut statement = connection.prepare(&wanted_rows("part.id, part.body", condition))?;
     let rows = statement.query_map([state.as_str()], |row| {
         Ok((
             ProfileId::new(row.get::<_, String>(0)?),

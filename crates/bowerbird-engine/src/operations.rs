@@ -2846,7 +2846,7 @@ mod tests {
             .unwrap();
         let mut paged = Vec::new();
         let mut counted = Vec::new();
-        const FILES: &str = "ORDER BY part.id, media_file.id DESC";
+        const FILES: &str = "ORDER BY file.part_id, file.id DESC";
         let files_read = || {
             (ran.lock().unwrap().iter())
                 .filter(|sql| sql.contains(FILES))

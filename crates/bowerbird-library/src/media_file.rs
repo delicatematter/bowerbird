@@ -19,7 +19,7 @@ use bowerbird_core::{
     PartState, Quality, Release, Resolution, Revision, TagOrigin, date, text_enum,
 };
 use bowerbird_wants::{tag, want};
-use rusqlite::{Connection, OptionalExtension, Params};
+use rusqlite::{Connection, OptionalExtension, Params, Statement};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -2074,18 +2074,35 @@ pub fn on_disk_at(
 ) -> Result<Option<MediaFile>, StoreError> {
     let files = read(
         connection,
-        "SELECT held.id, held.body FROM media_file AS held
-             LEFT JOIN media_file AS replacement
-                 ON replacement.id = json_extract(held.body, '$.replaced_by')
-         WHERE held.part_id = ?1 AND json_extract(held.body, '$.added_at') <= ?2
-             AND coalesce(json_extract(held.body, '$.gone_at') > ?2, 1)
-             AND (json_extract(held.body, '$.replaced_by') IS NULL
-                 OR json_extract(replacement.body, '$.added_at') > ?2)
-         ORDER BY held.id DESC",
+        &format!("SELECT held.id, held.body FROM {HELD_AT} ORDER BY held.id DESC"),
         (part_id, at),
     )?;
     Ok(weighed(&files))
 }
+
+/// Whether [`on_disk_at`] finds one, prepared once: Compare asks for each choice, and preparing
+/// it costs more than running it.
+pub struct WasOnDisk<'c>(Statement<'c>);
+
+impl<'c> WasOnDisk<'c> {
+    pub fn prepare(connection: &'c Connection) -> Result<Self, StoreError> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {HELD_AT})");
+        Ok(Self(connection.prepare(&sql)?))
+    }
+
+    pub fn at(&mut self, part_id: &PartId, at: &str) -> Result<bool, StoreError> {
+        Ok(self.0.query_row((part_id, at), |row| row.get(0))?)
+    }
+}
+
+/// The files of Part `?1` on disk at `?2`.
+const HELD_AT: &str = "media_file AS held
+    LEFT JOIN media_file AS replacement
+        ON replacement.id = json_extract(held.body, '$.replaced_by')
+    WHERE held.part_id = ?1 AND json_extract(held.body, '$.added_at') <= ?2
+        AND coalesce(json_extract(held.body, '$.gone_at') > ?2, 1)
+        AND (json_extract(held.body, '$.replaced_by') IS NULL
+            OR json_extract(replacement.body, '$.added_at') > ?2)";
 
 /// The newest of a Part's files, `files` newest first, with a film's pieces summed.
 fn weighed(files: &[MediaFile]) -> Option<MediaFile> {
@@ -2122,43 +2139,66 @@ pub fn live_of_title(
 pub fn on_disk_of_titles(
     connection: &Connection,
     title_ids: &[&TitleId],
-) -> Result<HashMap<PartId, (MediaFile, Vec<PartId>)>, StoreError> {
+) -> Result<OnDisk, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    on_disk_among(
+        connection,
+        "part CROSS JOIN media_file AS file ON file.part_id = part.id",
+        "part.title_id IN (SELECT value FROM json_each(?1))",
+        [&ids],
+    )
+}
+
+/// [`on_disk_of_titles`] of every Title.
+pub fn on_disk_of_all(connection: &Connection) -> Result<OnDisk, StoreError> {
+    on_disk_among(connection, "media_file AS file", "TRUE", [])
+}
+
+/// Each Part's file on disk, and the other Parts that file holds.
+pub type OnDisk = HashMap<PartId, (Arc<MediaFile>, Vec<PartId>)>;
+
+/// [`OnDisk`] of the rows `file` in `from` that `condition` takes.
+fn on_disk_among(
+    connection: &Connection,
+    from: &str,
+    condition: &str,
+    params: impl Params + Copy,
+) -> Result<OnDisk, StoreError> {
     let files = read(
         connection,
-        "SELECT media_file.id, media_file.body
-         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
-         WHERE part.title_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(media_file.body, '$.replaced_by') IS NULL
-             AND json_extract(media_file.body, '$.gone_at') IS NULL
-         ORDER BY part.id, media_file.id DESC",
-        [&ids],
+        &format!(
+            "SELECT file.id, file.body FROM {from}
+             WHERE {condition}
+                 AND json_extract(file.body, '$.replaced_by') IS NULL
+                 AND json_extract(file.body, '$.gone_at') IS NULL
+             ORDER BY file.part_id, file.id DESC"
+        ),
+        params,
     )?;
     let mut by_part: HashMap<PartId, Vec<MediaFile>> = HashMap::new();
     for file in files {
         by_part.entry(file.part_id.clone()).or_default().push(file);
     }
-    let mut on_disk: HashMap<PartId, (MediaFile, Vec<PartId>)> = HashMap::new();
+    let mut on_disk = OnDisk::new();
     let mut weighed_ids = HashMap::new();
     for (part_id, files) in by_part {
         if let Some(file) = weighed(&files) {
             weighed_ids.insert(file.id.clone(), part_id.clone());
-            on_disk.insert(part_id, (file, Vec::new()));
+            on_disk.insert(part_id, (Arc::new(file), Vec::new()));
         }
     }
     // Liveness of the other row is selected, as in `sharing`, so the UNIQUE key finds it.
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT file.id, other.part_id, json_extract(other.body, '$.replaced_by') IS NULL
                  AND json_extract(other.body, '$.gone_at') IS NULL
-         FROM part CROSS JOIN media_file AS file ON file.part_id = part.id
-             CROSS JOIN media_file AS other ON other.media_path_id = file.media_path_id
+         FROM {from} CROSS JOIN media_file AS other ON other.media_path_id = file.media_path_id
                  AND other.path = file.path AND other.part_id != file.part_id
-         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+         WHERE {condition}
              AND json_extract(file.body, '$.replaced_by') IS NULL
              AND json_extract(file.body, '$.gone_at') IS NULL
-         ORDER BY other.part_id",
-    )?;
-    let rows = statement.query_map([&ids], |row| {
+         ORDER BY other.part_id"
+    ))?;
+    let rows = statement.query_map(params, |row| {
         Ok((
             row.get::<_, MediaFileId>(0)?,
             row.get::<_, PartId>(1)?,

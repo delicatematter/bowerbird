@@ -316,11 +316,14 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
 /// Statements no one screen runs, whitespace collapsed. The background runs them at start and
 /// after each save, at no fixed time, so they land in whichever screen is traced then
 /// (#2045, #3131). Forgetting removed Trackers' Site sessions: one row per Tracker. Every
-/// Want's Title: read for its files' judging, kept until a table that reads changes, so in
+/// Want's Title, every Part and every file on disk: kept until their table changes, so read in
 /// whichever screen asks first.
 const BACKGROUND: &[&str] = &[
     "DELETE FROM indexer_site_session WHERE indexer_id NOT IN (SELECT value FROM json_each(?1))",
     "SELECT want.id, want.body, title.id, title.body FROM want JOIN title ON title.id = want.title_id WHERE TRUE",
+    "SELECT id, body FROM part WHERE TRUE",
+    "SELECT file.id, file.body FROM media_file AS file WHERE TRUE AND json_extract(file.body, '$.replaced_by') IS NULL AND json_extract(file.body, '$.gone_at') IS NULL ORDER BY file.part_id, file.id DESC",
+    "SELECT file.id, other.part_id, json_extract(other.body, '$.replaced_by') IS NULL AND json_extract(other.body, '$.gone_at') IS NULL FROM media_file AS file CROSS JOIN media_file AS other ON other.media_path_id = file.media_path_id AND other.path = file.path AND other.part_id != file.part_id WHERE TRUE AND json_extract(file.body, '$.replaced_by') IS NULL AND json_extract(file.body, '$.gone_at') IS NULL ORDER BY other.part_id",
 ];
 
 /// Collects into `seen` each distinct statement the connection runs from now on, but

@@ -16,7 +16,7 @@ use bowerbird_core::{
     CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, LanguagePoints,
     Limit, Offset, Operation, OperationError, Page, Part, PartState, Quality, Span, Title, date,
 };
-use bowerbird_library::media_file;
+use bowerbird_library::media_file::{self, WasOnDisk};
 use bowerbird_profiles::{
     ChainSettings, CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain,
     ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet,
@@ -812,6 +812,7 @@ fn compare(
     let chosen = chosen_steps(connection, &chose)?;
     let gone = withdrawn(connection, &job_ids)?;
     let held_by_job = held_parts(connection, &job_ids)?;
+    let mut was_on_disk = WasOnDisk::prepare(connection)?;
     // A kept search that took a Release one of our Jobs chose follows that Job instead.
     let mut chosen_by_us: HashSet<(Key, String)> = HashSet::new();
     for (at, event) in choices {
@@ -852,7 +853,7 @@ fn compare(
                 continue;
             }
             let compared = step.map_or(&[][..], |step| &step.compared);
-            let kind = replacing(connection, &part, at, compared)?;
+            let kind = replacing(&mut was_on_disk, &part, at, compared)?;
             let entry = joined.entry(key).or_default();
             entry.title.get_or_insert_with(|| title.clone());
             entry.bowerbird.push((
@@ -1252,7 +1253,7 @@ fn episodes(first: &Key, last: &Key) -> Option<String> {
 /// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's
 /// comparisons: the kind and the comparison are one judging (#2609).
 pub(crate) fn replacing(
-    connection: &Connection,
+    was_on_disk: &mut WasOnDisk<'_>,
     part: &Part,
     at: i64,
     compared: &[Comparison],
@@ -1268,8 +1269,8 @@ pub(crate) fn replacing(
             (Some(_), Some(_)) => Some(ChoiceKind::SameLevel),
         });
     }
-    let held = media_file::on_disk_at(connection, &part.id, &date::timestamp(at))?;
-    Ok(held.is_none().then_some(ChoiceKind::Missing))
+    let held = was_on_disk.at(&part.id, &date::timestamp(at))?;
+    Ok((!held).then_some(ChoiceKind::Missing))
 }
 
 /// What a Job's latest accepted `rule chain` step says of a Release it chose.
