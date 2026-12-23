@@ -77,6 +77,11 @@ sudo chown -R 1000:1000 state secrets cache key
   -v /path/to/media:/media \
   ghcr.io/delicatematter/bowerbird:latest
 </code></pre>
+      <p>
+        Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, run qBittorrent as the same user as
+        Bowerbird, or in the same group with umask 002. Change the files it already has too, with <code>chown</code> or
+        <code>chmod -R g+w</code>. Otherwise each file takes its space twice.
+      </p>
     </main>
     <footer>
       <a href="https://github.com/delicatematter/bowerbird" aria-label="Bowerbird on GitHub">

@@ -2181,6 +2181,9 @@ pub struct MediaPathCheckInput {
     /// The Media path being moved to `path`, so not one to overlap.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
+    /// Also try to hard link a finished download of the download client into it.
+    #[serde(default)]
+    pub hardlink: bool,
 }
 
 pub struct MediaPathCheck {
@@ -2200,10 +2203,17 @@ impl Operation for MediaPathCheck {
         _: CallContext,
         input: MediaPathCheckInput,
     ) -> Result<FolderCheck, OperationError> {
-        Ok(self
-            .engine
+        let path = input.path.clone();
+        let mut checked = (self.engine)
             .check_folder(input.path, input.media_path_id)
-            .await)
+            .await;
+        let refuses = checked.error.is_some()
+            || checked.overlaps.is_some()
+            || checked.found.as_ref().is_some_and(|found| found.read_only);
+        if input.hardlink && !refuses {
+            checked.hardlink = Some(self.engine.check_hardlink(path).await);
+        }
+        Ok(checked)
     }
 }
 

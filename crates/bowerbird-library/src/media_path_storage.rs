@@ -96,7 +96,7 @@ pub fn record(
                         want_id: None,
                         part_ids: Vec::new(),
                         paths: Vec::new(),
-                        reason: None,
+                        reason: found.denied.clone(),
                         client: None,
                         release_id: None,
                         release_name: None,

@@ -6,6 +6,7 @@ import type { LiveMessage } from "../live";
 import { DraftProvider, SecretNamesUnder, useDraft } from "../fields";
 import { SubmitButton } from "../form-hold";
 import { Refusals } from "../form";
+import { hardlinkRefusal, hardlinksSettled } from "../hardlink-check";
 import { IMPORTABLE } from "../import-rows";
 import { ImportScreen, importChanged } from "../import-screen";
 import { ARR_STEP_PATH, ASKED, STEPS, awaitSaved, importDone, nextStep, stepAt, stepMark, stepPath, type Step } from "../onboarding";
@@ -16,11 +17,12 @@ import { NO_ARR, allScanned, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
-import type { ClientState, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
+import type { ClientState, DownloadListOutput, LibraryUnmatchedOutput, Mode, OnboardingGetOutput, OnboardingSkipOutput, OnboardingStep } from "../types";
 import { HintScope } from "../help";
 import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, countOf, trackerOn, trackerState } from "../words";
 import { ARR_SOURCES, ArrStep, importRunChanged, loadImport } from "./ArrStep";
 import { ClientHeadOf, useClientState } from "./Downloads";
+import { HardlinkChecks, useHardlinks } from "./HardlinkChecks";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { MissingStep } from "./MissingStep";
 import { ProfilesStep } from "./ProfilesStep";
@@ -85,6 +87,21 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     setFinished((now) => new Set(now).add(step));
     pass(next);
   };
+  const hardlinks = useHardlinks();
+  // Opened again past a client that answers, its check runs by itself.
+  const checking = step === "client" && client === "ready" && !hardlinks.asked;
+  useEffect(() => {
+    if (checking) void hardlinks.run().catch(() => undefined);
+  }, [checking]);
+  /** A client that does not answer holds up nothing; one that does is asked for a file to hard link, and stays while that is refused or not known. */
+  const clientSaved = async () => {
+    const { client: now } = await call<DownloadListOutput>("download_list", { limit: 1 }).catch(() => ({ client: undefined }));
+    if (now === "ready") {
+      const found = await hardlinks.run().catch(() => undefined);
+      if (found && !hardlinksSettled(found.checks)) return;
+    }
+    saved("tracker");
+  };
   // Once read as done it answers for itself: a Tracker removed later reads Skipped.
   const read = ASKED.filter((one) => finished.has(one) && done[one]);
   if (read.length > 0) setFinished(new Set([...finished].filter((one) => !read.some((of) => of === one))));
@@ -116,7 +133,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       {step === "paths" && <MediaPathsStep arr={arr} onArr={setArr} onNext={() => saved("import")} />}
       {step === "import" && <ImportScreen onDone={() => saved("missing")} />}
       {step === "missing" && <MissingStep onNext={() => saved("client")} onStep={go} />}
-      {step === "client" && <ClientFields onNext={() => pass("tracker")} skip={skip()} />}
+      {step === "client" && <ClientFields onNext={() => pass("tracker")} skip={skip()} ready={client === "ready"} hardlinks={hardlinks} />}
       {step === "tracker" && <TrackerStep onNext={() => saved()} skip={skip} />}
       {step === "complete" && <CompleteStep ended={ended} />}
       {leaving.error && <ErrorBox error={leaving.error} />}
@@ -126,7 +143,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
     <section className="onboarding">
       {step === "client" ? (
         // One Draft for the fields and the head's Test.
-        <DraftProvider onSaved={() => saved("tracker")}>{body}</DraftProvider>
+        <DraftProvider onSaved={() => void clientSaved()}>{body}</DraftProvider>
       ) : (
         body
       )}
@@ -268,20 +285,26 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
 const SAVE_PATH = "qbittorrent.save_path";
 
 /** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. Next is the only Save. */
-function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
+function ClientFields(props: { onNext: () => void; skip: ReactNode; ready: boolean; hardlinks: ReturnType<typeof useHardlinks> }) {
+  const { onNext, skip, hardlinks } = props;
   const draft = useDraft();
   const form = useRef<HTMLFormElement>(null);
   // The fields are Settings > Downloads' own, drawn once settings load.
-  const ready = useSettings().status === "ready";
+  const drawn = useSettings().status === "ready";
   useEffect(() => {
-    if (ready) form.current?.querySelector("input")?.focus();
-  }, [ready]);
+    if (drawn) form.current?.querySelector("input")?.focus();
+  }, [drawn]);
   // Drawn once refused, and kept while it is answered: with none set, qBittorrent's own may be in a Media path.
   const refused = draft.errors.some((error) => error.field === SAVE_PATH);
   const [asksFolder, setAsksFolder] = useState(false);
   if (refused && !asksFolder) setAsksFolder(true);
+  const refusal = props.ready && hardlinks.found ? hardlinkRefusal(hardlinks.found.checks) : undefined;
+  // An edited address or sign-in is saved and checked by Next, so a refusal does not hold it.
+  const edited = draft.changes > 0;
+  const held = hardlinks.running || (refusal !== undefined && !edited);
   const next = (event: FormEvent) => {
     event.preventDefault();
+    if (held) return;
     if (draft.changes === 0) return onNext();
     void sayDone("Save", draft.save().then((worked) => worked && { name: DOWNLOAD_CLIENT_NAME }));
   };
@@ -290,9 +313,11 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
       <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password", ...(asksFolder ? [SAVE_PATH] : [])]} />
       <Refusals />
       <p className="actions">
-        <SubmitButton disabled={draft.saving}>Next</SubmitButton>
+        <SubmitButton disabled={draft.saving || held}>Next</SubmitButton>
         {skip}
       </p>
+      {/* Under the buttons, so an answer moves none of them. */}
+      {props.ready && <HardlinkChecks hardlinks={hardlinks} edited={edited} />}
     </form>
   );
 }

@@ -4,7 +4,7 @@ import { call } from "./api";
 import { toOperationError } from "./common";
 import { Help } from "./help";
 import type { MediaPathCheckOutput } from "./types";
-import { FOLDER_STATE_LABEL } from "./words";
+import { FOLDER_STATE_LABEL, HARDLINK_LABEL } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
@@ -50,7 +50,7 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
   if (overlapOf(check, saved)) return <Worded word={FOLDER_STATE_LABEL.overlaps} />;
   if (check.failed) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error ?? undefined} />;
   if (!check.folder) return <Worded word={FOLDER_STATE_LABEL.missing} tip={check.error ?? undefined} />;
-  if (check.found?.read_only) return <Worded word={FOLDER_STATE_LABEL.read_only} />;
+  if (check.found?.read_only) return <Worded word={FOLDER_STATE_LABEL.read_only} tip={check.found.denied ?? undefined} />;
   if (check.error) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error} />;
   if (check.save_path_unknown && !saved)
     return (
@@ -59,6 +59,27 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
       </>
     );
   return <>{FOLDER_STATE_LABEL.found}</>;
+}
+
+/** Whether hard links into the Media path work, once tried; its folder's state where that kept it from being tried. */
+export function HardlinkWord({ folder, check }: { folder: string; check?: Check }) {
+  const link = check?.hardlink;
+  if (!link) return <FolderState folder={folder} check={check} saved={false} />;
+  const word = HARDLINK_LABEL[link.state];
+  if (link.state === "refused") return <span className="trouble">{word}</span>;
+  if (link.state === "not_checked")
+    return (
+      <>
+        {word} <Help text={link.reason ?? undefined} about={word} />
+      </>
+    );
+  const tip = { works: undefined, impossible: "storage.hardlinks_impossible", not_needed: "storage.shares_blocks" }[link.state];
+  return (
+    <>
+      {word}
+      {tip && <Help tip={tip} about={word} />}
+    </>
+  );
 }
 
 /** A state word that keeps nothing from the step, its cause behind a mark. */

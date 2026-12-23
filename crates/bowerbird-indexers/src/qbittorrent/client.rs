@@ -40,6 +40,10 @@ const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
 /// past 8 KB (nginx's default), though qBittorrent itself read 2,001 hashes in one.
 const HASHES_PER_REQUEST: usize = 100;
 
+/// How many finished torrents `finished_files` reads: more than one, since the newest may be on
+/// another disk, or its files moved away.
+const FINISHED_READ: &str = "5";
+
 /// The Download client for qBittorrent's Web API v2 (qBittorrent 4.1 and later).
 pub struct Qbittorrent {
     http: HttpClient,
@@ -199,6 +203,36 @@ impl Qbittorrent {
             .into_iter()
             .map(TorrentInfo::client_download)
             .collect())
+    }
+
+    /// Any category: before Bowerbird's first download, its own holds nothing.
+    async fn finished(&self) -> Result<Vec<PathBuf>, OperationError> {
+        let torrents: Vec<TorrentInfo> = self
+            .json(|c| {
+                c.request(Method::GET, "torrents/info").query(&[
+                    ("filter", "completed"),
+                    ("sort", "completion_on"),
+                    ("reverse", "true"),
+                    ("limit", FINISHED_READ),
+                ])
+            })
+            .await?;
+        let mut largest = Vec::new();
+        for torrent in torrents {
+            // One removed meanwhile, or whose files lead out, says nothing.
+            match self
+                .download_files(&ClientDownloadId::new(torrent.hash))
+                .await
+            {
+                Ok(read) => {
+                    let file = read.files.into_iter().max_by_key(|file| file.bytes);
+                    largest.extend(file.map(|file| file.path));
+                }
+                Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
+                Err(_) => {}
+            }
+        }
+        Ok(largest)
     }
 
     /// Where qBittorrent saves a torrent added with the category and no save path, as it sees it.
@@ -715,6 +749,10 @@ impl DownloadClient for Qbittorrent {
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
         self.listed().boxed()
+    }
+
+    fn finished_files(&self) -> BoxFuture<'_, Result<Vec<PathBuf>, OperationError>> {
+        self.finished().boxed()
     }
 
     fn why_stuck<'a>(

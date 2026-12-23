@@ -39,7 +39,7 @@ export function SettingsGroup({
   useKeyColumn(rows);
   return (
     <>
-      <ListHead title={title} add={add} />
+      {(title || add) && <ListHead title={title} add={add} />}
       <div ref={rows} className={className ? `panel settings-form ${className}` : "panel settings-form"} {...box}>
         {children}
       </div>

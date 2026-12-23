@@ -1422,6 +1422,15 @@ export type HardcodedSubs = "generic" | {
   tagged: string;
 };
 
+/** Whether the download client's files can be hard linked into a Media path. */
+export type HardlinkCheck = {
+  /** How to fix a `refused`, or why a `not_checked` is not known. */
+  reason?: string | null;
+  state: HardlinkState;
+};
+
+export type HardlinkState = "works" | "refused" | "not_checked" | "impossible" | "not_needed";
+
 /**
  * Two facts in one value: whether Dolby Vision is held, and the HDR base under it, if any.
  * `DolbyVision` holds no base.
@@ -4220,6 +4229,11 @@ export type Storage = {
 
 /** What a probe of a directory found. */
 export type StorageProbe = {
+  /**
+   * Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
+   * read-only mount.
+   */
+  denied?: string | null;
   /** What did not, and why. */
   fell_back: Fallback[];
   /** e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux. */
@@ -5245,7 +5259,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full" | "not_imported";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "hardlink_refused";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5678,6 +5692,8 @@ export type MediaPathCheckOutput = {
    * Absent with no folder, and in Shadow, which writes nothing there.
    */
   found?: StorageProbe | null;
+  /** Only when asked for, and the folder can be written. */
+  hardlink?: HardlinkCheck | null;
   /**
    * What a Media path there would overlap, as its field takes it: another Media path, one of
    * Bowerbird's own folders or qBittorrent's save path. Nothing is probed there.
@@ -7126,6 +7142,8 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
+  /** Also try to hard link a finished download of the download client into it. */
+  hardlink?: boolean;
   /** The Media path being moved to `path`, so not one to overlap. */
   media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */

@@ -1151,8 +1151,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 5. Downloading and placing files
 
-- **5.1** Bowerbird sends downloads to qBittorrent under a category of its own. It never touches a torrent outside that category.
-  - Tests: `a_torrent_already_held_is_claimed_only_in_the_category`
+- **5.1** Bowerbird sends downloads to qBittorrent under a category of its own. It never touches a torrent outside that category. The hardlink check in setup (8.12) reads which finished files qBittorrent has in any category, and changes none of them.
+  - Tests: `a_torrent_already_held_is_claimed_only_in_the_category`; `finished_files_are_read_from_any_category`
 - **5.2** Bowerbird gives up on a release, and at once tries the next best one, when:
   - its torrent file is not the one the tracker listed, or the tracker refuses to hand it over
   - qBittorrent cannot read the torrent file
@@ -1212,10 +1212,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   It tests at the start, when you add a media path or change its path, and at once when a media path refuses a file. So one that turns read-only while Bowerbird runs is known without a restart.
 
+  The first time a file is copied because the system refused Bowerbird a hard link to it, you get one Warning. It is one for all media paths, and it says how to fix it: run the download client as the same user as Bowerbird, or in the same group with umask 002, and change the files it already has too. Later copies raise no second one. It closes by itself once a hard link works. If you dismiss it, it never comes back, even if copies go on. A copy to another mount, or to a filesystem without hard links, raises none.
+
   A media path with no room for a file raises one Warning, which reads Full. It names the largest file that did not fit, and closes once the path has room for that file. If you set it aside, it returns for a larger file, or when the path fills up again.
 
   In Shadow, Bowerbird does not test for writing and counts no media path as read-only. A film or show there is searched and chosen for like any other.
-  - Tests: `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `an_unset_kind_places_by_plain`, `a_saved_kind_places_by_its_own`, `only_known_filesystems_name_a_preset`, `the_folder_check_names_the_filesystem_and_in_shadow_writes_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
+  - Tests: `a_refused_hardlink_warns_once_and_never_again_once_dismissed`; `a_probe_leaves_nothing_and_always_copies`; `a_media_path_it_may_not_write_is_read_only_and_untouched`; `a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write`, `a_full_media_path_has_one_warning_until_the_file_has_room` (`crates/bowerbird-engine/tests/read_only.rs`); `an_unset_kind_places_by_plain`, `a_saved_kind_places_by_its_own`, `only_known_filesystems_name_a_preset`, `the_folder_check_names_the_filesystem_and_in_shadow_writes_nothing` (`crates/bowerbird-engine/tests/folder_check.rs`); `in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it`
 - **5.7** Bowerbird tags every film and show on its own: film or show, genres, original language and decade.
   - A show is also tagged when it is a miniseries, talk show, news, reality or documentary.
   - A genre or keyword that names stand-up, documentary, animation or kids gives that tag. A close word counts too, such as `family` for kids or `animated` for animation.
@@ -1899,7 +1901,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Media paths: after a Check, each folder Radarr and Sonarr use, filled in at its own path, for you to confirm or change. Without one, a folder for each kind's default; shows can use the films' folder. Save and scan waits until each folder is found (8.10). It saves the media paths and both defaults, starts their scans (8.2), and imports from Radarr and Sonarr. The step then shows each scan and the import. Next waits until the import ends and every media path's last scan succeeded. A refused or failed scan holds it. There, a media path can be scanned again or removed (8.13, 8.32), and Change paths adds another folder.
   - Import: what is on disk and is no film or show yet (8.8). With nothing to import, it goes on.
   - Missing: what a tracker you add next is searched for.
-  - Download client: the address and sign-in from Settings > Downloads.
+  - Download client: the address and sign-in from Settings > Downloads. Once the client answers, Bowerbird tries a hard link from a file it finished into each media path, and removes the link. The client's file is not changed. Each media path then reads one of these:
+    - Works.
+    - Refused: the step says how to fix it, in the words of the Warning (5.6). Next waits until Check again finds it fixed. Skip goes on.
+    - Unchecked: the client has no finished file Bowerbird can see, or Bowerbird runs in Shadow. The reason is behind its question mark. The step stays open once to show it, and Next goes on.
+    - Copied: the media path is another mount or filesystem, so files are copied.
+    - Shared: files there share disk blocks (5.6).
   - Tracker: the Site part of Settings > Trackers' add page. Next adds the tracker you picked. With none picked, Next waits for a saved tracker. Each tracker listed has Test and Remove.
   - Setup complete: Finish setup, which ends setup and opens the Library. It cannot be opened until every other step is done or skipped.
 
@@ -1923,7 +1930,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Radarr and Sonarr, once Check read them or an import finished without an error.
   - Import, once every media path's last scan succeeded and nothing waits.
   - Missing, once you passed it.
-  - Download client, once it answers. A client that does not answer shows its state instead, such as Not answering, and holds up nothing.
+  - Download client, once it answers. A client that does not answer shows its state instead, such as Not answering, and holds up nothing. A refused hard link does not change this mark.
   - Agent, once a token exists.
 
   A step you passed without its setting reads Skipped, whichever step is open. You passed it once you pressed its Next or Skip. Opening another step passes nothing. Which steps you passed is kept, also over a restart. A step whose Next saved something has no mark until its setting is read back, and never reads Skipped meanwhile. Nor does Radarr and Sonarr while a Radarr or Sonarr is kept and no import has finished, because Shadow runs that import by itself. Once setup was skipped, every other step without its setting reads Skipped too.
@@ -1935,7 +1942,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   The download client's user name and password are both optional, but one without the other is refused. The password is kept as a secret. A save is never refused because the client does not answer. The save tests the client at once. Test saves nothing, so it is off while the address is unsaved. It says in one word whether Bowerbird reaches the client and signs in, and why not. This holds on the step and on Settings > Downloads.
 
   Radarr and Sonarr on the Library page opens the first step again at any time. Its Import then brings in what they hold.
-  - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_only_once_a_media_path_exists`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `onboarding_goes_on_past_the_media_paths_until_it_is_ended`; `a_step_gone_on_from_stays_passed_and_does_not_end_setup`; `an_install_already_set_up_never_goes_back_to_setup`; `ui/scripts/onboarding.test.ts`; `ui/scripts/setup-arr.test.ts`; `after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing` (`crates/bowerbird/src/import.rs`); `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`
+  - Tests: `the_library_is_scanned_when_onboarding_timed_it`; `the_hardlink_check_claims_only_what_it_tried`; `in_shadow_no_hardlink_is_tried`; `a_tried_hardlink_leaves_nothing_and_tells_a_refused_file_from_no_links`; `ui/scripts/hardlink-check.test.ts`; `the_folder_check_probes_a_folder_and_records_nothing`; `onboarding_is_skipped_only_once_a_media_path_exists`; `onboarding_says_whether_a_tracker_is_set`; `the_download_client_step_saves_a_secret_and_its_test_answers`; `an_onboarding_ended_without_a_download_client_leaves_it_off`; `onboarding_goes_on_past_the_media_paths_until_it_is_ended`; `a_step_gone_on_from_stays_passed_and_does_not_end_setup`; `an_install_already_set_up_never_goes_back_to_setup`; `ui/scripts/onboarding.test.ts`; `ui/scripts/setup-arr.test.ts`; `after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing` (`crates/bowerbird/src/import.rs`); `a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which`; `ui/scripts/live-downloads.test.ts`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `ui/scripts/compare-connection.test.ts`; `what_onboarding_has_not_set_up_waits_for_it_to_end`, `no_media_path_waits_for_onboarding_to_end`, `a_skipped_onboarding_wakes_the_worker`
   - Code: `onboarding::unfinished` (`bowerbird-library/src/onboarding.rs`); `library_compared` (`bowerbird-compare/src/import/library_compared.rs`); `Onboarding` (`ui/src/pages/Onboarding.tsx`)
 - **8.13** Before you remove a media path, Bowerbird says how many films and shows it holds, counted together, and how many files. They stay on disk and in the library, but are no longer scanned. After that they are under no media path. The Library counts them in Everything and in no media path's tab.
 
@@ -2518,8 +2525,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.38** Only one Bowerbird runs on a state folder at a time. A second `serve` on the same folder stops at once with an error that names the folder. The second one starts no work, runs no schedule and writes nothing.
   - A `serve` that was killed leaves nothing behind that stops the next start.
   - Two Bowerbirds with different state folders run side by side.
+  - A start stops when Bowerbird may not write the state folder, or the key folder while it holds no key. The error names the folder, its owner, the user Bowerbird runs as, and the `chown` that fixes it. A folder mounted read-only says that instead. A secrets or cache folder it may not write gets the same words in the log, and the start goes on.
   - The command `bowerbird secret` works while `serve` runs, because it never opens the database.
-  - Tests: `a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answering`, `a_serve_killed_without_a_clean_end_leaves_nothing_that_stops_the_next`, `two_state_folders_run_side_by_side`, `a_refused_serve_writes_nothing` (`crates/bowerbird/tests/one_instance.rs`); `a_second_lock_on_one_folder_fails_naming_it_and_another_folder_does_not` (`crates/bowerbird/src/state_lock.rs`)
+  - Tests: `a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answering`, `a_serve_killed_without_a_clean_end_leaves_nothing_that_stops_the_next`, `two_state_folders_run_side_by_side`, `a_refused_serve_writes_nothing` (`crates/bowerbird/tests/one_instance.rs`); `a_wrong_owner_is_told_from_a_read_only_mount`, `only_a_folder_the_start_writes_stops_it` (`crates/bowerbird/src/folders.rs`); `a_second_lock_on_one_folder_fails_naming_it_and_another_folder_does_not` (`crates/bowerbird/src/state_lock.rs`)
   - Code: `StateLock::take` (`crates/bowerbird/src/state_lock.rs`)
 - **9.39** Password sign-in is on by default. You can turn it off with `auth.password.enabled`, but only while OIDC is on. OIDC is turned on and off with `auth.oidc.enabled`. Both are on Settings > Sign-in and Tokens.
   - Someone signed in with a password cannot turn password sign-in off. That takes a person who signed in through OIDC, which proves that OIDC works.

@@ -140,6 +140,8 @@ export const HINTS: Record<string, string> = {
   "storage.last": "The last Media path cannot be removed.",
   "storage.order": "A new Title goes to the first Media path that takes it.",
   "storage.shares_blocks": "Files here share the download's blocks: no second copy.",
+  "storage.hardlinks": "A hardlinked file takes no extra space.",
+  "storage.hardlinks_impossible": "Files are copied to another mount or filesystem.",
   "storage.unsorted": "Keeps its files, and takes only what you pick or move here.",
   "storage.unsure": "Plain works on every filesystem.",
 

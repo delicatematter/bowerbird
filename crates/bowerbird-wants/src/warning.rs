@@ -20,8 +20,8 @@ use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::words;
 use bowerbird_core::{
-    DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningKind, Word, date,
+    DiskFault, Dismissal, Event, EventBus, HARDLINK_REFUSED, KeptApart, LoggedEvent, Part,
+    PartState, Title, Warning, WarningAnswer, WarningKind, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -1051,6 +1051,39 @@ fn about_sign_in(
         release_id: None,
         release_name: None,
         message: message.to_owned(),
+    };
+    Ok(vec![insert(connection, &new, Vec::new())?])
+}
+
+/// A placement's hard link was refused, or one worked: raises the one `hardlink_refused`, or
+/// closes it. A dismissed one is left as it is either way, so it never comes back. Logs in the
+/// caller's transaction.
+pub fn hardlink_refused(
+    connection: &Connection,
+    refused: bool,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::HardlinkRefused;
+    let open = open_about(connection, &Subject::DownloadClient, kind)?;
+    if !refused {
+        return (open.iter())
+            .filter(|warning| warning.dismissed.is_none())
+            .map(|warning| close(connection, &warning.id))
+            .collect();
+    }
+    if !open.is_empty() {
+        return Ok(Vec::new());
+    }
+    let new = NewWarning {
+        kind,
+        subject: Subject::DownloadClient,
+        want_id: None,
+        part_ids: Vec::new(),
+        paths: Vec::new(),
+        reason: Some(HARDLINK_REFUSED.to_owned()),
+        client: None,
+        release_id: None,
+        release_name: None,
+        message: HARDLINK_REFUSED.to_owned(),
     };
     Ok(vec![insert(connection, &new, Vec::new())?])
 }

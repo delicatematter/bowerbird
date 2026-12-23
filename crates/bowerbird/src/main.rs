@@ -807,6 +807,7 @@ async fn run() -> anyhow::Result<Exit> {
         tokio::task::spawn_blocking(move || secret_command::run(&folders, secret)).await??;
         return Ok(Exit::Done);
     }
+    let not_written = folders.check_writable()?;
     // Before any file in the state folder is read or written; held until the process ends.
     let _state_lock = state_lock::StateLock::take(&folders.state)?;
     // Before any Secret is in memory.
@@ -831,6 +832,9 @@ async fn run() -> anyhow::Result<Exit> {
     let observability =
         Observability::init(server.clone(), bowerbird_core::build::commit(), started_at)?;
     secrets.log_opened();
+    for why in not_written {
+        tracing::warn!("{why}");
+    }
     rewritten.log();
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
