@@ -109,31 +109,31 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
 ### A held item the source does not monitor is Locked
-**Chose:** a run sets a Title Locked, with no Profile, when it holds a file and the source monitors nothing of it. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672). So is a show whose only monitored season is monitored in part: it gets no Want and is not Locked.
-**Because:** nothing records who set Locked, so one an import set stands like a person's. A later run asks nothing for such an item, even once the source monitors it.
-**Revisit if:** Titles held unmonitored at the first run are often monitored later.
+**Chose:** a run sets a Title Locked, under the mapped Profile and with no Want, when it holds a file and the source monitors nothing of it. A held item the source monitors that gets no Want takes the Profile alone: its files are ones this run cannot see (not mounted, outside, not found) (#1672), or its only monitored season is monitored in part. Once the source monitors a Locked item, a run asks for it and leaves it Locked.
+**Because:** Locked only means no upgrades, so a Title needs its Profile like any other. A Locked Title with no Profile, from an older build, stays as it is: nothing records who set it.
 
 ### Upgrades off at the source locks nothing
-**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked. `import_check` still gives `upgrades` per source profile. A Locked an earlier Import set for it stays.
+**Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked. A Locked an earlier Import set for it stays.
 **Over:** a switch for the whole import that locks them (#3366); Locked beside the mapped Profile, following the source's switch at each run (#1780, #1802).
 **Because:** Bowerbird looks only at monitored or not. An earlier Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
 **Revisit if:** people import and are surprised by the upgrades.
 
-### Each quality profile maps to the nearest shipped Profile
-**Chose:** a source's quality profile maps by what it allows. The top resolution it aims at is its cutoff when upgrades are on, else the highest it allows.
+### Each quality profile maps to a Profile by its name, and a person confirms it
+**Chose:** a quality profile's name picks its Profile. Setup shows each one with its count, and a person can change it before Import.
 
-| The source's profile | Profile | Older install |
+| The name says | Profile | Older install |
 |---|---|---|
-| allows SD | `any` | `any` |
-| aims at 2160p | `2160p-compressed` | `4k-web` |
-| aims at 2160p, only remuxes or full discs | `2160p-lossless` | `4k-web` |
-| aims at 1080p or lower | `1080p-compressed` | `1080p-web` |
-| aims at 1080p or lower, only remuxes or full discs | `1080p-lossless` | `1080p-web` |
+| 4K: `2160`, `4K`, `UHD` or `Ultra HD` | `2160p-compressed` | `4k-web` |
+| 4K, and a disc: `Bluray`, `disc` or `remux` | `2160p-lossless` | `4k-web` |
+| `1080`, and a disc | `1080p-lossless` | `1080p-web` |
+| anything else | `1080p-compressed` | `1080p-web` |
 
-The last column is used when the install lacks the first. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). `profile_id` is used only for a profile that allows nothing with a resolution, an item with no profile, or one whose shipped Profile was renamed or removed here.
-**Over:** one Profile for every item (what ran before); an input naming a Profile per source profile.
-**Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The shipped ones cover those shapes, and a person changes a Title's Profile afterwards.
-**Revisit if:** sources use profiles none of the shipped ones is near, or people rename those, and want a Profile picked at import.
+- **Kept:** an `import_run` keeps the Profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so Shadow's hourly run follows what was confirmed. A quality profile first seen by such a run takes its name's.
+- **Fallback:** `profile_id` is used for an item with no quality profile, or where the Profile was removed here.
+
+**Over:** the nearest Profile by the resolutions and cutoff the source allows; one Profile for every item; a setting for the mapping.
+**Because:** people name a quality profile for what they want from it, and what it allows is often wider. A wrong guess is changed in one place before anything comes in. The mapping belongs to an import and is asked for there, so it needs no place in Settings.
+**Revisit if:** people change most of the suggested Profiles.
 
 ### An ended show is read as ended from Sonarr's status
 **Chose:** Sonarr's series `status` decides that a show has ended. An ended show that asks only for new episodes, with no file here, is skipped (#2367).

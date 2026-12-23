@@ -3112,14 +3112,9 @@ export type ProfileInput = {
 export type ProfileMapped = {
   /** The source profile's name. */
   name: string;
-  /** None: it allows no quality with a resolution, and its items take `profile_id`. */
-  profile_id: ProfileId | null;
+  profile_id: ProfileId;
   /** Its films or shows. */
   titles: number;
-  /** How the Profile differs from it, when it does. */
-  unlike: string | null;
-  /** The source upgrades a file it holds. It decides nothing here. */
-  upgrades: boolean;
 };
 
 export type ProfileSummary = {
@@ -6816,13 +6811,15 @@ export type EventListInput = {
 export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
-  /**
-   * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
-   */
+  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
+  /**
+   * A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
+   * for later Imports. One not named takes what was kept, else what its name says.
+   */
+  radarr_profiles?: Record<string, ProfileId>;
   /**
    * A root folder, as Radarr sees it, to the Media path its films go to; one not
    * named takes the Media path at its own path.
@@ -6832,6 +6829,8 @@ export type ImportCheckInput = {
   radarr_url?: string | null;
   /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
+  /** As `radarr_profiles`, for Sonarr's shows. */
+  sonarr_profiles?: Record<string, ProfileId>;
   /** As `radarr_root_folders`, for Sonarr's shows. */
   sonarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://sonarr:8989`. */
@@ -6841,13 +6840,15 @@ export type ImportCheckInput = {
 export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
-  /**
-   * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
-   */
+  /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
+  /**
+   * A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
+   * for later Imports. One not named takes what was kept, else what its name says.
+   */
+  radarr_profiles?: Record<string, ProfileId>;
   /**
    * A root folder, as Radarr sees it, to the Media path its films go to; one not
    * named takes the Media path at its own path.
@@ -6857,6 +6858,8 @@ export type ImportRunInput = {
   radarr_url?: string | null;
   /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
+  /** As `radarr_profiles`, for Sonarr's shows. */
+  sonarr_profiles?: Record<string, ProfileId>;
   /** As `radarr_root_folders`, for Sonarr's shows. */
   sonarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://sonarr:8989`. */

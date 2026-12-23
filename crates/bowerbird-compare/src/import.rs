@@ -20,4 +20,4 @@ pub use monitored::{
     EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
-pub use source_profile::ProfileMapped;
+pub use source_profile::{ProfileMapped, rename_profile};

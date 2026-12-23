@@ -322,6 +322,13 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
         .await
         .unwrap();
 
+    // And confirms a Profile for a quality profile at an Import of their own.
+    let input = serde_json::from_value(json!({
+        "radarr_url": format!("{url}/radarr"), "radarr_api_key": common::KEY,
+        "radarr_profiles": {"Kept As It Is": "1080p-lossless"},
+    }));
+    world.importer.run(input.unwrap()).await.unwrap();
+
     stand_in.set(2);
     for round in 1..bowerbird_compare::IMPORT_EVERY {
         poller.round(round).await;
@@ -333,7 +340,11 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     );
     poller.round(bowerbird_compare::IMPORT_EVERY).await;
     let salt_road = want_of(&world.store, "Salt Road", 2026, 910004).await;
-    assert!(salt_road.is_some(), "the next hourly run gives it its Want");
+    assert_eq!(
+        salt_road.expect("the next hourly run gives it its Want").1,
+        Some(ProfileId::new("1080p-lossless")),
+        "the Profile confirmed for its quality profile"
+    );
     assert_eq!(
         want_of(&world.store, "Lantern Bay", 2025, 910001)
             .await

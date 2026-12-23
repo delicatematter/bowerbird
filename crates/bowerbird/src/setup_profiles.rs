@@ -84,6 +84,7 @@ pub(crate) fn rename(
 ) -> Result<(), StoreError> {
     bowerbird_wants::want::rename_profile(connection, from, to)?;
     bowerbird_engine::rename_profile(connection, from, to)?;
+    bowerbird_compare::import::rename_profile(connection, from, to)?;
     if is_default {
         bowerbird_auth::new_want_profile::set_where_none(connection, to)?;
     }

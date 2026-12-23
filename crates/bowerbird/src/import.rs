@@ -154,7 +154,8 @@ async fn imported(registry: &Registry) -> Value {
 /// in with their files where they lie, and the source's ids win over the scan's guesses.
 /// Each monitored one held inside the Library is asked for; one held only outside is not,
 /// and its files are counted, listed and left. One held but not monitored is
-/// Locked; one whose quality profile has upgrades off is not (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
+/// Locked under the Profile it maps to; one whose quality profile has upgrades off is not
+/// (8.20). Its quality profile takes the Profile the input names for it, else its name's. The read is GETs only, nothing on disk changes, and the key is kept nowhere.
 #[tokio::test]
 async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -187,6 +188,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         json!({
             "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
             "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
+            "sonarr_profiles": {"Example Anything": "any"},
         }),
     )
     .await;
@@ -238,13 +240,17 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         (&guessed["Flatmates"]["title"]["id"], &json!(800_224)),
         "the scan's Title took Sonarr's ids"
     );
-    assert_eq!(flatmates["locked"], true, "held, not monitored");
+    assert_eq!(
+        (&flatmates["locked"], &flatmates["profile_id"]),
+        (&json!(true), &json!("1080p-compressed")),
+        "held, not monitored"
+    );
     assert_eq!(titles["Nosferatu (1922)"]["title"]["locked"], true);
     let panel = &titles["Example Panel Show"];
     assert_eq!(
         (&panel["title"]["locked"], &panel["title"]["profile_id"]),
         (&json!(false), &json!("any")),
-        "upgrades off there: {panel}"
+        "the Profile named for it: {panel}"
     );
     assert_ne!(panel["want_state"], Value::Null, "monitored: asked for");
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);

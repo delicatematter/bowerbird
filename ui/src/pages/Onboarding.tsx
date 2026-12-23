@@ -552,7 +552,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
     radarr: { url: "", api_key: "" },
     sonarr: { url: "", api_key: "" },
   });
-  const [profile, setProfile] = useState<string>();
+  const [profiles, setProfiles] = useState<Record<Source, Record<string, string>>>({ radarr: {}, sonarr: {} });
   const [found, setFound] = useState<ImportCheckOutput>();
   const [busy, setBusy] = useState<"check" | "import">();
   const [error, setError] = useState<OperationError>();
@@ -573,7 +573,11 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
   if (media_paths.status === "failed") return <ErrorBox error={media_paths.error} />;
   const state = run.value;
   const mediaPathIds = media_paths.value.media_paths.map((media_path) => media_path.media_path_id);
-  const profileId = profile ?? choices.value.new_want_profile_id;
+  // Every Profile shown goes along, changed or not: Import confirms them all.
+  const confirmed = (source: Source) => ({
+    ...Object.fromEntries((found?.[source]?.profiles ?? []).map((theirs) => [theirs.name, theirs.profile_id])),
+    ...profiles[source],
+  });
   const input = () => {
     const access = (source: Source) =>
       given[source].url.trim()
@@ -581,9 +585,10 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
             [`${source}_url`]: given[source].url,
             [`${source}_api_key`]: given[source].api_key,
             [`${source}_root_folders`]: mapped[source],
+            [`${source}_profiles`]: confirmed(source),
           }
         : {};
-    return { ...access("radarr"), ...access("sonarr"), profile_id: profileId };
+    return { ...access("radarr"), ...access("sonarr"), profile_id: choices.value.new_want_profile_id };
   };
   const touched = () => {
     setError(undefined);
@@ -602,10 +607,6 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
   const refusedAt = (setting: string) => refused.find((e) => e.field === setting)?.message;
   // One that did not answer may be asked again as it is.
   const aside = shown !== undefined && !judged(shown);
-  const beside = (key: string) => {
-    const error = errorAt(key);
-    return error && <FieldError aside={aside}>{error}</FieldError>;
-  };
   const elsewhere = refused.filter((e) => !SOURCES.some(({ source }) => [`compare.${source}.url`, `compare.${source}.api_key`].includes(e.field)));
   const besideAny = field !== undefined && SOURCES.some(({ source }) => [`${source}_url`, `${source}_api_key`].includes(field[0]));
   const checked = SOURCES.filter(({ source }) => given[source].url.trim()).map(({ name }) => name);
@@ -628,7 +629,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (checked.length === 0) return;
+    if (!found) return;
     setBusy("import");
     setError(undefined);
     setEdited(false);
@@ -730,12 +731,21 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
             {found?.[source] && found[source].profiles.length > 0 && (
               <table aria-label="Quality Profiles">
                 <tbody>
-                  {found[source].profiles.map((mapped) => (
-                    <TableRow rowStyle="plain" key={mapped.name}>
-                      <td>{mapped.name}</td>
-                      <td className="count">{mapped.titles}</td>
-                      <td>{mapped.profile_id ?? profileId}</td>
-                      <td>{mapped.unlike}</td>
+                  {found[source].profiles.map((theirs) => (
+                    <TableRow rowStyle="plain" key={theirs.name}>
+                      <td>{theirs.name}</td>
+                      <td className="count">{theirs.titles}</td>
+                      <td>
+                        <ProfileSelect
+                          brief
+                          label={`Profile for ${theirs.name}`}
+                          value={profiles[source][theirs.name] ?? theirs.profile_id}
+                          onChange={(id) => {
+                            setProfiles({ ...profiles, [source]: { ...profiles[source], [theirs.name]: id } });
+                            touched();
+                          }}
+                        />
+                      </td>
                     </TableRow>
                   ))}
                 </tbody>
@@ -743,20 +753,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
             )}
           </fieldset>
         ))}
-        <label>
-          <span>
-            Profile <Help tip="onboarding.profile" about="Profile" />
-          </span>
-          <ProfileSelect
-            value={profileId}
-            onChange={(id) => {
-              setProfile(id);
-              touched();
-            }}
-          />
-          {beside("profile_id")}
-        </label>
-        {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
+        {shown && !besideAny && <ErrorBox error={shown} />}
         <label className="check">
           <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
           {modeField && <HelpMark field={modeField} name="Start in Shadow" />}
@@ -773,7 +770,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <HeldCheck disabled={checked.length === 0 || busy === "import" || state.running || save.pending} ask={check} />{" "}
-          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}
+          <SubmitButton disabled={!found || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}
           {ran || shadow ? (
             <HeldNext disabled={state.running || save.pending} held={shadow} onClick={next} />
           ) : (

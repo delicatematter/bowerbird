@@ -366,20 +366,18 @@ pub fn import_item(
         // #2582: a Want an earlier run made for an ended show asking nothing stays as it is.
         // Locked stands for good, so only what the source monitors decides it (BEHAVIORS.md
         // 8.20). A Scope left empty by files this run cannot see, or by a season monitored in
-        // part, stays undecided.
-        if !item.monitors_any()
-            && held.is_none()
-            && untouched(&title)
-            && !want::locked_chosen(connection, &title_id)?
-            && holds_any(connection, &title_id)?
-        {
-            want::set_locked_in(connection, &title_id, true)?;
-            brought.counts.locked = 1;
+        // part, takes the Profile alone.
+        if held.is_none() && untouched(&title) && holds_any(connection, &title_id)? {
+            want::set_profile_in(connection, &title_id, profile_id)?;
+            if !item.monitors_any() && !want::locked_chosen(connection, &title_id)? {
+                want::set_locked_in(connection, &title_id, true)?;
+                brought.counts.locked = 1;
+            }
         }
         return Ok(brought);
     };
-    // A Locked with no Profile stands, as a cancel does: a person's, or the import's
-    // for a held item the source did not monitor, which nothing tells apart.
+    // A Locked with no Profile stands, as a cancel does: a person's, or an older build's
+    // import's, which nothing tells apart.
     if title.locked && title.profile_id.is_none() {
         brought.counts.skipped_by = BTreeMap::from([(SkipReason::Locked, 1)]);
         brought.skipped = Some(SkipReason::Locked);
@@ -808,6 +806,7 @@ mod tests {
             )?
             .unwrap();
             assert!(gump.locked, "unmonitored and held: Locked");
+            assert_eq!(gump.profile_id, matrix.profile_id, "under its Profile");
 
             // A person takes the Tag off and gives The Matrix another Profile.
             tag::set(
@@ -1765,8 +1764,8 @@ mod tests {
         .await;
     }
 
-    /// A held film the first import set Locked, which the source then monitors:
-    /// the import cannot tell its own Locked from a person's, so both stand.
+    /// A held film the first import set Locked, which the source then monitors: it is asked
+    /// for, and its file stays the one it has.
     #[tokio::test]
     async fn an_import_keeps_its_own_locked_when_the_source_starts_to_monitor() {
         with_store(|connection| {
@@ -1781,10 +1780,10 @@ mod tests {
             let again = run(connection, &[(monitored, file())]);
             assert_eq!(
                 (again.wants_added, &again.skipped_by),
-                (0, &BTreeMap::from([(SkipReason::Locked, 1)])),
+                (1, &BTreeMap::new()),
                 "{again:?}"
             );
-            assert!(want::of_title(connection, &title.id)?.is_none());
+            assert!(want::title(connection, &title.id)?.locked);
             Ok(())
         })
         .await;
@@ -1915,6 +1914,7 @@ mod tests {
                 run(connection, &[(item, copper_street_files())]);
                 let title = by_tvdb(connection, COPPER_STREET);
                 assert_eq!(title.locked, locked, "{monitors}");
+                assert!(title.profile_id.is_some(), "{monitors}");
                 let scope = want::of_title(connection, &title.id)?.map(|want| want.scope);
                 let asked = asked.map(|asked| Scope::seasons([asked].into(), false));
                 assert_eq!(scope, asked, "{monitors}");

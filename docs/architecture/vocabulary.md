@@ -566,7 +566,7 @@ What Radarr and Sonarr hold, brought over once, or every hour in Shadow. Crate `
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its Import source holds it. |
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted`, `ended`, `locked` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder an Import source keeps a film or show under, as that source sees it. Not a Media path. |
-| Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `unlike`, `upgrades` | An Import source's quality profile, the Profile its items take, and whether the source upgrades them. |
+| Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `radarr_profiles`, `sonarr_profiles`, `import_profile` | An Import source's quality profile, and the Profile its items take. |
 | Outside every Media path | `MediaPaths::locate` | `outside`, `files_outside` | A file an Import source holds under no Media path. It is counted, never adopted. |
 
 ## Compare

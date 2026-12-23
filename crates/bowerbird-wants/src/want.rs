@@ -3943,6 +3943,18 @@ pub fn locked_chosen(connection: &Connection, id: &TitleId) -> Result<bool, Stor
     Ok(read_title(connection, id)?.locked_chosen)
 }
 
+/// Gives the Title its Profile and no Want, in the caller's transaction, logging nothing: an
+/// Import, for what it holds and does not ask for.
+pub fn set_profile_in(
+    connection: &Connection,
+    id: &TitleId,
+    profile_id: &ProfileId,
+) -> Result<(), StoreError> {
+    let mut record = read_title(connection, id)?;
+    record.profile_id = Some(profile_id.clone());
+    write_title(connection, &record)
+}
+
 /// Sets the Title's Locked and keeps its Profile, in the caller's transaction,
 /// logging nothing: an Import, for what its source holds unmonitored. Its held files are
 /// then never replaced, while its missing Parts are still fetched under the Profile.

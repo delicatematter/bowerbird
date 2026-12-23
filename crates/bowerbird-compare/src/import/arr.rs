@@ -6,13 +6,13 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, Reached, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
 };
-use bowerbird_profiles::Profiles;
 use futures::{Stream, StreamExt};
 use reqwest::{Method, Url};
 use schemars::JsonSchema;
@@ -92,7 +92,10 @@ impl Listed {
     }
 
     /// Each source profile by id with the Profile its items take; `titles` counts them.
-    pub fn profiles(&self, profiles: &Profiles) -> BTreeMap<u64, ProfileMapped> {
+    pub(crate) fn profiles(
+        &self,
+        maps: impl Fn(&SourceProfile) -> ProfileId,
+    ) -> BTreeMap<u64, ProfileMapped> {
         let ids = (self.films.iter().map(|f| f.quality_profile_id))
             .chain(self.series.iter().map(|s| s.quality_profile_id));
         let mut titles: HashMap<u64, u32> = HashMap::new();
@@ -102,13 +105,10 @@ impl Listed {
         self.profiles
             .iter()
             .map(|profile| {
-                let (profile_id, unlike) = profile.mapped(profiles);
                 let mapped = ProfileMapped {
                     name: profile.name.clone(),
                     titles: titles.get(&profile.id).copied().unwrap_or_default(),
-                    profile_id,
-                    unlike,
-                    upgrades: profile.upgrade_allowed,
+                    profile_id: maps(profile),
                 };
                 (profile.id, mapped)
             })
@@ -830,47 +830,44 @@ mod tests {
         );
     }
 
-    /// `name titles profile[: unlike][, upgrades off]` per source profile in use.
-    fn profiles_in_use(listed: &Listed) -> Vec<String> {
-        let profiles = listed
-            .profiles(&Profiles::shipped())
-            .into_values()
-            .filter(|p| p.titles > 0);
-        profiles
-            .map(|p| {
-                let id = p.profile_id.as_ref().map_or("none", ProfileId::as_str);
-                let unlike = p.unlike.map(|u| format!(": {u}")).unwrap_or_default();
-                let off = if p.upgrades { "" } else { ", upgrades off" };
-                format!("{} {} {id}{unlike}{off}", p.name, p.titles)
-            })
+    /// Each source profile in use with its films or shows, by its name.
+    async fn in_use(arr: &Arr) -> Vec<(String, u32)> {
+        let listed = arr.list().await.unwrap();
+        (listed.profiles(|_| ProfileId::new("any")).into_values())
+            .filter(|p| p.titles > 0)
+            .map(|p| (p.name, p.titles))
             .collect()
     }
 
     #[tokio::test]
-    async fn each_quality_profile_maps_to_a_profile() {
+    async fn each_quality_profile_counts_its_films_or_shows() {
+        let named = |all: &[(&str, u32)]| -> Vec<(String, u32)> {
+            all.iter()
+                .map(|(name, n)| ((*name).to_owned(), *n))
+                .collect()
+        };
         let radarr = arr(ImportSource::Radarr).await;
-        let listed = radarr.list().await.unwrap();
         assert_eq!(
-            profiles_in_use(&listed),
-            [
-                "Example Anything 3 any, upgrades off",
-                "Example Full HD 4 1080p-compressed",
-                "Example Ultra Discs 2 2160p-lossless",
-                "Example Ultra or Full 6 2160p-compressed: 2160p-compressed never takes 1080p",
-            ]
+            in_use(&radarr).await,
+            named(&[
+                ("Example Anything", 3),
+                ("Example Full HD", 4),
+                ("Example Ultra Discs", 2),
+                ("Example Ultra or Full", 6),
+            ])
         );
+        let listed = radarr.list().await.unwrap();
         let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
         assert_eq!(count(&films, |f| f.quality_profile.is_none()), 1);
 
         let sonarr = arr(ImportSource::Sonarr).await;
-        let listed = sonarr.list().await.unwrap();
         assert_eq!(
-            profiles_in_use(&listed),
-            [
-                "Example Anything 1 any, upgrades off",
-                "Example HD 5 1080p-compressed: 1080p-compressed never takes 720p",
-                "Example Ultra 2 2160p-compressed",
-            ]
+            in_use(&sonarr).await,
+            named(&[
+                ("Example Anything", 1),
+                ("Example HD", 5),
+                ("Example Ultra", 2)
+            ])
         );
     }
 

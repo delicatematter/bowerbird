@@ -1,46 +1,25 @@
-//! A Radarr or Sonarr quality profile, and the Profile its items take.
+//! A Radarr or Sonarr quality profile, and the Profile its items take: the one a person
+//! confirmed at an Import, else the one its name says.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use bowerbird_core::LevelResolution::{self, Any, P720, P1080, P2160, Sd};
 use bowerbird_core::id::ProfileId;
+use bowerbird_core::store::StoreError;
 use bowerbird_profiles::Profiles;
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::import::import_source::ImportSource;
+
+/// A source's quality profiles by name, each with the Profile a person confirmed for it.
+pub(crate) type Confirmed = BTreeMap<String, ProfileId>;
+
 /// `/api/v3/qualityprofile`, only the fields read.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct SourceProfile {
     pub id: u64,
     pub name: String,
-    #[serde(default)]
-    pub upgrade_allowed: bool,
-    /// A quality's id or a group's.
-    pub cutoff: Option<u64>,
-    #[serde(default)]
-    pub items: Vec<ProfileItem>,
-}
-
-/// A quality, or a group of them under one `id`.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct ProfileItem {
-    pub id: Option<u64>,
-    pub quality: Option<Quality>,
-    #[serde(default)]
-    pub items: Vec<ProfileItem>,
-    #[serde(default)]
-    pub allowed: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct Quality {
-    pub id: u64,
-    #[serde(default)]
-    pub name: String,
-    /// 0 for Unknown.
-    #[serde(default)]
-    pub resolution: u32,
 }
 
 /// A source profile and the Profile its items take, as `import_check` shows it.
@@ -50,282 +29,150 @@ pub struct ProfileMapped {
     pub name: String,
     /// Its films or shows.
     pub titles: u32,
-    /// None: it allows no quality with a resolution, and its items take `profile_id`.
-    pub profile_id: Option<ProfileId>,
-    /// How the Profile differs from it, when it does.
-    pub unlike: Option<String>,
-    /// The source upgrades a file it holds. It decides nothing here.
-    pub upgrades: bool,
+    pub profile_id: ProfileId,
 }
-
-impl Quality {
-    /// `Remux-1080p`, `Bluray-1080p Remux` or `BR-DISK`.
-    fn lossless(&self) -> bool {
-        let name = self.name.to_ascii_lowercase();
-        name.contains("remux") || name == "br-disk"
-    }
-}
-
-/// None for Unknown (0).
-fn level(resolution: u32) -> Option<LevelResolution> {
-    match resolution {
-        0 => None,
-        1..=576 => Some(Sd),
-        577..=720 => Some(P720),
-        721..=1080 => Some(P1080),
-        _ => Some(P2160),
-    }
-}
-
-/// Highest first, as `LevelResolution` orders them.
-const LEVELS: [LevelResolution; 4] = [P2160, P1080, P720, Sd];
 
 impl SourceProfile {
-    /// The shipped Profile that fits, or the nearest with how it differs as its Levels are
-    /// now; none when it was renamed or removed. The cutoff counts only when upgrades are on:
-    /// past it the source stops looking.
-    pub(crate) fn mapped(&self, profiles: &Profiles) -> (Option<ProfileId>, Option<String>) {
-        let allowed = allowed(&self.items, None);
-        let levels: BTreeSet<LevelResolution> =
-            allowed.iter().filter_map(|q| level(q.resolution)).collect();
-        let Some(&top) = levels.first() else {
-            return (None, Some("allows no quality with a resolution".to_owned()));
-        };
-        let cutoff = (self.cutoff)
-            .filter(|_| self.upgrade_allowed)
-            .and_then(|id| cutoff(&self.items, id))
-            .unwrap_or_default();
-        let cutoff_level = cutoff.iter().filter_map(|q| level(q.resolution)).min();
-        let aim = cutoff_level.map_or(top, |cutoff| cutoff.max(top));
-        let aimed = if cutoff_level == Some(aim) {
-            &cutoff
-        } else {
-            &allowed
-        };
-        let lossless = (aimed.iter())
-            .filter(|q| level(q.resolution) == Some(aim))
-            .all(|q| q.lossless());
-        // The second name is an older install's.
-        let ids: &[&str] = if levels.contains(&Sd) {
-            &["any"]
-        } else {
-            match (aim == P2160, lossless) {
-                (true, true) => &["2160p-lossless", "4k-web"],
-                (true, false) => &["2160p-compressed", "4k-web"],
-                (false, true) => &["1080p-lossless", "1080p-web"],
-                (false, false) => &["1080p-compressed", "1080p-web"],
-            }
-        };
-        let found = ids.iter().find_map(|id| {
-            let id = ProfileId::new(*id);
-            profiles.get(&id).ok().map(|profile| (id, profile))
-        });
-        let Some((id, profile)) = found else {
-            return (None, Some(format!("no Profile named {}", ids[0])));
-        };
-        let takes = |one: &LevelResolution| {
-            (profile.levels.iter()).any(|l| l.resolution == *one || l.resolution == Any)
-        };
-        let unlike: Vec<String> = LEVELS
-            .iter()
-            .filter_map(|l| match (levels.contains(l), takes(l)) {
-                (true, false) => Some(format!("{id} never takes {l}")),
-                (false, true) => Some(format!("{id} also takes {l}")),
-                _ => None,
-            })
-            .collect();
-        let unlike = (!unlike.is_empty()).then(|| unlike.join("; "));
-        (Some(id), unlike)
+    /// The Profile confirmed for it, else its name's, else `default`: one renamed away or
+    /// removed here is passed over.
+    pub(crate) fn mapped(
+        &self,
+        confirmed: &Confirmed,
+        default: &ProfileId,
+        profiles: &Profiles,
+    ) -> ProfileId {
+        let named = named(&self.name).into_iter().map(ProfileId::new);
+        (confirmed.get(&self.name).cloned().into_iter())
+            .chain(named)
+            .find(|id| profiles.get(id).is_ok())
+            .unwrap_or_else(|| default.clone())
     }
 }
 
-/// The qualities allowed. A group's members go by the group's `allowed`, as Radarr does.
-fn allowed(items: &[ProfileItem], group_allowed: Option<bool>) -> Vec<&Quality> {
-    let mut found = Vec::new();
-    for item in items {
-        let on = group_allowed.unwrap_or(item.allowed);
-        found.extend(item.quality.as_ref().filter(|_| on));
-        found.extend(allowed(&item.items, Some(on)));
+/// The shipped Profile a source profile's name says; the second id is an older install's.
+fn named(name: &str) -> [&'static str; 2] {
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let spaced = words.join(" ");
+    let says = |any: &[&str]| any.iter().any(|one| spaced.contains(one));
+    let four_k = says(&["2160", "4k", "uhd", "ultra hd", "ultrahd"]);
+    // A word of its own: a name may say Discovery.
+    let disc = says(&["bluray", "blu ray", "remux"])
+        || words.iter().any(|word| ["disc", "discs"].contains(word));
+    match (four_k, disc) {
+        (true, true) => ["2160p-lossless", "4k-web"],
+        (true, false) => ["2160p-compressed", "4k-web"],
+        (false, true) if says(&["1080"]) => ["1080p-lossless", "1080p-web"],
+        (false, _) => ["1080p-compressed", "1080p-web"],
     }
-    found
 }
 
-/// The quality the cutoff names, or its group's.
-fn cutoff(items: &[ProfileItem], id: u64) -> Option<Vec<&Quality>> {
-    for item in items {
-        let is_group = item.quality.is_none() && item.id == Some(id);
-        let is_quality = item.quality.as_ref().is_some_and(|q| q.id == id);
-        if is_group || is_quality {
-            let members = item.items.iter().filter_map(|i| i.quality.as_ref());
-            return Some(item.quality.iter().chain(members).collect());
-        }
-        if let Some(found) = cutoff(&item.items, id) {
-            return Some(found);
-        }
+/// Keeps what a person confirmed, for the Imports Shadow runs by itself.
+pub(crate) fn keep(
+    connection: &Connection,
+    source: ImportSource,
+    confirmed: &Confirmed,
+) -> Result<(), StoreError> {
+    for (name, profile_id) in confirmed {
+        connection.execute(
+            "INSERT INTO import_profile (source, name, profile_id) VALUES (?1, ?2, ?3)
+             ON CONFLICT (source, name) DO UPDATE SET profile_id = excluded.profile_id",
+            (source.as_str(), name, profile_id.as_str()),
+        )?;
     }
-    None
+    Ok(())
+}
+
+pub(crate) fn kept(connection: &Connection, source: ImportSource) -> Result<Confirmed, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT name, profile_id FROM import_profile WHERE source = ?1")?;
+    let rows = statement.query_map([source.as_str()], |row| {
+        Ok((row.get(0)?, ProfileId::new(row.get::<_, String>(1)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Follows a Profile renamed here.
+pub fn rename_profile(
+    connection: &Connection,
+    from: &ProfileId,
+    to: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE import_profile SET profile_id = ?2 WHERE profile_id = ?1",
+        [from.as_str(), to.as_str()],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn quality(id: u64, resolution: u32, allowed: bool) -> ProfileItem {
-        ProfileItem {
-            id: None,
-            quality: Some(Quality {
-                id,
-                name: if matches!(id, 30 | 31) { "Remux" } else { "" }.to_owned(),
-                resolution,
-            }),
-            items: Vec::new(),
-            allowed,
-        }
-    }
-
-    fn group(id: u64, members: Vec<ProfileItem>, allowed: bool) -> ProfileItem {
-        ProfileItem {
-            id: Some(id),
-            quality: None,
-            items: members,
-            allowed,
-        }
-    }
-
-    /// Radarr's qualities, lowest first as it lists them, with the ones `on` allowed.
-    fn radarr(on: &[u64]) -> Vec<ProfileItem> {
-        let q = |id, resolution| quality(id, resolution, on.contains(&id));
-        vec![
-            q(0, 0),
-            q(1, 480),
-            q(4, 720),
-            q(5, 720),
-            q(9, 1080),
-            q(7, 1080),
-            group(1002, vec![q(3, 1080), q(15, 1080)], on.contains(&1002)),
-            q(30, 1080),
-            q(16, 2160),
-            group(1001, vec![q(18, 2160), q(17, 2160)], on.contains(&1001)),
-            q(19, 2160),
-            q(31, 2160),
-        ]
-    }
-
-    fn profile(name: &str, on: &[u64], cutoff: u64, upgrade_allowed: bool) -> SourceProfile {
-        SourceProfile {
+    fn mapped(name: &str, confirmed: &[(&str, &str)], profiles: &Profiles) -> String {
+        let profile = SourceProfile {
             id: 1,
             name: name.to_owned(),
-            upgrade_allowed,
-            cutoff: Some(cutoff),
-            items: radarr(on),
-        }
-    }
-
-    /// `<profile id>`, then `: <unlike>` when it differs.
-    fn mapped(profile: &SourceProfile) -> String {
-        let (id, unlike) = profile.mapped(&Profiles::shipped());
-        let id = id.map_or_else(|| "none".to_owned(), |id| id.as_str().to_owned());
-        match unlike {
-            Some(unlike) => format!("{id}: {unlike}"),
-            None => id,
-        }
-    }
-
-    #[test]
-    fn each_shape_maps_to_its_profile() {
-        let four_k_and_hd = profile("Ultra or Full", &[9, 7, 1002, 30, 1001, 19, 31], 19, true);
-        assert_eq!(
-            mapped(&four_k_and_hd),
-            "2160p-compressed: 2160p-compressed never takes 1080p"
-        );
-
-        let remux_only = profile("Disc Only", &[19, 31], 31, true);
-        assert_eq!(mapped(&remux_only), "2160p-lossless");
-        let hd_remux = profile("Full Disc", &[7, 30], 30, true);
-        assert_eq!(mapped(&hd_remux), "1080p-lossless");
-
-        let four_k = profile("Ultra Only", &[16, 1001, 19, 31], 19, true);
-        assert_eq!(mapped(&four_k), "2160p-compressed");
-
-        let hd = profile("Plain HD", &[4, 5, 9, 7, 1002, 30], 7, true);
-        assert_eq!(
-            mapped(&hd),
-            "1080p-compressed: 1080p-compressed never takes 720p"
-        );
-
-        let all = [0, 1, 4, 5, 9, 7, 1002, 30, 16, 1001, 19, 31];
-        let any = profile("Whatever", &all, 1, false);
-        assert_eq!(mapped(&any), "any");
-    }
-
-    #[test]
-    fn a_profile_unlike_every_shipped_one_says_how() {
-        let only_1080 = profile("Full Only", &[9, 7, 1002, 30], 7, true);
-        assert_eq!(mapped(&only_1080), "1080p-compressed");
-
-        // Takes 4K when found first, but stops looking at 1080p.
-        let capped = profile("Full Then Stop", &[9, 7, 1002, 30, 1001, 19], 1002, true);
-        assert_eq!(
-            mapped(&capped),
-            "1080p-compressed: 1080p-compressed never takes 2160p"
-        );
-
-        let nothing = profile("Empty", &[0], 0, true);
-        assert_eq!(
-            mapped(&nothing),
-            "none: allows no quality with a resolution"
-        );
-    }
-
-    #[test]
-    fn a_member_goes_by_its_group() {
-        let mut hd = profile("HD Web Off", &[7], 7, true);
-        if let Some(web) = hd.items.iter_mut().find(|i| i.id == Some(1001)) {
-            web.items[0].allowed = true;
-        }
-        assert_eq!(mapped(&hd), "1080p-compressed");
-    }
-
-    #[test]
-    fn an_older_installs_profiles_are_mapped_to_as_before() {
-        let to = |on: &[u64], cutoff| {
-            profile("Some", on, cutoff, true)
-                .mapped(&Profiles::older())
-                .0
         };
-        assert_eq!(to(&[19, 31], 31), Some(ProfileId::new("4k-web")));
-        assert_eq!(to(&[7, 30], 7), Some(ProfileId::new("1080p-web")));
+        let confirmed = confirmed
+            .iter()
+            .map(|(name, id)| ((*name).to_owned(), ProfileId::new(*id)))
+            .collect();
+        let default = ProfileId::new("any");
+        let id = profile.mapped(&confirmed, &default, profiles);
+        id.as_str().to_owned()
     }
 
-    /// The item then takes the import's own Profile.
     #[test]
-    fn one_whose_profile_was_renamed_or_removed_maps_to_none() {
+    fn a_quality_profiles_name_says_its_profile() {
+        let shipped = Profiles::shipped();
+        for (name, profile) in [
+            ("Ultra-HD", "2160p-compressed"),
+            ("4K", "2160p-compressed"),
+            ("UHD WEB", "2160p-compressed"),
+            ("WEB-2160p", "2160p-compressed"),
+            ("HD - 1080p/4K", "2160p-compressed"),
+            ("UHD Bluray", "2160p-lossless"),
+            ("Remux 2160p", "2160p-lossless"),
+            ("4K disc", "2160p-lossless"),
+            ("Remux-1080p", "1080p-lossless"),
+            ("1080p Blu-ray", "1080p-lossless"),
+            ("HD-1080p", "1080p-compressed"),
+            ("HD - 720p/1080p", "1080p-compressed"),
+            ("1080p Discovery", "1080p-compressed"),
+            ("SD", "1080p-compressed"),
+            ("Any", "1080p-compressed"),
+            ("Bluray", "1080p-compressed"),
+        ] {
+            assert_eq!(mapped(name, &[], &shipped), profile, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_confirmed_profile_wins_over_the_name_while_it_exists() {
+        let shipped = Profiles::shipped();
+        let to = |id| mapped("Ultra-HD", &[("Ultra-HD", id)], &shipped);
+        assert_eq!(to("1080p-lossless"), "1080p-lossless");
+        assert_eq!(to("removed"), "2160p-compressed", "the name's again");
+        let other = mapped("4K", &[("Ultra-HD", "any")], &shipped);
+        assert_eq!(other, "2160p-compressed", "each name its own");
+    }
+
+    #[test]
+    fn a_name_whose_profile_is_not_here_takes_the_default() {
         let mut saved = bowerbird_profiles::shipped_profiles();
         saved.remove(&ProfileId::new("2160p-compressed"));
         let (_, config) = tokio::sync::watch::channel(std::sync::Arc::new(saved));
-        let mapped = profile("Ultra Only", &[19, 31], 19, true).mapped(&Profiles::new(config));
-        assert_eq!(
-            mapped,
-            (None, Some("no Profile named 2160p-compressed".to_owned()))
-        );
+        assert_eq!(mapped("4K", &[], &Profiles::new(config)), "any");
     }
 
     #[test]
-    fn every_profile_it_names_is_shipped() {
-        let shipped = bowerbird_profiles::shipped_profiles();
-        for on in [&[1][..], &[7, 19], &[19], &[7]] {
-            let (id, _) = profile("Some", on, 7, false).mapped(&Profiles::shipped());
-            let id = id.unwrap();
-            assert!(shipped.contains_key(&id), "{id:?}");
-        }
-    }
-
-    #[test]
-    fn a_cutoff_without_upgrades_is_ignored() {
-        let kept = profile("First Found", &[9, 7, 1002, 30, 1001, 19], 7, false);
-        assert_eq!(
-            mapped(&kept),
-            "2160p-compressed: 2160p-compressed never takes 1080p"
-        );
+    fn an_older_installs_profiles_are_mapped_to() {
+        let older = Profiles::older();
+        assert_eq!(mapped("Remux 2160p", &[], &older), "4k-web");
+        assert_eq!(mapped("HD-1080p", &[], &older), "1080p-web");
     }
 }

@@ -146,11 +146,6 @@
   },
   {
     "file": "src/hints.ts",
-    "text": "The Profile for imported films and shows whose own Profile has none here.",
-    "reason": "This hint needs the longer text to be clear (#2970)."
-  },
-  {
-    "file": "src/hints.ts",
     "text": "On TMDB: Settings → API → API Key.",
     "reason": "Another program's menu label, as it reads there."
   },

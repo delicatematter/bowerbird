@@ -53,3 +53,12 @@ CREATE TABLE IF NOT EXISTS compare_search (
     body TEXT NOT NULL CHECK (json_valid(body)),
     PRIMARY KEY (source, id)
 ) STRICT;
+
+-- The Profile a person confirmed at an Import for each of a source's quality profiles, by
+-- its name there. The Imports Shadow runs take it.
+CREATE TABLE IF NOT EXISTS import_profile (
+    source TEXT NOT NULL,
+    name TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    PRIMARY KEY (source, name)
+) STRICT;

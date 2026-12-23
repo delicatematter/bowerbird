@@ -167,7 +167,6 @@ export const HINTS: Record<string, string> = {
   "reached.refused": "It refused the `api_key`.",
   "reached.wrong_app": "Another app answered at this address.",
   "reached.off": "No `api_key` is set.",
-  "onboarding.profile": "The Profile for imported films and shows whose own Profile has none here.",
 
   // A Want's state
   "want.available": "Everything asked for is here.",

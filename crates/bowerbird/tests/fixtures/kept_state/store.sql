@@ -380,6 +380,13 @@ CREATE TABLE compare_began (
 ) STRICT;
 INSERT INTO compare_began VALUES('sonarr','2026-12-10T07:00:00Z');
 INSERT INTO compare_began VALUES('radarr','2026-12-12T10:00:00Z');
+CREATE TABLE import_profile (
+    source TEXT NOT NULL,
+    name TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    PRIMARY KEY (source, name)
+) STRICT;
+INSERT INTO import_profile VALUES('radarr','Kept As It Is','kept-hd');
 CREATE TABLE compare_search (
     source TEXT NOT NULL,
     id INTEGER NOT NULL,

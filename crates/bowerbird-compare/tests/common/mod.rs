@@ -141,7 +141,7 @@ pub struct World {
     pub store: Store,
     pub secrets: Secrets,
     pub bus: EventBus,
-    importer: bowerbird_compare::import::Importer,
+    pub importer: bowerbird_compare::import::Importer,
     http: HttpClient,
     /// Bowerbird's one Tracker, which every search finds `found` on.
     pub tracker: Arc<FakeFeed>,

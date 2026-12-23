@@ -25,7 +25,7 @@ use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{LibraryCompared, library_compared};
 use crate::import::monitored::{FileCutoff, SourceFile, SourceItem};
 use crate::import::root_folder::{RootFolderFound, RootFolders};
-use crate::import::source_profile::ProfileMapped;
+use crate::import::source_profile::{self, Confirmed, ProfileMapped};
 use crate::their_nothing;
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
@@ -76,8 +76,8 @@ impl Importer {
 
     /// Runs it to the end as Bowerbird, naming no one; refused while one runs.
     pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
-        let (arrs, profile_id, _) = self.0.claim(input).await?;
-        Arc::clone(&self.0).run(arrs, profile_id, None).await;
+        let (sources, profile_id, _) = self.0.claim(input).await?;
+        Arc::clone(&self.0).run(sources, profile_id, None).await;
         Ok(self.0.state.lock().await.clone())
     }
 
@@ -90,14 +90,15 @@ impl Importer {
         since: i64,
     ) -> Result<Option<ImportState>, OperationError> {
         self.0.refuse_with_no_media_path()?;
-        let (arrs, profile_id) = self.0.arrs(input)?;
-        let mut sources = Vec::new();
-        for (arr, root_folders) in arrs {
-            let listed = arr.list().await?.added_since(since);
-            if listed.len() > 0 {
-                sources.push((arr, root_folders, listed));
+        let (sources, profile_id) = self.0.sources(input)?;
+        let mut listed = Vec::new();
+        for source in self.0.with_kept(sources).await? {
+            let added = source.arr.list().await?.added_since(since);
+            if added.len() > 0 {
+                listed.push((source, added));
             }
         }
+        let sources = listed;
         if sources.is_empty() {
             return Ok(None);
         }
@@ -108,6 +109,13 @@ impl Importer {
             .await;
         Ok(Some(self.0.state.lock().await.clone()))
     }
+}
+
+/// One Radarr or Sonarr of the input, and where its folders and quality profiles go.
+struct Source {
+    arr: Arr,
+    root_folders: RootFolders,
+    confirmed: Confirmed,
 }
 
 struct Shared {
@@ -133,6 +141,10 @@ pub struct ImportInput {
     /// named takes the Media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
+    /// A Radarr quality profile, by name, to the Profile its films take; import_run keeps it
+    /// for later Imports. One not named takes what was kept, else what its name says.
+    #[serde(default)]
+    pub radarr_profiles: BTreeMap<String, ProfileId>,
     /// E.g. `http://sonarr:8989`.
     #[serde(default)]
     pub sonarr_url: Option<String>,
@@ -143,8 +155,10 @@ pub struct ImportInput {
     /// As `radarr_root_folders`, for Sonarr's shows.
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// The Profile of what they monitor with no quality profile, or one allowing no
-    /// resolution. Default: 2160p-compressed, never the caller's New Want Profile.
+    /// As `radarr_profiles`, for Sonarr's shows.
+    #[serde(default)]
+    pub sonarr_profiles: BTreeMap<String, ProfileId>,
+    /// The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -194,37 +208,37 @@ pub struct ImportState {
 
 impl Shared {
     /// The sources given, each checked as far as it can be without a call.
-    fn arrs(
-        &self,
-        input: ImportInput,
-    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId), OperationError> {
+    fn sources(&self, input: ImportInput) -> Result<(Vec<Source>, ProfileId), OperationError> {
         let profile_id = input
             .profile_id
             .unwrap_or_else(|| self.profiles.default_profile());
-        self.profiles
-            .get(&profile_id)
-            .map_err(|error| OperationError {
+        let exists = |field: &str, id: &ProfileId| {
+            (self.profiles.get(id).map(|_| ())).map_err(|error| OperationError {
                 kind: ErrorKind::InvalidInput,
-                message: format!("profile_id: {}", error.message),
+                message: format!("{field}: {}", error.message),
                 ..error
-            })?;
+            })
+        };
+        exists("profile_id", &profile_id)?;
         let given = [
             (
                 ImportSource::Radarr,
                 input.radarr_url,
                 input.radarr_api_key,
                 input.radarr_root_folders,
+                input.radarr_profiles,
             ),
             (
                 ImportSource::Sonarr,
                 input.sonarr_url,
                 input.sonarr_api_key,
                 input.sonarr_root_folders,
+                input.sonarr_profiles,
             ),
         ];
         let library = self.library_config.library();
-        let mut arrs = Vec::new();
-        for (source, url, api_key, root_folders) in given {
+        let mut sources = Vec::new();
+        for (source, url, api_key, root_folders, confirmed) in given {
             if url.is_none() && api_key.is_none() {
                 continue;
             }
@@ -234,26 +248,62 @@ impl Shared {
             };
             let field = format!("{}_root_folders", source.as_str());
             let root_folders = RootFolders::of(library.as_ref(), root_folders, &field)?;
-            arrs.push((Arr::new(source, access, self.http.clone())?, root_folders));
+            let field = format!("{}_profiles", source.as_str());
+            for profile_id in confirmed.values() {
+                exists(&field, profile_id)?;
+            }
+            sources.push(Source {
+                arr: Arr::new(source, access, self.http.clone())?,
+                root_folders,
+                confirmed,
+            });
         }
-        if arrs.is_empty() {
+        if sources.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "give an address and API key for Radarr, Sonarr or both",
             ));
         }
-        Ok((arrs, profile_id))
+        Ok((sources, profile_id))
+    }
+
+    /// Each source with the Profiles an earlier run kept for the quality profiles it does not
+    /// name.
+    async fn with_kept(&self, mut sources: Vec<Source>) -> Result<Vec<Source>, OperationError> {
+        for source in &mut sources {
+            let of = source.arr.source();
+            let mut kept = self
+                .store
+                .call(move |connection| source_profile::kept(connection, of))
+                .await?;
+            kept.append(&mut source.confirmed);
+            source.confirmed = kept;
+        }
+        Ok(sources)
+    }
+
+    async fn keep_confirmed(&self, sources: &[Source]) -> Result<(), OperationError> {
+        let confirmed: Vec<_> = (sources.iter())
+            .map(|source| (source.arr.source(), source.confirmed.clone()))
+            .collect();
+        let keep = move |connection: &mut _| {
+            for (source, confirmed) in &confirmed {
+                source_profile::keep(connection, *source, confirmed)?;
+            }
+            Ok(())
+        };
+        Ok(self.store.call(keep).await?)
     }
 
     /// Marks a run started, refused while one runs.
     async fn claim(
         &self,
         input: ImportInput,
-    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId, ImportState), OperationError> {
+    ) -> Result<(Vec<Source>, ProfileId, ImportState), OperationError> {
         self.refuse_with_no_media_path()?;
-        let (arrs, profile_id) = self.arrs(input)?;
+        let (sources, profile_id) = self.sources(input)?;
         let started = self.start().await?;
-        Ok((arrs, profile_id, started))
+        Ok((sources, profile_id, started))
     }
 
     /// An import makes Wants, so it is refused while the Library has no Media path (#2496).
@@ -292,13 +342,8 @@ impl Shared {
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
-    async fn run(
-        self: Arc<Self>,
-        arrs: Vec<(Arr, RootFolders)>,
-        profile_id: ProfileId,
-        by: Option<String>,
-    ) {
-        let listed = self.list(arrs).await;
+    async fn run(self: Arc<Self>, sources: Vec<Source>, profile_id: ProfileId, by: Option<String>) {
+        let listed = self.list(sources).await;
         self.bring_in(listed, profile_id, by, true).await;
     }
 
@@ -306,7 +351,7 @@ impl Shared {
     /// hold.
     async fn bring_in(
         self: Arc<Self>,
-        listed: Result<Vec<(Arr, RootFolders, Listed)>, OperationError>,
+        listed: Result<Vec<(Source, Listed)>, OperationError>,
         profile_id: ProfileId,
         by: Option<String>,
         all: bool,
@@ -316,7 +361,7 @@ impl Shared {
         let mut cutoffs = Vec::new();
         let error = match listed {
             Ok(sources) => {
-                let names: Vec<_> = sources.iter().map(|(arr, ..)| arr.source()).collect();
+                let names: Vec<_> = sources.iter().map(|(s, _)| s.arr.source()).collect();
                 let brought = self.bring_all(
                     sources,
                     &media_paths,
@@ -394,25 +439,23 @@ impl Shared {
     }
 
     /// Every source's films or shows, counted before the slow part.
-    async fn list(
-        &self,
-        arrs: Vec<(Arr, RootFolders)>,
-    ) -> Result<Vec<(Arr, RootFolders, Listed)>, OperationError> {
-        let mut sources = Vec::new();
-        for (arr, root_folders) in arrs {
-            let listed = arr.list().await?;
-            sources.push((arr, root_folders, listed));
+    async fn list(&self, sources: Vec<Source>) -> Result<Vec<(Source, Listed)>, OperationError> {
+        self.keep_confirmed(&sources).await?;
+        let mut listed = Vec::new();
+        for source in self.with_kept(sources).await? {
+            let holds = source.arr.list().await?;
+            listed.push((source, holds));
         }
-        self.count(&sources).await;
-        Ok(sources)
+        self.count(&listed).await;
+        Ok(listed)
     }
 
     /// Counts the films and shows listed, before the slow part.
-    async fn count(&self, sources: &[(Arr, RootFolders, Listed)]) {
+    async fn count(&self, sources: &[(Source, Listed)]) {
         {
             let mut state = self.state.lock().await;
-            for (arr, _, listed) in sources {
-                match arr.source() {
+            for (source, listed) in sources {
+                match source.arr.source() {
                     ImportSource::Radarr => state.counts.films += count(listed.len()),
                     ImportSource::Sonarr => state.counts.shows += count(listed.len()),
                 }
@@ -421,11 +464,21 @@ impl Shared {
         self.bus.nudge(Nudge::Import { running: true });
     }
 
+    /// Each quality profile the source lists, by its id there.
+    fn mapped(
+        &self,
+        source: &Source,
+        listed: &Listed,
+        profile_id: &ProfileId,
+    ) -> BTreeMap<u64, ProfileMapped> {
+        listed.profiles(|theirs| theirs.mapped(&source.confirmed, profile_id, &self.profiles))
+    }
+
     /// Why it stopped short, if it did. `held_absent` counts, by Media path, the files
     /// held under one that may not be mounted; `cutoffs` gains each file's.
     async fn bring_all(
         &self,
-        sources: Vec<(Arr, RootFolders, Listed)>,
+        sources: Vec<(Source, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
         by: Option<&str>,
@@ -438,18 +491,16 @@ impl Shared {
                 return Some(OperationError::new(ErrorKind::Internal, failed.to_string()));
             }
         };
-        for (arr, root_folders, listed) in sources {
-            let profiles = listed.profiles(&self.profiles);
-            let mut items = pin!(arr.items(listed));
+        for (source, listed) in sources {
+            let profiles = self.mapped(&source, &listed, profile_id);
+            let mut items = pin!(source.arr.items(listed));
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
                         cutoffs.extend(FileCutoff::of(&item));
-                        root_folders.pick_for(&mut item);
-                        let source = item.quality_profile.and_then(|id| profiles.get(&id));
-                        let profile_id = source
-                            .and_then(|source| source.profile_id.as_ref())
-                            .unwrap_or(profile_id);
+                        source.root_folders.pick_for(&mut item);
+                        let theirs = item.quality_profile.and_then(|id| profiles.get(&id));
+                        let profile_id = theirs.map_or(profile_id, |theirs| &theirs.profile_id);
                         let brought = self.bring(item, media_paths, &absent, profile_id, by);
                         brought.await.map(|held| {
                             for media_path_id in held {
@@ -592,8 +643,7 @@ impl Operation for ImportCheck {
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what import_run \
         would find: films or shows, files, the monitored ones that get a Want, files under no \
         Media path, each root folder with its Media path, and each quality profile with the \
-        Profile its items take, how they differ, and whether the source upgrades them. Changes \
-        nothing; the API key is not kept.";
+        Profile its items take. Changes nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
     type Output = ImportFound;
@@ -603,7 +653,8 @@ impl Operation for ImportCheck {
         _: CallContext,
         input: ImportInput,
     ) -> Result<ImportFound, OperationError> {
-        let (arrs, _) = self.0.arrs(input)?;
+        let (sources, profile_id) = self.0.sources(input)?;
+        let sources = self.0.with_kept(sources).await?;
         let media_paths = self.0.media_paths();
         let in_paths = media_paths.clone();
         let absent = tokio::task::spawn_blocking(move || in_paths.absent())
@@ -613,10 +664,10 @@ impl Operation for ImportCheck {
             radarr: None,
             sonarr: None,
         };
-        for (arr, root_folders) in arrs {
+        for source in sources {
+            let arr = &source.arr;
             let listed = arr.list().await?;
-            let profiles = listed
-                .profiles(&self.0.profiles)
+            let profiles = (self.0.mapped(&source, &listed, &profile_id))
                 .into_values()
                 .filter(|p| p.titles > 0);
             let mut counts = SourceFound {
@@ -650,7 +701,9 @@ impl Operation for ImportCheck {
                 let held_inside = item.files.len() > left_out.len();
                 counts.wanted += u32::from(want_scope(&item, &left_out, held_inside).is_some());
             }
-            counts.root_folders = root_folders.found(folders.iter().map(PathBuf::as_path));
+            counts.root_folders = source
+                .root_folders
+                .found(folders.iter().map(PathBuf::as_path));
             match arr.source() {
                 ImportSource::Radarr => found.radarr = Some(counts),
                 ImportSource::Sonarr => found.sonarr = Some(counts),
@@ -668,8 +721,8 @@ impl Operation for ImportRun {
         Library, writing nothing to them: each film and show becomes a Title with its ids and \
         tags, its files under a Media path are adopted where they lie (others are listed, never \
         moved), and each monitored one gets its Want, scoped to what the source monitors, under \
-        the Profile its quality profile maps to. A held Title is set Locked only when the \
-        source monitors nothing of it. A Title with a \
+        the Profile its quality profile maps to. A held Title the source monitors nothing of \
+        takes that Profile too, set Locked. A Title with a \
         Want widens it; a canceled one stays canceled. Under a Media path that may not be \
         mounted, files count as held, nothing is wanted, and a scan_refused Warning is raised. A \
         Title or file a scan already took in is matched to the imported ids, not doubled. \
@@ -684,11 +737,11 @@ impl Operation for ImportRun {
         context: CallContext,
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
-        let (arrs, profile_id, state) = self.0.claim(input).await?;
+        let (sources, profile_id, state) = self.0.claim(input).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
         // leave `running` set with no run behind it.
         let by = Some(context.caller.to_string());
-        tokio::spawn(Arc::clone(&self.0).run(arrs, profile_id, by));
+        tokio::spawn(Arc::clone(&self.0).run(sources, profile_id, by));
         Ok(state)
     }
 }
