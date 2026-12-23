@@ -134,7 +134,7 @@ pub struct Change {
     pub renamed_from: Option<ConfigItemId>,
 }
 
-/// An item a save wrote.
+/// An item a save wrote, or would with `plan`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Written {
     pub kind: String,
@@ -145,25 +145,37 @@ pub struct Written {
     /// The new file; absent for a delete.
     #[serde(skip)]
     text: Option<String>,
-    #[serde(skip)]
-    changed: Option<Vec<ChangedValue>>,
+    /// Each field an update changed. Empty for a create and a delete.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ChangedValue>,
     #[serde(skip)]
     renamed_from: Option<ConfigItemId>,
     #[serde(flatten)]
     pub note: SaveNote,
 }
 
-/// What [`Config::save`] wrote.
-#[derive(Debug)]
+/// What [`Config::save`] wrote, or [`Config::plan`] says it would.
+#[derive(Debug, Default)]
 pub struct Saved {
     /// Changes that left an item as it was are left out.
     pub config: Vec<Written>,
     /// The settings keys whose value in settings.yaml changed.
     pub settings: Vec<String>,
+    /// `settings` with their values before and after.
+    pub values: Vec<ChangedValue>,
     /// The Secrets whose value changed.
     pub secrets: Vec<SecretName>,
     /// The Secrets deleted: the save left them unnamed.
     pub secrets_removed: Vec<SecretName>,
+}
+
+/// What a checked save has to do.
+struct Work {
+    writes: Vec<Written>,
+    /// Those whose value changes.
+    secrets: Vec<(SecretName, Plaintext)>,
+    /// To delete.
+    unnamed: BTreeSet<SecretName>,
 }
 
 /// One file as it is on disk.
@@ -710,22 +722,28 @@ impl Config {
                 None => InSave::Deleted,
             };
             save_items.insert(key, &change.id, in_save);
-            let (action, changed) = match (&before, &change.item) {
+            let (action, values) = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
                     continue;
                 }
                 (Some(before), Some(item)) if before == item => continue,
-                (None, Some(_)) => (ConfigAction::Create, Some(Vec::new())),
+                (None, Some(_)) => (ConfigAction::Create, Vec::new()),
                 (Some(before), Some(item)) => {
+                    // A hand edit can put a Secret's value where its name goes, or under a
+                    // key no field names.
+                    let mut known = before.clone();
+                    let unknown = any.drop_unknown(&mut known);
                     let secrets: Vec<String> = (any.secret_fields(before).into_iter())
                         .chain(any.secret_fields(item))
                         .map(|(field, _)| field)
+                        .chain(any.drop_secret_values(&change.id, &mut known))
+                        .chain(unknown.into_iter().map(|unknown| unknown.key))
                         .collect();
-                    let changed = changed_values("", before, item, &secrets);
-                    (ConfigAction::Update, Some(changed))
+                    let values = changed_values("", before, item, &secrets);
+                    (ConfigAction::Update, values)
                 }
-                (Some(_), None) => (ConfigAction::Delete, Some(Vec::new())),
+                (Some(_), None) => (ConfigAction::Delete, Vec::new()),
             };
             let text = change.item.as_ref().map(render).transpose()?;
             writes.push(Written {
@@ -734,7 +752,7 @@ impl Config {
                 action,
                 item: change.item,
                 text,
-                changed,
+                values,
                 renamed_from: change.renamed_from,
                 note: SaveNote::default(),
             });
@@ -934,22 +952,18 @@ impl Config {
         changes: Vec<Change>,
         settings: Option<(Arc<SavedSettings>, Prepared)>,
         secrets: BTreeMap<SecretName, Plaintext>,
-        mut unnamed: BTreeSet<SecretName>,
+        unnamed: BTreeSet<SecretName>,
         by: String,
     ) -> Result<Saved, ConfigError> {
         // Everything checked before anything is written (#817).
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
-        let setting = secrets.keys().cloned().collect();
-        let (writes, errors) = self.check_stored(connection, changes, &setting)?;
-        if !errors.is_empty() {
-            return Err(ConfigError::Invalid(errors));
-        }
-        let secrets: Vec<(SecretName, Plaintext)> = secrets
-            .into_iter()
-            .filter(|(name, value)| self.secrets.peek(name).as_ref() != Some(value))
-            .collect();
+        let Work {
+            writes,
+            secrets,
+            unnamed,
+        } = self.work(connection, changes, secrets, unnamed)?;
         // Before the Config naming them, so it loads with them.
         let refresh = !secrets.is_empty();
         let mut saved_secrets = Vec::with_capacity(secrets.len());
@@ -963,32 +977,24 @@ impl Config {
             self.bus.publish(logged);
             saved_secrets.push(name);
         }
-        unnamed.extend(self.own_secrets(&writes)?);
         self.write(connection, &writes, by.clone())?;
         if refresh {
             self.refresh()?;
         }
-        let mut keys = Vec::new();
+        let (mut keys, mut values) = (Vec::new(), Vec::new());
         if let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) {
-            let (changed, values) = settings.commit(prepared)?;
-            keys = changed;
+            (keys, values) = settings.commit(prepared)?;
             let transaction = connection.transaction().map_err(StoreError::from)?;
             let event = Event::SettingsSaved {
                 by: by.clone(),
                 keys: keys.clone(),
-                values,
+                values: values.clone(),
             };
             let logged = event_log::append(&transaction, &event)?;
             transaction.commit().map_err(StoreError::from)?;
             self.bus.publish(logged);
         }
         // Last, so a failed write above leaves every Secret.
-        unnamed.retain(|name| self.secrets.is_set(name) && !setting.contains(name));
-        if !unnamed.is_empty() {
-            for used in self.item_secrets()? {
-                unnamed.remove(&used.name);
-            }
-        }
         for name in &unnamed {
             self.secrets.delete_blocking(name)?;
             let event = Event::SecretRemoved {
@@ -1001,22 +1007,78 @@ impl Config {
         Ok(Saved {
             config: writes,
             settings: keys,
+            values,
             secrets: saved_secrets,
             secrets_removed: unnamed.into_iter().collect(),
         })
     }
 
-    /// The Secrets the stored items of `writes` name. One outside `<kind>.<id>.` is another's,
-    /// named by a hand edit, and is left out. Blocks on file I/O.
-    fn own_secrets(&self, writes: &[Written]) -> Result<BTreeSet<SecretName>, ConfigError> {
-        if writes.is_empty() {
-            return Ok(BTreeSet::new());
+    /// What [`Self::save`] of the same would write and delete; writes nothing.
+    pub(crate) async fn plan(
+        &self,
+        changes: Vec<Change>,
+        settings: Option<Prepared>,
+        secrets: BTreeMap<SecretName, Plaintext>,
+        unnamed: BTreeSet<SecretName>,
+    ) -> Result<Saved, ConfigError> {
+        let config = self.clone();
+        let work = (self.store)
+            .call(move |connection| Ok(config.work(connection, changes, secrets, unnamed)))
+            .await??;
+        let (settings, values) = settings.map(Prepared::into_changed).unwrap_or_default();
+        Ok(Saved {
+            config: work.writes,
+            settings,
+            values,
+            secrets: work.secrets.into_iter().map(|(name, _)| name).collect(),
+            secrets_removed: work.unnamed.into_iter().collect(),
+        })
+    }
+
+    /// Checks a save of Config items and Secrets, and answers what it has to do. `unnamed` as
+    /// [`Self::save`] takes it. Blocks on file I/O.
+    fn work(
+        &self,
+        connection: &Connection,
+        changes: Vec<Change>,
+        secrets: BTreeMap<SecretName, Plaintext>,
+        mut unnamed: BTreeSet<SecretName>,
+    ) -> Result<Work, ConfigError> {
+        let setting = secrets.keys().cloned().collect();
+        let (writes, errors) = self.check_stored(connection, changes, &setting)?;
+        if !errors.is_empty() {
+            return Err(ConfigError::Invalid(errors));
         }
-        let own = (self.item_secrets()?.into_iter()).filter(|used| {
+        let written = |used: &ItemSecret| {
             (writes.iter()).any(|write| write.kind == used.kind && write.id == used.id)
-                && (used.name.as_str()).starts_with(&format!("{}.{}.", used.kind, used.id))
-        });
-        Ok(own.map(|used| used.name).collect())
+        };
+        if !(writes.is_empty() && unnamed.is_empty()) {
+            let (before, kept): (Vec<_>, Vec<_>) =
+                self.item_secrets()?.into_iter().partition(written);
+            // One outside `<kind>.<id>.` is another's, named by a hand edit.
+            let own = before.into_iter().filter(|used| {
+                (used.name.as_str()).starts_with(&format!("{}.{}.", used.kind, used.id))
+            });
+            unnamed.extend(own.map(|used| used.name));
+            let mut named: BTreeSet<SecretName> = kept.into_iter().map(|used| used.name).collect();
+            for write in &writes {
+                if let Some(item) = &write.item {
+                    let fields = self.lookup(&write.kind)?.secret_fields(item);
+                    named.extend(fields.into_iter().map(|(_, name)| name));
+                }
+            }
+            unnamed.retain(|name| {
+                self.secrets.is_set(name) && !setting.contains(name) && !named.contains(name)
+            });
+        }
+        let secrets = (secrets.into_iter())
+            .filter(|(name, value)| self.secrets.peek(name).as_ref() != Some(value))
+            .collect();
+        Ok(Work {
+            writes,
+            secrets,
+            unnamed,
+        })
     }
 
     /// Writes each file atomically and records a `config_applied` Event in the same
@@ -1040,9 +1102,8 @@ impl Config {
                     id: write.id.clone(),
                     action: write.action,
                     item: write.item.clone(),
-                    changed: (write.changed.as_ref())
-                        .map(|changed| changed.iter().map(|value| value.key.clone()).collect()),
-                    values: write.changed.clone().unwrap_or_default(),
+                    changed: Some(write.values.iter().map(|value| value.key.clone()).collect()),
+                    values: write.values.clone(),
                 })
                 .collect(),
         };

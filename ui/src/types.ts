@@ -5146,7 +5146,7 @@ export type WatchData = {
   parts: number;
 };
 
-/** An item a save wrote. */
+/** An item a save wrote, or would with `plan`. */
 export type Written = {
   action: ConfigAction;
   /** An Adapter's hosts this save added: Trackers using it may now send their keys there. */
@@ -5163,6 +5163,8 @@ export type Written = {
    * that fits is found.
    */
   ruled_out?: number;
+  /** Each field an update changed. Empty for a create and a delete. */
+  values?: ChangedValue[];
 };
 
 /** What the Adapter made of one Site response. */
@@ -5895,7 +5897,7 @@ export type SettingsSaveOutput = {
   replacements?: LikelyReplacement[];
   /** Seconds until that restart begins; absent when `restarting` is false. */
   restart_in?: number | null;
-  /** `serve` is restarting to apply the save; a new `system_info.started_at` says when done. */
+  /** `serve` is restarting to apply the save, never with `plan`; a new `system_info.started_at` says when done. */
   restarting: boolean;
   /** Running Downloads its Profiles rule out, each replaced once another that fits is found. */
   ruled_out?: number;
@@ -5917,6 +5919,8 @@ export type SettingsSaveOutput = {
   unchecked?: string | null;
   /** With `plan`, those of `searches` never searched. */
   unknown?: number;
+  /** `settings` with their values before and after. */
+  values?: ChangedValue[];
 };
 
 export type ShadowPlanOutput = {
@@ -7151,7 +7155,7 @@ export type SettingsGetInput = Record<string, never>;
 export type SettingsSaveInput = {
   /** Config items to create, replace or delete. */
   config?: Change[];
-  /** Check only: answers `errors` and what the save would start, writing nothing. */
+  /** Check only: answers `errors`, or what the save would change, delete and start. */
   plan?: boolean;
   /** Dotted keys to return to their default. */
   reset?: string[];

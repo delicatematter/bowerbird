@@ -86,7 +86,7 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 **Given up:** a setting sees a Secret set on the command line only at the next start or settings save.
 
 ### A save deletes the Secrets it leaves unnamed
-**Chose:** a save that deletes a Config item, empties its Secret field or resets a setting also deletes the Secret named there. It keeps one that something else still names or that the same save sets. Only a Secret under the item's or section's own prefix goes. The answer lists them in `secrets_removed`.
+**Chose:** a save that deletes a Config item, empties its Secret field or resets a setting also deletes the Secret named there. It keeps one that something else still names or that the same save sets. Only a Secret under the item's or section's own prefix goes. The answer lists them in `secrets_removed`, and so does a `plan`: both come from `Config::work`.
 **Over:** leaving them for `secret_remove`, or a second call from the page, which can fail alone and which an agent would not make (#3284).
 **Because:** a key that nothing uses should not stay stored. The prefix keeps a hand-edited file that names another Secret from deleting it.
 

@@ -78,6 +78,11 @@ impl Prepared {
     pub fn changes_nothing(&self) -> bool {
         self.keys.is_empty()
     }
+
+    /// The keys whose value in the file changes, and their values before and after.
+    pub(crate) fn into_changed(self) -> (Vec<String>, Vec<ChangedValue>) {
+        (self.keys, self.changed)
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

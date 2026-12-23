@@ -3113,6 +3113,147 @@ async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
     assert_eq!(left, ["auth.session_signing_key", "tracker.a.password"]);
 }
 
+/// A plan answers what its save then does, and writes nothing.
+#[tokio::test]
+async fn a_plan_lists_what_its_save_changes_and_deletes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (tracker, secrets) = form_tracker();
+    let edited = |field: &str, value: Value| {
+        let mut tracker = tracker.clone();
+        tracker["item"][field] = value;
+        json!([tracker])
+    };
+    let gone = json!([{"kind": "tracker", "id": "ok", "item": null}]);
+    let wrote = |action: &str, values: Value| {
+        let mut item = json!({"kind": "tracker", "id": "ok", "action": action});
+        if values != json!([]) {
+            item["values"] = values;
+        }
+        json!([item])
+    };
+    let points = json!({"key": "show_points", "from": null, "to": 200});
+    let password = json!({"key": "password", "from": null, "to": null, "secret": true});
+    let url = json!({"key": "compare.sonarr.url", "from": null, "to": "http://127.0.0.1:1"});
+    let key = json!({"key": "compare.sonarr.api_key", "from": null, "to": null, "secret": true});
+    let connection = json!({
+        "compare.sonarr.url": "http://127.0.0.1:1",
+        "compare.sonarr.api_key": "compare.sonarr.api_key",
+    });
+    let steps = [
+        (
+            "a new Tracker",
+            json!({"config": [tracker], "secrets": secrets}),
+            json!({
+                "config": wrote("create", json!([])),
+                "secrets": ["tracker.ok.password", "tracker.ok.username"],
+            }),
+        ),
+        (
+            "one field",
+            json!({"config": edited("show_points", json!(200))}),
+            json!({"config": wrote("update", json!([points]))}),
+        ),
+        (
+            "the same again",
+            json!({"config": edited("show_points", json!(200))}),
+            json!({"change": null}),
+        ),
+        (
+            "a Secret under another name",
+            json!({
+                "config": [{"kind": "tracker", "id": "ok", "item": {
+                    "adapter": "example-form", "url": "http://127.0.0.1:1/", "show_points": 200,
+                    "username": "tracker.ok.username", "password": "tracker.ok.other",
+                }}],
+                "secrets": {"tracker.ok.other": "hunter2"},
+            }),
+            json!({
+                "config": wrote("update", json!([password])),
+                "secrets": ["tracker.ok.other"],
+                "secrets_removed": ["tracker.ok.password"],
+            }),
+        ),
+        (
+            "a connection",
+            json!({"values": connection, "secrets": {"compare.sonarr.api_key": "hunter2"}}),
+            json!({
+                "settings": ["compare.sonarr.api_key", "compare.sonarr.url"],
+                "values": [key, url],
+                "secrets": ["compare.sonarr.api_key"],
+            }),
+        ),
+        (
+            "both gone",
+            json!({"config": gone, "reset": ["compare.sonarr"]}),
+            json!({
+                "config": wrote("delete", json!([])),
+                "settings": ["compare.sonarr"],
+                "secrets_removed": [
+                    "compare.sonarr.api_key", "tracker.ok.other", "tracker.ok.username",
+                ],
+            }),
+        ),
+    ];
+    let stored = async || {
+        let config = call(&app, "config_list", json!({"kind": "tracker"})).await;
+        let settings = call(&app, "settings_get", json!({})).await;
+        let secrets = call(&app, "secret_list", json!({})).await;
+        let names: Vec<Value> = (secrets["secrets"].as_array().expect("secrets").iter())
+            .map(|secret| secret["name"].clone())
+            .collect();
+        (config, settings["values"].clone(), names)
+    };
+    for (step, input, expected) in steps {
+        let mut plan = input.clone();
+        plan["plan"] = json!(true);
+        let before = stored().await;
+        let planned = call(&app, "settings_save", plan).await;
+        assert_eq!(stored().await, before, "{step}: the plan wrote");
+        assert_eq!(planned["errors"], json!([]), "{step}: {planned}");
+        assert!(!planned.to_string().contains("hunter2"), "{step}");
+        for (field, value) in expected.as_object().expect("fields") {
+            assert_eq!(planned[field], *value, "{step}: {field} in {planned}");
+        }
+        let expects_removal = expected.get("secrets_removed").is_some();
+        let removes = planned["secrets_removed"] != Value::Null;
+        assert_eq!(removes, expects_removal, "{step}: {planned}");
+        let saved = call(&app, "settings_save", input).await;
+        for field in [
+            "config",
+            "settings",
+            "values",
+            "secrets",
+            "secrets_removed",
+            "change",
+        ] {
+            assert_eq!(planned[field], saved[field], "{step}: {field}");
+        }
+    }
+}
+
+/// A Secret's value a hand edit put where its name goes, or under a misspelled key, stays
+/// hidden in what replaces it.
+#[tokio::test]
+async fn a_plan_hides_a_secret_value_typed_into_the_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let text = "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: Hunter 2!\npasword: Hunter 2!\n";
+    hand_written(dir.path(), "trackers", "ok", text);
+    let (tracker, secrets) = form_tracker();
+    let input = json!({"config": [tracker], "secrets": secrets, "plan": true});
+    let planned = call(&app, "settings_save", input).await;
+    assert_eq!(planned["errors"], json!([]), "{planned}");
+    let keys: Vec<&Value> = (planned["config"][0]["values"]
+        .as_array()
+        .expect("values")
+        .iter())
+    .map(|value| &value["key"])
+    .collect();
+    assert_eq!(keys, ["password", "pasword", "username"], "{planned}");
+    assert!(!planned.to_string().contains("Hunter"), "{planned}");
+}
+
 /// #1852: a new Tracker saved with its access left empty takes the Secrets already set under
 /// its own names, and is ready with them.
 #[tokio::test]

@@ -2303,6 +2303,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`; `a_token_does_not_change_who_signs_in`
 - **9.4** The library, profiles and trackers are kept as files. Bowerbird writes those files when you or an agent saves a change. Agents never edit them on disk.
   - An agent makes every change through one save. Bowerbird checks the whole save first. If anything in it is refused, nothing is saved.
+  - An agent can ask what a save would do before it saves. The answer lists each setting and field that would change, with its value before and after, each item added or removed, and each secret that would be deleted. For a secret it says only that it changes.
   - On the settings pages, adding or editing something opens its form. The changes wait there until you save.
   - Some changes save at once: a removal you confirmed, moving a media path up or down, choosing another default media path (5.35), a new name for a profile (2.12), Start in Shadow in setup (8.12), and the On tick in the list of trackers.
   - A save changes only what you edited. A change made elsewhere since you opened the form stays, for example in another tab or by an agent.
@@ -2310,7 +2311,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Bowerbird judges a save by what it leaves behind. For example, one save can replace the only media path with two folders inside it.
   - The library as a whole can never be removed, by a page or by an agent. A media path is removed only by its own Remove.
   - No settings page shows which file holds a media path, profile or tracker.
-  - Tests: `a_save_writes_records_and_notifies`; `the_only_media_path_is_replaced_by_two_inside_it_in_one_save`; `a_refused_save_sets_none_of_its_secrets`; `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; `settings_save_is_the_one_write_for_settings_config_and_secrets`; `a_save_never_undoes_a_change_made_since_the_item_was_read`; `two_media_paths_edited_apart_are_both_kept`; `a_part_both_changed_is_named_and_not_merged`; `ui/scripts/settings-save.test.ts`; `ui/scripts/tree.test.ts`; `the_library_is_never_deleted`
+  - Tests: `a_save_writes_records_and_notifies`; `the_only_media_path_is_replaced_by_two_inside_it_in_one_save`; `a_refused_save_sets_none_of_its_secrets`; `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; `settings_save_is_the_one_write_for_settings_config_and_secrets`; `a_plan_lists_what_its_save_changes_and_deletes`; `a_plan_hides_a_secret_value_typed_into_the_file`; `a_save_never_undoes_a_change_made_since_the_item_was_read`; `two_media_paths_edited_apart_are_both_kept`; `a_part_both_changed_is_named_and_not_merged`; `ui/scripts/settings-save.test.ts`; `ui/scripts/tree.test.ts`; `the_library_is_never_deleted`
   - Code: `Config::save` (`bowerbird-settings/src/config/items.rs`)
 - **9.5** Bowerbird makes no backups of its own. Whatever backs up the machine must copy Bowerbird's state folder and secrets folder.
   - Copy them while Bowerbird is stopped, or from a filesystem snapshot.

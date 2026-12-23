@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
+use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Operation, OperationError, Registry, RegistryError,
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::config::items::{
-    Change, Config, ConfigError, ItemError, KindItems, UNSET_SECRET, Written, fields_of_kind,
+    Change, Config, ConfigError, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
 };
 use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
@@ -252,7 +253,7 @@ pub struct SettingsSaveInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub secrets: BTreeMap<SecretName, Plaintext>,
-    /// Check only: answers `errors` and what the save would start, writing nothing.
+    /// Check only: answers `errors`, or what the save would change, delete and start.
     #[serde(default)]
     pub plan: bool,
     /// Start what the plan counts, its searches and replacements: only a person may.
@@ -314,6 +315,7 @@ pub struct LikelyReplacement {
     pub searched_at: String,
 }
 
+/// With `plan` nothing is written: each field tells what the save would do.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsSaveOutput {
     /// Nothing was written while any are here.
@@ -321,7 +323,10 @@ pub struct SettingsSaveOutput {
     /// The settings keys whose value in settings.yaml changed: one it already held, or a
     /// reset of one it lacks, is left out.
     pub settings: Vec<String>,
-    /// `serve` is restarting to apply the save; a new `system_info.started_at` says when done.
+    /// `settings` with their values before and after.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ChangedValue>,
+    /// `serve` is restarting to apply the save, never with `plan`; a new `system_info.started_at` says when done.
     pub restarting: bool,
     /// Seconds until that restart begins; absent when `restarting` is false.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -584,34 +589,21 @@ impl Operation for SettingsSave {
             errors.push(SaveFieldError::new(None, None, name.to_string(), message));
         }
         let ruled_out = notes.iter().map(|said| said.note.ruled_out).sum();
-        if input.plan || !errors.is_empty() {
-            return Ok(SettingsSaveOutput {
-                searches: if input.plan { searches } else { 0 },
-                replacements,
-                unknown,
-                ruled_out: if input.plan { ruled_out } else { 0 },
-                unchecked: None,
-                errors,
-                settings: Vec::new(),
-                restarting: false,
-                restart_in: None,
-                config: Vec::new(),
-                secrets: Vec::new(),
-                secrets_removed: Vec::new(),
-                change: None,
-            });
-        }
-        let saved = config
-            .save(
-                input.config,
-                prepared.map(|prepared| (Arc::clone(settings), prepared)),
-                input.secrets,
-                unnamed,
-                &context.caller,
-            )
-            .await?;
-        for queue in then {
-            queue.await;
+        let writes = !input.plan && errors.is_empty();
+        let counted = input.plan || writes;
+        let saved = if !errors.is_empty() {
+            Saved::default()
+        } else if input.plan {
+            (config.plan(input.config, prepared, input.secrets, unnamed)).await?
+        } else {
+            let prepared = prepared.map(|prepared| (Arc::clone(settings), prepared));
+            let by = &context.caller;
+            (config.save(input.config, prepared, input.secrets, unnamed, by)).await?
+        };
+        if writes {
+            for queue in then {
+                queue.await;
+            }
         }
         let mut written = saved.config;
         for ItemNote { kind, id, note } in notes {
@@ -624,16 +616,17 @@ impl Operation for SettingsSave {
             change: saved_words(saved.settings.len(), written.len(), saved.secrets.len()),
             errors,
             settings: saved.settings,
-            restarting: settings.restarting(),
-            restart_in: settings.restart_in(),
+            values: saved.values,
+            restarting: writes && settings.restarting(),
+            restart_in: settings.restart_in().filter(|_| writes),
             config: written,
             secrets: saved.secrets,
             secrets_removed: saved.secrets_removed,
-            searches,
+            searches: if counted { searches } else { 0 },
             replacements,
             unknown,
-            ruled_out,
-            unchecked,
+            ruled_out: if counted { ruled_out } else { 0 },
+            unchecked: unchecked.filter(|_| writes),
         })
     }
 }
