@@ -2,8 +2,8 @@
 
 mod audio_group_interlaced;
 mod common;
-mod group_and_hdr;
 mod film_cases;
+mod group_and_hdr;
 mod release_hdr;
 mod release_languages;
 mod shipped_sizes;
