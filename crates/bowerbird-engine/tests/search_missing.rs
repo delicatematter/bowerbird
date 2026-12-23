@@ -181,7 +181,7 @@ fn asked(tracker: &FakeFeed) -> Vec<Asked> {
 /// Three seasons and two films, one held: a Tracker added is asked once a season and once for
 /// the film missing, a minute apart, and the one there before is asked nothing. A season whose
 /// search found nothing is not followed by its episodes. Restarted while all wait, the queue
-/// still holds every search at its time (20 seasons, 20 searches).
+/// still holds every search at its time.
 #[tokio::test(start_paused = true)]
 async fn an_added_tracker_is_asked_once_a_season_a_minute_apart() {
     let mut h = Harness::new();

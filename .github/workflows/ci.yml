@@ -36,6 +36,10 @@ jobs:
     name: fmt, deny, clippy, UI
     runs-on: catflap-linux
     timeout-minutes: 28
+    permissions:
+      contents: read
+      packages: read # the CI image
+      pull-requests: read # leak-check.sh
     container: &ci
       image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:ad7e890f61fdce929539461fb8d3c8dcc4f2d9ba43e72f6d7541180832cc6418
       credentials:
@@ -66,6 +70,18 @@ jobs:
 
       - name: relay.yml builds the relay only when what it is made of changed
         run: deploy/relay/release-test.sh
+
+      - name: leak-check.sh and the git hooks refuse what must not be public
+        run: .github/leak-check-test.sh
+
+      # Not on Renovate's branches: its pull requests quote other projects' release notes.
+      - name: the commits and the pull request leak nothing
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/leak-check.sh commits origin/main..HEAD
+          .github/leak-check.sh pull-request "$GITHUB_REF_NAME"
 
       - name: the page in site/ installs as the README does
         run: .github/site-test.sh

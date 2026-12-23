@@ -1301,6 +1301,8 @@ const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
     (".github/workflows/ci-image.yml", "/home/runner"),
     // This file spells the patterns it checks.
     ("crates/bowerbird/tests/source_rules.rs", ""),
+    // Made-up leaks for the check on commit messages.
+    (".github/leak-check-test.sh", ""),
     // Sample addresses of the private and special blocks it refuses.
     ("crates/bowerbird-auth/src/public_address.rs", ""),
     // The local setup's own Docker network.

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# git drops the comments and what follows the scissors line; so does this check.
+set -euo pipefail
+sed '/^# -* >8 -*$/,$d' "$1" | git stripspace --strip-comments |
+  "$(git rev-parse --show-toplevel)/.github/leak-check.sh" text 'this commit message'

@@ -260,8 +260,7 @@ async fn a_held_season_upgrades_from_a_4k_pack_that_also_holds_a_season_not_held
     );
 }
 
-/// Under a Profile of 1080p alone, the 2160p pack
-/// meets no Level and nothing is taken.
+/// Under a Profile of 1080p alone, the 2160p pack meets no Level and nothing is taken.
 #[tokio::test(start_paused = true)]
 async fn the_same_season_under_a_1080p_profile_takes_nothing() {
     let h = Harness::new(&[PACK.to_owned()]).await;

@@ -18,10 +18,9 @@ There are two parsers: one for films, one for every show Kind. A show name with 
 **Revisit if:** show names push the scanner into special cases faster than they add passes.
 
 ### The cases are fixtures with a list of known failures
-**Chose:** their test inputs and expected values are kept as TSV. One test fails on any change in which cases fail (`known_failures.tsv`, each group with its reason).
+**Chose:** test inputs and expected values are kept as TSV, written for the rule each one proves, under a made-up title. `names.tsv` checks every field of a name; the other files check one topic. One test fails on any change in which cases fail (`known_failures.tsv`, each group with its reason).
 **Over:** a minimum pass rate.
 **Because:** with a minimum, one fix can hide a regression. The list shows each one, and must shrink as fixes land.
-**Revisit if:** the license decision ([#1](https://github.com/delicatematter/bowerbird/issues/1)).
 
 ## Unclear stays empty
 
