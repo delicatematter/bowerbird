@@ -38,7 +38,7 @@ Bowerbird reaches qBittorrent without a password. To open qBittorrent yourself, 
 
 ## Build several checkouts
 
-Each compose project (`-p`, default `bowerbird-local`) has its own build cache, `<project>-target`. Checkouts that build at once then do not use each other's files. Only cargo's downloads are shared. So a project's first build takes several minutes, and its cache takes about 1 GB. Remove the cache of a project you are done with:
+Each compose project (`-p`, default `bowerbird-local`) has its own build cache, `<project>-target`. Checkouts that build at once then do not use each other's files. Only cargo's package cache is shared. So a project's first build takes several minutes, and its cache takes about 1 GB. Remove the cache of a project you are done with:
 
 ```sh
 docker builder prune -f --filter 'description~="/<project>-target"'
