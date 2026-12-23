@@ -19,7 +19,7 @@ use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};
 
-/// The trial's Release: 33.9 GB, 20.4 GB/h over the film's 100 minutes.
+/// The Release: 33.9 GB, 20.4 GB/h over the film's 100 minutes.
 const UPSCALED: &str =
     "Hot Tub Time Machine 2010 EXTENDED 2160p UPSCALED BluRay DV HDR10 x265 DTS-HD MA 5 1-RANSOM";
 const UPSCALED_BYTES: u64 = 33_943_573_028;
@@ -208,7 +208,7 @@ impl Harness {
     }
 }
 
-/// The trial's case, nothing held: with only the upscaled 4K and a 1080p Release out, the
+/// Nothing held: with only the upscaled 4K and a 1080p Release out, the
 /// upscaled one keeps its Level and is taken, in the search, the pick list and
 /// `release_explain`.
 #[tokio::test]
@@ -225,7 +225,7 @@ async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     assert_eq!((taken, decided_by), (vec![UPSCALED.into()], json!("level")));
 }
 
-/// The trial's case with a 4K Release that is not upscaled also out: that one, 5133, is
+/// The same with a 4K Release that is not upscaled also out: that one, 5133, is
 /// taken over the upscaled one, 5054 (5000 + 100 + 704 + 250 - 1000), though it has no HDR and is farther from
 /// the target.
 #[tokio::test]

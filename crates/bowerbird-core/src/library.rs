@@ -38,7 +38,7 @@ impl fmt::Display for LibraryPath {
 
 /// The one Library: the Media paths it spans and which Titles each takes. Its file is
 /// `config/library/library.yaml`; an item under any other id is refused.
-// #1919: its keys are bare under the item until the project rules on a prefix.
+// #1919: its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "add_files_found_on_disk", "profile_for_files_found_on_disk", "get_new_episodes_of_shows_found_on_disk", "ask_when_missing_more_than"]))]

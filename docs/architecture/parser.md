@@ -1,42 +1,65 @@
 # Parser
 
-### Our own word scanner, not Radarr's regex tables
-**Chose:** split the name into words and find where the title ends (a year run or the first word that can only be a release tag); small regexes for single fields.
-**Over:** porting Radarr's `Parser.cs` and `QualityParser.cs` patterns.
-**Because:** Radarr is GPL-3.0, so its code cannot be copied; its patterns lean on lookbehind, which the `regex` crate lacks (`fancy-regex` would bring backtracking).
-**Revisit if:** series names push the scanner into special cases faster than they add passes. The series parser follows the same approach.
+The parser reads a Release name or a file name and says only what the name says: title, year, episode, quality, group. Read this before you change it. Everything that chooses or places a file trusts these fields, so a guess here takes the wrong Release or leaves an episode unsearched, and nothing later can tell it was a guess.
 
-### Unknown source stays unknown
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/parser-dark.svg">
+  <img src="../diagrams/parser-light.svg" alt="A name is split into words. The title ends at the year, the numbering or the first word that can only be a release tag. What follows is read as numbering and as tags. A part that reads one way fills its field. A part that reads two ways, or is not there, leaves its field empty. Rules and the Matcher then decide what an empty field means.">
+</picture>
+
+There are two parsers: one for films, one for every show Kind. A show name with no numbering is read as a film's. Both leave a field empty when the name is unclear, and the reader of the field decides what empty means.
+
+## How a name is read
+
+### Our own word scanner, not Radarr's regex tables
+**Chose:** split the name into words and find where the title ends: at a year, or at the first word that can only be a release tag. Shows work the same way, with numbering as one more place the title can end. Quality does not go by words: small regexes search the whole name, and the last source tag wins, because a title comes first and can hold a word that looks like one.
+**Over:** porting the patterns in Radarr's `Parser.cs` and `QualityParser.cs`.
+**Because:** Radarr is GPL-3.0, so its code cannot be copied. Its patterns lean on lookbehind, which the `regex` crate lacks; `fancy-regex` would bring backtracking.
+**Revisit if:** show names push the scanner into special cases faster than they add passes.
+
+### The cases are fixtures with a list of known failures
+**Chose:** their test inputs and expected values are kept as TSV. One test fails on any change in which cases fail (`known_failures.tsv`, each group with its reason).
+**Over:** a minimum pass rate.
+**Because:** with a minimum, one fix can hide a regression. The list shows each one, and must shrink as fixes land.
+**Revisit if:** the license decision ([#1](https://github.com/delicatematter/bowerbird/issues/1)).
+
+## Unclear stays empty
+
+### An unknown source stays unknown
 **Chose:** `Quality.source` is `None` when the name names no source.
-**Over:** Radarr's guesses: source from the file extension (`.avi` is TV, `.mkv` WEB-DL), and TV for any name with only a resolution.
-**Because:** a Rule can treat unknown as it likes; a guess hides that there was nothing to go on. These are the only film cases we fail on purpose (`known_failures.tsv`).
+**Over:** Radarr's guesses: a source from the file extension (`.avi` is TV, `.mkv` is WEB-DL), and TV for any name with only a resolution.
+**Because:** a Rule can treat unknown as it likes. A guess hides that there was nothing to go on. These are the only film cases that fail on purpose.
 **Revisit if:** Profiles keep needing a guessed source to rank Releases.
 
-### Show numbering as flat fields on the Parsed release
-**Chose:** `seasons`, `numbers`, `absolute_numbers` and `air_date` on `ParsedRelease`, empty for a film; a season pack is seasons with no Part named (`is_season_pack`). One `ShowParser` for every show Kind.
-**Over:** a numbering enum (episodes, pack, daily, absolute), or one parser per Kind.
-**Because:** names mix forms (`S01E05 - 005` is both standard and absolute), so the Matcher should see everything the name says and pick what its Kind trusts, except that a season and number win (see anime's `S2 - 04` below). Sonarr keeps only the absolute number there; we keep both on purpose.
-**Revisit if:** a Kind needs a reading that contradicts another's on the same name, e.g. `Show EP11` as Part 11 of season 1 rather than absolute 11.
+### Unclear numbering is no numbering
+**Chose:** these name no episode or season pack:
 
-### Anime's `S2 - 04` is season 2, episode 4
-**Chose:** a plain season then a dashed or bracketed number (`Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`) gives that Part number, whatever the Title's Numbering. A bare number of three digits or more after the season (`Show S19 873`) stays an Absolute number, and `S19` stays in the title.
-**Over:** Sonarr's reading, `S2` in the title and 4 as the Absolute number.
-**Because:** our Matcher places an anime file by its Absolute number, so Sonarr's reading puts the 4th episode of season 2 on the show's 4th episode overall (#1086).
+| In the name | Read as |
+| --- | --- |
+| `04-07-2019`, a date that reads two ways | no air date |
+| `S02 Part 1`, `Vol.2` | a partial season: `season_part` is set, and it is no season pack |
+| a lone `OVA` or `Special` | season 0 and nothing else |
+
+**Over:** guessing that the day comes first; reading partial seasons and lone specials as whole-season packs.
+**Because:** a wrong air date takes the wrong Part. A Release taken for a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read.
+**Revisit if:** partial seasons are common enough to be taken and matched by their files.
+
+## Show numbering
+
+### Numbering is flat fields, not one form per name
+**Chose:** `seasons`, `numbers`, `absolute_numbers` and `air_date` on `ParsedRelease`, all empty for a film. A season pack has a season and names no episode (`is_season_pack`). One `ShowParser` serves every show Kind.
+**Over:** an enum of forms (episodes, pack, daily, absolute); a parser per Kind.
+**Because:** names mix forms: `S01E05 - 005` is both standard and absolute. The Matcher sees everything the name says and picks what its Kind trusts, though a season and number win. Sonarr keeps only the absolute number there; keeping both is on purpose.
+**Revisit if:** two Kinds need opposite readings of one name, such as `Show EP11` as episode 11 of season 1 or as Absolute number 11.
+
+### Anime's `S2 - 04` is season 2, episode 4 ([#1086](https://github.com/delicatematter/bowerbird/issues/1086))
+**Chose:** a plain season, then a dashed or bracketed number, gives that episode, whatever the Title's Numbering: `Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`. A bare number of three digits or more after the season (`Show S19 873`) stays an Absolute number, and `S19` stays in the title.
+**Over:** Sonarr's reading: `S2` in the title, and Absolute number 4.
+**Because:** the Matcher places an anime file by its Absolute number. Sonarr's reading would put season 2's fourth episode on the show's fourth episode overall.
 **Revisit if:** groups number `S2 - 16` counting across seasons, so files miss their Parts.
 
-### Unclear numbering is no numbering
-**Chose:** a date that reads two ways (`04-07-2019`) gives no air date; a partial season (`S02 Part 1`, `Vol.2`) keeps its `season_part` and is not a season pack, nor is a lone `OVA` or `Special` (season 0, nothing else).
-**Over:** guessing day-first; reading partial seasons and lone specials as whole-season packs.
-**Because:** a wrong air date grabs the wrong Part, and a Release taken to cover a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read.
-**Revisit if:** partial seasons are common enough that a Profile wants them grabbed and matched by their files.
-
-### A show's bare trailing year is at most next year
-**Chose:** a four-digit number ending a show's name before its numbering is its year only up to next year, read from the clock; in brackets it is a year whatever it is (`Glass City (2099)`).
+### A show's bare trailing year is at most next year ([#1184](https://github.com/delicatematter/bowerbird/issues/1184))
+**Chose:** a four-digit number that ends a show's name is its year only up to next year, by the clock. In brackets it is always a year: `Glass City (2099)`.
 **Over:** any number from 1800 to 2099; a fixed latest year.
-**Because:** "Glass City 2099" took 2099 as its year and found nothing (#1184). A show is listed before it airs, so next year still counts; a fixed year would go stale.
+**Because:** "Glass City 2099" lost its 2099 as a year and found nothing. A show is listed before it airs, so next year still counts. A fixed year would go stale.
 **Revisit if:** a source lists shows more than a year ahead.
-
-### The cases as fixtures with a known-failures list
-**Chose:** test inputs and expected values as TSV, run by one test that fails on any change in which cases fail.
-**Over:** a pass-rate floor.
-**Because:** a floor lets one fix hide a regression; the list makes each one visible and must shrink as fixes land.

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" role="img" aria-label="A card on the Library or Wants opens the Title&#x27;s page. So does a search result that Bowerbird holds or wants; any other result opens the add dialog, which adds a Want. On the page every edit waits in a draft. Preview asks the server for the plan. A refused plan goes back to the draft with its reasons. A good plan lists what will be done, and Save does all of it or none.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="36" y="20" width="250" height="46" rx="2" class="b"/>
+<text x="161" y="38.5" class="n" text-anchor="middle">a card</text>
+<text x="161" y="54.5" class="t" text-anchor="middle">on the Library or Wants</text>
+<rect x="330" y="20" width="250" height="46" rx="2" class="b"/>
+<text x="455" y="38.5" class="n" text-anchor="middle">a search result</text>
+<text x="455" y="54.5" class="t" text-anchor="middle">local at once, source after 500 ms</text>
+<rect x="330" y="110" width="250" height="46" rx="2" class="b"/>
+<text x="455" y="137.5" class="n" text-anchor="middle">held or wanted already?</text>
+<path d="M455,66L455,108" class="l" marker-end="url(#a)"/>
+<rect x="640" y="96" width="220" height="74" rx="2" class="b"/>
+<text x="750" y="121.5" class="n" text-anchor="middle">add dialog</text>
+<text x="750" y="137.5" class="t" text-anchor="middle">Profile, seasons, Media path;</text>
+<text x="750" y="151.5" class="t" text-anchor="middle">Add makes the Want</text>
+<path d="M580,133L638,133" class="l" marker-end="url(#a)"/>
+<text x="609" y="126" class="t" text-anchor="middle">no</text>
+<rect x="20" y="210" width="840" height="330" rx="2" class="z"/>
+<text x="32" y="229" class="n">The Title&#x27;s page</text>
+<text x="848" y="229" class="t" text-anchor="end">edits wait for Save</text>
+<path d="M161,66L161,208" class="l" marker-end="url(#a)"/>
+<path d="M455,156L455,208" class="l" marker-end="url(#a)"/>
+<text x="463" y="186" class="t">yes</text>
+<rect x="36" y="250" width="250" height="60" rx="2" class="b"/>
+<text x="161" y="268.5" class="n" text-anchor="middle">act at once</text>
+<text x="161" y="284.5" class="t" text-anchor="middle">Search now, Cancel,</text>
+<text x="161" y="298.5" class="t" text-anchor="middle">Retry, Remove</text>
+<rect x="330" y="250" width="250" height="60" rx="2" class="b"/>
+<text x="455" y="268.5" class="n" text-anchor="middle">draft</text>
+<text x="455" y="284.5" class="t" text-anchor="middle">Profile, seasons, Release,</text>
+<text x="455" y="298.5" class="t" text-anchor="middle">Move, Change match, Delete</text>
+<rect x="330" y="350" width="250" height="46" rx="2" class="b"/>
+<text x="455" y="368.5" class="n" text-anchor="middle">Preview</text>
+<text x="455" y="384.5" class="t" text-anchor="middle">asks title_save for its plan</text>
+<path d="M455,310L455,348" class="l" marker-end="url(#a)"/>
+<rect x="330" y="440" width="250" height="60" rx="2" class="b"/>
+<text x="455" y="458.5" class="n" text-anchor="middle">plan stands?</text>
+<text x="455" y="474.5" class="t" text-anchor="middle">the server judges</text>
+<text x="455" y="488.5" class="t" text-anchor="middle">the edits together</text>
+<path d="M455,396L455,438" class="l" marker-end="url(#a)"/>
+<rect x="650" y="440" width="194" height="60" rx="2" class="b"/>
+<text x="747" y="458.5" class="n" text-anchor="middle">not saved</text>
+<text x="747" y="474.5" class="t" text-anchor="middle">each reason stands</text>
+<text x="747" y="488.5" class="t" text-anchor="middle">under its line</text>
+<path d="M580,470L648,470" class="l r"/>
+<path d="M648,462V478" class="l rs"/>
+<text x="614" y="463" class="t" text-anchor="middle">no</text>
+<path d="M747,440L747,280L582,280" class="l" marker-end="url(#a)"/>
+<text x="596" y="273" class="t">back to the draft</text>
+<rect x="290" y="580" width="330" height="60" rx="2" class="b"/>
+<text x="455" y="598.5" class="n" text-anchor="middle">list of what will be done</text>
+<text x="455" y="614.5" class="t" text-anchor="middle">searches, downloads, moves,</text>
+<text x="455" y="628.5" class="t" text-anchor="middle">deletes, stops, settings</text>
+<path d="M455,500L455,578" class="l g" marker-end="url(#g)"/>
+<text x="463" y="564" class="t">yes</text>
+<rect x="290" y="690" width="330" height="46" rx="2" class="b"/>
+<text x="455" y="708.5" class="n" text-anchor="middle">Save</text>
+<text x="455" y="724.5" class="t" text-anchor="middle">does all of it or none</text>
+<path d="M455,640L455,688" class="l" marker-end="url(#a)"/>
+<path d="M720,700h40" class="l g"/>
+<text x="768" y="704" class="t">passed</text>
+<path d="M720,722h40" class="l r"/>
+<text x="768" y="726" class="t">refused</text>
+</svg>

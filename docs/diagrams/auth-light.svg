@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" role="img" aria-label="A password or OIDC gives a Session, MCP login gives an agent&#x27;s Token, a person adds a metrics Token. Every request&#x27;s signature and row are checked, or it gets 401. A Session alone manages users and sign-in; a Session or Token calls REST and the Live stream; only a Token calls MCP; all three read /metrics.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="150" y="20" width="150" height="50" rx="2" class="b"/>
+<text x="225" y="40.5" class="n" text-anchor="middle">password</text>
+<text x="225" y="56.5" class="t" text-anchor="middle">sign-in or setup</text>
+<rect x="320" y="20" width="150" height="50" rx="2" class="b"/>
+<text x="395" y="40.5" class="n" text-anchor="middle">OIDC</text>
+<text x="395" y="56.5" class="t" text-anchor="middle">email on a list</text>
+<rect x="500" y="20" width="160" height="50" rx="2" class="b"/>
+<text x="580" y="40.5" class="n" text-anchor="middle">MCP login</text>
+<text x="580" y="56.5" class="t" text-anchor="middle">a person allows it</text>
+<rect x="690" y="20" width="160" height="50" rx="2" class="b"/>
+<text x="770" y="40.5" class="n" text-anchor="middle">token_add</text>
+<text x="770" y="56.5" class="t" text-anchor="middle">a person adds it</text>
+<rect x="220" y="120" width="180" height="50" rx="2" class="b"/>
+<text x="310" y="140.5" class="n" text-anchor="middle">Session</text>
+<text x="310" y="156.5" class="t" text-anchor="middle">30 days</text>
+<rect x="500" y="120" width="160" height="50" rx="2" class="b"/>
+<text x="580" y="140.5" class="n" text-anchor="middle">agent&#x27;s Token</text>
+<text x="580" y="156.5" class="t" text-anchor="middle">90 days</text>
+<rect x="690" y="120" width="160" height="50" rx="2" class="b"/>
+<text x="770" y="140.5" class="n" text-anchor="middle">metrics Token</text>
+<text x="770" y="156.5" class="t" text-anchor="middle">until revoked</text>
+<path d="M260,72L260,117" class="l" marker-end="url(#a)"/>
+<path d="M360,72L360,117" class="l" marker-end="url(#a)"/>
+<path d="M580,72L580,117" class="l" marker-end="url(#a)"/>
+<path d="M770,72L770,117" class="l" marker-end="url(#a)"/>
+<rect x="150" y="220" width="700" height="52" rx="2" class="b"/>
+<text x="500" y="241.5" class="n" text-anchor="middle">every request</text>
+<text x="500" y="257.5" class="t" text-anchor="middle">signature right, row there, not revoked, not expired</text>
+<path d="M310,172L310,217" class="l" marker-end="url(#a)"/>
+<path d="M580,172L580,217" class="l" marker-end="url(#a)"/>
+<path d="M770,172L770,217" class="l" marker-end="url(#a)"/>
+<rect x="20" y="220" width="80" height="52" rx="2" class="b"/>
+<text x="60" y="241.5" class="n" text-anchor="middle">401</text>
+<text x="60" y="257.5" class="t" text-anchor="middle">refused</text>
+<path d="M148,246L103,246" class="l r"/>
+<path d="M103,238V254" class="l rs"/>
+<rect x="150" y="330" width="160" height="50" rx="2" class="b"/>
+<text x="230" y="350.5" class="n" text-anchor="middle">manage users</text>
+<text x="230" y="366.5" class="t" text-anchor="middle">Session only</text>
+<path d="M230,274L230,327" class="l g" marker-end="url(#g)"/>
+<rect x="330" y="330" width="160" height="50" rx="2" class="b"/>
+<text x="410" y="350.5" class="n" text-anchor="middle">REST, Live</text>
+<text x="410" y="366.5" class="t" text-anchor="middle">Session, agent&#x27;s Token</text>
+<path d="M410,274L410,327" class="l g" marker-end="url(#g)"/>
+<rect x="510" y="330" width="160" height="50" rx="2" class="b"/>
+<text x="590" y="350.5" class="n" text-anchor="middle">MCP</text>
+<text x="590" y="366.5" class="t" text-anchor="middle">agent&#x27;s Token only</text>
+<path d="M590,274L590,327" class="l g" marker-end="url(#g)"/>
+<rect x="690" y="330" width="160" height="50" rx="2" class="b"/>
+<text x="770" y="350.5" class="n" text-anchor="middle">/metrics</text>
+<text x="770" y="366.5" class="t" text-anchor="middle">any of the three</text>
+<path d="M770,274L770,327" class="l g" marker-end="url(#g)"/>
+<path d="M20,402h40" class="l g"/>
+<text x="68" y="406" class="t">let in</text>
+<path d="M150,402h40" class="l r"/>
+<text x="198" y="406" class="t">refused</text>
+</svg>

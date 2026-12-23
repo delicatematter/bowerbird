@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="The UI, the TLS roots, the version and the crates are compiled into one static binary. A missing UI fails the build in CI and gives a placeholder page elsewhere. crane puts the binary and the third-party licenses on an empty base to make the image.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="40" y="30" width="170" height="50" rx="2" class="b"/>
+<text x="125" y="50.5" class="n" text-anchor="middle">UI built?</text>
+<text x="125" y="66.5" class="t" text-anchor="middle">ui/dist</text>
+<rect x="330" y="30" width="200" height="50" rx="2" class="b"/>
+<text x="430" y="59.5" class="n" text-anchor="middle">build fails</text>
+<path d="M212,45L327,45" class="l r"/>
+<path d="M327,37V53" class="l rs"/>
+<text x="269.5" y="38" class="t" text-anchor="middle">no, in CI</text>
+<rect x="330" y="110" width="200" height="50" rx="2" class="b"/>
+<text x="430" y="139.5" class="n" text-anchor="middle">placeholder page</text>
+<path d="M170,82L170,135L327,135" class="l" marker-end="url(#a)"/>
+<text x="195" y="128" class="t">no, elsewhere</text>
+<rect x="40" y="180" width="170" height="46" rx="2" class="b"/>
+<text x="125" y="198.5" class="n" text-anchor="middle">crates</text>
+<text x="125" y="214.5" class="t" text-anchor="middle">with SQLite, TLS</text>
+<rect x="40" y="240" width="170" height="46" rx="2" class="b"/>
+<text x="125" y="258.5" class="n" text-anchor="middle">TLS roots</text>
+<text x="125" y="274.5" class="t" text-anchor="middle">Mozilla&#x27;s</text>
+<rect x="40" y="300" width="170" height="46" rx="2" class="b"/>
+<text x="125" y="318.5" class="n" text-anchor="middle">version</text>
+<text x="125" y="334.5" class="t" text-anchor="middle">counted by CI</text>
+<rect x="330" y="190" width="200" height="140" rx="2" class="b"/>
+<text x="430" y="241.5" class="n" text-anchor="middle">static binary</text>
+<text x="430" y="257.5" class="t" text-anchor="middle">musl, one file,</text>
+<text x="430" y="271.5" class="t" text-anchor="middle">needs nothing</text>
+<text x="430" y="285.5" class="t" text-anchor="middle">from the host</text>
+<path d="M430,162L430,187" class="l" marker-end="url(#a)"/>
+<path d="M80,82L80,162L290,162L290,205L327,205" class="l g" marker-end="url(#g)"/>
+<text x="90" y="110" class="t">yes</text>
+<path d="M212,218L327,218" class="l" marker-end="url(#a)"/>
+<path d="M212,263L327,263" class="l" marker-end="url(#a)"/>
+<path d="M212,315L327,315" class="l" marker-end="url(#a)"/>
+<rect x="610" y="165" width="210" height="46" rx="2" class="b"/>
+<text x="715" y="183.5" class="n" text-anchor="middle">license texts</text>
+<text x="715" y="199.5" class="t" text-anchor="middle">of every linked crate</text>
+<rect x="610" y="240" width="210" height="50" rx="2" class="b"/>
+<text x="715" y="260.5" class="n" text-anchor="middle">image</text>
+<text x="715" y="276.5" class="t" text-anchor="middle">empty base, by crane</text>
+<path d="M532,265L607,265" class="l" marker-end="url(#a)"/>
+<path d="M715,213L715,237" class="l" marker-end="url(#a)"/>
+<path d="M610,340h40" class="l g"/>
+<text x="658" y="344" class="t">UI built</text>
+<path d="M610,362h40" class="l r"/>
+<text x="658" y="366" class="t">refused</text>
+</svg>

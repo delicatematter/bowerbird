@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" aria-label="The server sends Events, Nudges and reload down one Live stream. A SharedWorker holds it and passes each message to every tab. A Download&#x27;s progress goes straight into the bars. For any other message a page asks if it names something it shows. If so it reads its operation again, at most once a second, and draws the server&#x27;s new answer. If not, it keeps what it has.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="20" width="840" height="104" rx="2" class="z"/>
+<text x="32" y="39" class="n">1 Server</text>
+<text x="848" y="39" class="t" text-anchor="end">what can come down the stream:</text>
+<rect x="36" y="60" width="256" height="46" rx="2" class="b"/>
+<text x="164" y="78.5" class="n" text-anchor="middle">Event</text>
+<text x="164" y="94.5" class="t" text-anchor="middle">something happened, stored</text>
+<rect x="312" y="60" width="256" height="46" rx="2" class="b"/>
+<text x="440" y="78.5" class="n" text-anchor="middle">Nudge</text>
+<text x="440" y="94.5" class="t" text-anchor="middle">something moved, not stored</text>
+<rect x="588" y="60" width="256" height="46" rx="2" class="b"/>
+<text x="716" y="78.5" class="n" text-anchor="middle">reload</text>
+<text x="716" y="94.5" class="t" text-anchor="middle">read everything again</text>
+<rect x="260" y="164" width="360" height="46" rx="2" class="b"/>
+<text x="440" y="182.5" class="n" text-anchor="middle">one Live stream</text>
+<text x="440" y="198.5" class="t" text-anchor="middle">held by a SharedWorker for every tab</text>
+<path d="M440,124L440,162" class="l" marker-end="url(#a)"/>
+<rect x="20" y="250" width="840" height="262" rx="2" class="z"/>
+<text x="32" y="269" class="n">2 Each open page</text>
+<text x="848" y="269" class="t" text-anchor="end">for every message:</text>
+<path d="M440,210L440,248" class="l" marker-end="url(#a)"/>
+<rect x="300" y="290" width="280" height="46" rx="2" class="b"/>
+<text x="440" y="308.5" class="n" text-anchor="middle">names something it shows?</text>
+<text x="440" y="324.5" class="t" text-anchor="middle">reload always does</text>
+<rect x="36" y="290" width="170" height="46" rx="2" class="b"/>
+<text x="121" y="308.5" class="n" text-anchor="middle">progress bars</text>
+<text x="121" y="324.5" class="t" text-anchor="middle">drawn as reported</text>
+<path d="M300,313L208,313" class="l" marker-end="url(#a)"/>
+<text x="254" y="306" class="t" text-anchor="middle">progress</text>
+<rect x="660" y="290" width="184" height="46" rx="2" class="b"/>
+<text x="752" y="308.5" class="n" text-anchor="middle">nothing to do</text>
+<text x="752" y="324.5" class="t" text-anchor="middle">keeps what it has</text>
+<path d="M580,313L658,313" class="l" marker-end="url(#a)"/>
+<text x="619" y="306" class="t" text-anchor="middle">no</text>
+<rect x="300" y="378" width="280" height="46" rx="2" class="b"/>
+<text x="440" y="396.5" class="n" text-anchor="middle">wait</text>
+<text x="440" y="412.5" class="t" text-anchor="middle">150 ms, then once a second at most</text>
+<path d="M440,336L440,376" class="l" marker-end="url(#a)"/>
+<text x="448" y="360" class="t">yes</text>
+<rect x="300" y="452" width="280" height="46" rx="2" class="b"/>
+<text x="440" y="479.5" class="n" text-anchor="middle">read the operation again</text>
+<path d="M440,424L440,450" class="l" marker-end="url(#a)"/>
+<rect x="300" y="560" width="280" height="60" rx="2" class="b"/>
+<text x="440" y="578.5" class="n" text-anchor="middle">page redrawn</text>
+<text x="440" y="594.5" class="t" text-anchor="middle">with the server&#x27;s counts,</text>
+<text x="440" y="608.5" class="t" text-anchor="middle">states and order</text>
+<path d="M440,498L440,558" class="l" marker-end="url(#a)"/>
+<text x="36" y="356" class="t">a Download&#x27;s progress</text>
+<text x="36" y="371" class="t">needs no second read</text>
+</svg>

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="A Job runs Search and Decide, then Fetch, then Process and Place. It is stored after each of the three, and a restart repeats only the one it stopped in. A refused Release sends the Job back to Search. In Shadow the Job stops before Fetch. When nothing fits, the Job ends failed. After Place the new file is recorded, then the old file is deleted.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="76" width="270" height="94" rx="2" class="z"/>
+<text x="32" y="95" class="n"></text>
+<text x="32" y="162" class="t">asks and chooses</text>
+<rect x="36" y="96" width="100" height="46" rx="2" class="b"/>
+<text x="86" y="114.5" class="n" text-anchor="middle">Search</text>
+<text x="86" y="130.5" class="t" text-anchor="middle">ask Trackers</text>
+<rect x="176" y="96" width="100" height="46" rx="2" class="b"/>
+<text x="226" y="114.5" class="n" text-anchor="middle">Decide</text>
+<text x="226" y="130.5" class="t" text-anchor="middle">best one</text>
+<path d="M136,119L176,119" class="l" marker-end="url(#a)"/>
+<rect x="370" y="76" width="140" height="94" rx="2" class="z"/>
+<text x="382" y="95" class="n"></text>
+<text x="382" y="162" class="t">downloads</text>
+<rect x="386" y="96" width="108" height="46" rx="2" class="b"/>
+<text x="440" y="114.5" class="n" text-anchor="middle">Fetch</text>
+<text x="440" y="130.5" class="t" text-anchor="middle">in the client</text>
+<rect x="590" y="76" width="270" height="94" rx="2" class="z"/>
+<text x="602" y="95" class="n"></text>
+<text x="602" y="162" class="t">file work</text>
+<rect x="606" y="96" width="100" height="46" rx="2" class="b"/>
+<text x="656" y="114.5" class="n" text-anchor="middle">Process</text>
+<text x="656" y="130.5" class="t" text-anchor="middle">unpack, check</text>
+<rect x="746" y="96" width="100" height="46" rx="2" class="b"/>
+<text x="796" y="114.5" class="n" text-anchor="middle">Place</text>
+<text x="796" y="130.5" class="t" text-anchor="middle">in Library</text>
+<path d="M706,119L746,119" class="l" marker-end="url(#a)"/>
+<path d="M276,119L386,119" class="l g" marker-end="url(#g)"/>
+<text x="330" y="90" class="t" text-anchor="middle">store the</text>
+<text x="330" y="104" class="t" text-anchor="middle">Release</text>
+<path d="M494,119L606,119" class="l g" marker-end="url(#g)"/>
+<text x="550" y="90" class="t" text-anchor="middle">store the</text>
+<text x="550" y="104" class="t" text-anchor="middle">download id</text>
+<path d="M656,96L656,30L86,30L86,96" class="l" marker-end="url(#a)"/>
+<text x="370" y="22" class="t" text-anchor="middle">Release refused: search again, skip that one</text>
+<path d="M440,96L440,30" class="l"/>
+<path d="M226,142L226,230" class="l r"/>
+<path d="M218,230H234" class="l rs"/>
+<text x="236" y="196" class="t">nothing fits</text>
+<rect x="156" y="240" width="140" height="46" rx="2" class="b"/>
+<text x="226" y="258.5" class="n" text-anchor="middle">ends failed</text>
+<text x="226" y="274.5" class="t" text-anchor="middle">Part still missing</text>
+<path d="M330,119L330,230" class="l r"/>
+<path d="M322,230H338" class="l rs"/>
+<text x="340" y="196" class="t">in Shadow</text>
+<rect x="320" y="240" width="160" height="46" rx="2" class="b"/>
+<text x="400" y="258.5" class="n" text-anchor="middle">choice is held</text>
+<text x="400" y="274.5" class="t" text-anchor="middle">nothing is fetched</text>
+<path d="M796,142L796,240" class="l g" marker-end="url(#g)"/>
+<text x="786" y="196" class="t" text-anchor="end">whole and in place</text>
+<rect x="726" y="240" width="134" height="46" rx="2" class="b"/>
+<text x="793" y="258.5" class="n" text-anchor="middle">record new file</text>
+<text x="793" y="274.5" class="t" text-anchor="middle">store the end</text>
+<path d="M793,286L793,330" class="l" marker-end="url(#a)"/>
+<rect x="726" y="330" width="134" height="46" rx="2" class="b"/>
+<text x="793" y="348.5" class="n" text-anchor="middle">delete old file</text>
+<text x="793" y="364.5" class="t" text-anchor="middle">only now</text>
+<path d="M20,340h40" class="l g"/>
+<text x="68" y="344" class="t">goes on, and the Job is stored</text>
+<path d="M20,362h40" class="l r"/>
+<text x="68" y="366" class="t">stops here</text>
+</svg>

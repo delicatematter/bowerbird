@@ -518,6 +518,7 @@ mod tests {
         }
     }
 
+    /// Either list is enough: allowed emails and allowed domains work together.
     #[test]
     fn an_email_signs_in_by_either_list_and_nobody_by_two_empty_ones() {
         let lets_in = |emails: &[&str], domains: &[&str], email: &str| {

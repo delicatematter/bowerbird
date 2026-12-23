@@ -145,7 +145,7 @@ text_enum! {
         PartsUnlisted = "parts_unlisted",
         /// An Indexer refused a Feed poll or search, turned down a link, or its Adapter is
         /// out of step with its site: one per Indexer, since it first failed. It takes no
-        /// answer: what clears the cause closes it (indexers.md).
+        /// answer: what clears the cause closes it (trackers.md).
         IndexerFailing = "indexer_failing",
         /// The probe found a Media path read-only, so no Job starts for a Title placed there: one
         /// per Media path, raised when a probe first finds it so. `keep` closes it; a probe that

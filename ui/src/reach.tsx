@@ -1,5 +1,5 @@
 // A stored connection's state, tested when its list opens, after a save, and by its Test button: Compare
-// connections and Jellyfin servers (ui.md, "Compare connections are rows, tested when the page opens").
+// connections and Jellyfin servers (ui-settings.md, "Compare connections are rows, tested when the page opens").
 import { useEffect, useRef, useState } from "react";
 import { call, type OperationError } from "./api";
 import type { Asked } from "./button";

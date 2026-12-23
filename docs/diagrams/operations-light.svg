@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Each crate registers its operations in one registry, which is served twice, as REST and as MCP. A call&#x27;s Token or Session is checked, then its input: an unknown field is refused by name. Then the operation runs. A read answers one page. A write that changed something says what it did and logs an Event. A write that changed nothing answers change null and logs nothing.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="40" width="170" height="48" rx="2" class="b"/>
+<text x="105" y="59.5" class="n" text-anchor="middle">each crate</text>
+<text x="105" y="75.5" class="t" text-anchor="middle">registers its own</text>
+<rect x="270" y="40" width="200" height="48" rx="2" class="b"/>
+<text x="370" y="59.5" class="n" text-anchor="middle">one registry</text>
+<text x="370" y="75.5" class="t" text-anchor="middle">name, input, answer</text>
+<path d="M192,64L267,64" class="l" marker-end="url(#a)"/>
+<rect x="560" y="20" width="250" height="40" rx="2" class="b"/>
+<text x="685" y="35.5" class="n" text-anchor="middle">REST</text>
+<text x="685" y="51.5" class="t" text-anchor="middle">pages, agents</text>
+<rect x="560" y="72" width="250" height="40" rx="2" class="b"/>
+<text x="685" y="87.5" class="n" text-anchor="middle">MCP</text>
+<text x="685" y="103.5" class="t" text-anchor="middle">agents, as tools</text>
+<path d="M472,54L515,54L515,40L557,40" class="l" marker-end="url(#a)"/>
+<path d="M472,74L515,74L515,92L557,92" class="l" marker-end="url(#a)"/>
+<rect x="20" y="150" width="840" height="390" rx="2" class="z"/>
+<text x="32" y="169" class="n">one call</text>
+<text x="848" y="169" class="t" text-anchor="end">the same on both</text>
+<rect x="60" y="190" width="250" height="48" rx="2" class="b"/>
+<text x="185" y="209.5" class="n" text-anchor="middle">1 who asks</text>
+<text x="185" y="225.5" class="t" text-anchor="middle">a Session or a Token</text>
+<rect x="60" y="274" width="250" height="48" rx="2" class="b"/>
+<text x="185" y="293.5" class="n" text-anchor="middle">2 the input</text>
+<text x="185" y="309.5" class="t" text-anchor="middle">every field known and valid</text>
+<rect x="60" y="358" width="250" height="48" rx="2" class="b"/>
+<text x="185" y="386.5" class="n" text-anchor="middle">3 run it</text>
+<path d="M185,240L185,271" class="l g" marker-end="url(#g)"/>
+<path d="M185,324L185,355" class="l g" marker-end="url(#g)"/>
+<rect x="570" y="214" width="250" height="84" rx="2" class="b"/>
+<text x="695" y="244.5" class="n" text-anchor="middle">refused</text>
+<text x="695" y="260.5" class="t" text-anchor="middle">the error says why</text>
+<text x="695" y="274.5" class="t" text-anchor="middle">nothing is done</text>
+<path d="M312,214L440,214L440,240L567,240" class="l r"/>
+<path d="M567,232V248" class="l rs"/>
+<path d="M312,298L440,298L440,272L567,272" class="l r"/>
+<path d="M567,264V280" class="l rs"/>
+<rect x="60" y="456" width="230" height="62" rx="2" class="b"/>
+<text x="175" y="475.5" class="n" text-anchor="middle">a read</text>
+<text x="175" y="491.5" class="t" text-anchor="middle">a list comes in pages</text>
+<text x="175" y="505.5" class="t" text-anchor="middle">of 100, at most 500</text>
+<rect x="325" y="456" width="230" height="62" rx="2" class="b"/>
+<text x="440" y="475.5" class="n" text-anchor="middle">a write</text>
+<text x="440" y="491.5" class="t" text-anchor="middle">says what it did</text>
+<text x="440" y="505.5" class="t" text-anchor="middle">logs an Event</text>
+<rect x="590" y="456" width="230" height="62" rx="2" class="b"/>
+<text x="705" y="475.5" class="n" text-anchor="middle">a repeated write</text>
+<text x="705" y="491.5" class="t" text-anchor="middle">change: null</text>
+<text x="705" y="505.5" class="t" text-anchor="middle">logs nothing</text>
+<path d="M185,408L185,453" class="l" marker-end="url(#a)"/>
+<path d="M185,430L440,430L440,453" class="l" marker-end="url(#a)"/>
+<path d="M440,430L705,430L705,453" class="l" marker-end="url(#a)"/>
+<path d="M620,350h40" class="l g"/>
+<text x="668" y="354" class="t">passed</text>
+<path d="M620,372h40" class="l r"/>
+<text x="668" y="376" class="t">refused</text>
+</svg>

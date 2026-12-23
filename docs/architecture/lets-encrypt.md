@@ -1,26 +1,38 @@
 # Let's Encrypt
 
+How Bowerbird gets and renews its own HTTPS certificate, for an install with a public DNS name and no proxy in front. Read it before you change the listener or the `certificate` Schedule. Let's Encrypt allows few failed checks, so a mistake in the retries can lock a name out.
 
-### TLS-ALPN-01 on Bowerbird's own port
-**Chose:** TLS-ALPN-01, answered by the listener on `server.listen`. The listener reads each connection's first byte: a TLS hello is served TLS, anything else plain HTTP as before. A hello offering `acme-tls/1` gets the challenge certificate and is then closed.
-**Over:** HTTP-01, which needs port 80 as well as the HTTPS port; DNS-01, which needs a DNS provider's API and its credentials.
-**Because:** one port, no second listener and no provider. Plain HTTP keeps working on the same port, so turning it on locks nobody out.
-**Revisit if:** someone cannot forward 443 to `server.listen`, or wants a wildcard name. Either needs DNS-01.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/lets-encrypt-dark.svg">
+  <img src="../diagrams/lets-encrypt-light.svg" alt="The certificate Schedule asks when no certificate is served or a third of its life is left, unless a failure's back-off still runs. Let's Encrypt checks the name on port 443. Success stores the certificate; failure stores a longer back-off. On the same port, the first byte tells plain HTTP from TLS, and a TLS hello for the check gets the challenge certificate.">
+</picture>
 
-### `instant-acme`, through our `reqwest`
-**Chose:** `instant-acme` with `default-features = false` and its `aws-lc-rs` feature. Requests go through an `HttpClient` that wraps `bowerbird_http`'s `reqwest`.
+It is on while `server.lets_encrypt_email` is set. `server.public_url` must then be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
+
+### The check is answered on Bowerbird's own port
+**Chose:** TLS-ALPN-01, answered on `server.listen`. The listener reads each connection's first byte. A TLS hello is served TLS, and anything else plain HTTP. A hello that offers `acme-tls/1` gets the challenge certificate and is then closed.
+**Over:** HTTP-01, which also needs port 80; DNS-01, which needs a DNS provider's API and its credentials.
+**Because:** it takes one port, one listener and no provider. Plain HTTP keeps working on the same port, so turning it on locks nobody out.
+**Revisit if:** someone cannot forward 443 to `server.listen`, or wants a wildcard name. Both need DNS-01.
+
+### A failure waits longer each time, across restarts
+**Chose:** the last failure is a row, `lets_encrypt_failure`, until a request succeeds. The next timed run waits 1 hour, doubling up to 24. Only a person's Run now skips the wait.
+**Over:** the wait in memory; a restart or the switch skipping it.
+**Because:** Let's Encrypt allows 5 failed checks of a name an hour. A restart loop that asked each time would lock the name out.
+
+### The certificate is a Secret, its state is on `system_info`
+**Chose:** the account key and the certificate are Secrets. The page reads their state from `system_info.certificate`.
+**Over:** the state on `settings_get`.
+**Because:** `settings_get` belongs to the general settings crate, which knows nothing of certificates.
+
+### `instant-acme`, through our own `reqwest`
+**Chose:** `instant-acme` without its default features, with `aws-lc-rs`. Its requests go through an `HttpClient` that wraps `bowerbird_http`'s `reqwest`.
 **Over:** its default `hyper-rustls` client; writing ACME (JWS, nonces, polling) by hand.
-**Because:** no second HTTP and TLS client. The lock gains only the crate and a second `base64`.
+**Because:** there is then no second HTTP and TLS client.
 **Revisit if:** it drops the `HttpClient` trait.
 
-### Failures in the store, the state on `system_info`
-**Chose:** the last failure is a row, `lets_encrypt_failure`, until a request succeeds. A timed run waits out its back-off: 1 hour, doubling to 24. Only a person's Run now skips it. The account key and the certificate are Secrets. The page reads `system_info.certificate`.
-**Over:** the back-off in memory; a restart or the switch skipping it.
-**Because:** Let's Encrypt allows 5 failed validations per name an hour. A restart loop that asked each time would lock the name out. `settings_get` belongs to the generic settings crate, which knows nothing of certificates.
-**Revisit if:** another area wants per-setting state on `settings_get`.
-
-### The stand-in is the test seam ([#2859](https://github.com/delicatematter/bowerbird/issues/2859))
-**Chose:** tests run against the in-code stand-in. No start input names another ACME directory or root to trust.
-**Over:** a start input pointing at Pebble or Let's Encrypt staging.
-**Because:** an operator would meet it. A one-off hand check against Pebble found two faults; both are now stand-in tests.
-**Revisit if:** a public name on port 443 against Let's Encrypt itself, never tried, refuses something Pebble accepts.
+### Tests use a stand-in, and no start input names another server ([#2859](https://github.com/delicatematter/bowerbird/issues/2859))
+**Chose:** tests run against a stand-in for Let's Encrypt in the code. No flag or setting names another ACME directory or a root to trust.
+**Over:** a start input that points at Pebble or Let's Encrypt's staging server.
+**Because:** everyone who runs Bowerbird would see that input. One check by hand against Pebble found two faults, and both are now tests on the stand-in.
+**Watch for:** nobody has tried a public name on port 443 against Let's Encrypt itself. It may refuse something that Pebble accepts.

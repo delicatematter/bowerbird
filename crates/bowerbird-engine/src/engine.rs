@@ -187,7 +187,7 @@ pub(crate) struct Inner {
     pub(crate) transfer: Mutex<Transfer>,
     /// The one Job whose Process and Place runs off the round (engine.md).
     pub(crate) file_work: Mutex<Option<FileWork>>,
-    /// Each running Job's search, off the round (engine.md).
+    /// Each running Job's search, off the round (searching.md).
     searches: std::sync::Mutex<HashMap<JobId, SearchWork>>,
     pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
     /// The Titles whose Tasks are planned and queued now, once per call: [`Engine::queuing`].

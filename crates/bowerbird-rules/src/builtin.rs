@@ -439,9 +439,8 @@ mod tests {
         );
     }
 
-    /// The wrong-film case (docs/wrong-file.md): Radarr took this film for Paper Harbor
-    /// A wrong translated title could pass this film off as Paper Harbor. Its Tracker's ids are the
-    /// film's own; with none, the name is none of Paper Harbor's.
+    /// The wrong-film case (docs/wrong-file.md): a wrong translated title could pass this film
+    /// off as Paper Harbor. Its Tracker's ids are the film's own; with none, the name is none of Paper Harbor's.
     #[test]
     fn quill_and_lantern_is_refused_for_nora_quill_paper_harbor() {
         let ids = |tmdb: u64, imdb: &str| ExternalIds {

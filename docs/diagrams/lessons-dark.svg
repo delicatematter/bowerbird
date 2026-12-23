@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" role="img" aria-label="What happens to a fault. If a test or a type can stop it, that is added and no lesson is needed. If not, and it could come back in new code, it becomes a lesson. The list holds 25, so a full list merges two or drops one.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="40" width="150" height="50" rx="2" class="b"/>
+<text x="95" y="60.5" class="n" text-anchor="middle">a fault</text>
+<text x="95" y="76.5" class="t" text-anchor="middle">found and fixed</text>
+<rect x="260" y="40" width="210" height="50" rx="2" class="b"/>
+<text x="365" y="60.5" class="n" text-anchor="middle">can a test stop it?</text>
+<text x="365" y="76.5" class="t" text-anchor="middle">or a type</text>
+<path d="M170,65L257,65" class="l" marker-end="url(#a)"/>
+<rect x="260" y="150" width="210" height="50" rx="2" class="b"/>
+<text x="365" y="170.5" class="n" text-anchor="middle">could it come back?</text>
+<text x="365" y="186.5" class="t" text-anchor="middle">in other code</text>
+<path d="M365,90L365,147" class="l" marker-end="url(#a)"/>
+<text x="373" y="122.5" class="t">no</text>
+<rect x="620" y="40" width="200" height="50" rx="2" class="b"/>
+<text x="720" y="60.5" class="n" text-anchor="middle">add the test</text>
+<text x="720" y="76.5" class="t" text-anchor="middle">no lesson needed</text>
+<path d="M470,65L617,65" class="l" marker-end="url(#a)"/>
+<text x="543.5" y="58" class="t" text-anchor="middle">yes</text>
+<rect x="20" y="150" width="150" height="50" rx="2" class="b"/>
+<text x="95" y="179.5" class="n" text-anchor="middle">the fix is enough</text>
+<path d="M260,175L173,175" class="l" marker-end="url(#a)"/>
+<text x="216.5" y="168" class="t" text-anchor="middle">no</text>
+<rect x="620" y="150" width="200" height="50" rx="2" class="b"/>
+<text x="720" y="170.5" class="n" text-anchor="middle">a lesson here</text>
+<text x="720" y="186.5" class="t" text-anchor="middle">what to do instead</text>
+<path d="M470,175L617,175" class="l" marker-end="url(#a)"/>
+<text x="543.5" y="168" class="t" text-anchor="middle">yes</text>
+<rect x="620" y="235" width="200" height="50" rx="2" class="b"/>
+<text x="720" y="255.5" class="n" text-anchor="middle">25 already?</text>
+<text x="720" y="271.5" class="t" text-anchor="middle">merge two, or drop one</text>
+<path d="M720,235L720,203" class="l" marker-end="url(#a)"/>
+</svg>

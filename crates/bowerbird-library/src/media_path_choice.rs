@@ -376,7 +376,7 @@ mod tests {
         }
     }
 
-    /// Four Media paths, plus a catch-all for films.
+    /// #952's example: four Media paths, plus a catch-all for films.
     fn library() -> Library {
         serde_saphyr::from_str(
             "

@@ -1,17 +1,29 @@
 # Release
 
+How a Bowerbird version gets its number, and how a release is cut. Read it before you cut a release or change the version in `Cargo.toml`. A wrong edit there breaks every locked build, and a missed one leaves the relay unable to tell which installs understand it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/release-dark.svg">
+  <img src="diagrams/release-light.svg" alt="Each commit on main adds one to the last number of the version. A release takes the newest commit whose image is built, skips the ones before it and leaves out a newer one whose image is not done. It publishes the tag, the files and the image tags, and builds nothing.">
+</picture>
+
+Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI counts the commits on main since that value last changed. A release only publishes a build that already exists, under the version it already has.
+
 ## Cutting a release
 
-`release.yml` runs `.github/release.sh`. It takes the newest commit on main whose image run passed and releases what is already built, under the version that build is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
+Run `release.yml` by hand. It starts as a dry run and publishes only with `dry_run` off. `.github/release.sh` does the work:
 
-- With no such commit since the last `v` tag, it does nothing.
-- The release gets the tag `v<version>`, the titles of the pull requests merged since the last one, and `SHA256SUMS` beside a `bowerbird` binary and its `THIRD-PARTY-NOTICES` for linux amd64 and arm64, taken out of the image.
-- The image gets the tags `<version>` and `latest`.
-- A run by hand is a dry run unless `dry_run` is off. The relay has no releases.
+1. It takes the newest commit on main whose image run passed. With none since the last `v` tag, it does nothing.
+2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
+3. It takes the `bowerbird` binary and its `THIRD-PARTY-NOTICES` out of the image, for linux amd64 and arm64, and writes `SHA256SUMS`.
+4. It makes the release `v<version>`, with the titles of the pull requests merged since the last one.
+5. It gives the image the tags `<version>` and `latest`.
+
+The relay has no releases.
 
 ## The version
 
-A new minor or major edits `version` under `[workspace.package]` in `Cargo.toml` and commits the `Cargo.lock` lines cargo rewrites with it (`cargo update -w`). Every crate inherits that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited, committed back or stored outside git.
+To start a new minor or major, edit `version` under `[workspace.package]` in `Cargo.toml`, and commit the `Cargo.lock` lines that `cargo update -w` changes. Every crate takes that version, so without the lock lines every `cargo build --locked` in CI fails. Nothing else is edited.
 
 | In `Cargo.toml` | Commit on main | Its build's version |
 | --- | --- | --- |
@@ -21,15 +33,19 @@ A new minor or major edits `version` under `[workspace.package]` in `Cargo.toml`
 | changed to `1.0.0` | that commit | `1.0.0` |
 
 - The third number in `Cargo.toml` is always 0, and no crate sets its own version. `the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant` refuses anything else.
-- `.github/version.sh` counts. `image.yml` and `relay.yml` hand its answer to the compiler as `BOWERBIRD_VERSION`, and the image is labeled and tagged with it. A line rewritten with the same value resets nothing.
-- A build that was not handed a version (a plain `cargo build`) reads `X.Y.0+unstamped`. A build of a commit off main reads `X.Y.0+branch`. Against a relay's `min_version`, both count as `X.Y.0`. The hosted relay's count of installs leaves both out.
-- The relay's `/about` `version` is that of its last Relay build, so it lags main's count until the relay next changes.
+- `.github/version.sh` counts. `image.yml` and `relay.yml` give its answer to the compiler as `BOWERBIRD_VERSION`, and the image is labeled and tagged with it. A line rewritten with the same value resets nothing.
+- A plain `cargo build` reads `X.Y.0+unstamped`, and a build of a commit off main `X.Y.0+branch`. Against a relay's `min_version` both count as `X.Y.0`. The hosted relay's count of installs leaves both out.
+- The relay's `/about` `version` is that of its last Relay build, so it is behind main's count until the relay next changes.
 
 ## When the minor changes
 
-- The minor changes when a real feature lands: something a person or an agent could not do with Bowerbird before. A feature built over several pull requests changes it in the one that makes it usable.
-- It also changes when an install and the relay stop understanding each other, because the relay's minimum version needs that boundary.
-- It does not change for a fix, a rule made more accurate, a page reworked, an existing feature extended, a new optional field or a new reason constant.
-- A maintainer decides when the major changes.
+Change the minor when:
 
-The minor changes in the same pull request as the change that causes it, so `X.Y.0` is exactly the first build with it. A pull request that needs the change and lacks it is sent back in review.
+- A real feature lands: something a person or an agent could not do with Bowerbird before. When it takes several pull requests, the one that makes it usable changes the minor.
+- An install and the relay stop understanding each other. The relay's minimum version needs that line.
+
+Do not change it for a fix, a more accurate rule, a reworked page, a wider existing feature, a new optional field or a new reason constant.
+
+A maintainer decides when the major changes.
+
+The version changes in the same pull request as its cause, so `X.Y.0` is exactly the first build with it. A reviewer sends back a pull request that needs the change and lacks it.

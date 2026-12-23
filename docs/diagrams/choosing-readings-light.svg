@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 450" width="880" height="450" role="img" aria-label="How a number such as S01E05 is read. When no other order reads it differently, or no evidence speaks against it, the aired episode is taken. Evidence can point to one other order&#x27;s episode. When the aired order lacks the number, one agreed regular episode is taken. Anything else is Unsure, or names no Part.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="300" y="20" width="280" height="46" rx="2" class="b"/>
+<text x="440" y="38.5" class="n" text-anchor="middle">a name says S01E05</text>
+<text x="440" y="54.5" class="t" text-anchor="middle">one season, its episode numbers</text>
+<path d="M440,68L440,98" class="l" marker-end="url(#a)"/>
+<rect x="300" y="100" width="280" height="46" rx="2" class="b"/>
+<text x="440" y="118.5" class="n" text-anchor="middle">another order reads it</text>
+<text x="440" y="134.5" class="t" text-anchor="middle">as a different episode?</text>
+<path d="M298,123L40,123L40,360" class="l g" marker-end="url(#g)"/>
+<text x="270" y="116" class="t">no</text>
+<path d="M440,148L440,176" class="l" marker-end="url(#a)"/>
+<text x="448" y="166" class="t">yes</text>
+<rect x="300" y="178" width="280" height="30" rx="2" class="b"/>
+<text x="440" y="197.5" class="n" text-anchor="middle">the aired order has S01E05?</text>
+<path d="M298,193L251,193L251,236" class="l" marker-end="url(#a)"/>
+<text x="259" y="186" class="t">yes</text>
+<path d="M582,193L652,193L652,236" class="l" marker-end="url(#a)"/>
+<text x="610" y="186" class="t">no</text>
+<rect x="70" y="238" width="362" height="60" rx="2" class="b"/>
+<text x="251" y="256.5" class="n" text-anchor="middle">does evidence point elsewhere?</text>
+<text x="251" y="272.5" class="t" text-anchor="middle">publish time against air dates,</text>
+<text x="251" y="286.5" class="t" text-anchor="middle">an episode name after the number</text>
+<rect x="446" y="238" width="412" height="60" rx="2" class="b"/>
+<text x="652" y="256.5" class="n" text-anchor="middle">which episode do the others mean?</text>
+<text x="652" y="272.5" class="t" text-anchor="middle">by the same evidence, or because they all</text>
+<text x="652" y="286.5" class="t" text-anchor="middle">agree on one that is no special</text>
+<path d="M110,300L110,360" class="l g" marker-end="url(#g)"/>
+<text x="117" y="326" class="t">no</text>
+<rect x="20" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="84" y="387.5" class="n" text-anchor="middle">aired</text>
+<text x="84" y="403.5" class="t" text-anchor="middle">S01E05 as aired</text>
+<path d="M226,300L226,360" class="l g" marker-end="url(#g)"/>
+<text x="233" y="326" class="t">one</text>
+<rect x="162" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="226" y="387.5" class="n" text-anchor="middle">other</text>
+<text x="226" y="403.5" class="t" text-anchor="middle">that episode</text>
+<path d="M368,300L368,360" class="l r"/>
+<path d="M360,360H376" class="l rs"/>
+<text x="375" y="326" class="t">two, or</text>
+<text x="375" y="340" class="t">none left</text>
+<rect x="304" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="368" y="387.5" class="n" text-anchor="middle">Unsure</text>
+<text x="368" y="403.5" class="t" text-anchor="middle">a pick settles it</text>
+<path d="M510,300L510,360" class="l g" marker-end="url(#g)"/>
+<text x="517" y="326" class="t">one</text>
+<rect x="446" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="510" y="387.5" class="n" text-anchor="middle">other</text>
+<text x="510" y="403.5" class="t" text-anchor="middle">that episode</text>
+<path d="M652,300L652,360" class="l r"/>
+<path d="M644,360H660" class="l rs"/>
+<text x="659" y="326" class="t">no clear one</text>
+<rect x="588" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="652" y="387.5" class="n" text-anchor="middle">Unsure</text>
+<text x="652" y="403.5" class="t" text-anchor="middle">a pick settles it</text>
+<path d="M794,300L794,360" class="l r"/>
+<path d="M786,360H802" class="l rs"/>
+<text x="801" y="326" class="t">none</text>
+<rect x="730" y="362" width="128" height="60" rx="2" class="b"/>
+<text x="794" y="380.5" class="n" text-anchor="middle">no Part</text>
+<text x="794" y="396.5" class="t" text-anchor="middle">the orders tie it</text>
+<text x="794" y="410.5" class="t" text-anchor="middle">to no Part</text>
+<path d="M620,60h40" class="l g"/>
+<text x="668" y="64" class="t">read as an episode</text>
+<path d="M620,82h40" class="l r"/>
+<text x="668" y="86" class="t">not taken</text>
+</svg>

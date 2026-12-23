@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img" aria-label="The order Decide reads a Release: right Title and no extras, the wanted episodes, no earlier Refusal, one Title of this name, no disc image, a Level, the other Rules, and better than the held file. The first check it fails is the reason shown. A pick overrules the same-name check, the Level, the other Rules and the comparison. Of earlier Refusals it takes only a Blocked or Unsure one.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="20" width="620" height="510" rx="2" class="z"/>
+<text x="32" y="39" class="n">a Release passes, in this order</text>
+<text x="628" y="39" class="t" text-anchor="end">a person&#x27;s pick</text>
+<rect x="40" y="48" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="65.5" class="n" text-anchor="middle">right Title, not a pack of extras</text>
+<text x="230" y="81.5" class="t" text-anchor="middle">the Tracker&#x27;s id first, else name and year</text>
+<text x="628" y="74" class="t" text-anchor="end">never overrules it</text>
+<path d="M230,94L230,106" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="108" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="125.5" class="n" text-anchor="middle">only wanted episodes</text>
+<text x="230" y="141.5" class="t" text-anchor="middle">none the Want leaves out</text>
+<text x="628" y="134" class="t" text-anchor="end">never overrules it</text>
+<path d="M230,154L230,166" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="168" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="185.5" class="n" text-anchor="middle">not refused before</text>
+<text x="230" y="201.5" class="t" text-anchor="middle">a failed or wrong download</text>
+<text x="628" y="194" class="t" text-anchor="end">only Blocked or Unsure</text>
+<path d="M230,214L230,226" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="228" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="245.5" class="n" text-anchor="middle">one known Title of this name</text>
+<text x="230" y="261.5" class="t" text-anchor="middle">else taken for neither</text>
+<text x="628" y="254" class="t" text-anchor="end">overrules it</text>
+<path d="M230,274L230,286" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="288" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="305.5" class="n" text-anchor="middle">no disc image</text>
+<text x="230" y="321.5" class="t" text-anchor="middle">unless unchecked files are allowed</text>
+<text x="628" y="314" class="t" text-anchor="end">never overrules it</text>
+<path d="M230,334L230,346" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="348" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="365.5" class="n" text-anchor="middle">meets a Level</text>
+<text x="230" y="381.5" class="t" text-anchor="middle">the Profile&#x27;s resolution and size</text>
+<text x="628" y="374" class="t" text-anchor="end">overrules it</text>
+<path d="M230,394L230,406" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="408" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="425.5" class="n" text-anchor="middle">the other Rules</text>
+<text x="230" y="441.5" class="t" text-anchor="middle">seeders, language, burned-in subs, 3D</text>
+<text x="628" y="434" class="t" text-anchor="end">overrules it</text>
+<path d="M230,454L230,466" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="468" width="380" height="44" rx="2" class="b"/>
+<text x="230" y="485.5" class="n" text-anchor="middle">better than the held file</text>
+<text x="230" y="501.5" class="t" text-anchor="middle">by score</text>
+<text x="628" y="494" class="t" text-anchor="end">overrules it</text>
+<path d="M642,275L706,275" class="l r"/>
+<path d="M706,267V283" class="l rs"/>
+<rect x="710" y="234" width="150" height="82" rx="2" class="b"/>
+<text x="785" y="256.5" class="n" text-anchor="middle">not taken</text>
+<text x="785" y="272.5" class="t" text-anchor="middle">the first failed</text>
+<text x="785" y="286.5" class="t" text-anchor="middle">check is the</text>
+<text x="785" y="300.5" class="t" text-anchor="middle">reason shown</text>
+<path d="M230,532L230,556" class="l g" marker-end="url(#g)"/>
+<rect x="40" y="558" width="380" height="32" rx="2" class="b"/>
+<text x="230" y="578.5" class="n" text-anchor="middle">ranked by score</text>
+<path d="M710,552h40" class="l g"/>
+<text x="758" y="556" class="t">passed</text>
+<path d="M710,574h40" class="l r"/>
+<text x="758" y="578" class="t">refused</text>
+</svg>

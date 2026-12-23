@@ -30,7 +30,7 @@ bowerbird_core::text_enum! {
 /// An Adapter for a site's software or protocol, or for one site: a header of data and the
 /// Rhai functions of the Adapter protocol, in `config/adapters/<id>.yaml`. The header is
 /// data so it can be checked before anything runs.
-// #1919: its keys are bare under the item until the project rules on a prefix.
+// #1919: its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "variables", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "source"]))]

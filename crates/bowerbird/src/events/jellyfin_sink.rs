@@ -26,7 +26,7 @@ use crate::events::sink_runner::{self, BATCH, POLL};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
 /// `config/jellyfin_sinks/<id>.yaml`. A new id starts at the newest Event.
-// #1919: its keys are bare under the item until the project rules on a prefix.
+// #1919: its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["url", "api_key", "sync_watch_data", "path_mappings"]))]

@@ -1,88 +1,127 @@
 # qBittorrent
 
-## Direction: a built-in client
-Not built. Today the person running Bowerbird brings their own torrent client, qBittorrent. Later Bowerbird will offer a built-in client that runs inside Bowerbird, with no external program. Which client is used will be set per Tracker.
+This doc records how Bowerbird works with qBittorrent, the download client, and what qBittorrent really answers. Read it before you change how a torrent is added, polled or removed, or when a client problem becomes a Warning. qBittorrent's answers differ by version and often say less than they seem to. A wrong guess here loses a Download, refuses good Releases, or deletes files another program owns.
 
-### Bowerbird fetches the torrent file and hashes it
-**Chose:** the Indexer fetches the link (indexers.md); for a torrent file this crate computes the id qBittorrent will give it and uploads the file; for a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash, but for a v2 or hybrid torrent its SHA-256 info hash cut to 20 bytes: qBittorrent lists it by nothing else (#457).
-**Over:** passing the URL to qBittorrent and finding the new torrent afterwards by name or time.
-**Because:** `torrents/add` answers `Ok.` without the hash, so finding it after is a guess that two similar Releases can break. Fetching it ourselves also means qBittorrent never needs to reach the Tracker or see its API key.
-**Revisit if:** the oldest supported qBittorrent's `torrents/add` returns the hash (5.2's `added_torrent_ids` does; 5.0's does not).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/qbittorrent-add-dark.svg">
+  <img src="../diagrams/qbittorrent-add-light.svg" alt="Bowerbird fetches the link, works out the torrent's id itself, and adds it to qBittorrent. An added torrent is followed by that id. When nothing was added, Bowerbird looks the id up: a torrent in its own category is claimed, one elsewhere refuses the Release, and one that is not there makes the Job wait. An unreadable file refuses the Release. Each poll then reads the state: downloading or done moves on, a state Bowerbird does not know waits, and a file error waits for a person.">
+</picture>
 
-### An unknown state is `queued`, with a message
-**Chose:** a qBittorrent state this crate does not know maps to `queued`, with the raw state in the message.
-**Over:** refusing the Release.
-**Because:** a new state in a newer qBittorrent should make the engine wait, not give up on a working Download.
-**Revisit if:** the engine starts timing out Downloads that sit in `queued`.
+Bowerbird knows a torrent's id before it adds it, so it never has to search for what it added. The rule for every failure is who can fix it. When the fault is the Release's, the Release is refused and the next one is tried. When the fault is the client's, the Job waits and a person sees one Warning, `client_unavailable`.
 
-### Settings section until Config holds Download clients
-**Chose:** one qBittorrent from the `qbittorrent` settings section.
-**Over:** a Config kind for Download clients now.
-**Because:** the engine needs one client to run the film flow, and a Config kind needs the engine to pick among several.
-**Revisit if:** a second Download client, or a second qBittorrent, is wanted.
+## Adding a torrent
 
-### Nothing added is a duplicate only inside our category
-**Chose:** when `torrents/add` adds nothing (`Fails.`, 409, or JSON counting nothing added or pending), look the hash up: claim it if it sits in Bowerbird's category, `conflict` if it sits elsewhere, and if it is not there at all, `unavailable` marked `error`: the Release waits and is not refused (#1115).
-**Over:** claiming any torrent with that hash; refusing the Release when nothing was added.
-**Because:** a later remove with files would delete data the user or another tool owns. A file qBittorrent cannot read is a 415, which refuses the Release; past that, its add fails for itself, as while it is still starting, and refusing would burn through every Release.
+### Bowerbird fetches the torrent file and works out its id
+**Chose:** the Indexer fetches the link ([trackers.md](trackers.md#the-indexer-fetches-its-own-link)). For a torrent file, Bowerbird works out the id qBittorrent will give it and uploads the file. For a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash. For a v2 or hybrid torrent it is the SHA-256 info hash cut to 20 bytes, because qBittorrent lists it by nothing else (#457).
+**Over:** handing qBittorrent the URL and then finding the new torrent by name or time.
+**Because:** `torrents/add` answers `Ok.` without the hash. Finding the torrent after that is a guess, which two similar Releases can break. This way qBittorrent also never needs to reach the Tracker or see its key.
+**Revisit if:** the oldest supported qBittorrent returns the hash from `torrents/add`. 5.2 does, as `added_torrent_ids`; 5.0 does not.
+
+### When nothing was added, only our category counts as ours
+**Chose:** `torrents/add` adds nothing when it answers `Fails.`, 409, or JSON that counts nothing added or pending. Bowerbird then looks the hash up (#1115):
+
+| Where it is | What happens |
+|---|---|
+| In Bowerbird's category | Bowerbird claims it. |
+| In another category | `conflict`: the Release is refused. |
+| Not there | `unavailable`, marked `error`: the Release waits and is not refused. |
+
+**Over:** claiming any torrent with that hash; refusing the Release whenever nothing was added.
+**Because:** a later remove with files would delete data that a person or another tool owns. A file qBittorrent cannot read gets a 415, which refuses the Release. Any other failed add is qBittorrent's own trouble, such as still starting, and refusing then would use up every Release.
 **Revisit if:** qBittorrent answers a duplicate differently from a refusal.
 
-### Supported: qBittorrent 5.0 to 5.3, told apart by the answer
-**Chose:** each answer is read by its own shape, with no `app/version` call first:
+### Bowerbird waits for an added torrent to be listed
+**Chose:** after an add, the client waits up to 2.5 s for the torrent to be listed. Past that, a Download never seen listed counts as vanished only after a minute (#997). One listed before in the same run is vanished at once.
+**Over:** trusting the first read after an add.
+**Because:** qBittorrent answers before libtorrent has the torrent, so an early read made a good Download look vanished.
+
+## Reading answers
+
+### qBittorrent 5.0 to 5.3 are supported, told apart by the answer
+**Chose:** each answer is read by its own shape. No `app/version` call comes first.
 
 | Call | 5.0 and 5.1 | 5.2 and later | Bowerbird |
 |---|---|---|---|
-| `auth/login` right | 200 `Ok.`, `SID` cookie | 204, `SID` cookie | signed in |
-| `auth/login` wrong | 200 `Fails.`, no cookie | 401 | refused, not retried for 15 min |
-| `auth/login` banned | 403 | 403 | refused, qBittorrent's text in the message |
-| `torrents/add` | 200 `Ok.` / `Fails.` | 200 or 202 JSON with counts; 409 when nothing added | added if anything was added or pending, else the lookup above |
+| `auth/login`, right | 200 `Ok.`, `SID` cookie | 204, `SID` cookie | signed in |
+| `auth/login`, wrong | 200 `Fails.`, no cookie | 401 | refused, not tried again for 15 min |
+| `auth/login`, banned | 403 | 403 | refused, with qBittorrent's text in the message |
+| `torrents/add` | 200 `Ok.` or `Fails.` | 200 or 202, JSON with counts; 409 when nothing was added | added if anything was added or pending, else the lookup above |
 | `torrents/add`, unreadable file | 415 | 415 | Release refused |
-| `torrents/info` `eta` | 8640000 or negative past a ratio limit | same | no estimate |
-| `torrents/info` `ratio` | -1 at or above 9999 | same | 9999 |
+| `torrents/info`, `eta` | 8640000, or negative past a ratio limit | same | no estimate |
+| `torrents/info`, `ratio` | -1 at or above 9999 | same | 9999 |
 
-The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early read made the Download look vanished. Past that, the engine counts a Download it has never seen listed as vanished only after a minute (#997); one listed before in the same run is vanished at once.
 **Over:** branching on `app/version`.
-**Because:** one call fewer, and a 5.1 or a patched build answers in one of the two shapes whatever it calls itself. Remembering a refused password keeps the engine's retries from earning a one-hour ban after five tries.
-**Revisit if:** a qBittorrent release changes an answer shape again.
+**Because:** it is one call fewer, and a patched build answers in one of the two shapes whatever it calls itself. qBittorrent bans an address for an hour after five wrong passwords, so a refused password is remembered. A new password is tried at once.
+**Revisit if:** a qBittorrent release changes the shape of an answer again.
 
-### The Downloads page lists the category in one call, through the engine
-**Chose:** `DownloadClient::list` reads the client's category in one `torrents/info` call; the engine's `download_list` joins it to the running and seeding Jobs by Client download id. A failed call is the client's `down` state, not an error.
-**Over:** a call per held Download; the page joining the client's list to `job_list`.
-**Because:** one call answers whether the client is up even when it holds nothing, and only the engine knows which Job and Title hold a Download and since when it seeds. `ClientDownload` names its fields, so the client's record (tracker URL, paths) never reaches a page.
-**Revisit if:** a category holds enough Downloads that one call per page read is slow.
+### Many Downloads are read in one `torrents/info`
+**Chose:** `DownloadClient::downloads` asks `torrents/info?hashes=a|b|c`, 100 hashes a request. With no hashes it sends no request, since qBittorrent reads an empty `hashes` as every torrent. Only `files` reads `torrents/files`, with one `torrents/info` for where the files are.
+**Over:** `filter=downloading`; every hash in one request; reading the files with every status.
+**Because:** these were seen on qBittorrent 5.3.1:
 
-### Many Downloads in one `torrents/info`
-**Chose:** `DownloadClient::downloads` asks `torrents/info?hashes=a|b|c`, 100 hashes a request, and maps every entry; no hashes, no request, since qBittorrent reads an empty `hashes` as every torrent. `torrents/files` is read only by `files`, with one `torrents/info` for where the files sit.
-**Over:** `filter=downloading`; every hash in one request; reading files with every status.
-**Because:** seen against qBittorrent 5.3.1: `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed Download would read as gone. qBittorrent itself read 2,001 hashes (82 KB of URL) in one request, but a reverse proxy in front of it may refuse a request line past 8 KB, nginx's default. It refreshes these figures about every 1.5 s, so a read is never staler than that.
+- `filter=downloading` holds `downloading`, `stalledDL` and `stoppedDL` but not `error`, so a failed Download would read as gone.
+- qBittorrent read 2,001 hashes (82 KB of URL) in one request. But a reverse proxy in front of it may refuse a request line past 8 KB, nginx's default.
+- It updates these figures about every 1.5 s, so a read is never older than that.
+
 **Revisit if:** a proxy refuses 4 KB of URL.
 
-### `client_unavailable` comes from the worker's own calls
-**Chose:** each call the worker makes to the client (add, the tick's `downloads`, `files`, `list`, remove) raises the Warning when it fails as unavailable, rewords it when its Client state or reason changes, and closes it on any answer (one marked `error` only by the round's `list`, below); with none configured it is raised at start (#776). Start never closes it: a restart is no change of state, and closing it would say the client answered before anything was asked. `download_list` reads the client and writes nothing.
-**Over:** a poll of the client just for the Warning; raising it from the Downloads page's read.
-**Because:** a Warning is raised by the state it describes, never by a read. The round lists the category whether or not anything downloads, so a down client raises it within a poll interval, and a saved `qbittorrent.*` setting wakes the worker to list at once (#2025). At start the first list waits out the Start tries below.
-**Revisit if:** people miss a down client in the 75 seconds after a start.
+### The Downloads page reads the category in one call, through the engine
+**Chose:** `DownloadClient::list` reads the client's category in one `torrents/info` call. The engine's `download_list` joins it to the running and seeding Jobs by Client download id. A failed call shows as the client's `down` state, not as an error.
+**Over:** a call per held Download; the page joining the client's list to `job_list`.
+**Because:** one call says if the client is up, even when it holds nothing. Only the engine knows which Job and Title hold a Download, and since when it seeds. `ClientDownload` names its fields, so the client's own record, with its tracker URL and paths, never reaches a page.
+**Revisit if:** a category holds so many Downloads that one call per page read is slow.
 
-### The worker waits for the client at start
-**Chose:** before its first round, the worker lists the client until it answers, with the Start tries between (#1738). It records nothing; the round's own calls decide `client_unavailable`. An answer qBittorrent sent that Bowerbird cannot read is marked `down`, so it does not wait.
-**Over:** letting the first round's call raise the Warning; holding the Warning back while rounds run.
-**Because:** at a host's start the network, or qBittorrent itself, comes up a moment after Bowerbird. Each such start showed a Warning that the next round closed. Holding back the Warning while rounds run needs a second state for one minute of a start. The cost: the first round's searches, and a person's act, wait through up to 75 seconds of tries.
-**Revisit if:** work that needs no client, such as a search, must start the moment Bowerbird does.
+## Download states
 
-### A refused login is `unavailable` marked `refused`
-**Chose:** a wrong password, a ban or an unset password Secret stays `ErrorKind::Unavailable`, marked with `OperationError.client_state` (`refused`, `off`); pages read the Client state, never the message (#840).
-**Over:** `unauthenticated` or `forbidden` for a refused login.
-**Because:** the kind decides what the engine does: `unavailable` keeps a Job waiting for the next tick, any other kind fails its Step. `unauthenticated` would also tell a browser that its own Session ended.
-**Revisit if:** a second plugin needs to say more than its kind.
+### A state Bowerbird does not know is `queued`, with a message
+**Chose:** an unknown qBittorrent state maps to `queued`, with the raw state in the message.
+**Over:** refusing the Release.
+**Because:** a new state in a newer qBittorrent should make the engine wait, not give up on a Download that works.
+**Revisit if:** the engine starts to time out Downloads that stay in `queued`.
 
 ### `error` and `missingFiles` are the client's fault
-**Chose:** qBittorrent's `error` and `missingFiles` map to the Download state `error`: the Job waits and refuses nothing. The round's `list` raises `client_unavailable` marked `error` while any Download in the category is in it, and only a `list` with none closes it; other calls that work leave it open (#1115).
+**Chose:** both map to the Download state `error`. The Job waits and refuses nothing. The round's `list` raises `client_unavailable`, marked `error`, while any Download in the category is in that state. Only a `list` with none closes it; other calls that work leave it open (#1115).
 **Over:** a `failed` state, which refuses the Release.
-**Because:** these are libtorrent's file errors: a full disk, a save path it cannot write, files deleted under it. Another Release meets the same disk. qBittorrent does not resume such a torrent itself, so a person fixes the cause and starts it there.
+**Because:** these are libtorrent's file errors: a full disk, a save path it cannot write, files deleted under it. Another Release would meet the same disk. qBittorrent does not resume such a torrent, so a person fixes the cause and starts it there.
 **Revisit if:** qBittorrent reports `error` for a fault of the torrent itself.
 
-### A Stuck Download's why is asked in the poll, only while it is Stuck
-**Chose:** each worker poll asks `torrents/trackers` once for every Download shown Stuck at the last poll that still downloads (`DownloadClient::why_stuck`). The answer is the first failing Tracker's message, or "no seeders" when every answering one reports none; it rides on the Download's `stuck` to every page, and a failed ask keeps the last one (#2025).
-**Over:** reading Trackers for every listed torrent, or from `download_list` and the Live read.
-**Because:** only `torrents/trackers` holds a Tracker's error, and a healthy Download needs no why. Asking in the poll keeps the count to one call per Stuck Download per poll interval, however many pages are open. The cost: the why shows one poll after the Download reads Stuck. Each Tracker's URL carries the passkey, so only its message leaves the crate, and one quoting a URL is replaced by its status.
-**Revisit if:** a peer-side cause, not a Tracker's, is what people need to see.
+### Why a Download is Stuck is asked in the poll
+**Chose:** each worker poll asks `torrents/trackers` once for every Download that the last poll showed Stuck and that still downloads (`DownloadClient::why_stuck`). The answer is the first failing Tracker's message, or "no seeders" when every Tracker that answers reports none. Every page reads it from the Download's `stuck`. A failed ask keeps the last answer (#2025).
+**Over:** reading the trackers of every listed torrent; asking from `download_list` or the Live read.
+**Because:** only `torrents/trackers` holds a Tracker's error, and a healthy Download needs no reason. Asking in the poll keeps it to one call per Stuck Download per poll, however many pages are open. The cost: the reason shows one poll late. A Tracker's URL carries the passkey, so only its message is passed on. A message that quotes a URL is replaced by its status.
+**Revisit if:** people need to see a cause on the peers' side, not a Tracker's.
+
+## When the client is down
+
+### `client_unavailable` comes from the worker's own calls
+**Chose:** the worker's calls to the client (add, `downloads`, `files`, `list`, remove) decide this Warning:
+
+- A call that fails as unavailable raises it. A new Client state or reason rewords it.
+- Any answer closes it. One marked `error` is closed only by the round's `list`, as above.
+- With no client configured, it is raised at start (#776).
+- A start never closes it. A restart changes nothing, and closing it would say the client answered before anything was asked.
+- `download_list` reads the client and writes nothing.
+
+**Over:** a poll only for the Warning; raising it when the Downloads page reads.
+**Because:** a Warning is raised by the state it describes, never by a read. The round lists the category even when nothing downloads, so a client that is down raises it within one poll. A saved `qbittorrent.*` setting makes the worker list at once (#2025).
+**Revisit if:** people miss a client that is down in the 75 seconds after a start.
+
+### The worker waits for the client at start
+**Chose:** before its first round, the worker lists the client until it answers, with the Start tries between: 5, 10, 20 and 40 seconds (#1738). It records nothing; the round's own calls decide the Warning. An answer that Bowerbird cannot read is marked `down`, so it does not wait.
+**Over:** letting the first round raise the Warning; holding the Warning back while rounds run.
+**Because:** when a host starts, the network or qBittorrent comes up a moment after Bowerbird. Each such start showed a Warning that the next round closed. Holding it back during rounds would need a second state, for one minute of a start. The cost: the first round's searches, and anything a person asks for, may wait up to 75 seconds.
+**Revisit if:** work that needs no client, such as a search, must start the moment Bowerbird does.
+
+### A refused login is `unavailable`, marked `refused`
+**Chose:** a wrong password or a ban is `ErrorKind::Unavailable` with `OperationError.client_state` set to `refused`. A password Secret that is not set is the same, marked `off`. Pages read the Client state, never the message (#840).
+**Over:** `unauthenticated` or `forbidden`.
+**Because:** the kind decides what the engine does. `unavailable` keeps a Job waiting; other kinds fail its Step. `unauthenticated` would also tell a browser that its own Session ended.
+**Revisit if:** a second plugin needs to say more than its kind.
+
+## Settings
+
+### One qBittorrent, in a settings section
+**Chose:** one client, from the `qbittorrent` settings section.
+**Over:** a Config kind for Download clients.
+**Because:** the engine needs only one client. A Config kind would need the engine to pick among several.
+**Revisit if:** a second Download client, or a second qBittorrent, is wanted.

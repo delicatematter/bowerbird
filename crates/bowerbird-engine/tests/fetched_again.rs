@@ -282,7 +282,7 @@ async fn tick(engine: &Engine) {
 const SHORT_FILM: &str = "Paper Lantern (2011)/Paper Lantern (2011) 1080p WEB-DL.mkv";
 
 /// An animated film whose download never finished: 770 MB of 6 GB, Locked by the
-/// Import, with no Want. Answering its Warning fetches it under `profile`, or the owner's New
+/// Import, with no Want. Answering its Warning fetches it under `profile`, or the user's New
 /// Want Profile when the Title has none, and replaces the broken file once the new one is in.
 async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
     let library = Library::new(

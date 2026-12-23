@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a key nobody knows or a wrong value refuses the start. A save runs the same check on the changed file, and an error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="20" width="270" height="290" rx="2" class="z"/>
+<text x="32" y="39" class="n">a value comes from</text>
+<rect x="45" y="50" width="220" height="44" rx="2" class="b"/>
+<text x="155" y="67.5" class="n" text-anchor="middle">flag</text>
+<text x="155" y="83.5" class="t" text-anchor="middle">--log-level only</text>
+<rect x="45" y="112" width="220" height="44" rx="2" class="b"/>
+<text x="155" y="129.5" class="n" text-anchor="middle">environment</text>
+<text x="155" y="145.5" class="t" text-anchor="middle">pins the key</text>
+<path d="M155,95L155,111" class="l"/>
+<rect x="45" y="174" width="220" height="44" rx="2" class="b"/>
+<text x="155" y="191.5" class="n" text-anchor="middle">settings.yaml</text>
+<text x="155" y="207.5" class="t" text-anchor="middle">what a save writes</text>
+<path d="M155,157L155,173" class="l"/>
+<rect x="45" y="236" width="220" height="44" rx="2" class="b"/>
+<text x="155" y="253.5" class="n" text-anchor="middle">default</text>
+<text x="155" y="269.5" class="t" text-anchor="middle">when nothing sets it</text>
+<path d="M155,219L155,235" class="l"/>
+<text x="155" y="303" class="t" text-anchor="middle">the highest one wins</text>
+<rect x="370" y="130" width="190" height="62" rx="2" class="b"/>
+<text x="465" y="149.5" class="n" text-anchor="middle">check it all</text>
+<text x="465" y="165.5" class="t" text-anchor="middle">every section</text>
+<text x="465" y="179.5" class="t" text-anchor="middle">every key</text>
+<path d="M292,161L367,161" class="l" marker-end="url(#a)"/>
+<text x="329.5" y="154" class="t" text-anchor="middle">start</text>
+<rect x="650" y="130" width="200" height="62" rx="2" class="b"/>
+<text x="750" y="149.5" class="n" text-anchor="middle">refuse the start</text>
+<text x="750" y="165.5" class="t" text-anchor="middle">say which key</text>
+<text x="750" y="179.5" class="t" text-anchor="middle">and the nearest one</text>
+<path d="M562,161L646,161" class="l r"/>
+<path d="M646,153V169" class="l rs"/>
+<path d="M465,194L465,247" class="l g" marker-end="url(#g)"/>
+<rect x="370" y="250" width="190" height="48" rx="2" class="b"/>
+<text x="465" y="278.5" class="n" text-anchor="middle">running</text>
+<rect x="20" y="340" width="840" height="200" rx="2" class="z"/>
+<text x="32" y="359" class="n">settings_save</text>
+<text x="848" y="359" class="t" text-anchor="end">one save at a time</text>
+<rect x="45" y="400" width="190" height="62" rx="2" class="b"/>
+<text x="140" y="419.5" class="n" text-anchor="middle">check it all</text>
+<text x="140" y="435.5" class="t" text-anchor="middle">the changed file</text>
+<text x="140" y="449.5" class="t" text-anchor="middle">as a start would</text>
+<rect x="45" y="486" width="190" height="40" rx="2" class="b"/>
+<text x="140" y="510.5" class="n" text-anchor="middle">write nothing</text>
+<path d="M140,464L140,482" class="l r"/>
+<path d="M132,482H148" class="l rs"/>
+<rect x="320" y="400" width="190" height="62" rx="2" class="b"/>
+<text x="415" y="419.5" class="n" text-anchor="middle">write</text>
+<text x="415" y="435.5" class="t" text-anchor="middle">Secrets, Config,</text>
+<text x="415" y="449.5" class="t" text-anchor="middle">then settings.yaml</text>
+<path d="M237,431L317,431" class="l g" marker-end="url(#g)"/>
+<rect x="610" y="382" width="225" height="48" rx="2" class="b"/>
+<text x="722.5" y="401.5" class="n" text-anchor="middle">apply at once</text>
+<text x="722.5" y="417.5" class="t" text-anchor="middle">most keys</text>
+<rect x="610" y="446" width="225" height="62" rx="2" class="b"/>
+<text x="722.5" y="465.5" class="n" text-anchor="middle">restart in place</text>
+<text x="722.5" y="481.5" class="t" text-anchor="middle">3 seconds later</text>
+<text x="722.5" y="495.5" class="t" text-anchor="middle">a few listed keys</text>
+<path d="M512,420L560,420L560,406L607,406" class="l g" marker-end="url(#g)"/>
+<path d="M512,442L560,442L560,477L607,477" class="l g" marker-end="url(#g)"/>
+<path d="M660,262h40" class="l g"/>
+<text x="708" y="266" class="t">passed</text>
+<path d="M660,284h40" class="l r"/>
+<text x="708" y="288" class="t">refused</text>
+</svg>

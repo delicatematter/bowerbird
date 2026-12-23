@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Where and how a file is placed. The Media path is the one the Title already has files in, else the one a person picked, else the first with a matching rule, else the default for films or for shows. A read-only Media path is refused before anything is downloaded. After the download, a set of numbered pieces that is not certain, or one disc alone, is refused. Then the methods of the saved filesystem are tried in order: ZFS shares blocks, btrfs and XFS reflink, and all fall back to a hardlink, then a copy.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="16" width="640" height="104" rx="2" class="z"/>
+<text x="32" y="35" class="n">1 Which Media path</text>
+<text x="648" y="35" class="t" text-anchor="end">the first that answers:</text>
+<rect x="34" y="54" width="126" height="46" rx="2" class="b"/>
+<text x="97" y="72.5" class="n" text-anchor="middle">has files</text>
+<text x="97" y="88.5" class="t" text-anchor="middle">where they are</text>
+<rect x="190" y="54" width="126" height="46" rx="2" class="b"/>
+<text x="253" y="72.5" class="n" text-anchor="middle">picked</text>
+<text x="253" y="88.5" class="t" text-anchor="middle">by a person</text>
+<rect x="346" y="54" width="126" height="46" rx="2" class="b"/>
+<text x="409" y="72.5" class="n" text-anchor="middle">rule</text>
+<text x="409" y="88.5" class="t" text-anchor="middle">first that fits</text>
+<rect x="502" y="54" width="144" height="46" rx="2" class="b"/>
+<text x="574" y="72.5" class="n" text-anchor="middle">default</text>
+<text x="574" y="88.5" class="t" text-anchor="middle">films or shows</text>
+<path d="M160,77L188,77" class="l" marker-end="url(#a)"/>
+<path d="M316,77L344,77" class="l" marker-end="url(#a)"/>
+<path d="M472,77L500,77" class="l" marker-end="url(#a)"/>
+<path d="M340,122L340,156" class="l" marker-end="url(#a)"/>
+<rect x="240" y="158" width="200" height="46" rx="2" class="b"/>
+<text x="340" y="176.5" class="n" text-anchor="middle">can it be written?</text>
+<text x="340" y="192.5" class="t" text-anchor="middle">asked by the Probe</text>
+<path d="M440,181L676,181" class="l r"/>
+<path d="M676,173V189" class="l rs"/>
+<text x="558" y="174" class="t" text-anchor="middle">read-only</text>
+<rect x="680" y="158" width="180" height="46" rx="2" class="b"/>
+<text x="770" y="176.5" class="n" text-anchor="middle">no download starts</text>
+<text x="770" y="192.5" class="t" text-anchor="middle">one Warning</text>
+<path d="M340,206L340,240" class="l g" marker-end="url(#g)"/>
+<text x="350" y="227" class="t">yes: search and download</text>
+<rect x="20" y="242" width="640" height="104" rx="2" class="z"/>
+<text x="32" y="261" class="n">2 Is it whole</text>
+<text x="648" y="261" class="t" text-anchor="end">numbered pieces only:</text>
+<rect x="34" y="280" width="300" height="46" rx="2" class="b"/>
+<text x="184" y="298.5" class="n" text-anchor="middle">a set of pieces</text>
+<text x="184" y="314.5" class="t" text-anchor="middle">certain to be one film</text>
+<rect x="348" y="280" width="298" height="46" rx="2" class="b"/>
+<text x="497" y="298.5" class="n" text-anchor="middle">one disc alone</text>
+<text x="497" y="314.5" class="t" text-anchor="middle">runs 3/4 of the listed time</text>
+<path d="M660,303L676,303" class="l r"/>
+<path d="M676,295V311" class="l rs"/>
+<rect x="680" y="280" width="180" height="46" rx="2" class="b"/>
+<text x="770" y="298.5" class="n" text-anchor="middle">Release refused</text>
+<text x="770" y="314.5" class="t" text-anchor="middle">the next one is tried</text>
+<path d="M340,348L340,382" class="l g" marker-end="url(#g)"/>
+<text x="350" y="369" class="t">whole</text>
+<rect x="20" y="384" width="840" height="104" rx="2" class="z"/>
+<text x="32" y="403" class="n">3 How the bytes get there</text>
+<text x="848" y="403" class="t" text-anchor="end">by the saved filesystem; the first that works:</text>
+<rect x="34" y="422" width="170" height="46" rx="2" class="b"/>
+<text x="119" y="440.5" class="n" text-anchor="middle">share blocks</text>
+<text x="119" y="456.5" class="t" text-anchor="middle">ZFS</text>
+<rect x="218" y="422" width="170" height="46" rx="2" class="b"/>
+<text x="303" y="440.5" class="n" text-anchor="middle">reflink</text>
+<text x="303" y="456.5" class="t" text-anchor="middle">btrfs, XFS</text>
+<rect x="440" y="422" width="170" height="46" rx="2" class="b"/>
+<text x="525" y="440.5" class="n" text-anchor="middle">hardlink</text>
+<text x="525" y="456.5" class="t" text-anchor="middle">all</text>
+<rect x="676" y="422" width="170" height="46" rx="2" class="b"/>
+<text x="761" y="440.5" class="n" text-anchor="middle">copy</text>
+<text x="761" y="456.5" class="t" text-anchor="middle">all, the last way</text>
+<path d="M119,470L119,478L414,478L414,445L438,445" class="l" marker-end="url(#a)"/>
+<path d="M388,445L414,445" class="l"/>
+<path d="M610,445L674,445" class="l" marker-end="url(#a)"/>
+<path d="M20,516h40" class="l g"/>
+<text x="68" y="520" class="t">passed</text>
+<path d="M20,538h40" class="l r"/>
+<text x="68" y="542" class="t">refused</text>
+</svg>

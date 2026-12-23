@@ -1802,7 +1802,7 @@ impl ShowLife {
     }
 }
 
-/// #2245. A
+/// #2245: a Title not out yet is looked up more often, about weekly. A
 /// continuing show between seasons, its Want open, is looked up once a week.
 #[tokio::test(start_paused = true)]
 async fn a_continuing_show_between_seasons_is_looked_up_weekly() {
@@ -1847,7 +1847,7 @@ async fn a_show_with_an_episode_airing_within_a_week_is_looked_up_daily() {
     );
 }
 
-/// #2245. An ended show whose
+/// #2245: a Title long out is looked up only as often as the source's license asks. An ended show whose
 /// episodes are all out is not looked up by the run, its Want open or done taking new
 /// episodes; only by age, at five months (6.15).
 #[tokio::test(start_paused = true)]

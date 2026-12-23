@@ -100,7 +100,7 @@ crate::text_enum! {
         /// It refused a Feed poll or search: 401, 403, an Adapter's `signed_out`.
         Refused = "refused",
         /// Its Adapter answered `changed` or failed on its own, or a page came back with a
-        /// 4xx but 401, 403, 408 and 429 (indexers.md, "One rule for when a Tracker is
+        /// 4xx but 401, 403, 408 and 429 (trackers.md, "One rule for when a Tracker is
         /// failing").
         Changed = "changed",
         /// The contract check dropped most of a page.

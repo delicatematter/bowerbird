@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="880" height="270" role="img" aria-label="The browser opens Bowerbird on port 7979 and qBittorrent on port 8080. Bowerbird reaches qBittorrent without a password, the browser needs one. Both containers see the same library folder. Bowerbird&#x27;s state, secrets, cache and key are in the config folder.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="115" width="130" height="60" rx="2" class="b"/>
+<text x="85" y="140.5" class="n" text-anchor="middle">browser</text>
+<text x="85" y="156.5" class="t" text-anchor="middle">this computer</text>
+<rect x="290" y="20" width="270" height="230" rx="2" class="z"/>
+<text x="302" y="39" class="n">Docker</text>
+<rect x="320" y="55" width="210" height="56" rx="2" class="b"/>
+<text x="425" y="78.5" class="n" text-anchor="middle">Bowerbird</text>
+<text x="425" y="94.5" class="t" text-anchor="middle">from this checkout</text>
+<rect x="320" y="170" width="210" height="56" rx="2" class="b"/>
+<text x="425" y="193.5" class="n" text-anchor="middle">qBittorrent</text>
+<text x="425" y="209.5" class="t" text-anchor="middle">pinned version</text>
+<path d="M85,113L85,83L317,83" class="l" marker-end="url(#a)"/>
+<text x="110" y="76" class="t">127.0.0.1:7979</text>
+<path d="M85,177L85,198L317,198" class="l" marker-end="url(#a)"/>
+<text x="110" y="214" class="t">127.0.0.1:8080</text>
+<text x="110" y="228" class="t">temporary password</text>
+<path d="M425,113L425,167" class="l" marker-end="url(#a)"/>
+<text x="434" y="136" class="t">no</text>
+<text x="434" y="150" class="t">password</text>
+<rect x="650" y="55" width="210" height="56" rx="2" class="b"/>
+<text x="755" y="78.5" class="n" text-anchor="middle">config folder</text>
+<text x="755" y="94.5" class="t" text-anchor="middle">state secrets cache key</text>
+<rect x="650" y="170" width="210" height="56" rx="2" class="b"/>
+<text x="755" y="193.5" class="n" text-anchor="middle">library folder</text>
+<text x="755" y="209.5" class="t" text-anchor="middle">at /library in both</text>
+<path d="M532,83L647,83" class="l" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M532,198L647,198" class="l" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M532,100L600,100L600,185L647,185" class="l" marker-end="url(#a)" marker-start="url(#a)"/>
+</svg>

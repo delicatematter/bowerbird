@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 370" width="880" height="370" role="img" aria-label="What goes in an architecture note. A decision with a trade-off, or a limit the code cannot show, becomes an entry. What the code does stays in the code, plans become issues and history stays in git. A change that reverses an entry rewrites or deletes it in the same pull request.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="30" y="40" width="200" height="50" rx="2" class="b"/>
+<text x="130" y="69.5" class="n" text-anchor="middle">something to record</text>
+<path d="M230,65L327,65" class="l" marker-end="url(#a)"/>
+<rect x="330" y="40" width="230" height="50" rx="2" class="b"/>
+<text x="445" y="69.5" class="n" text-anchor="middle">can the code show it?</text>
+<path d="M445,90L445,142" class="l g" marker-end="url(#g)"/>
+<text x="453" y="120" class="t">no, it is a why or a limit</text>
+<rect x="330" y="145" width="230" height="50" rx="2" class="b"/>
+<text x="445" y="174.5" class="n" text-anchor="middle">is it built and current?</text>
+<path d="M445,195L445,247" class="l g" marker-end="url(#g)"/>
+<text x="453" y="225" class="t">yes</text>
+<rect x="330" y="250" width="230" height="90" rx="2" class="b"/>
+<text x="445" y="283.5" class="n" text-anchor="middle">entry in its note</text>
+<text x="445" y="299.5" class="t" text-anchor="middle">Chose, Over, Because,</text>
+<text x="445" y="313.5" class="t" text-anchor="middle">Revisit if</text>
+<rect x="670" y="40" width="180" height="50" rx="2" class="b"/>
+<text x="760" y="60.5" class="n" text-anchor="middle">leave it out</text>
+<text x="760" y="76.5" class="t" text-anchor="middle">read the code</text>
+<path d="M560,65L667,65" class="l r"/>
+<path d="M667,57V73" class="l rs"/>
+<text x="613.5" y="58" class="t" text-anchor="middle">yes</text>
+<rect x="670" y="145" width="180" height="50" rx="2" class="b"/>
+<text x="760" y="165.5" class="n" text-anchor="middle">elsewhere</text>
+<text x="760" y="181.5" class="t" text-anchor="middle">issues, or git</text>
+<path d="M560,170L667,170" class="l r"/>
+<path d="M667,162V178" class="l rs"/>
+<text x="613.5" y="163" class="t" text-anchor="middle">no</text>
+<rect x="30" y="262" width="200" height="66" rx="2" class="b"/>
+<text x="130" y="283.5" class="n" text-anchor="middle">a change reverses it</text>
+<text x="130" y="299.5" class="t" text-anchor="middle">rewrite or delete it</text>
+<text x="130" y="313.5" class="t" text-anchor="middle">in the same PR</text>
+<path d="M230,295L327,295" class="l" marker-end="url(#a)"/>
+<path d="M670,270h40" class="l g"/>
+<text x="718" y="274" class="t">goes in</text>
+<path d="M670,292h40" class="l r"/>
+<text x="718" y="296" class="t">stays out</text>
+</svg>

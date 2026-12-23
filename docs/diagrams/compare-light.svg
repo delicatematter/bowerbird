@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 740" width="880" height="740" role="img" aria-label="Every 15 minutes, in Shadow only, Compare reads the history of Sonarr and Radarr, keeps their grabs, imports what was added there, and searches once for a grab Bowerbird has no choice for. A row joins their grab and Bowerbird&#x27;s Shadow choice by ids. The same Release name reads Matched. Two names read Differed, with what differs. When only they grabbed, the first cause that holds says why Bowerbird chose nothing. When only Bowerbird chose, their file&#x27;s cutoff says why they did not.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="20" width="840" height="106" rx="2" class="z"/>
+<text x="32" y="39" class="n">Each poll</text>
+<text x="848" y="39" class="t" text-anchor="end">every 15 minutes, only in Shadow</text>
+<rect x="36" y="56" width="244" height="50" rx="2" class="b"/>
+<text x="158" y="76.5" class="n" text-anchor="middle">read history</text>
+<text x="158" y="92.5" class="t" text-anchor="middle">each record kept once</text>
+<rect x="318" y="56" width="244" height="50" rx="2" class="b"/>
+<text x="440" y="76.5" class="n" text-anchor="middle">import</text>
+<text x="440" y="92.5" class="t" text-anchor="middle">what they added since</text>
+<rect x="600" y="56" width="244" height="50" rx="2" class="b"/>
+<text x="722" y="76.5" class="n" text-anchor="middle">search once</text>
+<text x="722" y="92.5" class="t" text-anchor="middle">a grab with no choice</text>
+<path d="M280,81L316,81" class="l" marker-end="url(#a)"/>
+<path d="M562,81L598,81" class="l" marker-end="url(#a)"/>
+<rect x="120" y="176" width="200" height="46" rx="2" class="b"/>
+<text x="220" y="194.5" class="n" text-anchor="middle">their grab</text>
+<text x="220" y="210.5" class="t" text-anchor="middle">from the kept records</text>
+<rect x="560" y="176" width="200" height="46" rx="2" class="b"/>
+<text x="660" y="194.5" class="n" text-anchor="middle">Bowerbird&#x27;s choice</text>
+<text x="660" y="210.5" class="t" text-anchor="middle">a Shadow choice</text>
+<path d="M220,106L220,174" class="l" marker-end="url(#a)"/>
+<path d="M700,106L700,174" class="l" marker-end="url(#a)"/>
+<text x="692" y="150" class="t" text-anchor="end">what it would take</text>
+<rect x="320" y="262" width="240" height="46" rx="2" class="b"/>
+<text x="440" y="280.5" class="n" text-anchor="middle">one row</text>
+<text x="440" y="296.5" class="t" text-anchor="middle">joined by TMDB or TVDB id</text>
+<path d="M220,222L220,285L318,285" class="l" marker-end="url(#a)"/>
+<path d="M660,222L660,285L562,285" class="l" marker-end="url(#a)"/>
+<rect x="20" y="370" width="180" height="46" rx="2" class="b"/>
+<text x="110" y="388.5" class="n" text-anchor="middle">Matched</text>
+<text x="110" y="404.5" class="t" text-anchor="middle">the same Release name</text>
+<rect x="230" y="370" width="180" height="46" rx="2" class="b"/>
+<text x="320" y="388.5" class="n" text-anchor="middle">Differed</text>
+<text x="320" y="404.5" class="t" text-anchor="middle">two names: what differs</text>
+<rect x="440" y="370" width="200" height="46" rx="2" class="b"/>
+<text x="540" y="388.5" class="n" text-anchor="middle">Differed</text>
+<text x="540" y="404.5" class="t" text-anchor="middle">Bowerbird chose nothing</text>
+<rect x="670" y="370" width="190" height="46" rx="2" class="b"/>
+<text x="765" y="388.5" class="n" text-anchor="middle">Differed</text>
+<text x="765" y="404.5" class="t" text-anchor="middle">they chose nothing</text>
+<path d="M440,308L440,340" class="l"/>
+<path d="M440,340L110,340" class="l"/>
+<path d="M110,340L110,368" class="l g" marker-end="url(#g)"/>
+<path d="M320,340L320,368" class="l" marker-end="url(#a)"/>
+<path d="M440,340L540,340L540,368" class="l" marker-end="url(#a)"/>
+<path d="M540,340L765,340L765,368" class="l" marker-end="url(#a)"/>
+<rect x="20" y="460" width="620" height="264" rx="2" class="z"/>
+<text x="32" y="479" class="n">Why Bowerbird chose nothing</text>
+<text x="628" y="479" class="t" text-anchor="end">the first that holds</text>
+<path d="M540,416L540,458" class="l" marker-end="url(#a)"/>
+<rect x="36" y="496" width="184" height="46" rx="2" class="b"/>
+<text x="128" y="514.5" class="n" text-anchor="middle">not wanted</text>
+<text x="128" y="530.5" class="t" text-anchor="middle">canceled, or out of Scope</text>
+<rect x="238" y="496" width="184" height="46" rx="2" class="b"/>
+<text x="330" y="514.5" class="n" text-anchor="middle">not matched</text>
+<text x="330" y="530.5" class="t" text-anchor="middle">no metadata match yet</text>
+<rect x="440" y="496" width="184" height="46" rx="2" class="b"/>
+<text x="532" y="514.5" class="n" text-anchor="middle">not listed</text>
+<text x="532" y="530.5" class="t" text-anchor="middle">episode not known then</text>
+<rect x="440" y="570" width="184" height="46" rx="2" class="b"/>
+<text x="532" y="588.5" class="n" text-anchor="middle">good file held</text>
+<text x="532" y="604.5" class="t" text-anchor="middle">reads not wanted</text>
+<rect x="238" y="570" width="184" height="46" rx="2" class="b"/>
+<text x="330" y="588.5" class="n" text-anchor="middle">refused</text>
+<text x="330" y="604.5" class="t" text-anchor="middle">a Refusal names it</text>
+<rect x="36" y="570" width="184" height="46" rx="2" class="b"/>
+<text x="128" y="588.5" class="n" text-anchor="middle">ruled out</text>
+<text x="128" y="604.5" class="t" text-anchor="middle">by a Job, else by a Feed</text>
+<rect x="36" y="644" width="184" height="46" rx="2" class="b"/>
+<text x="128" y="662.5" class="n" text-anchor="middle">not seen</text>
+<text x="128" y="678.5" class="t" text-anchor="middle">with a verdict on theirs</text>
+<path d="M220,519L236,519" class="l" marker-end="url(#a)"/>
+<path d="M422,519L438,519" class="l" marker-end="url(#a)"/>
+<path d="M532,542L532,568" class="l" marker-end="url(#a)"/>
+<path d="M440,593L424,593" class="l" marker-end="url(#a)"/>
+<path d="M238,593L222,593" class="l" marker-end="url(#a)"/>
+<path d="M128,616L128,642" class="l" marker-end="url(#a)"/>
+<text x="238" y="664" class="t">A kept search that would take nothing</text>
+<text x="238" y="680" class="t">replaces the cause: ruled out or not seen.</text>
+<rect x="670" y="460" width="190" height="164" rx="2" class="z"/>
+<text x="682" y="479" class="n">Why they did not</text>
+<path d="M765,416L765,458" class="l" marker-end="url(#a)"/>
+<text x="686" y="508" class="t">cutoff met</text>
+<text x="686" y="530" class="t">cutoff not met</text>
+<text x="686" y="552" class="t">no file</text>
+<text x="686" y="574" class="t">file not read</text>
+<text x="686" y="596" class="t">not connected</text>
+<path d="M686,680h40" class="l g"/>
+<text x="734" y="684" class="t">the same</text>
+</svg>

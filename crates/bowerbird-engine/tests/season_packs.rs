@@ -78,7 +78,7 @@ struct Script {
 }
 
 /// The example of #325: five episodes; 1, 2, 4, 3, the full season, then 5.
-const OPERATORS_EXAMPLE: &[Step] = &[
+const SEASON_EXAMPLE: &[Step] = &[
     Feed("S10E01.1080p"),
     Feed("S10E02.1080p"),
     Feed("S10E04.1080p"),
@@ -96,10 +96,10 @@ const SINGLES: &[&str] = &[
 ];
 
 #[tokio::test]
-async fn five_singles_beat_the_pack() {
+async fn five_singles_are_taken_and_not_the_pack() {
     let library = Script {
         episodes: 5,
-        steps: OPERATORS_EXAMPLE,
+        steps: SEASON_EXAMPLE,
         taken: SINGLES,
         ..Script::default()
     }

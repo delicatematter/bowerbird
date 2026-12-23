@@ -271,7 +271,7 @@ async fn levels_of(name: &str, gb: u64) -> [Value; 4] {
     levels.try_into().unwrap()
 }
 
-/// A product decision. `UHD.BluRay` with an encoder's
+/// A remux, a UHD Blu-ray and a Blu-ray disc are lossless. `UHD.BluRay` with an encoder's
 /// codec is an encode, and a name with no source counts as compressed.
 #[tokio::test]
 async fn a_release_is_lossless_or_compressed_by_its_name_whatever_its_size() {

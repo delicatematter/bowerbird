@@ -1,27 +1,41 @@
 # Writing
 
-Write so a person gets it on the first read. This goes for page text, tooltips, settings and operation descriptions, error messages, docs, issues, pull requests and commit messages.
+This page keeps Bowerbird's text easy to read. Read it before you write anything a person will read: page text, tooltips, descriptions of settings and operations, errors, docs, issues, pull requests and commits. Text written without it grows long, repeats itself and explains the code instead of helping the reader, and page text that breaks it fails CI.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/writing-dark.svg">
+  <img src="../diagrams/writing-light.svg" alt="Four questions for each sentence: does the reader need it, is each word simple, is it one idea in the order you would say it, is it true. A no means cut it or rewrite it. Page text and tooltips then go through copy-check in CI.">
+</picture>
 
-File names and text are American English: behavior, color, catalog.
+Write a first draft, then ask these questions of each sentence. The first draft is always too long.
 
 ## The rules
 
-1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most, one sentence, no semicolon. Edge cases, exceptions and how it works inside go in the docs, not the tooltip. A page's tooltip lives in `ui/src/hints.ts`; it says what the key does not say, and where a value comes from another program, where to find it there ("In Sonarr: Settings → General → API key."). A key that says it all has none. A Rust doc comment is for agents: its first paragraph is one short line, and detail goes in a later paragraph, after a blank `///` line.
+1. **Say the one thing that matters here. Cut the rest.**
 2. **Use the simple word.** See the table below.
-3. **Write short sentences in the order you would say them.** Subject, verb, object. One idea per sentence. No clause inside a clause ("a Title the Library holds that has none"). No stacks of nouns. Say "if empty" or "when off", not "Unset:". No comparison the reader has to resolve ("as a Want's would be"): say what happens.
+3. **Write short sentences, in the order you would say them.** Subject, verb, object, one idea each. No clause inside a clause ("a Title the Library holds that has none") and no stack of nouns. Say "if empty" or "when off", not "Unset:". Say what happens, rather than comparing it with something the reader has to look up ("as a Want's would be").
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
 5. **Use the word the reader sees.** Use a product term (Title, Want, Release) only where the page shows it. Otherwise use the everyday word: download, file, show.
-6. **Keep it short and true.** If the short version would say something false, find another short one. Never give up truth to be short. Never give up short to be complete.
-7. **Read it aloud.** Would you say it to a friend who runs a media server? If not, rewrite it.
+6. **Keep it short and true.** If the short version would say something false, find another short one. If it leaves something out, that is fine.
+7. **Read it aloud.** If you would not say it to a friend who runs a media server, rewrite it.
 
-Short means fewer ideas, not fewer words for the same ideas. Dropping "the", "a" and verbs makes text harder to read, not shorter.
+Short means fewer ideas, not fewer words for the same ideas. Dropping "the", "a" and verbs makes text harder to read.
 
-Keep a precise technical term when a simple word would lose what it means, like "info hash" or "rate limit".
+Keep a precise technical term when a simple word would lose its meaning, like "info hash" or "rate limit".
+
+File names and text are in American English: behavior, color, catalog.
+
+## Tooltips and descriptions
+
+- A tooltip is one short sentence, 60 characters at most, with no semicolon. Exceptions and how it works inside go in the docs.
+- It says what the key does not. A key that says it all has no tooltip.
+- When a value comes from another program, it says where to find it: "In Sonarr: Settings → General → API key."
+- Page tooltips live in `ui/src/hints.ts`.
+- A Rust doc comment on a setting or an operation is for agents. Its first paragraph is one short sentence, which the page may show. Detail goes in a later paragraph, after a blank `///` line.
 
 ## Before and after
 
-Two examples, from Settings:
+Two settings:
 
 | Before | After |
 |---|---|
@@ -67,8 +81,12 @@ Two examples, from Settings:
 
 ## The check
 
-`ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters, and on a word cased against vocabulary.md's "Case on pages". The operator's longer example has 48.
+`ui/scripts/copy-check.mjs` runs in CI, on page text and tooltips. It reads the table above, so keep the heading and the table's shape. It fails on:
 
-Settings, Config and Schedule descriptions are written in Rust for agents. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites with each one's first paragraph. `described.rs` fails on a first paragraph of more than one sentence. The hints in `ui/src/hints.ts` are page text and checked as tooltips.
+- a word from the left column, or that word with an "s". A word in `code` does not count;
+- a tooltip longer than 60 characters;
+- a word cased against "Case on pages" in [vocabulary.md](../architecture/vocabulary.md#case-on-pages).
+
+Descriptions written in Rust reach it through `ui/scripts/tooltips.json`, which `cargo test` rewrites with the first paragraph of each. `described.rs` fails when that paragraph is more than one sentence.
 
 A word kept on purpose goes in `ui/scripts/copy-allow.json` with its reason.

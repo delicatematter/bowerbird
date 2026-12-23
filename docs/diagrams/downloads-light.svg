@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="A Release is added to the client. If the client is down or at fault, the Job waits and refuses nothing. A running Download that is stuck or ruled out by its Profile is replaced only once another Release fits. A canceled one is removed and its Release is not refused. A complete one cannot be canceled. It is placed, or its Release is refused and the next one tried. Either way it then seeds until its Tracker&#x27;s rule removes it.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="110" width="120" height="46" rx="2" class="b"/>
+<text x="80" y="128.5" class="n" text-anchor="middle">add it</text>
+<text x="80" y="144.5" class="t" text-anchor="middle">to the client</text>
+<rect x="230" y="110" width="150" height="46" rx="2" class="b"/>
+<text x="305" y="128.5" class="n" text-anchor="middle">downloading</text>
+<text x="305" y="144.5" class="t" text-anchor="middle">not complete</text>
+<rect x="500" y="110" width="150" height="46" rx="2" class="b"/>
+<text x="575" y="128.5" class="n" text-anchor="middle">complete</text>
+<text x="575" y="144.5" class="t" text-anchor="middle">cannot be canceled</text>
+<rect x="740" y="110" width="120" height="46" rx="2" class="b"/>
+<text x="800" y="128.5" class="n" text-anchor="middle">placed</text>
+<text x="800" y="144.5" class="t" text-anchor="middle">in the Library</text>
+<path d="M140,133L230,133" class="l g" marker-end="url(#g)"/>
+<text x="185" y="126" class="t" text-anchor="middle">taken</text>
+<path d="M380,133L500,133" class="l g" marker-end="url(#g)"/>
+<text x="440" y="126" class="t" text-anchor="middle">last byte</text>
+<path d="M650,133L740,133" class="l g" marker-end="url(#g)"/>
+<text x="695" y="126" class="t" text-anchor="middle">files fit</text>
+<rect x="20" y="20" width="200" height="46" rx="2" class="b"/>
+<text x="120" y="38.5" class="n" text-anchor="middle">Job waits</text>
+<text x="120" y="54.5" class="t" text-anchor="middle">client down or at fault</text>
+<path d="M80,110L80,66" class="l" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="90" y="92" class="t">nothing refused</text>
+<path d="M270,156L270,240" class="l r"/>
+<path d="M262,240H278" class="l rs"/>
+<text x="262" y="200" class="t" text-anchor="end">canceled</text>
+<rect x="180" y="250" width="140" height="60" rx="2" class="b"/>
+<text x="250" y="268.5" class="n" text-anchor="middle">removed now</text>
+<text x="250" y="284.5" class="t" text-anchor="middle">Release is not</text>
+<text x="250" y="298.5" class="t" text-anchor="middle">refused</text>
+<path d="M350,156L350,240" class="l r"/>
+<path d="M342,240H358" class="l rs"/>
+<text x="360" y="184" class="t">stuck or ruled out</text>
+<text x="360" y="198" class="t">and another fits</text>
+<rect x="340" y="250" width="140" height="60" rx="2" class="b"/>
+<text x="410" y="268.5" class="n" text-anchor="middle">refused</text>
+<text x="410" y="284.5" class="t" text-anchor="middle">removed now, the</text>
+<text x="410" y="298.5" class="t" text-anchor="middle">other one taken</text>
+<path d="M575,156L575,240" class="l r"/>
+<path d="M567,240H583" class="l rs"/>
+<text x="585" y="200" class="t">wrong file</text>
+<rect x="505" y="250" width="140" height="60" rx="2" class="b"/>
+<text x="575" y="268.5" class="n" text-anchor="middle">refused</text>
+<text x="575" y="284.5" class="t" text-anchor="middle">search again,</text>
+<text x="575" y="298.5" class="t" text-anchor="middle">skip this one</text>
+<path d="M800,156L800,370" class="l" marker-end="url(#a)"/>
+<path d="M575,310L575,393L640,393" class="l" marker-end="url(#a)"/>
+<rect x="640" y="370" width="220" height="46" rx="2" class="b"/>
+<text x="750" y="388.5" class="n" text-anchor="middle">seeds</text>
+<text x="750" y="404.5" class="t" text-anchor="middle">by its Tracker&#x27;s own rule</text>
+<path d="M640,405L480,405" class="l" marker-end="url(#a)"/>
+<rect x="340" y="382" width="140" height="46" rx="2" class="b"/>
+<text x="410" y="400.5" class="n" text-anchor="middle">removed</text>
+<text x="410" y="416.5" class="t" text-anchor="middle">nothing holds it</text>
+<text x="560" y="420" class="t" text-anchor="middle">rule is met</text>
+<path d="M20,390h40" class="l g"/>
+<text x="68" y="394" class="t">goes on</text>
+<path d="M20,412h40" class="l r"/>
+<text x="68" y="416" class="t">stopped or refused</text>
+</svg>

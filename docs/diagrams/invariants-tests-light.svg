@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 290" width="880" height="290" role="img" aria-label="An invariant is held by code, and a test fails when that code stops holding it. A change that breaks the invariant fails the test and is not merged. A change that only moves the code or the test updates its row here.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="40" width="170" height="50" rx="2" class="b"/>
+<text x="105" y="60.5" class="n" text-anchor="middle">invariant</text>
+<text x="105" y="76.5" class="t" text-anchor="middle">INVARIANTS.md</text>
+<rect x="270" y="40" width="170" height="50" rx="2" class="b"/>
+<text x="355" y="60.5" class="n" text-anchor="middle">code</text>
+<text x="355" y="76.5" class="t" text-anchor="middle">makes it true</text>
+<rect x="520" y="40" width="170" height="50" rx="2" class="b"/>
+<text x="605" y="60.5" class="n" text-anchor="middle">test</text>
+<text x="605" y="76.5" class="t" text-anchor="middle">fails if it breaks</text>
+<path d="M190,65L267,65" class="l" marker-end="url(#a)"/>
+<text x="228.5" y="58" class="t" text-anchor="middle">held by</text>
+<path d="M440,65L517,65" class="l" marker-end="url(#a)"/>
+<text x="478.5" y="58" class="t" text-anchor="middle">checked</text>
+<rect x="20" y="170" width="170" height="50" rx="2" class="b"/>
+<text x="105" y="190.5" class="n" text-anchor="middle">your change</text>
+<text x="105" y="206.5" class="t" text-anchor="middle">to that code</text>
+<path d="M190,195L355,195L355,93" class="l" marker-end="url(#a)"/>
+<text x="260" y="187" class="t" text-anchor="middle">edits</text>
+<rect x="520" y="170" width="170" height="50" rx="2" class="b"/>
+<text x="605" y="190.5" class="n" text-anchor="middle">merge</text>
+<text x="605" y="206.5" class="t" text-anchor="middle">row still names both</text>
+<path d="M570,90L570,167" class="l g" marker-end="url(#g)"/>
+<text x="562" y="132" class="t" text-anchor="end">passes</text>
+<rect x="750" y="170" width="110" height="50" rx="2" class="b"/>
+<text x="805" y="190.5" class="n" text-anchor="middle">stop</text>
+<text x="805" y="206.5" class="t" text-anchor="middle">fix the code</text>
+<path d="M650,90L650,130L805,130L805,167" class="l r"/>
+<path d="M797,167H813" class="l rs"/>
+<text x="730" y="122" class="t" text-anchor="middle">fails</text>
+<path d="M20,265h40" class="l g"/>
+<text x="68" y="269" class="t">passed</text>
+<path d="M170,265h40" class="l r"/>
+<text x="218" y="269" class="t">refused</text>
+</svg>

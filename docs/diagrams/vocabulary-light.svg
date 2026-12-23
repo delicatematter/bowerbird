@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A Title may have a Want, and has a Profile and its Parts; the Want&#x27;s Scope covers Parts. For a Part that is missing or could be better, a Job searches Trackers, takes the best Release that fits the Profile and downloads it. A good Download becomes a media file that stores the Part; a bad one becomes a Refusal.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="30" y="30" width="170" height="50" rx="2" class="b"/>
+<text x="115" y="50.5" class="n" text-anchor="middle">Want</text>
+<text x="115" y="66.5" class="t" text-anchor="middle">what you asked for</text>
+<rect x="300" y="30" width="170" height="50" rx="2" class="b"/>
+<text x="385" y="50.5" class="n" text-anchor="middle">Title</text>
+<text x="385" y="66.5" class="t" text-anchor="middle">a film or a show</text>
+<rect x="660" y="30" width="190" height="50" rx="2" class="b"/>
+<text x="755" y="50.5" class="n" text-anchor="middle">Profile</text>
+<text x="755" y="66.5" class="t" text-anchor="middle">what is good enough</text>
+<path d="M300,55L203,55" class="l" marker-end="url(#a)"/>
+<text x="251.5" y="48" class="t" text-anchor="middle">may have one</text>
+<path d="M470,55L657,55" class="l" marker-end="url(#a)"/>
+<text x="563.5" y="48" class="t" text-anchor="middle">has one</text>
+<rect x="300" y="155" width="170" height="50" rx="2" class="b"/>
+<text x="385" y="175.5" class="n" text-anchor="middle">Part</text>
+<text x="385" y="191.5" class="t" text-anchor="middle">film, or an episode</text>
+<path d="M385,80L385,152" class="l" marker-end="url(#a)"/>
+<text x="393" y="120" class="t">made of</text>
+<path d="M115,80L115,180L297,180" class="l" marker-end="url(#a)"/>
+<text x="127" y="172" class="t">its Scope covers</text>
+<rect x="20" y="290" width="580" height="240" rx="2" class="z"/>
+<text x="32" y="309" class="n">Job</text>
+<text x="588" y="309" class="t" text-anchor="end">one try to get Parts</text>
+<path d="M385,205L385,287" class="l" marker-end="url(#a)"/>
+<text x="393" y="250" class="t">missing, or could be better</text>
+<rect x="40" y="330" width="150" height="50" rx="2" class="b"/>
+<text x="115" y="350.5" class="n" text-anchor="middle">Tracker</text>
+<text x="115" y="366.5" class="t" text-anchor="middle">a site</text>
+<rect x="300" y="330" width="170" height="50" rx="2" class="b"/>
+<text x="385" y="350.5" class="n" text-anchor="middle">Release</text>
+<text x="385" y="366.5" class="t" text-anchor="middle">one offer</text>
+<path d="M190,355L297,355" class="l" marker-end="url(#a)"/>
+<text x="243.5" y="348" class="t" text-anchor="middle">lists</text>
+<rect x="300" y="455" width="170" height="50" rx="2" class="b"/>
+<text x="385" y="475.5" class="n" text-anchor="middle">Download</text>
+<text x="385" y="491.5" class="t" text-anchor="middle">in your client</text>
+<path d="M385,380L385,452" class="l g" marker-end="url(#g)"/>
+<text x="393" y="420" class="t">best that fits the Profile</text>
+<rect x="40" y="455" width="150" height="50" rx="2" class="b"/>
+<text x="115" y="475.5" class="n" text-anchor="middle">Refusal</text>
+<text x="115" y="491.5" class="t" text-anchor="middle">not tried again</text>
+<path d="M300,480L193,480" class="l r"/>
+<path d="M193,472V488" class="l rs"/>
+<text x="246" y="472" class="t" text-anchor="middle">fails a check</text>
+<rect x="680" y="455" width="160" height="50" rx="2" class="b"/>
+<text x="760" y="475.5" class="n" text-anchor="middle">media file</text>
+<text x="760" y="491.5" class="t" text-anchor="middle">in a Media path</text>
+<path d="M470,480L677,480" class="l g" marker-end="url(#g)"/>
+<text x="534" y="472" class="t" text-anchor="middle">placed</text>
+<path d="M760,455L760,180L473,180" class="l" marker-end="url(#a)"/>
+<text x="772" y="320" class="t">stores</text>
+<path d="M620,525h40" class="l g"/>
+<text x="668" y="529" class="t">passed</text>
+<path d="M745,525h40" class="l r"/>
+<text x="793" y="529" class="t">refused</text>
+</svg>

@@ -1,7 +1,7 @@
 //! The search of the Library a tuning save offers: the Titles it judges anew are searched for,
 //! what is better than the held files is shown, and only an Apply downloads it. A `title.preview`
 //! Task searches one Title through the queue, never what was answered under 12 hours ago
-//! (last_search.rs), and Apply starts Jobs on those same answers. Why: docs/architecture/engine.md.
+//! (last_search.rs), and Apply starts Jobs on those same answers. Why: docs/architecture/searching.md.
 
 use std::collections::{BTreeSet, HashSet};
 

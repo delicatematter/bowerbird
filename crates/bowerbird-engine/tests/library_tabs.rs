@@ -18,7 +18,7 @@ use common::World;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-/// Four Media paths, plus a catch-all for films.
+/// #952's example: four Media paths, plus a catch-all for films.
 fn library() -> Arc<BTreeMap<LibraryId, Library>> {
     let library: Library = serde_json::from_value(json!({"media_paths": [
         {"id": "comedy-horror", "path": "/comedy-horror",

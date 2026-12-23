@@ -391,6 +391,7 @@ async fn a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing() {
     );
 }
 
+/// A new Tag that matches another Placement rule only suggests a move; a person makes it.
 #[tokio::test(start_paused = true)]
 async fn a_tag_whose_rule_matches_another_media_path_suggests_a_move_and_moves_nothing() {
     let page = Page::new().await;

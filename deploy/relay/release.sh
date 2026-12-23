@@ -23,7 +23,7 @@ REPOSITORY=bowerbird-relay
 RELAY_ADDRESS=https://relay.bowerbird.sh
 # Fixed, as in image.yml: the registry the images are assembled in lives only for this run.
 LOCAL=127.0.0.1:55000
-# A deploy rolls the container on its next miss, and an edge copy of /about holds 5 minutes.
+# A deploy rolls the container on its next miss.
 DEPLOY_WAIT_SECS=600
 
 fail() { echo "release.sh: $*" >&2; exit 1; }

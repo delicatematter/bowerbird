@@ -56,7 +56,7 @@ fn env_name(key: &str) -> String {
 ///
 /// Derive `Deserialize` with `#[serde(default, deny_unknown_fields)]` so a partial section
 /// fills in defaults and a typo is an error. Hold a secret as its
-/// `bowerbird_secrets::SecretName`. A field no operator would change is `#[serde(skip)]`: its
+/// `bowerbird_secrets::SecretName`. A field nobody would change is `#[serde(skip)]`: its
 /// default is the constant.
 pub trait SettingsSection:
     Serialize + DeserializeOwned + JsonSchema + Default + Send + Sync + 'static

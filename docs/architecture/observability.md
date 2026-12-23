@@ -1,128 +1,145 @@
 # Observability
 
-### Measure and log at the Registry
-**Chose:** operation counters, durations and failure logs in `Registry::call`; HTTP request counters in one middleware around the whole router.
-**Over:** per-surface instrumentation.
-**Because:** every surface dispatches through the Registry, so one place covers REST and MCP and neither can drift. Labels are the registered operation name, the error kind, the HTTP method (unknown methods fold into `other`) and status: all bounded. Never the request path or an unknown operation name, which callers choose.
-**Revisit if:** a surface needs a metric the Registry cannot see.
+What Bowerbird tells about itself while it runs: log lines and `/metrics`. Read it before you add a log line, a level, a metric or a label. Done wrong, a line can leak a Secret, a label can grow without end, and a real fault can drown in noise.
 
-### Durations are histograms, one for every operation
-**Chose:** `bowerbird_operation_duration_seconds` and the HTTP duration as Prometheus histograms with fixed buckets set on the global recorder; the operation duration has no `operation` label (the call counter keeps it).
-**Over:** summaries; a histogram per operation.
-**Because:** summary quantiles cannot be added up or compared across restarts; one per operation is 15 series (13 buckets, sum and count) for each of some 80 operations, about 1,200, for a number nobody alerts on. A slow operation shows in its log span.
-**Revisit if:** someone needs one operation's latency on a graph.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/observability-dark.svg">
+  <img src="../diagrams/observability-light.svg" alt="Log lines pass a filter: Bowerbird's own by the chosen level, a dependency's from WARN up, a panic always. They go to stderr as text on a terminal, else as JSON. Things that happen are counted as they are committed, and how much there is, is read from the store at a scrape. Both end in /metrics.">
+</picture>
+
+Logs answer "what happened, and why". Metrics answer "how much, how often, how old". Operations are measured and logged in one place, the Registry. [metrics.md](../metrics.md) lists every metric and shows how to scrape them.
+
+## Logs
 
 ### Only our faults log at error
-**Chose:** `internal` and `unavailable` failures log at error; every other kind logs at warn.
-**Over:** logging every failed operation at error.
-**Because:** an invalid input or a missing row is the caller's mistake. At error it would bury real faults in what a log reader forwards.
+**Chose:** `internal` and `unavailable` failures log at error. Every other kind logs at warn.
+**Over:** every failed operation at error.
+**Because:** a bad input or a missing row is the caller's mistake. At error it would hide real faults from whoever reads the log.
 **Revisit if:** a kind like `conflict` starts hiding our own bugs.
 
 ### Errors are log lines, nothing more
-**Chose:** every error and panic after start is one structured log line on stderr. Bowerbird sends errors nowhere else.
-**Over:** an error tracker's SDK built in, like Sentry.
-**Because:** forwarding is the deployment's job. A log reader picks the ERROR lines and sends them wherever the project wants, Sentry included.
-**Revisit if:** a deployment has no way to read the process's logs.
+**Chose:** every error and panic after start is one structured line on stderr. Bowerbird sends errors nowhere else.
+**Over:** the SDK of an error tracker, like Sentry.
+**Because:** forwarding is the deployment's job. A log reader can pick the ERROR lines and send them anywhere.
 
 ### A panic is one FATAL line
-**Chose:** a panic hook writes the panic as one line at `FATAL`, with a backtrace from `std::backtrace`. The logging library has no FATAL level, so the hook logs at ERROR under its own target, `bowerbird::panic`. The filter always passes that target and the line formatter writes its level as `FATAL`. Unwinding goes on as before: a task's panic ends the task, one on the main thread ends the process.
+**Chose:** a panic hook writes the panic as one line at `FATAL`, with a backtrace. The logging library has no FATAL level, so the hook logs at ERROR under its own target, `bowerbird::panic`. The filter always lets that target through, and the JSON line says `FATAL`. After that the panic goes on as usual: it ends its task, or the process when it is on the main thread.
 **Over:** the standard library's text on stderr, which a JSON reader cannot parse.
-**Because:** OpenTelemetry's top severity is FATAL, and a panic is written at every level. The release binary is stripped, so its frames show addresses, not names. On a terminal the text line still says ERROR.
-A panic while the hook formats aborts with no line.
-**Revisit if:** panics in release need readable frames.
+**Because:** FATAL is OpenTelemetry's top severity.
+**Given up:** the release binary is stripped, so its backtraces show addresses, not names. On a terminal the text line still says ERROR. A panic while the hook writes ends the process with no line.
 
-### Five log levels; dependencies held at WARN
-**Chose:** `server.log_level` is `debug`, `info` (the default), `warn`, `error` or `fatal`, for Bowerbird's own lines. A dependency's line is written only when it is WARN or higher and the level writes it. `--log-level` wins over `BOWERBIRD_SERVER__LOG_LEVEL`, which wins over the file. A save applies to the next line through the library's reload handle. No old filter string is read.
-**Over:** the library's filter syntax, per crate.
-**Because:** rmcp logs whole MCP requests below WARN, `settings_save`'s Secrets included, and any caller can save the level. One word is all an operator has to learn.
-**Revisit if:** a dependency's own DEBUG lines are needed to find a fault.
+### Five log levels, and dependencies held at WARN
+**Chose:** `server.log_level` is one word and applies to Bowerbird's own lines. A dependency's line is written only from WARN up, and only when the level allows it.
 
-### SQL timing is on at every open
-**Chose:** each connection registers SQLite's profile callback; the `debug` level writes statements over 10 ms.
-**Over:** registering it only when `debug` is on at open.
-**Because:** the level changes without a restart. The cost is one callback per statement.
-**Revisit if:** the callback shows in store latency.
+| `log_level` | Writes |
+|---|---|
+| `debug` | all of Bowerbird's lines |
+| `info` (default) | Bowerbird's lines from INFO up |
+| `warn` | WARN and up |
+| `error` | ERROR and up |
+| `fatal` | panics alone |
 
-### Probes are routes, not operations
-**Chose:** `/livez` and `/health` as plain routes outside auth. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
-**Over:** a `health` operation.
-**Because:** a probe needs a status code and no credentials; an operation answers through the error envelope, needs a Caller, and would add an MCP tool that `system_info` already covers.
-**Revisit if:** an agent needs health detail beyond the status code.
-
-### State as gauges read on scrape, happenings as counters at publish
-**Chose:** how many Wants, Parts, Jobs, Downloads and Warnings there are is read from the store when `/metrics` is scraped, at most every ten seconds, each area setting its own (`gauges::set`). The metrics are listed in [metrics.md](../metrics.md). What happened (Events, Refusals, Jobs ending, Feed reads) is counted where it is committed: Events in `EventBus::publish`, which follows the commit.
-**Over:** keeping gauges up to date at every write; counting from the event log on scrape.
-**Because:** a gauge kept by writes drifts on every path that forgets it, and restarts at zero; the store is the truth. Counting at publish never runs ahead of the log and costs nothing. The ten seconds bound how often a scrape takes the store's one connection.
-**Revisit if:** a scrape's reads show up in store latency.
-
-### Scrape gauges go into a fresh recorder each read
-**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Trackers, Media paths and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
-**Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
-**Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a removed Tracker's series forever and needs a label set remembered per area.
-**Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
-
-### `/metrics` is rendered by our own recorder
-**Chose:** `bowerbird_core::prometheus::PrometheusRecorder` keeps what the `metrics` macros record and writes the text format. The binary installs it, and tests render the same one.
-**Over:** `metrics-exporter-prometheus`.
-**Because:** we use counters, gauges and fixed buckets, about 150 lines; the crate brought ten more for summaries, idle timeouts and a push gateway we never used.
-**Revisit if:** we need native histograms or the protobuf format.
-
-### Labels are fixed sets or Config names
-**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, request outcomes) or a Config item's name (`indexer`, `media_path`, `sink`, `service`), and `version`. `every_label_is_a_fixed_word_or_a_config_name` holds it on a served scrape.
-**Over:** a Title, a path, or a Refusal's reason as a label.
-**Because:** each label value is a series kept forever; free text grows without bound.
-**Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
-
-### One switch for `/metrics`, applied at the next scrape
-**Chose:** `server.metrics`, on by default. Off, `/metrics` answers 404 itself and reads no gauges. A save applies at the next scrape, with no restart.
-**Over:** leaving the route unmounted, which the UI's fallback would answer with the app and 200; a Restart key.
-**Because:** a scraper set up before the switch keeps working, and a 404 is what a scraper reads as off.
-**Revisit if:** one scraper must see less than another.
-
-### `/metrics` needs a Session or a Token
-**Chose:** the `authenticate` layer REST has, with no setting to open it. The 404 of the switch comes after sign-in.
-**Over:** an open route; a scrape key of its own.
-**Because:** nobody is anonymous ([Invariant 3](../../INVARIANTS.md)), and the numbers name Trackers, Media paths and what is asked for.
-**Revisit if:** renewing a scraper's Token every `auth.token_lifetime` is a chore.
+`--log-level` wins over `BOWERBIRD_SERVER__LOG_LEVEL`, which wins over the file. A save applies to the next line.
+**Over:** the library's own filter syntax, per crate.
+**Because:** rmcp logs whole MCP requests below WARN, with the Secrets that `settings_save` carries, and any caller can save the level. One word is also all a person has to learn.
+**Revisit if:** a fault can only be found in a dependency's DEBUG lines.
 
 ### DEBUG is one line per decision, held by a budget
-**Chose:** a DEBUG line where a fault is hard to explain from the store: a decision with several inputs, a pacer or Schedule deciding when, and a place where two things can cross. One line per decision, round or call, with counts. Never one per Release or per idle tick. Two tests hold the count: an idle hour (`debug_budget.rs`) and one Want from ask to placed (`debug_lines.rs`). Ids keep the names INFO lines use (`want_id`, `job_id`, `title_id`, `indexer_id`).
-**Over:** a line per step taken inside a loop; new field names such as `want` and `job`.
-**Because:** the reader is an agent chasing a fault in a long log. A line per Release turns one search into a hundred lines. The same field names let one filter find a Want's lines at every level.
+**Chose:** a DEBUG line where a fault is hard to explain from the store:
+- a decision with several inputs
+- a pacer or Schedule that decides when
+- a place where two things can cross
+
+It is one line per decision, round or call, with counts. It is never one per Release or per idle tick. Two tests hold the number: an idle hour (`debug_budget.rs`) and one Want from ask to placed (`debug_lines.rs`). Ids keep the names that INFO lines use: `want_id`, `job_id`, `title_id`, `indexer_id`.
+**Over:** a line per step inside a loop; new field names such as `want` and `job`.
+**Because:** the reader is an agent looking for a fault in a long log. A line per Release turns one search into a hundred lines. With the same names, one filter finds a Want's lines at every level.
 **Revisit if:** a fault needs one line per item to explain.
+
+### SQL timing is on at every open
+**Chose:** each connection registers SQLite's profile callback. The `debug` level writes statements over 10 ms.
+**Over:** registering it only when `debug` is on at open.
+**Because:** the level changes without a restart. The cost is one callback per statement.
+
+## Metrics
+
+### Measure and log at the Registry
+**Chose:** operation counts, durations and failure logs live in `Registry::call`. HTTP requests are counted in one middleware around the whole router.
+**Over:** measuring in REST and MCP separately.
+**Because:** both call operations through the Registry, so one place covers them and they cannot drift apart.
+
+### Labels are fixed sets or Config names
+**Chose:** a label's value comes from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, outcomes, registered operation names), or is a Config item's name (`indexer`, `media_path`, `sink`, `service`), the build's `version`, or an HTTP status. An unknown HTTP method counts as `other`. The test `every_label_is_a_fixed_word_or_a_config_name` checks a served scrape.
+**Over:** a Title, a path, a Refusal's reason, a request's path, or an operation name that is not registered.
+**Because:** each value is a series kept for good, and text that callers choose grows without end.
+**Revisit if:** someone needs numbers per Title. Those belong in an operation.
+
+### Amounts are read at a scrape, happenings counted as they commit
+**Chose:** how many Wants, Parts, Jobs, Downloads and Warnings there are is read from the store when `/metrics` is scraped, at most every ten seconds. Each area sets its own in `gauges::set`. What happened (Events, Refusals, Jobs that end, Feed reads) is counted where it is committed; Events in `EventBus::publish`, which follows the commit.
+**Over:** updating gauges at every write; counting from the event log at a scrape.
+**Because:** a gauge updated by writes is wrong after any write that forgets it, and starts at zero after a restart. The store is the truth. Counting at publish costs nothing and never runs ahead of the log. The ten seconds limit how often a scrape takes the store's one connection.
+
+### Each read of the gauges uses a new recorder
+**Chose:** each read sets the gauges into a new Prometheus recorder (`ScrapeRecorder`), and `/metrics` renders it after the global one. Only Trackers, Media paths and Sinks in Config get a series, so a removed one is gone at the next read. Histograms and counters live only in the global recorder.
+**Over:** an idle timeout on the global recorder; setting old series to zero.
+**Because:** the `metrics` crate cannot remove a series. A timeout can drop gauges that are set rarely. Zeroing keeps a removed Tracker's series for good.
+**Watch for:** a name in both recorders gives two `# TYPE` lines, and a scraper rejects the whole answer.
+
+### Durations are histograms, one for every operation together
+**Chose:** `bowerbird_operation_duration_seconds` and the HTTP duration are Prometheus histograms with fixed buckets. The operation one has no `operation` label; the call counter has it.
+**Over:** summaries; a histogram per operation.
+**Because:** a summary's quantiles cannot be added up or compared across restarts. A histogram per operation is 15 series each (13 buckets, sum and count) for a number nobody alerts on. A slow operation shows in its log lines.
+
+### `/metrics` is rendered by our own recorder
+**Chose:** `bowerbird_core::prometheus::PrometheusRecorder` keeps what the `metrics` macros record and writes the text format. The binary and the tests use the same one.
+**Over:** `metrics-exporter-prometheus`.
+**Because:** we use counters, gauges and fixed buckets, a small amount of code. The crate brought ten more for summaries, idle timeouts and a push gateway.
+**Revisit if:** we need native histograms or the protobuf format.
+
+### `/metrics` needs a sign-in
+**Chose:** a Session, an agent's Token or a metrics Token, with no setting to open it. A metrics Token only reads `/metrics` and does not end ([auth.md](auth.md#a-metrics-token-only-reads-metrics)).
+**Over:** an open route.
+**Because:** nobody is anonymous ([invariant 3](../../INVARIANTS.md)), and the numbers name Trackers, Media paths and what is asked for.
+
+### One switch for `/metrics`, applied at the next scrape
+**Chose:** `server.metrics`, on by default. While it is off, `/metrics` answers 404 to a signed-in caller and reads no gauges. A save needs no restart.
+**Over:** not mounting the route, which would let the UI's fallback answer it with the app and a 200.
+**Because:** a scraper reads a 404 as off.
+
+## Probes
+
+### Probes are routes, not operations
+**Chose:** `/livez` and `/health` are plain routes without a sign-in. `/health` answers a plain 503 when the store does not answer. `/livez` fails once the store is poisoned, because only a restart clears that.
+**Over:** a `health` operation.
+**Because:** a probe needs a status code and has no credentials. An operation needs a Caller and would add an MCP tool that `system_info` already covers.
 
 ## The log line
 
-On a terminal, lines are text. Otherwise each line is one flat JSON object. Field names follow OpenTelemetry's semantic conventions for logs.
+On a terminal, lines are text. Anywhere else each line is one flat JSON object. Field names follow OpenTelemetry's conventions for logs.
 
 | Field | OpenTelemetry | Holds |
 |---|---|---|
 | `timestamp` | Timestamp | When, in RFC 3339, UTC. |
 | `level` | SeverityText | `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL`. |
-| `message` | Body | What happened, like `wants_add failed` or `panicked`. Group errors by it. |
-| `exception.type` | `exception.type` | The error kind, like `internal`, where the error has one; `panic` for a panic. |
-| `exception.message` | `exception.message` | A line's `error` field, renamed: the text with its causes where the error writes them. A panic's message. |
-| `exception.stacktrace` | `exception.stacktrace` | A panic's backtrace, as text. |
-| `code.file.path`, `code.line.number` | the same | Where the line was written; for a panic, where it panicked. |
-| `service.name` | `service.name` | `bowerbird`. |
-| `service.version` | `service.version` | The version, as `system_info` reports it. |
+| `message` | Body | What happened, like `want_add failed` or `panicked`. Group errors by it. |
+| `exception.type` | same | The error's kind, like `internal`, where it has one. `panic` for a panic. |
+| `exception.message` | same | The line's `error` field: the text, with its causes where the error writes them. A panic's message. |
+| `exception.stacktrace` | same | A panic's backtrace, as text. |
+| `code.file.path`, `code.line.number` | same | Where the line was written. For a panic, where it panicked. |
+| `service.name` | same | `bowerbird`. |
+| `service.version` | same | The version, as `system_info` reports it. |
 | `commit` | | The build's commit. |
-| any other | | Bowerbird's own fields, like `want_id`, and those of the operation the line belongs to (`operation`, `caller`), under their own names. |
+| any other | | Bowerbird's own fields, like `want_id`, and those of the operation the line belongs to (`operation`, `caller`). |
 
-| `log_level` | Writes |
-|---|---|
-| `debug` | Everything of ours. |
-| `info` | Ours from INFO up. The default. |
-| `warn` | WARN and up. |
-| `error` | ERROR and up. |
-| `fatal` | Panics alone. |
+No field holds a Secret, or a link with a credential in it. Errors are redacted where they are made, and a panic's message as it is logged.
 
-At every level, a dependency's line is written only from WARN up, and a panic is always written.
+## Following a fault at `debug`
 
-No field holds a Secret or a link with a credential in it. Errors are redacted where they are made; a panic's message is redacted as it is logged.
+At `debug`, Bowerbird also writes why it did what it did:
+- each Job step, Decide's choice and what ruled out the rest
+- the pacers and Schedules that start work
+- each call to a Tracker and each poll of the download client
+- each placement, and the races it lost and tried again
 
-## DEBUG lines
+To follow one Want, find its lines by `want_id`. Read the `job_id` they name, then filter by that `job_id` too.
 
-At `debug`, Bowerbird also writes why it did what it did: each Job step, Decide's choice and what ruled the rest out, the pacers and Schedules starting work, each call to a Tracker, each poll of the download client, each placement, and the races it lost and retried.
-To follow one Want, find its lines by `want_id`, read the `job_id` they name, then filter by that `job_id` too.
-No line holds a Secret, a cookie or a link's query: a Tracker's line names the call, the status and the time it took, never the request.
+A line about a Tracker names the call, the status and the time it took, never the request. So no line holds a cookie or a link's query.

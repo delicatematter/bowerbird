@@ -6,7 +6,7 @@ import { choiceWords, perHour, PREFER_HDR_WORD, rateLabel, sizeLabel } from "./w
 /** "prefer HDR" after the resolution. */
 const PREFER_HDR = PREFER_HDR_WORD.charAt(0).toLowerCase() + PREFER_HDR_WORD.slice(1);
 
-/** A size per hour as shown: a Rate, or for a film's running time the size it comes to (ui.md). */
+/** A size per hour as shown: a Rate, or for a film's running time the size it comes to (ui-library.md). */
 const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
   if (bytesPerHour == null || bytesPerHour <= 0) return "None";
   return minutes ? sizeLabel((bytesPerHour * minutes) / 60) : rateLabel(bytesPerHour);

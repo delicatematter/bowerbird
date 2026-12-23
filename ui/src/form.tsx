@@ -121,7 +121,7 @@ type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back
 
 /**
  * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
- * `top` puts Save and Cancel at the head's right end too. `after` is a tool that is not a field, under Save (ui.md).
+ * `top` puts Save and Cancel at the head's right end too. `after` is a tool that is not a field, under Save (ui-settings.md).
  */
 export function FormPage(props: FormProps & PageParts) {
   const cancel = () => navigate(props.back.to);

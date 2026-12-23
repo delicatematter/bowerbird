@@ -1079,13 +1079,13 @@ fn every_binary_stamps_and_only_its_own_crate_reads_the_stamp() {
 /// #2425: no detail of a private server or a person is in the tree. Each entry names a file
 /// and the one text a rule may find there.
 const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
-    // The runner image's own user, not the operator's.
+    // The runner image's own user.
     (".github/workflows/ci-image.yml", "/home/runner"),
     // This file spells the patterns it checks.
     ("crates/bowerbird/tests/source_rules.rs", ""),
     // Sample addresses of the private and special blocks it refuses.
     ("crates/bowerbird-auth/src/public_address.rs", ""),
-    // The local setup's own Docker network, not an address of the operator's.
+    // The local setup's own Docker network.
     ("local/compose.yaml", "172.31.79."),
 ];
 
@@ -1202,7 +1202,7 @@ fn server_text(relative: &str, line: &str, in_tests: bool) -> Vec<String> {
 }
 
 #[test]
-fn nothing_about_the_operators_server_is_in_the_tree() {
+fn no_private_server_details_are_in_the_tree() {
     let mut faults = Vec::new();
     for (relative, text) in server_text_files() {
         let tests_from = if relative.contains("/tests/") {
@@ -1244,4 +1244,168 @@ fn server_text_is_found() {
         )
         .is_empty()
     );
+}
+
+/// Each color of a light diagram and the one that takes its place on a dark page.
+const DARK: &[(&str, &str)] = &[
+    ("#24292f", "#e6edf3"),
+    ("#57606a", "#8b949e"),
+    ("#1a7f37", "#3fb950"),
+    ("#cf222e", "#f85149"),
+];
+
+/// The docs' drawings are SVG pairs in `docs/diagrams`. The light one is the source: its dark
+/// one is written from it here, and a stale one fails. How they look: docs/architecture/README.md.
+#[test]
+fn every_diagram_is_a_light_and_dark_pair_a_doc_shows() {
+    let workspace = workspace();
+    let mut docs = Vec::new();
+    walk(&workspace.join("docs"), |_| true, &mut docs);
+    walk(
+        &workspace.join("crates"),
+        |p| !not_ours(p) && p.ends_with("README.md"),
+        &mut docs,
+    );
+    docs.push(workspace.join("README.md"));
+    docs.push(workspace.join("local/README.md"));
+    let (diagrams, docs): (Vec<_>, Vec<_>) = with_text(docs)
+        .into_iter()
+        .partition(|(path, _)| path.ends_with(".svg"));
+    let mut faults = Vec::new();
+    for (path, _) in docs.iter().filter(|(_, text)| text.contains("```mermaid")) {
+        faults.push(format!("{path}: draw it as an SVG pair, not in mermaid"));
+    }
+    for (path, text) in &diagrams {
+        let name = path.rsplit('/').next().unwrap();
+        if !docs.iter().any(|(_, doc)| doc.contains(name)) {
+            faults.push(format!("{path}: no doc shows it"));
+        }
+        if let Some(stem) = path.strip_suffix("-dark.svg") {
+            if !workspace.join(format!("{stem}-light.svg")).exists() {
+                faults.push(format!("{path}: no light one to write it from"));
+            }
+            continue;
+        }
+        let Some(stem) = path.strip_suffix("-light.svg") else {
+            faults.push(format!("{path}: name it <doc>-light.svg"));
+            continue;
+        };
+        let dark = DARK
+            .iter()
+            .fold(text.clone(), |text, (from, to)| text.replace(from, to));
+        let file = workspace.join(format!("{stem}-dark.svg"));
+        if fs::read_to_string(&file).ok().as_ref() != Some(&dark) {
+            fs::write(&file, dark).unwrap();
+            faults.push(format!(
+                "{stem}-dark.svg: was stale and is now rewritten; commit it"
+            ));
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// A doc's relative link names a file that exists, and its `#anchor` a heading of that file.
+#[test]
+fn every_link_between_docs_resolves() {
+    let workspace = workspace();
+    let mut docs = vec![];
+    walk(
+        &workspace.join("docs"),
+        |p| p.extension().is_some_and(|e| e == "md"),
+        &mut docs,
+    );
+    walk(
+        &workspace.join("crates"),
+        |p| !not_ours(p) && p.ends_with("README.md"),
+        &mut docs,
+    );
+    for name in [
+        "README.md",
+        "BEHAVIORS.md",
+        "IDEAS.md",
+        "INVARIANTS.md",
+        "AGENTS.md",
+        "local/README.md",
+    ] {
+        docs.push(workspace.join(name));
+    }
+    let mut faults = Vec::new();
+    for (path, text) in with_text(docs) {
+        let from = workspace.join(&path);
+        for link in links(&text) {
+            let (file, anchor) = link.split_once('#').unwrap_or((link, ""));
+            let target = if file.is_empty() {
+                from.clone()
+            } else {
+                from.parent().unwrap().join(file)
+            };
+            let ok = target.exists()
+                && (anchor.is_empty()
+                    || target.extension().is_none_or(|e| e != "md")
+                    || anchors(&fs::read_to_string(&target).unwrap()).contains(anchor));
+            if !ok {
+                faults.push(format!("{path}: {link}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "links that lead nowhere: {faults:#?}");
+}
+
+/// The relative targets of a page's links and pictures, outside code and comments.
+fn links(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let (mut fenced, mut commented) = (false, false);
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        commented |= line.starts_with("<!--");
+        let skipped = fenced || commented;
+        commented &= !line.ends_with("-->");
+        if skipped {
+            continue;
+        }
+        for prose in line.split('`').step_by(2) {
+            for (open, close) in [("](", ')'), ("srcset=\"", '"'), ("src=\"", '"')] {
+                found.extend(prose.split(open).skip(1).filter_map(|rest| {
+                    let link = rest.split(close).next()?;
+                    let relative = !link.contains(':') && !link.contains(' ') && !link.is_empty();
+                    relative.then_some(link)
+                }));
+            }
+        }
+    }
+    found
+}
+
+/// A page's heading anchors, as GitHub makes them.
+fn anchors(text: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for heading in text.lines().filter(|line| line.starts_with('#')) {
+        let heading = heading.trim_start_matches('#').trim();
+        // A link in a heading counts as its text.
+        let mut plain = String::new();
+        let mut rest = heading;
+        while let Some((before, after)) = rest.split_once("](") {
+            plain.push_str(before);
+            rest = after.split_once(')').map_or("", |(_, rest)| rest);
+        }
+        plain.push_str(rest);
+        let base: String = plain
+            .to_lowercase()
+            .chars()
+            .filter_map(|c| match c {
+                ' ' => Some('-'),
+                c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+                _ => None,
+            })
+            .collect();
+        let mut anchor = base.clone();
+        let mut again = 0;
+        while !found.insert(anchor.clone()) {
+            again += 1;
+            anchor = format!("{base}-{again}");
+        }
+    }
+    found
 }

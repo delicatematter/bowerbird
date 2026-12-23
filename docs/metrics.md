@@ -1,8 +1,17 @@
 # Metrics
 
-`/metrics` serves Prometheus text to a signed-in caller, while `server.metrics` is on (the default). Off, it answers 404. Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
+What Bowerbird's `/metrics` serves, how to scrape it, and alerts to start from. Read it when you set up monitoring, or when you add a metric: the tables here must name exactly the metrics the code sets, and a test fails when they do not.
 
-A scraper signs in with a metrics Token. Make one on Settings > Sign-in and Tokens: Add, under Tokens. It only reads `/metrics`, is shown once, and lasts until you revoke it there. Save it in a file that Prometheus can read:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/metrics-dark.svg">
+  <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, and with server.metrics off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
+</picture>
+
+`/metrics` serves Prometheus text while `server.metrics` is on (the default). Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
+
+## Set up a scraper
+
+A scraper signs in with a metrics Token. On Settings > Sign-in and Tokens, press Add under Tokens. The Token only reads `/metrics`, is shown once, and lasts until you revoke it there. Save it in a file that Prometheus can read:
 
 ```yaml
 scrape_configs:
@@ -14,11 +23,14 @@ scrape_configs:
       - targets: [bowerbird.example.com]
 ```
 
-A Session or an agent's Token works too, until it ends. Without one the answer is 401.
+A Session or an agent's Token works too, until it ends.
+
+## The metrics
+
+### Wants and the Library
 
 | Metric | Labels | Answers |
 |---|---|---|
-| `bowerbird_build_info` | `version` | Which build is running? Always 1. |
 | `bowerbird_wants` | `state`: `unmatched`, `needs_pick`, `matched` | How much is asked for, not done and not canceled, and how much waits on metadata or a pick? |
 | `bowerbird_wants_oldest_age_seconds` | | How long has the oldest open Want waited? |
 | `bowerbird_want_placed_seconds` | | Histogram: how long from a Want added to each time it becomes done. Buckets 1h, 6h, 1d, 3d, 7d, 30d, 90d. |
@@ -29,6 +41,14 @@ A Session or an agent's Token works too, until it ends. Without one the answer i
 | `bowerbird_library_episodes` | | How many episodes are in the Library? |
 | `bowerbird_library_bytes` | | How many bytes does the Library hold on disk? |
 | `bowerbird_media_path_free_bytes` | `media_path` | How much room is left where each media path is, as an unprivileged writer sees it? A media path that cannot be read, or does not answer in 2 s, has no series. |
+| `bowerbird_library_scan_files` | `media_path`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Media path's last scan find? The four sum to the files seen. |
+| `bowerbird_library_scan_age_seconds` | `media_path` | When did each Media path last scan? A scan that changed nothing logs no Event but counts here. |
+| `bowerbird_library_scan_duration_seconds` | `media_path` | How long did each Media path's last scan take? |
+
+### Jobs and Downloads
+
+| Metric | Labels | Answers |
+|---|---|---|
 | `bowerbird_jobs_running` | `stage` | Where is work? |
 | `bowerbird_jobs_oldest_age_seconds` | `stage` | How old is the oldest running Job in each Stage? From its first search (a folded Job's, the earliest Job's it folded), not from when it entered the Stage; 0 with none. |
 | `bowerbird_jobs_started_total` | | Is work getting started? |
@@ -41,7 +61,11 @@ A Session or an agent's Token works too, until it ends. Without one the answer i
 | `bowerbird_transferred_bytes_total` | `direction`, `indexer` | How many bytes did Bowerbird's Downloads download and upload, by the Tracker of the Release a Job holds them for (`none` when no Job does)? The growth in each Download's all-time totals between rounds; a Download's first sighting only notes them. |
 | `bowerbird_downloads_complete` | `indexer` | How many of Bowerbird's Downloads are complete in the client (uploading or stopped there, held by a Job or not), by Tracker as above? |
 | `bowerbird_refusals_total` | `cause` | Why are Releases refused? |
-| `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
+
+### Trackers and metadata
+
+| Metric | Labels | Answers |
+|---|---|---|
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
 | `bowerbird_new_releases_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its Adapter out of step)? |
@@ -58,9 +82,13 @@ A Session or an agent's Token works too, until it ends. Without one the answer i
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `tvdb`, `relay` | Are we queuing on, or paused by, a Metadata source? |
-| `bowerbird_library_scan_files` | `media_path`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Media path's last scan find? The four sum to the files seen. |
-| `bowerbird_library_scan_age_seconds` | `media_path` | When did each Media path last scan? A scan that changed nothing logs no Event but counts here. |
-| `bowerbird_library_scan_duration_seconds` | `media_path` | How long did each Media path's last scan take? |
+
+### Bowerbird itself
+
+| Metric | Labels | Answers |
+|---|---|---|
+| `bowerbird_build_info` | `version` | Which build is running? Always 1. |
+| `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_schedule_last_success_age_seconds` | `schedule` | How long since each Schedule last ran without failing? None while none of its last 10 runs succeeded. |
 | `bowerbird_schedule_failing` | `schedule` | Did its last finished run fail? |
 | `bowerbird_store_bytes` | | How big is the store? |
@@ -74,9 +102,9 @@ A Session or an agent's Token works too, until it ends. Without one the answer i
 | `bowerbird_http_requests_total` | `method`, `status` | Is the server answering? |
 | `bowerbird_http_request_duration_seconds` | `method` | Histogram of how long the server takes to answer. |
 
-Duration buckets: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 10 s, 60 s, 300 s.
+The buckets for operation and HTTP durations: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 10 s, 60 s, 300 s.
 
-Alerts:
+## Example alerts
 
 ```yaml
 - alert: WorkerStopped
@@ -99,6 +127,8 @@ Alerts:
   expr: bowerbird_download_client_failing == 1
   for: 10m
 ```
+
+## Example query
 
 Uploaded against downloaded, per Tracker, over a week:
 

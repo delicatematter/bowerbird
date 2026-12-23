@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" width="880" height="350" role="img" aria-label="A scrape without a valid sign-in gets 401, and with server.metrics off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="30" width="130" height="60" rx="2" class="b"/>
+<text x="85" y="55.5" class="n" text-anchor="middle">scrape</text>
+<text x="85" y="71.5" class="t" text-anchor="middle">GET /metrics</text>
+<rect x="200" y="30" width="170" height="60" rx="2" class="b"/>
+<text x="285" y="48.5" class="n" text-anchor="middle">signed in?</text>
+<text x="285" y="64.5" class="t" text-anchor="middle">metrics Token, Token</text>
+<text x="285" y="78.5" class="t" text-anchor="middle">or Session</text>
+<rect x="430" y="30" width="170" height="60" rx="2" class="b"/>
+<text x="515" y="55.5" class="n" text-anchor="middle">server.metrics</text>
+<text x="515" y="71.5" class="t" text-anchor="middle">on by default</text>
+<path d="M152,60L197,60" class="l" marker-end="url(#a)"/>
+<path d="M372,60L427,60" class="l g" marker-end="url(#g)"/>
+<text x="399.5" y="53" class="t" text-anchor="middle">yes</text>
+<rect x="200" y="140" width="170" height="40" rx="2" class="b"/>
+<text x="285" y="164.5" class="n" text-anchor="middle">401</text>
+<rect x="430" y="140" width="170" height="40" rx="2" class="b"/>
+<text x="515" y="164.5" class="n" text-anchor="middle">404</text>
+<path d="M285,92L285,137" class="l r"/>
+<path d="M277,137H293" class="l rs"/>
+<text x="293" y="118.5" class="t">no</text>
+<path d="M515,92L515,137" class="l r"/>
+<path d="M507,137H523" class="l rs"/>
+<text x="523" y="118.5" class="t">off</text>
+<rect x="650" y="30" width="170" height="60" rx="2" class="b"/>
+<text x="735" y="55.5" class="n" text-anchor="middle">gauges</text>
+<text x="735" y="71.5" class="t" text-anchor="middle">over 10 s old?</text>
+<path d="M602,60L647,60" class="l g" marker-end="url(#g)"/>
+<text x="624.5" y="53" class="t" text-anchor="middle">on</text>
+<rect x="650" y="140" width="170" height="50" rx="2" class="b"/>
+<text x="735" y="160.5" class="n" text-anchor="middle">read the store</text>
+<text x="735" y="176.5" class="t" text-anchor="middle">how much there is</text>
+<path d="M735,92L735,137" class="l" marker-end="url(#a)"/>
+<text x="743" y="118.5" class="t">yes</text>
+<rect x="650" y="250" width="170" height="60" rx="2" class="b"/>
+<text x="735" y="275.5" class="n" text-anchor="middle">answer</text>
+<text x="735" y="291.5" class="t" text-anchor="middle">Prometheus text</text>
+<path d="M735,192L735,247" class="l" marker-end="url(#a)"/>
+<path d="M822,60L858,60L858,280L823,280" class="l" marker-end="url(#a)"/>
+<text x="840" y="53" class="t" text-anchor="middle">no</text>
+<rect x="430" y="250" width="170" height="60" rx="2" class="b"/>
+<text x="515" y="268.5" class="n" text-anchor="middle">counters</text>
+<text x="515" y="284.5" class="t" text-anchor="middle">kept in memory</text>
+<text x="515" y="298.5" class="t" text-anchor="middle">since the start</text>
+<path d="M602,280L647,280" class="l" marker-end="url(#a)"/>
+<path d="M20,270h40" class="l g"/>
+<text x="68" y="274" class="t">goes on</text>
+<path d="M20,292h40" class="l r"/>
+<text x="68" y="296" class="t">refused</text>
+</svg>

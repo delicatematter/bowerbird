@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-label="What a finished download goes through. Archives are unpacked, and the videos are matched to the wanted film or episodes. Each matched video is then checked in order: it is whole and not one disc, its own name fits, its headers can be read, it is long enough and meets a Level, its audio is in a language taken, it is better than the held file, and its sound and length fit a replacement. A failed check refuses the Release and the next one is tried. A video that passes all is placed. A file that cannot be opened, or a disk without room, fails for a person and refuses nothing.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="40" width="170" height="46" rx="2" class="b"/>
+<text x="105" y="67.5" class="n" text-anchor="middle">finished download</text>
+<path d="M190,63L234,63" class="l" marker-end="url(#a)"/>
+<rect x="236" y="40" width="170" height="46" rx="2" class="b"/>
+<text x="321" y="58.5" class="n" text-anchor="middle">Unpack</text>
+<text x="321" y="74.5" class="t" text-anchor="middle">videos only</text>
+<path d="M406,63L450,63" class="l" marker-end="url(#a)"/>
+<rect x="452" y="40" width="170" height="46" rx="2" class="b"/>
+<text x="537" y="58.5" class="n" text-anchor="middle">match</text>
+<text x="537" y="74.5" class="t" text-anchor="middle">video to episode</text>
+<path d="M321,40L321,22L775,22L775,36" class="l r"/>
+<path d="M767,36H783" class="l rs"/>
+<text x="660" y="14" class="t" text-anchor="middle">no room, or no access</text>
+<rect x="690" y="40" width="170" height="46" rx="2" class="b"/>
+<text x="775" y="58.5" class="n" text-anchor="middle">fails for a person</text>
+<text x="775" y="74.5" class="t" text-anchor="middle">nothing is refused</text>
+<path d="M537,88L537,122" class="l" marker-end="url(#a)"/>
+<rect x="20" y="124" width="602" height="260" rx="2" class="z"/>
+<text x="32" y="143" class="n">Checks on each video</text>
+<text x="610" y="143" class="t" text-anchor="end">in this order:</text>
+<rect x="34" y="160" width="182" height="50" rx="2" class="b"/>
+<text x="125" y="180.5" class="n" text-anchor="middle">1 whole film</text>
+<text x="125" y="196.5" class="t" text-anchor="middle">not one disc</text>
+<rect x="230" y="160" width="182" height="50" rx="2" class="b"/>
+<text x="321" y="180.5" class="n" text-anchor="middle">2 its name</text>
+<text x="321" y="196.5" class="t" text-anchor="middle">not another episode</text>
+<path d="M216,185L230,185" class="l"/>
+<rect x="426" y="160" width="182" height="50" rx="2" class="b"/>
+<text x="517" y="180.5" class="n" text-anchor="middle">3 headers</text>
+<text x="517" y="196.5" class="t" text-anchor="middle">can be read</text>
+<path d="M412,185L426,185" class="l"/>
+<rect x="34" y="234" width="182" height="50" rx="2" class="b"/>
+<text x="125" y="254.5" class="n" text-anchor="middle">4 length, Level</text>
+<text x="125" y="270.5" class="t" text-anchor="middle">over half, good enough</text>
+<rect x="230" y="234" width="182" height="50" rx="2" class="b"/>
+<text x="321" y="254.5" class="n" text-anchor="middle">5 language</text>
+<text x="321" y="270.5" class="t" text-anchor="middle">one you take</text>
+<path d="M216,259L230,259" class="l"/>
+<rect x="426" y="234" width="182" height="50" rx="2" class="b"/>
+<text x="517" y="254.5" class="n" text-anchor="middle">6 is it better</text>
+<text x="517" y="270.5" class="t" text-anchor="middle">if a file is held</text>
+<path d="M412,259L426,259" class="l"/>
+<rect x="34" y="308" width="182" height="50" rx="2" class="b"/>
+<text x="125" y="328.5" class="n" text-anchor="middle">7 sound</text>
+<text x="125" y="344.5" class="t" text-anchor="middle">more than commentary</text>
+<rect x="230" y="308" width="182" height="50" rx="2" class="b"/>
+<text x="321" y="328.5" class="n" text-anchor="middle">8 over a held file</text>
+<text x="321" y="344.5" class="t" text-anchor="middle">length within 40%</text>
+<path d="M216,333L230,333" class="l"/>
+<path d="M622,259L686,259" class="l r"/>
+<path d="M686,251V267" class="l rs"/>
+<text x="654" y="251" class="t" text-anchor="middle">any no</text>
+<rect x="690" y="222" width="170" height="74" rx="2" class="b"/>
+<text x="775" y="247.5" class="n" text-anchor="middle">Release refused</text>
+<text x="775" y="263.5" class="t" text-anchor="middle">held file stays,</text>
+<text x="775" y="277.5" class="t" text-anchor="middle">next one is tried</text>
+<path d="M321,386L321,424" class="l g" marker-end="url(#g)"/>
+<text x="331" y="409" class="t">all yes</text>
+<rect x="236" y="426" width="170" height="46" rx="2" class="b"/>
+<text x="321" y="444.5" class="n" text-anchor="middle">placed</text>
+<text x="321" y="460.5" class="t" text-anchor="middle">then the old one goes</text>
+<path d="M406,449L496,449" class="l" marker-end="url(#a)"/>
+<text x="451" y="441" class="t" text-anchor="middle">later scans</text>
+<rect x="498" y="426" width="362" height="46" rx="2" class="b"/>
+<text x="679" y="444.5" class="n" text-anchor="middle">a Warning</text>
+<text x="679" y="460.5" class="t" text-anchor="middle">short, unreadable or far too long</text>
+<path d="M20,500h40" class="l g"/>
+<text x="68" y="504" class="t">passed</text>
+<path d="M20,522h40" class="l r"/>
+<text x="68" y="526" class="t">refused or stopped</text>
+</svg>

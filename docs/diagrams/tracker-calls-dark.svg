@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Before a call to a site, Bowerbird checks that the Tracker is on, that no Sign-in hold stops it, that its daily quota has calls left and that its Rate limit gives it a turn. If not, no call goes out. The site&#x27;s answer then decides. A good page clears every failure of polls and searches. No answer is tried again and raises a Warning after an hour. A 429 or 503 pauses the Tracker and raises a Warning after a day. A refused key or sign-in, or a page the Adapter cannot read, makes the Tracker failing with a Warning at once.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="230" y="20" width="220" height="46" rx="2" class="b"/>
+<text x="340" y="38.5" class="n" text-anchor="middle">a call</text>
+<text x="340" y="54.5" class="t" text-anchor="middle">Feed poll or search</text>
+<path d="M340,66L340,97" class="l" marker-end="url(#a)"/>
+<rect x="20" y="100" width="640" height="96" rx="2" class="z"/>
+<text x="32" y="119" class="n">Before the call</text>
+<rect x="34" y="132" width="144" height="48" rx="2" class="b"/>
+<text x="106" y="151.5" class="n" text-anchor="middle">switched on</text>
+<text x="106" y="167.5" class="t" text-anchor="middle">in Config</text>
+<rect x="190" y="132" width="144" height="48" rx="2" class="b"/>
+<text x="262" y="151.5" class="n" text-anchor="middle">signed in</text>
+<text x="262" y="167.5" class="t" text-anchor="middle">no hold</text>
+<rect x="346" y="132" width="144" height="48" rx="2" class="b"/>
+<text x="418" y="151.5" class="n" text-anchor="middle">quota left</text>
+<text x="418" y="167.5" class="t" text-anchor="middle">for the day</text>
+<rect x="502" y="132" width="144" height="48" rx="2" class="b"/>
+<text x="574" y="151.5" class="n" text-anchor="middle">its turn</text>
+<text x="574" y="167.5" class="t" text-anchor="middle">Rate limit</text>
+<path d="M178,156L190,156" class="l"/>
+<path d="M334,156L346,156" class="l"/>
+<path d="M490,156L502,156" class="l"/>
+<rect x="720" y="112" width="140" height="72" rx="2" class="b"/>
+<text x="790" y="136.5" class="n" text-anchor="middle">no call</text>
+<text x="790" y="152.5" class="t" text-anchor="middle">it waits, or fails</text>
+<text x="790" y="166.5" class="t" text-anchor="middle">at once</text>
+<path d="M660,148L717,148" class="l r"/>
+<path d="M717,140V156" class="l rs"/>
+<path d="M340,196L340,247" class="l g" marker-end="url(#g)"/>
+<text x="348" y="225.5" class="t">sent to the site</text>
+<rect x="20" y="250" width="840" height="100" rx="2" class="z"/>
+<text x="32" y="269" class="n">What came back</text>
+<rect x="30" y="284" width="156" height="50" rx="2" class="b"/>
+<text x="108" y="304.5" class="n" text-anchor="middle">good page</text>
+<text x="108" y="320.5" class="t" text-anchor="middle">Listings read</text>
+<rect x="30" y="410" width="156" height="84" rx="2" class="b"/>
+<text x="108" y="440.5" class="n" text-anchor="middle">working</text>
+<text x="108" y="456.5" class="t" text-anchor="middle">earlier failures</text>
+<text x="108" y="470.5" class="t" text-anchor="middle">cleared</text>
+<path d="M108,350L108,407" class="l g" marker-end="url(#g)"/>
+<rect x="196" y="284" width="156" height="50" rx="2" class="b"/>
+<text x="274" y="304.5" class="n" text-anchor="middle">no answer</text>
+<text x="274" y="320.5" class="t" text-anchor="middle">timeout, other 5xx</text>
+<rect x="196" y="410" width="156" height="84" rx="2" class="b"/>
+<text x="274" y="440.5" class="n" text-anchor="middle">not answering</text>
+<text x="274" y="456.5" class="t" text-anchor="middle">asked again</text>
+<text x="274" y="470.5" class="t" text-anchor="middle">Warning in 1 hour</text>
+<path d="M274,350L274,407" class="l" marker-end="url(#a)"/>
+<rect x="362" y="284" width="156" height="50" rx="2" class="b"/>
+<text x="440" y="304.5" class="n" text-anchor="middle">asks to wait</text>
+<text x="440" y="320.5" class="t" text-anchor="middle">429, 503</text>
+<rect x="362" y="410" width="156" height="84" rx="2" class="b"/>
+<text x="440" y="440.5" class="n" text-anchor="middle">paused</text>
+<text x="440" y="456.5" class="t" text-anchor="middle">1 min to 1 hour</text>
+<text x="440" y="470.5" class="t" text-anchor="middle">Warning in 1 day</text>
+<path d="M440,350L440,407" class="l" marker-end="url(#a)"/>
+<rect x="528" y="284" width="156" height="50" rx="2" class="b"/>
+<text x="606" y="304.5" class="n" text-anchor="middle">refused</text>
+<text x="606" y="320.5" class="t" text-anchor="middle">401, 403, CAPTCHA</text>
+<rect x="528" y="410" width="156" height="84" rx="2" class="b"/>
+<text x="606" y="433.5" class="n" text-anchor="middle">failing</text>
+<text x="606" y="449.5" class="t" text-anchor="middle">a person fixes</text>
+<text x="606" y="463.5" class="t" text-anchor="middle">the key or sign-in</text>
+<text x="606" y="477.5" class="t" text-anchor="middle">Warning at once</text>
+<path d="M606,350L606,407" class="l r"/>
+<path d="M598,407H614" class="l rs"/>
+<rect x="694" y="284" width="156" height="50" rx="2" class="b"/>
+<text x="772" y="304.5" class="n" text-anchor="middle">unreadable</text>
+<text x="772" y="320.5" class="t" text-anchor="middle">page changed, 404</text>
+<rect x="694" y="410" width="156" height="84" rx="2" class="b"/>
+<text x="772" y="433.5" class="n" text-anchor="middle">failing</text>
+<text x="772" y="449.5" class="t" text-anchor="middle">a person or agent</text>
+<text x="772" y="463.5" class="t" text-anchor="middle">fixes the Adapter</text>
+<text x="772" y="477.5" class="t" text-anchor="middle">Warning at once</text>
+<path d="M772,350L772,407" class="l r"/>
+<path d="M764,407H780" class="l rs"/>
+<path d="M34,520h40" class="l g"/>
+<text x="82" y="524" class="t">allowed, or worked</text>
+<path d="M34,542h40" class="l r"/>
+<text x="82" y="546" class="t">stopped</text>
+</svg>

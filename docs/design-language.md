@@ -1,142 +1,187 @@
 # Design language
 
-Every page follows these rules. Each names what implements it. `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a rule marked checked; what it lets through is under [Exceptions](#exceptions). Which component to import for each pattern: [components.md](components.md).
+These are the rules every page of the web UI follows. Read them before you change anything under `ui/`; a reviewer judges the change against them. Without them each page grows its own colors, tables and wording, and people have to learn every page again.
 
-1. A page has one h1, its name, with the page's actions at its right.
-   `PageHead` (ui/src/page-head.tsx). Checked.
-2. Every setting sits in a group: its h2 above, its rows in one panel, as Connections draws it. Related settings share a group (a Username and its Password). A product decision.
-   `SettingsGroup` (page-head.tsx); `ListHead` for a list.
-3. No section collapses, not even one that holds a single setting.
-   Checked.
-4. Settings holds settings and never links to Onboarding or another one-time setup.
-   Checked.
-5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name. One exception: Matching's always-on checks are named as keys, like the settings beside them. A product decision.
-   `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
-6. On or off in a table row is a tick; everywhere else it is a switch. Both are filled `--red` when on. A number is an input with its unit after it. A product decision.
-   `Checkbox` (ui/src/checkbox.tsx). Checked. What a row opens to, under it, is no row.
-7. An edited row carries the edited mark in `--pending`: a change that is pending and not applied is marked so on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`); the color is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
-8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
-8a. A hint says what the key does not say; a key that explains itself has no `?`.
-   `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx). Checked: no word of a default or of saving; the rest is not.
-9. The page surface holds no explanatory text.
-   `copy-check` (ui/scripts/copy-check.mjs).
-10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the `--dim` bin that turns `--error` on hover or press.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `ButtonPrimary` (ui/src/button.tsx); `BinButton` (ui/src/bin.tsx). The bin is checked.
-11. A state is one capitalized word in plain text.
-    `.pill`, `StatePill` (ui/src/common.tsx), the one component for the state of a film, show, episode, Job or Download; every word and its color in ui/src/states.ts.
-12. Only a thing that can be clicked has a border, a fill or a pill shape.
-    `KindTag` and `.pill` (common.tsx) are plain text. Checked.
-13. Of the buttons with words, only one that deletes or destroys is filled `--red`. `--recommended` never means delete, even in a theme where the two look alike.
-    `DeleteDialog` (ui/src/delete.tsx) and `Confirm` (ui/src/confirm.tsx) draw `button.danger`.
-14. A control that depends on a feature is drawn disabled and follows the feature.
-    `Checkbox` with `disabled`, its `?` saying why.
-15. No dialog opens for a reversible action, other than a delete (rule 59), or for a single field; the field is edited in its row.
-    `FieldEditor`.
-16. An explainer uses a fixed example that ships with the binary, never the Library.
-    `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
-17. A page shows names, never ids, in the dark theme only, laid out for a desktop first.
-    `TrackerName` (ui/src/tracker-names.tsx), `PathName` (common.tsx); style.css. The dark theme is checked.
-18. Every rule holds for the Organizer and the Tuner, their tables included.
-    ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
-19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
-    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx). Checked.
-20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). Secrets are listed only under Advanced; no other list has a Secrets column. A product decision.
-    Two fields: `qbittorrent.username` and `qbittorrent.password`; the Secrets list: ui/src/pages/Secrets.tsx.
-21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
-    None yet (#2944).
-22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
-    The shared components of rules 6, 10, 11 and 19.
-23. Beside a key stand its control and its `?` and nothing else: no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`), and a name says what the thing does (`pruning`, not `retention`).
-    `FieldKey`, `StateMarks` (fields.tsx): a pinned key, one read from a file and one a save restarts for say so in the key's `?`.
-24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
-    `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
-25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. The row's state word updates with it. A product decision.
-    `ButtonSecondary` with `ask` (ui/src/button.tsx): a spinner over its word, then the mark.
-26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page. One row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, Warnings lists its Warnings. A row raised while a page is open waits for the next page, so the page never moves down.
-    `HardErrors` (ui/src/hard-errors.tsx).
-27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
-    `TaskBar` (ui/src/task-bar.tsx).
-28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
-    `ListHead` (page-head.tsx) with `Help`.
-29. A column head that needs a word of explanation gets a `?` beside it, never an underline .
-    `Th` (ui/src/columns.tsx), its hint by id in ui/src/hints.ts.
-30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
-    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full.
-31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
-    Checked: what may scroll sideways is listed.
-32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
-    Every box on a Settings page spans the page and its settings columns fill the box (`.settings-form`, ui/src/style.css).
-33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
-    The toolbar in ui/src/paged-list.tsx.
-34. Pressing a control never moves, resizes or restyles another element.
-    The Settings Save bar stays, idle, beside head actions (`DraftProvider`, fields.tsx); `ColumnTable` columns; a row's or Media path's Remove asks over it (style.css); `ButtonSecondary` with `ask`.
-35. Related things share one page under headings (Adapters sit under Trackers).
-    `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
-36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
-    The buttons of rule 10; `ResetIconButton` (icons.tsx), the one exception (rule 46). Checked: a sign in place of a word fails.
-37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
-    `tbody tr:hover` (ui/src/style.css); a row opens by its name's link, never by a click on the row.
-38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out, on the Tuner `Preview` then `Save`. Leaving the view drops them.
-    ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
-39. A page uses no internal term.
-    The words in ui/src/words.ts; `copy-check`.
-40. A kind (film, show) is told by a glyph or a shape, never by color.
-    `KindTag`, `KindMark` (common.tsx).
-41. While something is fetched, the page shows a spinner or a progress line where the result will be. A product decision.
-    `Loading` (common.tsx).
-42. The settings of one thing (one top-level key, like `tmdb`) sit on one page. They are split across menus only for a reason a person using the pages would agree with. A product decision.
-    `ui/src/settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
-43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per day` `per hr` `per min` `per sec`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`). A unit with no alternative (`%`, a daily quota) is plain text. A field opens in the unit its value is stored in, a duration in the largest that makes it a whole number (`3` `hrs`, never `0.12` `days`), and an empty field in the unit of its built-in value. The number may have decimals. A read-only value is written the same way: number, space, unit. A product decision.
-    `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.
-44. An input's width never depends on its value or its range. Every number box has one width, narrow; every text box and menu has one width; an address or a path is long. A product decision.
-    `--number-box`, `--text-box` (ui/src/style.css); `isLong` (ui/src/units.ts) goes by the setting's key, example or default. A Tuner Level's row holds three numbers, so its boxes are one narrower width. Checked: a width of a field's own fails.
-45. Units are words: secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
-    `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts). Checked: a one-letter unit after a number fails.
-46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
-    `ResetIconButton` (ui/src/icons.tsx); it sits right after its control (`.field-value`, ui/src/style.css). Checked.
-47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
-    `ReleaseTable` (ui/src/release-table.tsx).
-48. A ruled-out row always shows its reason, a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
-    `ReleaseTable`: the Seeders column.
-49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. `--selected` fills only a selected row, button or menu item; `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color. A product decision.
-    `--selected` and `--selected-ink` (ui/src/style.css). Checked: `design-check` fails on a text color that reads `--selected` or `--beam`.
-50. What Bowerbird recommends has one look: `--recommended`.
-    `--recommended` and `--recommended-ink` (style.css).
-51. Every table is one table: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, and the same rows (rule 63). No page has its own table look. A product decision.
-    The Tables block in style.css styles bare `table`, so every table gets it; a bad value `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
-52. `--red` is a fill or an edge, never text. Error text is `--error`, lighter so small words stay readable.
-    style.css.
-53. A new look is a new token, defined once, or it is an existing token.
-    Checked: `design-check` fails on a raw or mixed color, a shadow, a font size, a radius, a layer or a new property outside style.css's theme block, on a color in a component, on a token [Tokens](#tokens) does not list, and on a stylesheet of a page's own. The header's curtain (ui/src/drawings.css) keeps its own colors.
-54. Text takes one type style and one tone from [Styles](#styles). A rule sets neither a face, size nor tracking of its own. A product decision.
-    The Styles block of style.css; `pnpm library` draws each. Checked: `design-check` fails on a face, size or tracking outside the Styles block, on a weight other than 400, 500 or 600, and on a text color that is not a tone.
-55. Every page shares one column, `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width; inside the column every box shares its edges. A product decision.
-    `--max` (style.css) on `.site-header`, `.task-bar` and `main`. Checked.
-56. A Settings page is its title, then sections. Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. A product decision.
-    `ListHead`, and `SettingsGroup` which draws it (ui/src/page-head.tsx): one size, one gap above and below, with or without an `Add`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/design-language-dark.svg">
+  <img src="diagrams/design-language-light.svg" alt="How a thing on a page gets its look. The questions: does a component draw it, is it held, recommended, edited, wrong, deleting or on, or finished well. A thing that is none of these is plain. A new look with its line in this doc passes design-check; a look this doc does not list is refused.">
+</picture>
 
-57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` stays until the next try. The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves. An edit reads as pending until the page shows it saved, and never after. A product decision.
-    `SaveButton` and `useSaving` (ui/src/save-cancel.tsx). Checked.
-58. No page is busy. A product decision. Count:
-    - A settings group has at most 10 setting rows; more is two groups.
-    - A table row has at most 5 fields to edit, its order arrows and bin not counted.
-    - A word that every row of a table repeats stands once, in the head; a field keeps its unit (rule 43).
-    Not checked.
-59. Every delete and remove asks first, in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
-    `BinButton` (ui/src/bin.tsx) opens it itself; any other button uses `AskDelete` (ui/src/delete.tsx). A Title's Remove… and the Organizer keep their plan as the question.
-60. A refused value says why under its own field, as soon as the page can know, and nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box. A product decision.
-    `useRefusal` and `FormHold` (ui/src/form-hold.tsx): a drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
-61. A settings group is laid out by itself: its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that. A product decision.
-    `SettingsGroup` (ui/src/page-head.tsx) measures the key; `.settings-form` (ui/src/style.css) sets the columns.
-62. Enter never saves a form; only its button does. In a field it does that field's own job: the next row, the option left, a new line. It saves only where one field is the whole edit, as a Profile's name. A product decision.
-    `enterStays` (ui/src/modal.tsx). Checked.
-63. Every table row has exactly one style from [Row styles](#row-styles), `plain` included. A product decision.
-    `TableRow` for a table, `GridRow` for the Organizer and the Compare list (ui/src/table-row.tsx): `rowStyle` is required and typed by ui/src/row-styles.ts. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
-64. A state changes a thing's look through a class [States](#states) lists for it. A product decision.
-    Checked, and every class a component gives must have a style.
-65. A fill that says something (`--selected`, `--recommended`, `--red`, `--ink`, a status color) is used only where [Fills](#fills) says, with the text color it names.
-    Checked.
+Use a look that exists. First look for a component in [components.md](components.md). If none draws the thing, ask what the thing says, such as held, edited or wrong: that has one look already. Red and green are never decoration. A red fill deletes or is on, and a green check says that something finished well.
+
+`design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a break of what a rule marks as checked. What it lets through is under [Exceptions](#exceptions).
+
+Code and reviews cite a rule by its number, and a number never changes. The rules are grouped by topic, so the numbers are out of order: search for `**34.`. After each rule comes the code that carries it out, under `ui/src/` unless the path says otherwise.
+
+## Every page
+
+- **22. One thing looks and reads the same on every page.** There is one field for a Secret, one word for a state, one control that adds and one that deletes. A page names its settings by key or in words, never both.
+  Code: the shared components of rules 6, 10, 11 and 19.
+- **18. Every rule holds for the Organizer and the Tuner,** their tables included.
+  Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
+- **1. A page has one h1,** its name, with the page's actions at its right.
+  Code: `PageHead` (`page-head.tsx`). Checked.
+- **55. Every page shares one column,** `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width. Inside the column every box shares its edges.
+  Code: `--max` (`style.css`) on `.site-header`, `.task-bar` and `main`. Checked.
+- **17. A page shows names, never ids.** It has the dark theme only, and is laid out for a desktop first.
+  Code: `TrackerName` (`tracker-names.tsx`), `PathName` (`common.tsx`), `style.css`. The dark theme is checked.
+- **35. Related things share one page under headings.** Adapters sit under Trackers.
+  Code: `TrackersAndAdapters` (`pages/Adapters.tsx`).
+- **31. No page scrolls sideways,** unless a rule here allows it for that page.
+  Checked: what may scroll sideways is listed.
+- **32. No dead space.** A row, a field or a section leaves no empty room beside it. Tighten the layout instead.
+  Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
+- **34. Pressing a control never moves, resizes or restyles another element.**
+  Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
+- **58. No page is busy.** Count:
+  - A settings group has at most 10 setting rows. More is two groups.
+  - A table row has at most 5 fields to edit, its order arrows and bin not counted.
+  - A word that every row of a table repeats stands once, in the head. A field keeps its unit (rule 43).
+
+  Not checked.
+- **26. What keeps Bowerbird from working shows in one banner,** under the menu and above the page, on every page. It has one row per page it sends to, and one per Config file that does not load. A row the page itself says is left out there: Downloads heads with the client's state, and Warnings lists its Warnings. A row raised while a page is open waits for the next page, so the page never moves down.
+  Code: `HardErrors` (`hard-errors.tsx`).
+
+## Words, hints and states
+
+- **9. The page surface holds no explanatory text.**
+  Code: `copy-check` (`ui/scripts/copy-check.mjs`).
+- **39. A page uses no internal term.**
+  Code: the words in `words.ts`; `copy-check`.
+- **30. A `?` is only for a place with no room,** like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn.
+  Code: `Help` (`help.tsx`) draws nothing without text; `ErrorBox` (`common.tsx`) shows the whole message.
+- **8. A hint is one plain sentence behind a `?`.** A line has at most one `?`. A hint never mentions a default or that nothing is saved.
+- **8a. A hint says what the key does not say.** A key that explains itself has no `?`.
+  Code for 8 and 8a: `Help` (`help.tsx`); `HelpMark`, `StateMarks` (`fields.tsx`). Checked: no word of a default or of saving. The rest is not.
+- **29. A column head that needs a word of explanation gets a `?` beside it,** never an underline.
+  Code: `Th` (`columns.tsx`), its hint by id in `hints.ts`.
+- **11. A state is one capitalized word in plain text.**
+  Code: `.pill`, `StatePill` (`common.tsx`), the one component for the state of a film, show, episode, Job or Download; every word and its color in `states.ts`.
+- **40. A kind (film, show) is told by a glyph or a shape,** never by color.
+  Code: `KindTag`, `KindMark` (`common.tsx`).
+- **41. While something is fetched, the page shows a spinner or a progress line** where the result will be.
+  Code: `Loading` (`common.tsx`).
+- **16. An explainer uses a fixed example that ships with the binary,** never the Library.
+  Code: `ExplainPanel` (`explain-placement.tsx`), drawn from `placement-example.json`.
+- **24. A decision (a pick, a refusal, a replacement) shows its reason constant,** one short technical line and a table of held against chosen. It has no generated sentence.
+  Code: `Comparisons`, `FileCompared` (`comparison.tsx`).
+
+## Settings pages
+
+- **4. Settings holds settings.** It never links to Onboarding or another one-time setup.
+  Checked.
+- **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading.
+  Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an `Add`.
+- **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as a Username and its Password.
+  Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
+- **3. No section collapses,** not even one that holds a single setting.
+  Checked.
+- **42. The settings of one thing (one top-level key, like `tmdb`) sit on one page.** They are split across menus only for a reason a person using the pages would agree with.
+  Code: `settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
+- **61. A settings group is laid out by itself.** Its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that.
+  Code: `SettingsGroup` (`page-head.tsx`) measures the key; `.settings-form` (`style.css`) sets the columns.
+- **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own,** with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off.
+  Code: `SignInMethods` (`pages/SettingsBlocks.tsx`) draws OIDC this way. Password sign-in is a switch inside Account that hides its own fields while off. Let's Encrypt is a switch on its email's row, inside Server.
+- **14. A control that depends on a feature is drawn disabled** and follows the feature.
+  Code: `Checkbox` with `disabled`, its `?` saying why.
+- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
+  Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
+- **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
+  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
+
+## Fields and values
+
+- **6. On or off in a table row is a tick; everywhere else it is a switch.** Both are filled `--red` when on, and gray when off. There is no third form. A number is an input with its unit after it.
+  Code: `Checkbox` (`checkbox.tsx`), its `type` `inside-table-row` or `switch`. Checked. What a row opens to, under it, is no row.
+- **43. An input field never contains a unit.** The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. This holds on every page.
+  - Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per day` `per hr` `per min` `per sec`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`).
+  - A unit with no alternative (`%`, a daily quota) is plain text.
+  - A field opens in the unit its value is stored in. A duration opens in the largest unit that makes it a whole number (`3` `hrs`, never `0.12` `days`). An empty field opens in the unit of its built-in value.
+  - The number may have decimals.
+  - A read-only value is written the same way: number, space, unit.
+
+  Code: `UnitInput` (`fields.tsx`), units in `units.ts`; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.
+- **45. Units are words:** secs, mins, hrs, days, weeks, months, years, and `per min` for a rate of calls. The same unit reads the same on every page. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`).
+  Code: `timeWord`, `timeAmount` (`units.ts`), `durationLabel`, `momentLabel` (`words.ts`). Checked: a one-letter unit after a number fails.
+- **44. An input's width never depends on its value or its range.** Every number box has one width, narrow. Every text box and menu has one width. An address or a path is long.
+  Code: `--number-box`, `--text-box` (`style.css`); `isLong` (`units.ts`) goes by the setting's key, example or default. A Tuner Level's row holds three numbers, so its boxes are one narrower width. Checked: a width of a field's own fails.
+- **19. A password, key or token is the one Secret field.** It is empty when nothing is stored, and a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog.
+  Code: `SecretBox` (`secret-box.tsx`), `SecretInput` (`fields.tsx`). Checked.
+- **20. A user name and a password are two plain fields in their rows** (`qbittorrent.username`, `qbittorrent.password`). Secrets are listed only under Advanced. No other list has a Secrets column.
+  Code: the Secrets list is `pages/Secrets.tsx`.
+- **60. A refused value says why under its own field,** as soon as the page can know, on every page. Nothing on the form can be saved until it is fixed. Only a refusal that belongs to no field stands in the form's error box.
+  Code: `useRefusal` and `FormHold` (`form-hold.tsx`). A drawn `FieldError` turns off the form's `SaveButton` or `SubmitButton` by itself; `aside` is for words that refuse no value. The error under the field is checked.
+
+## Editing and saving
+
+- **7. An edited row carries the edited mark in `--pending`.** A change that is pending and not applied is marked so on every page: the edited mark of a row or a cell, and a count of pending changes. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
+  Code: `FieldEditor` (`.field.changed`); the color is `--pending` (`style.css`), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (`fields.tsx`) and `SaveCancel` (`save-cancel.tsx`).
+- **57. A Save or Apply says how its request goes.** Every such button does it the same way.
+  - The button reads `Saving…` or `Applying…` and cannot be pressed until the request answers.
+  - Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` stays until the next try.
+  - The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves.
+  - An edit reads as pending until the page shows it saved, and never after.
+
+  Code: `SaveButton` and `useSaving` (`save-cancel.tsx`). Checked.
+- **62. Enter never saves a form; only its button does.** In a field, Enter does that field's own job: the next row, the option left, a new line. It saves only where one field is the whole edit, as a Profile's name.
+  Code: `enterStays` (`modal.tsx`). Checked.
+- **38. In a view that collects changes (Organizer, Tuner), a click only marks.** `Apply` carries the marks out; on the Tuner it is `Preview`, then `Save`. Leaving the view drops them.
+  Code: `pages/Organizer.tsx`, `pages/Tuner.tsx`.
+- **15. No dialog opens for a reversible action,** other than a delete (rule 59), or for a single field. The field is edited in its row.
+  Code: `FieldEditor`.
+
+## Buttons and actions
+
+- **36. A button is a word that says what it does:** `Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay. It is drawn disabled while it cannot act. The one exception: a list of one row has no order arrows.
+  Code: the buttons of rule 10. `ResetIconButton` (`icons.tsx`) is the one button without words (rule 46). Checked: a sign in place of a word fails.
+- **46. A Reset button is a glyph with no text.** It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
+  Code: `ResetIconButton` (`icons.tsx`); it sits right after its control (`.field-value`, `style.css`). Checked.
+- **13. Of the buttons with words, only one that deletes or destroys is filled `--red`.** `--recommended` never means delete, even in a theme where the two look alike.
+  Code: `DeleteDialog` (`delete.tsx`) and `Confirm` (`confirm.tsx`) draw `button.danger`.
+- **59. Every delete and remove asks first,** in one small dialog that names the thing: "Delete Profile 4k-web?", its Delete, then Cancel. A row that only leaves a draft asks too. A season's Delete on a Title's page does not: its Preview names what goes, and the button there reads Save and delete. Dismiss, Cancel and closing ask nothing.
+  Code: `BinButton` (`bin.tsx`) opens it itself; any other button uses `AskDelete` (`delete.tsx`). A Title's Remove… and the Organizer keep their plan as the question.
+- **25. An action on a row sits in the row or in its expansion,** never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. The row's state word updates with it.
+  Code: `ButtonSecondary` with `ask` (`button.tsx`): a spinner over its word, then the mark.
+
+## Lists and tables
+
+- **10. A list of things (connections, Media paths, rules) is the shared table.** Lists share their columns, and columns never change over time. The add control reads `Add`. The delete control is the `--dim` bin that turns `--error` on hover or press.
+  Code: `ColumnTable` (`columns.tsx`); one connection table: `CONNECTION_COLUMNS` (`columns.tsx`), `AddressCell` (`address-cell.tsx`) under Name, Address, State; `ButtonPrimary` (`button.tsx`); `BinButton` (`bin.tsx`). The bin is checked.
+- **51. Every table is one table,** and behaves the same: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, two grays that barely differ, and the same rows (rule 63). No page has its own table look.
+  Code: the Tables block in `style.css` styles bare `table`, so every table gets it; a bad value is `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame. Checked: a frame, ground or edge set on a table outside that block fails.
+- **63. Every table row has exactly one style from [Row styles](#row-styles),** `plain` included.
+  Code: `TableRow` for a table, `GridRow` for the Organizer and the Compare list (`table-row.tsx`): `rowStyle` is required and typed by `row-styles.ts`. Checked: a `<tr>` drawn anywhere else fails, and so does a look given to `tr` that is no row style.
+- **37. The whole row highlights.** A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
+  Code: `tbody tr:hover` (`style.css`); a row opens by its name's link, never by a click on the row.
+- **47. A list to choose from marks what is held and what would be taken by the row's look.** It has no column for that.
+  Code: `ReleaseTable` (`release-table.tsx`).
+- **48. A ruled-out row always shows its reason,** a `.tone-bad` tag. One ruled out for a number shows that number red in its column too.
+  Code: `ReleaseTable`: the Seeders column.
+- **28. A list's heading carries the `?` that says what the list is for.** The form that adds an entry explains nothing.
+  Code: `ListHead` (`page-head.tsx`) with `Help`.
+- **33. A toolbar fits one line:** a search box, a sort control and a `Filters` button. Filters open in a second row.
+  Code: the toolbar in `paged-list.tsx`.
+- **27. A thing that opens and closes carries a chevron.** An open list shows at most eight rows and scrolls inside.
+  Code: `TaskBar` (`task-bar.tsx`).
+
+## Color and type
+
+- **12. Only a thing that can be clicked has a border, a fill or a pill shape.**
+  Code: `KindTag` and `.pill` (`common.tsx`) are plain text. Checked.
+- **49. Selected has one look everywhere: `--selected`.** Held, current, active and picked are selected. `--selected` fills only a selected row, button or menu item. `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color.
+  Code: `--selected` and `--selected-ink` (`style.css`). Checked: a text color that reads `--selected` or `--beam` fails.
+- **50. What Bowerbird recommends has one look: `--recommended`.**
+  Code: `--recommended` and `--recommended-ink` (`style.css`).
+- **52. `--red` is a fill or an edge, never text.** Error text is `--error`, lighter so small words stay readable.
+  Code: `style.css`.
+- **53. A new look is a new token, defined once, or it is an existing token.**
+  Checked: these fail outside `style.css`'s theme block: a raw or mixed color, a shadow, a font size, a radius, a layer or a new property. So do a color in a component, a token [Tokens](#tokens) does not list, and a stylesheet of a page's own. The header's curtain (`drawings.css`) keeps its own colors.
+- **54. Text takes one type style and one tone from [Styles](#styles).** This holds for headers, buttons and tags too. A rule in the stylesheet sets neither a face, size nor tracking of its own.
+  Code: the Styles block of `style.css`; `pnpm library` draws each. Checked: a face, size or tracking outside the Styles block fails, and so do a weight other than 400, 500 or 600 and a text color that is not a tone.
+- **64. A state changes a thing's look through a class [States](#states) lists for it.** Do not invent a new mix of colors for a state that has one.
+  Checked, and every class a component gives must have a style.
+- **65. A fill that says something (`--selected`, `--recommended`, `--red`, `--ink`, a status color) is used only where [Fills](#fills) says,** with the text color it names.
+  Checked.
 
 ## Tokens
 

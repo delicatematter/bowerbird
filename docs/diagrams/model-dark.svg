@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 500" width="860" height="500" role="img" aria-label="An ask finds the same Title by id, or by name and year, and otherwise makes a new one. The Title has one Want, whose Scope grows by the ask. The Scope splits the Parts: those inside are searched for until held, those outside are skipped. With every Part held the Want is done, and stays open for new episodes when its Scope can grow.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="30" width="180" height="50" rx="2" class="b"/>
+<text x="110" y="50.5" class="n" text-anchor="middle">an ask</text>
+<text x="110" y="66.5" class="t" text-anchor="middle">film, show or seasons</text>
+<path d="M202,55L258,55" class="l" marker-end="url(#a)"/>
+<rect x="260" y="30" width="280" height="50" rx="2" class="b"/>
+<text x="400" y="50.5" class="n" text-anchor="middle">is the Title known?</text>
+<text x="400" y="66.5" class="t" text-anchor="middle">a shared id, else name and year</text>
+<path d="M330,82L330,128" class="l" marker-end="url(#a)"/>
+<text x="322" y="110" class="t" text-anchor="end">yes</text>
+<path d="M470,82L470,128" class="l" marker-end="url(#a)"/>
+<text x="478" y="110" class="t">no: a new Title</text>
+<rect x="260" y="130" width="280" height="50" rx="2" class="b"/>
+<text x="400" y="150.5" class="n" text-anchor="middle">one Title</text>
+<text x="400" y="166.5" class="t" text-anchor="middle">its Profile, its Locked</text>
+<path d="M400,182L400,206" class="l" marker-end="url(#a)"/>
+<rect x="260" y="208" width="280" height="50" rx="2" class="b"/>
+<text x="400" y="228.5" class="n" text-anchor="middle">its one Want</text>
+<text x="400" y="244.5" class="t" text-anchor="middle">the ask widens its Scope</text>
+<path d="M400,260L400,290" class="l" marker-end="url(#a)"/>
+<rect x="200" y="292" width="400" height="50" rx="2" class="b"/>
+<text x="400" y="312.5" class="n" text-anchor="middle">each Part of the Title</text>
+<text x="400" y="328.5" class="t" text-anchor="middle">a film has one, a show one per episode</text>
+<path d="M300,344L300,398" class="l g" marker-end="url(#g)"/>
+<text x="292" y="376" class="t" text-anchor="end">in the Scope</text>
+<path d="M500,344L500,398" class="l r"/>
+<path d="M492,398H508" class="l rs"/>
+<text x="508" y="376" class="t">outside it</text>
+<rect x="200" y="400" width="200" height="64" rx="2" class="b"/>
+<text x="300" y="420.5" class="n" text-anchor="middle">wanted</text>
+<text x="300" y="436.5" class="t" text-anchor="middle">searched for once out,</text>
+<text x="300" y="450.5" class="t" text-anchor="middle">until held</text>
+<rect x="420" y="400" width="180" height="64" rx="2" class="b"/>
+<text x="510" y="420.5" class="n" text-anchor="middle">skipped</text>
+<text x="510" y="436.5" class="t" text-anchor="middle">not searched for;</text>
+<text x="510" y="450.5" class="t" text-anchor="middle">a held file stays</text>
+<path d="M198,432L172,432" class="l" marker-end="url(#a)"/>
+<rect x="20" y="400" width="150" height="64" rx="2" class="b"/>
+<text x="95" y="420.5" class="n" text-anchor="middle">all held</text>
+<text x="95" y="436.5" class="t" text-anchor="middle">done, or open</text>
+<text x="95" y="450.5" class="t" text-anchor="middle">for new episodes</text>
+<path d="M95,398L95,317L198,317" class="l" marker-end="url(#a)"/>
+<text x="72" y="290" class="t">new episodes</text>
+<text x="72" y="304" class="t">join it</text>
+<path d="M680,420h40" class="l g"/>
+<text x="728" y="424" class="t">asked for</text>
+<path d="M680,442h40" class="l r"/>
+<text x="728" y="446" class="t">left out</text>
+</svg>

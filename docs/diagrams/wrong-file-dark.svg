@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 608" width="880" height="608" role="img" aria-label="How a wrong file is stopped. Before download, a Release is refused when the Tracker's id is another title's, the name is not the title's, the year is another, or it holds extras. After download, a video is refused when it runs under half the listed time, is one disc of a set, is named as another episode, or has no audio but commentary. At replacement, when a file is held, a new file is refused when its length is over 40% off both the held file and the listed time. A refusal keeps the held file and the next Release is tried. A file that passes is placed, and only then is the held file deleted. Later scans only raise a Warning.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="265" y="16" width="150" height="36" rx="2" class="b"/>
+<text x="340" y="38.5" class="n" text-anchor="middle">Release</text>
+<path d="M340,54V80" class="l" marker-end="url(#a)"/>
+<rect x="20" y="82" width="630" height="96" rx="2" class="z"/>
+<text x="32" y="101" class="n">1 Before download</text><text x="638" y="101" class="t" text-anchor="end">refuses, by name and ids:</text>
+<rect x="34" y="116" width="140" height="46" rx="2" class="b"/>
+<text x="104" y="136" class="n" text-anchor="middle">Tracker's id</text>
+<text x="104" y="152" class="t" text-anchor="middle">another title</text>
+<rect x="188" y="116" width="140" height="46" rx="2" class="b"/>
+<text x="258" y="136" class="n" text-anchor="middle">name</text>
+<text x="258" y="152" class="t" text-anchor="middle">not the title's</text>
+<path d="M174,139H188" class="l"/>
+<rect x="342" y="116" width="140" height="46" rx="2" class="b"/>
+<text x="412" y="136" class="n" text-anchor="middle">year</text>
+<text x="412" y="152" class="t" text-anchor="middle">another year</text>
+<path d="M328,139H342" class="l"/>
+<rect x="496" y="116" width="140" height="46" rx="2" class="b"/>
+<text x="566" y="136" class="n" text-anchor="middle">kind</text>
+<text x="566" y="152" class="t" text-anchor="middle">extras, bonus disc</text>
+<path d="M482,139H496" class="l"/>
+<path d="M340,180V212" class="l g" marker-end="url(#g)"/>
+<text x="350" y="200" class="t" text-anchor="start">downloaded</text>
+<rect x="20" y="214" width="630" height="96" rx="2" class="z"/>
+<text x="32" y="233" class="n">2 After download</text><text x="638" y="233" class="t" text-anchor="end">refuses, by the video itself:</text>
+<rect x="34" y="248" width="140" height="46" rx="2" class="b"/>
+<text x="104" y="268" class="n" text-anchor="middle">length</text>
+<text x="104" y="284" class="t" text-anchor="middle">film under half</text>
+<rect x="188" y="248" width="140" height="46" rx="2" class="b"/>
+<text x="258" y="268" class="n" text-anchor="middle">pieces</text>
+<text x="258" y="284" class="t" text-anchor="middle">one disc of a set</text>
+<path d="M174,271H188" class="l"/>
+<rect x="342" y="248" width="140" height="46" rx="2" class="b"/>
+<text x="412" y="268" class="n" text-anchor="middle">video's name</text>
+<text x="412" y="284" class="t" text-anchor="middle">another episode</text>
+<path d="M328,271H342" class="l"/>
+<rect x="496" y="248" width="140" height="46" rx="2" class="b"/>
+<text x="566" y="268" class="n" text-anchor="middle">audio</text>
+<text x="566" y="284" class="t" text-anchor="middle">none, or commentary</text>
+<path d="M482,271H496" class="l"/>
+<path d="M400,312V344" class="l g" marker-end="url(#g)"/>
+<text x="410" y="332" class="t" text-anchor="start">a file is held</text>
+<path d="M85,312V494H263" class="l g" marker-end="url(#g)"/>
+<text x="95" y="400" class="t" text-anchor="start">nothing</text>
+<text x="95" y="414" class="t" text-anchor="start">held</text>
+<rect x="170" y="346" width="480" height="96" rx="2" class="z"/>
+<text x="182" y="365" class="n">3 At replacement</text><text x="638" y="365" class="t" text-anchor="end">refuses, by running time:</text>
+<rect x="184" y="380" width="452" height="46" rx="2" class="b"/>
+<text x="410" y="400" class="n" text-anchor="middle">length</text>
+<text x="410" y="416" class="t" text-anchor="middle">over 40% off the held file and over 40% off the listed time</text>
+<path d="M400,444V472" class="l g" marker-end="url(#g)"/>
+<rect x="265" y="474" width="270" height="42" rx="2" class="b"/>
+<text x="400" y="492" class="n" text-anchor="middle">placed</text>
+<text x="400" y="508" class="t" text-anchor="middle">then the held file is deleted</text>
+<path d="M400,518V548" class="l" marker-end="url(#a)"/>
+<rect x="265" y="550" width="270" height="42" rx="2" class="b"/>
+<text x="400" y="568" class="n" text-anchor="middle">4 Later scans</text>
+<text x="400" y="584" class="t" text-anchor="middle">a Warning; nothing is deleted</text>
+<rect x="724" y="214" width="136" height="96" rx="2" class="b"/>
+<text x="792" y="245" class="n" text-anchor="middle">refused</text>
+<text x="792" y="265" class="t" text-anchor="middle">held file stays</text>
+<text x="792" y="281" class="t" text-anchor="middle">next Release tried</text>
+<path d="M650,130H792V212" class="l r"/>
+<path d="M784,212H800" class="l rs"/>
+<path d="M650,262H722" class="l r"/>
+<path d="M722,254V270" class="l rs"/>
+<path d="M650,394H792V312" class="l r"/>
+<path d="M784,312H800" class="l rs"/>
+<path d="M724,560H764" class="l g"/>
+<text x="772" y="564" class="t" text-anchor="start">passed</text>
+<path d="M724,582H764" class="l r"/>
+<text x="772" y="586" class="t" text-anchor="start">refused</text>
+</svg>

@@ -1,0 +1,67 @@
+# Naming
+
+A media server finds a film by its folder and file name, and the next scan reads the same names back. A name written wrong makes Jellyfin or Plex show the wrong film, or makes a scan create a second Title. Read this before you change a folder or file name Bowerbird writes (`naming.rs`, `folder_id.rs`). How a scan reads names is in [library.md](library.md#matching-a-file-to-a-title).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/naming-dark.svg">
+  <img src="../diagrams/naming-light.svg" alt="How a placed file gets its path. If the Title already has a folder in the Media path, the file joins it. If not, Bowerbird makes a folder named Title (Year), with an id when another Title of that name and year is listed first; a Title without a year gets no folder and nothing is placed. The file name is then built from title, year or episode numbers, quality and HDR. A name that is too long has its title and episode list cut and ends in letters of its own.">
+</picture>
+
+A path has two parts. The folder is the Title's own when it has one, and is made only when it has none. The file name always follows our pattern:
+
+| Kind | Path below the Media path |
+|---|---|
+| Film | `Title (Year)/Title (Year) [Quality][HDR].mkv` |
+| Film in pieces | the same, with ` - cd1` or ` - part1` before the extension |
+| Episode | `Title (Year)/Season 01/Title - S01E05 [Quality][HDR].mkv` |
+
+A missing value drops its brackets. Characters that would add a folder or break an SMB share are replaced or dropped.
+
+## Folders
+
+### What exists keeps its folder; what Bowerbird makes has the year
+**Chose:** a placed file joins the folder the Title's live files already have in that Media path: its Part's, else its season's, else the show's, with our season folder. Only a folder Bowerbird makes is `Title (Year)`, and a Title without a year gets none, so nothing is placed for it. The file is named by our pattern either way.
+**Over:** placing every file at the fixed path.
+**Because:** never renaming or moving what exists also means not splitting a Title across a person's folder and ours on an upgrade (BEHAVIORS.md 8.11). The year keeps remakes apart.
+**Revisit if:** people want an operation that renames to the fixed names.
+
+### A namesake's folder carries its id
+**Chose:** when the Metadata source lists another Title of the same name and year first (`namesakes`), the folder Bowerbird makes ends in an id. A film gets ` [tmdbid-1]`. A show gets ` [tvdbid-1]`, or its TMDB id when it has no TVDB id. Either gets its IMDb id when it has nothing else. The place in that list is kept at the match, so the folder is decided when first made and later files join it. A Title matched without a place gets the plain folder.
+**Over:** an id on every folder; searching the source when the folder is made.
+**Because:** the plain name then means the source's first, as the scan reads it, so what Bowerbird writes reads back to the same Title. Ids on every folder would differ from Radarr's names beside them.
+**Revisit if:** two Titles still meet in one folder.
+
+## File names
+
+### Naming is fixed
+**Chose:** folder and file names are fixed in code (`naming::placed_path`).
+**Over:** editable templates with tokens and validation.
+**Because:** the names are what Jellyfin and Plex expect, and what Radarr already wrote on many disks.
+**Revisit if:** a media server needs another layout.
+
+### Naming writes Radarr's quality names
+**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`, as Radarr writes it. HDR follows in brackets of its own, in Sonarr's and Radarr's words, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source (#2250).
+**Over:** our own snake_case words (`blu_ray`).
+**Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan. A scan that finds no HDR in the headers takes it from the name.
+**Revisit if:** the Parser stops reading these names.
+
+### A multi-episode file names every episode
+**Chose:**
+
+| Episodes | Name |
+|---|---|
+| 5 and 6 | `S02E05-E06` |
+| 5 to 8 | `S02E05-E08` |
+| 1, 3 and 5 | `S02E01-E03-E05` |
+| too many for the name | the first numbers and a count: `S02E01-E03-E05 +97 more` |
+
+A scan reads a full name back to the same episodes. The rows hold every episode, so a scan of a recorded file reads none from its name. Files already on disk keep their names.
+**Over:** `S02E05E06`; naming the first episode only; a range for a list with gaps.
+**Because:** `S02E05-E06` is the form Plex documents, and Jellyfin reads it as a run from first to last. Plex does not list the packed `E05E06`. The first episode alone hides the others. A range over a gap claims episodes the file lacks.
+**Revisit if:** a media server reads the run differently; a file holds episodes of two seasons (only the first season's numbers are written, since the file sits in its folder); or files with gaps turn up (Jellyfin reads `S02E01-E03-E05` as 1 to 5).
+
+### A long title is cut, not the name around it
+**Chose:** the title in a name is at most 140 bytes, and less when the rest needs the room, cut on a character boundary. Year, quality and extension stay whole. A cut file name ends in 12 letters hashed from the whole name (`[qkzmwhtbxofa]`), so two names alike up to the cut stay apart.
+**Over:** cutting the whole name to fit; refusing to place.
+**Because:** a file name holds 255 bytes, and the [placing name](file-safety.md#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written) adds about 33, so a long or non-Latin title made Place fail. The quality is what the Parser reads back on a rescan. The hash is letters only, because the Parser reads digits as numbers.
+**Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.

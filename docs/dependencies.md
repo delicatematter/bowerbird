@@ -1,12 +1,24 @@
 # Dependencies
 
-The reason behind each direct dependency. Taking one on adds risk in return for the work it saves ([invariant 11](../INVARIANTS.md)), so none is here without its reason.
+The reason behind each direct dependency. Taking one on adds risk in return for the work it saves ([invariant 11](../INVARIANTS.md)), so none is here without its reason. Read it before you add, replace or remove a crate, an npm package or a CI tool. Without it, nobody could tell a needed dependency from a forgotten one.
 
-**Adding one?** Add its row in the same pull request. Removing one? Take its row out. `every_dependency_is_justified` (`crates/bowerbird/tests/source_rules.rs`) fails when a Rust crate or npm package has no row, when a row has an empty cell, and when a row names one that is gone. It does not read the CI table.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/dependencies-dark.svg">
+  <img src="diagrams/dependencies-light.svg" alt="When std or a dependency we have does the job, use that. When no well-kept library does it, write our own. Otherwise add the library with its row here. A missing or unfinished row, a banned crate, a bad license, a known vulnerability or a crate no code uses fails CI.">
+</picture>
 
-**Do not rebuild what a clean, well-kept library does.** Drop what no code uses, what repeats std or another dependency, and what is not core. A row that says **unjustified: remove?** has no good reason we could find.
+**Adding one?** Add its row in the same pull request. **Removing one?** Take its row out.
 
-The Risk column says who can publish it and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up: the whole workspace links 282 crates on Linux, our own 17 included. Counted on 22 December 2026. Known vulnerabilities are checked daily (`advisories.yml`), licenses and banned crates by `deny.toml`, and unused crates by `no_declared_crate_is_unused`, beside that test. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
+**Do not rebuild what a clean, well-kept library does.** Drop a dependency that no code uses, that repeats std or another dependency, or that is not core. Mark a row **unjustified: remove?** when you find no good reason for it.
+
+What checks this:
+
+- `every_dependency_is_justified` (`crates/bowerbird/tests/source_rules.rs`) fails when a Rust crate or npm package has no row, when a row has an empty cell, and when a row names one that is gone. It does not read the CI table.
+- `no_declared_crate_is_unused`, beside it, finds crates that no code uses.
+- `deny.toml` holds the allowed licenses and the banned crates.
+- `advisories.yml` checks for known vulnerabilities each day.
+
+The Risk column says who can publish it, and how many other crates or packages it pulls in, directly or not. Crates share most of those, so the numbers do not add up. The whole workspace links 282 crates on Linux, our own 17 included, counted in December 2026. Feature choices and their reasons are beside each crate in the root `Cargo.toml`.
 
 ## Rust crates
 

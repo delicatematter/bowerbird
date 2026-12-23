@@ -1,0 +1,141 @@
+# Tasks
+
+This doc exists so that a long list of changes runs to its end, through restarts, without two of them touching the same file or Title at once. Read it before you add a kind of Task, change the order or the limits, or change how a move runs. Without it, the likely mistakes are a file left behind in the old Media path, two copies on one disk, and a queue stuck behind one slow Task.
+
+A Task is one change to one Title or Media path, from a list. A Job is an attempt to get a file, and is covered in [engine.md](engine.md). How a search waits at its Trackers is in [searching.md](searching.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/tasks-dark.svg">
+  <img src="../diagrams/tasks-light.svg" alt="Changes are planned first: a refused one is never queued, the rest become Tasks. The queue takes moves and removals first, then changes that search, then bulk work. A Task starts only when one of four places is free, no Task of its Title runs, no other Task works on files when it does, and fewer than three search when it searches. Otherwise it waits. A running Task ends done or failed by its handler's own rule, and a restart runs it again.">
+</picture>
+
+The queue itself is simple. It knows the order, the limits and whether a Task is alive. Everything about one kind sits in its handler (`TaskHandler` in `task_handlers.rs`): how it is planned, how it runs, and when it gives up.
+
+| Kinds | Order | On files | Quits after |
+|---|---|---|---|
+| `file.move` | first | yes | 10 minutes with no byte written |
+| `title.remove` | first | yes | 10 minutes |
+| `file.keep`, `file.ignore` | first | `file.keep` only | no rule of their own |
+| `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
+| `media_path.scan` | last, bulk | yes | 10 minutes with no folder or file header read |
+| `title.refresh` | last, bulk | no | 30 seconds per call to the source |
+| `title.search`, `title.preview` | last, bulk | no | an hour |
+
+A minute spent waiting for a Tracker's turn does not count toward the hour ([#3179]).
+
+## The queue
+
+### Tasks are their own stored queue, not Jobs
+**Chose:** a list of changes becomes Tasks in table `task` ([#2663]). One worker runs them in order, each through its single-title operation, so each is refused and behaves in Shadow as that operation does. A run is the Tasks queued while any was waiting. The top menu's bar counts one run, and `Nudge::Task` tells open pages that a Task moved. At start, a running Task is queued again, so every kind's run must be safe to repeat. The searches a new Profile starts stay Jobs, and its Task waits for them.
+**Over:** Tasks as a Job Stage; a queue only in memory.
+**Because:** a Job has no waiting state and no order: the worker advances every running Job each round. A Profile change or a removal as a Job would show on every page that reads Jobs. Search Jobs are already the stored, paced queue for searches, so searches as Tasks would be a second one.
+
+### A Task's handler decides when it ends; the queue only marks it alive
+**Chose:** each kind, `entity.action`, has one handler in `HANDLERS`, and the queue names no kind ([#2697]).
+
+- Every read of `task` rows takes only kinds with a handler, and a run counts as the kind of its first Task. So another build's kinds are never read, counted or changed.
+- While a handler runs, the worker stores `last_alive_at` once a minute and waits however long it takes.
+- A running Task whose mark is 30 minutes old fails as `SILENT` and frees its place ([#2933]). If its handler ends later, the Task stays failed.
+
+Task times come from `TaskClock`: the wall clock at start, moved on by the runtime's clock.
+**Over:** the queue giving up on a Task after a time limit; a typed enum of kinds; counting old runs again at start.
+**Because:** a queue that gives up on a stalled move starts the next Task beside it, and trying it again piles up Tasks on one file. Only the handler knows what progress is. The worker marks a Task alive while it polls the handler, so a slow handler never goes silent. An old mark means a blocked thread, or an end the store did not take. Half an hour is far past any handler's own rule.
+
+A copy stuck in the kernel cannot be stopped from user space. The move stops waiting and removes its copy folder, and the stuck thread writes on into removed files. `TaskClock` lets a test's paused clock drive the marks. A wall-clock jump while running is not followed, which only shifts marks.
+**Revisit if:** a kind needs a restart rule other than queuing again.
+
+### Up to four Tasks at once, one on files and three searching
+**Chose:** `take_next` starts a queued Task while these hold ([#2933], [#2940]):
+
+- fewer than 4 run (`PLACES`)
+- no Task of its Title runs, and none of its Title comes before it in the order (`waits_behind`)
+- it works on files (`TaskHandler::files`) and no other such Task runs
+- it searches and fewer than 3 such Tasks run (`SEARCHING_PLACES`)
+
+A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
+**Over:** one at a time; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to the backlog search; searching Tasks in every place.
+**Because:** with one at a time, one Title waiting on a Tracker held up every other Title.
+
+- One Task on files keeps two copies off one disk, and a scan off a half-moved folder.
+- The place that searching Tasks leave free lets a move or removal go ahead of many new Profiles.
+- A Task does not know its Trackers before its Jobs start, so lanes per Tracker belong to [the searches](searching.md#searches-wait-per-tracker-off-the-round).
+- One Title's Tasks in order keep a lock and a Profile change, or a move and a removal, from crossing.
+
+A Job's unpack and placement keep [their own limit of one](engine.md#process-and-place-run-apart-from-the-round-one-job-at-a-time).
+
+## Moves
+
+### A move is one Task per file, and Tasks keep their own counts
+**Chose:** `title_move` Apply, and a move in `task_add`, queue one Task per file of the Title's folder, through `move_tasks` ([#2685]). Each Task:
+
+1. renames the file, or copies it into `.bowerbird-move-<task id>`, checks it and renames it into place
+2. deletes the old copy
+3. removes the old folders it emptied
+
+The Task records the file's identity when queued, and the identity of what it placed before the rename. So a run after a restart reads its progress from the disk. The files the store holds as the Title's own go last, and until they move the Title is listed where it was (`NEWEST_FILE_MEDIA_PATH`).
+
+Tables `task_counts` and `task_title_counts` hold the counts of each run and Title. They are written in the transaction that changes a Task. The next Task is read through index `task_state`. Runs that ended more than 30 days ago are deleted (`KEPT_SECONDS`).
+**Over:** a Move to Job that copies the whole folder, then renames once; counting a run by reading its Tasks.
+**Because:** a restart mid-move leaves one file in question, and each Task says which files moved and which are left. Reading a run of 20,000 Tasks whole for each next one is quadratic.
+**Revisit if:** a Title with tens of thousands of files makes a Task per file slower than one copy of the folder.
+
+### Moves are checked for room together
+**Chose:** every move's plan (`task_add`, `title_move`, `title_save`) adds up the copies per destination filesystem or ZFS pool. It counts first what the queued and running Tasks have left to copy ([#3269]), then its own list in order. Each move that does not fit beside those before it is refused with `no_room`. A copy within one pool is left out.
+**Over:** refusing the whole list; counting the room that the list's own moves and removals free.
+**Because:** each plan alone reads all the free space, so copies that fit only one by one all passed, and the later ones failed while running. Within one pool each old file is deleted before the next copy starts, so a sum would refuse moves that work. Freed room is not sure, since a Download or a snapshot may hold it.
+**Revisit if:** btrfs subvolumes hold Media paths. They read as separate filesystems, so copies between them are added up.
+
+### A placement waits for a queued move, and for a move being planned
+**Chose:** `start_file_work` starts nothing for a Title while a `file.move` Task of it is queued or running ([#2693]), or while the Title is marked `queuing` ([#2724]). `title_move` Apply and `task_add` set that mark under the file work's lock before the plan, and drop it once the Tasks are stored. The plan checks for a running placement before it walks the folder. So a file Task never meets a placement of its Title.
+**Over:** holding the file work's lock from the plan's check until the Tasks are stored; queuing a file Task again when it meets a placement.
+**Because:** a file placed between two of a move's Tasks stays behind in the old Media path. One placed while the plan walks the folder is missed by the plan. The stored Tasks say a move is under way, and survive a restart. Holding the lock through the walk would stall every round for as long as a slow disk takes to list the folder. The mark stalls only that Title.
+**Revisit if:** a Title's placement must start while a long `task_add` list is planned.
+
+## Changes that search
+
+### A queued Profile change ends when its search has
+**Chose:** `title.set_profile` runs `set_title`, then waits until no Job of its Title is yet to search (`job::searching`), read every second ([#2736]). A search already running counts. So after a restart it starts no second search and waits for the first. The running Task serves `searching` meanwhile. `title_set` itself does not wait.
+
+`task_add` with `plan` queues nothing and answers how many searches each Profile change starts (`Engine::profile_searches`), and the Organizer's Apply list shows the sum. It runs `search_now` in a transaction that is rolled back. A change `set_title` would refuse counts none, and its Task fails when it runs ([#2744]).
+**Over:** the Task ending once its search Jobs exist; a search queue of its own.
+**Because:** Done then means that the search ended. A list of N Profile changes also no longer starts N Titles' searches at once.
+**Revisit if:** the plan's count and the Jobs Apply starts disagree. `profile_searches` copies `set_title`'s steps by hand beyond `asks_held` and `search_now`, and the tests in `profile_searches.rs` guard it.
+
+## Bulk work
+
+### Bulk work is Tasks of bulk kinds, which run after the rest
+**Chose:** a handler marked `bulk` ([#2690]):
+
+- is never taken by `task_add`
+- has at most one queued or running Task per kind and Title or Media path (`kind_has_task`)
+- runs after every other kind
+
+The Library scan is one `media_path.scan` Task per Media path, queued through `Engine::queue_scans` by `library_scan`, its Schedule and an added Media path. A refresh of every show is one `title.refresh` Task per show. A Task that nobody asked for has `OWN` as its `by`.
+
+These stay out of the queue: `title_refresh` of one Title, since it answers with what changed, and the paced lookups of found Titles and of the `title_refresh` Schedule ([#2726]).
+**Over:** one Task for a whole scan; one per folder; a time limit for the whole queue.
+**Because:** a Task per Media path lets a refused path fail alone and a restart resume by path, without storing walk progress per folder. Each one walks every root to follow moved files, so a scan of N paths walks N times. With a few paths that is cheap next to reading headers. A move queued during a scan waits for that scan to end, but not for the scans after it.
+
+A scan's quit rule counts reads for the whole process (`entries_read`), so a scan called directly only makes a Task's scan look less quiet. A refresh has a limit per call and none on the whole lookup, which may make several calls and wait on the Rate limit. A paused test clock does not move while a blocking thread runs, so tests check these quit rules, not a stuck store.
+**Revisit if:** one Media path's scan often holds up work a person queued. That would need a scan split per folder.
+
+### One search per Title after an adoption is a bulk Task
+**Chose:** `title.search` is a bulk kind that waits for its search, as `title.set_profile` does ([#2792]). A scan's Task queues one for each Title it adopted or gave a Want (`MediaPathScan::wanted`). A search that Trackers' limits hold back [waits in the same kind of Task](trackers.md#a-search-held-back-by-limits-waits-as-a-task-3179).
+**Over:** searching at once, outside the queue; a Task per scan.
+**Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
+**Revisit if:** these searches leave a Tracker no calls for its Feed on a real import.
+
+[#2663]: https://github.com/delicatematter/bowerbird/issues/2663
+[#2685]: https://github.com/delicatematter/bowerbird/issues/2685
+[#2690]: https://github.com/delicatematter/bowerbird/issues/2690
+[#2693]: https://github.com/delicatematter/bowerbird/issues/2693
+[#2697]: https://github.com/delicatematter/bowerbird/issues/2697
+[#2724]: https://github.com/delicatematter/bowerbird/issues/2724
+[#2726]: https://github.com/delicatematter/bowerbird/issues/2726
+[#2736]: https://github.com/delicatematter/bowerbird/issues/2736
+[#2744]: https://github.com/delicatematter/bowerbird/issues/2744
+[#2792]: https://github.com/delicatematter/bowerbird/issues/2792
+[#2933]: https://github.com/delicatematter/bowerbird/issues/2933
+[#2940]: https://github.com/delicatematter/bowerbird/issues/2940
+[#3179]: https://github.com/delicatematter/bowerbird/issues/3179
+[#3269]: https://github.com/delicatematter/bowerbird/issues/3269

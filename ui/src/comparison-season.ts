@@ -1,4 +1,4 @@
-// A show's comparisons read as one per season , and a
+// A show's comparisons read as one per season, averaged over the whole season, and a
 // comparison table shows only the facts that differ.
 import type { Comparison, Fact, Facts } from "./types";
 import { FACTS, factCell } from "./words.ts";

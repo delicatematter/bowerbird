@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A Title with an id is looked up by it and matched. Without one, its name is searched. A result with exactly its name and year matches; of several, the files on disk decide, else the source&#x27;s first is taken. When none is exact, an alias, a suffix or a year one off gives a Near match: it matches when it is alone, or alone fits the files, and otherwise a person picks. When nothing agrees, a scanned Title is searched once more by its files&#x27; name. If that finds nothing, it is tried again later.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="60" y="20" width="250" height="46" rx="2" class="b"/>
+<text x="185" y="38.5" class="n" text-anchor="middle">has an id?</text>
+<text x="185" y="54.5" class="t" text-anchor="middle">looked up, never searched</text>
+<path d="M312,43L688,43" class="l g" marker-end="url(#g)"/>
+<text x="330" y="36" class="t">yes</text>
+<path d="M185,68L185,108" class="l" marker-end="url(#a)"/>
+<text x="193" y="92" class="t">no</text>
+<rect x="60" y="110" width="250" height="46" rx="2" class="b"/>
+<text x="185" y="128.5" class="n" text-anchor="middle">search the name</text>
+<text x="185" y="144.5" class="t" text-anchor="middle">a long one again, cut short</text>
+<path d="M185,158L185,198" class="l" marker-end="url(#a)"/>
+<rect x="60" y="200" width="250" height="46" rx="2" class="b"/>
+<text x="185" y="218.5" class="n" text-anchor="middle">exact?</text>
+<text x="185" y="234.5" class="t" text-anchor="middle">same name, same year</text>
+<path d="M312,223L368,223" class="l" marker-end="url(#a)"/>
+<text x="340" y="216" class="t" text-anchor="middle">yes</text>
+<rect x="370" y="190" width="260" height="66" rx="2" class="b"/>
+<text x="500" y="211.5" class="n" text-anchor="middle">one, or several</text>
+<text x="500" y="227.5" class="t" text-anchor="middle">the one that fits the files,</text>
+<text x="500" y="241.5" class="t" text-anchor="middle">else the source&#x27;s first</text>
+<path d="M632,223L688,223" class="l g" marker-end="url(#g)"/>
+<path d="M185,248L185,298" class="l" marker-end="url(#a)"/>
+<text x="193" y="277" class="t">none</text>
+<rect x="60" y="300" width="250" height="60" rx="2" class="b"/>
+<text x="185" y="318.5" class="n" text-anchor="middle">close?</text>
+<text x="185" y="334.5" class="t" text-anchor="middle">alias or suffix, same year;</text>
+<text x="185" y="348.5" class="t" text-anchor="middle">else a year one off</text>
+<path d="M312,330L368,330" class="l" marker-end="url(#a)"/>
+<text x="340" y="323" class="t" text-anchor="middle">yes</text>
+<rect x="370" y="297" width="260" height="66" rx="2" class="b"/>
+<text x="500" y="318.5" class="n" text-anchor="middle">do the files agree?</text>
+<text x="500" y="334.5" class="t" text-anchor="middle">one: nothing contradicts it</text>
+<text x="500" y="348.5" class="t" text-anchor="middle">several: only one fits</text>
+<path d="M632,312L660,312L660,250L688,250" class="l g" marker-end="url(#g)"/>
+<text x="666" y="284" class="t">yes</text>
+<path d="M632,345L687,345" class="l r"/>
+<path d="M687,337V353" class="l rs"/>
+<text x="660" y="338" class="t" text-anchor="middle">no</text>
+<path d="M185,362L185,418" class="l" marker-end="url(#a)"/>
+<text x="193" y="394" class="t">none</text>
+<rect x="60" y="420" width="250" height="60" rx="2" class="b"/>
+<text x="185" y="438.5" class="n" text-anchor="middle">the files&#x27; name</text>
+<text x="185" y="454.5" class="t" text-anchor="middle">once, for a scanned Title,</text>
+<text x="185" y="468.5" class="t" text-anchor="middle">by the same list</text>
+<path d="M58,450L30,450L30,133L58,133" class="l" marker-end="url(#a)"/>
+<path d="M312,450L687,450" class="l r"/>
+<path d="M687,442V458" class="l rs"/>
+<text x="500" y="443" class="t" text-anchor="middle">still nothing</text>
+<rect x="690" y="20" width="170" height="250" rx="2" class="b"/>
+<text x="775" y="133.5" class="n" text-anchor="middle">matched</text>
+<text x="775" y="149.5" class="t" text-anchor="middle">dates, episodes</text>
+<text x="775" y="163.5" class="t" text-anchor="middle">and files follow</text>
+<rect x="690" y="315" width="170" height="60" rx="2" class="b"/>
+<text x="775" y="340.5" class="n" text-anchor="middle">a person picks</text>
+<text x="775" y="356.5" class="t" text-anchor="middle">needs_pick</text>
+<rect x="690" y="420" width="170" height="60" rx="2" class="b"/>
+<text x="775" y="445.5" class="n" text-anchor="middle">no match</text>
+<text x="775" y="461.5" class="t" text-anchor="middle">tried again later</text>
+<path d="M690,516h40" class="l g"/>
+<text x="738" y="520" class="t">matched</text>
+<path d="M690,538h40" class="l r"/>
+<text x="738" y="542" class="t">not matched</text>
+</svg>

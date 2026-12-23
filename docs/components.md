@@ -1,6 +1,15 @@
 # Components
 
-Read this before building a page. Build from these; draw nothing by hand that one of them draws. `pnpm library` in ui/ opens the component library (`ui/library.html`, `ui/src/library/`): each part drawn from fixed sample data. Its Settings views are the pages' own components on the samples in `library/answers.ts`. It is a dev page, left out of the build. A new shared part goes there too. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
+This is the list of shared parts of the web UI, by what they are for. Read it before you build or change a page, and build from these. Without it the same button or table gets drawn twice, and the two drift apart.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/components-dark.svg">
+  <img src="diagrams/components-light.svg" alt="How to pick a component. First ask what the thing does: hold a setting, act, list things, or tell something. Then a smaller question picks the part, such as BinButton for a delete in a row. When none fits, build a shared part and list it here. A listed part drawn by hand fails pnpm check.">
+</picture>
+
+Ask what the thing does, go to that section, and take the row whose "Use for" fits. Draw nothing by hand that a listed part draws. `design-check` catches the common cases, such as a button, a bin, a tick or a table row; a reviewer looks for the rest. How each part must look and behave is in [design-language.md](design-language.md), and the token values are in its [Tokens](design-language.md#tokens) table.
+
+When no part fits, build a shared one. Add its line here, and add it to the component library, which `pnpm library` in `ui/` opens (`ui/library.html`, `ui/src/library/`). The library draws each part from fixed sample data; its Settings views are the pages' own components on the samples in `library/answers.ts`. It is a dev page, left out of the build.
 
 Paths are under `ui/src/`.
 
@@ -8,7 +17,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Small control | A button or field inside a row, card or tag editor | `.control-small` (the rule lists the places that take it) | `--control-s` `--type-s` |
+| Small control | A button or field inside a row, card or tag editor | `.control-small`; its rule in `style.css` lists the places that take it by themselves | `--control-s` `--type-s` |
 | Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
 | Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` `.tone-bad` | the text tokens |
 | Theme | The colors of every page, from `appearance.theme`; the component library switches it | `paint` from `theme.ts`; `themes.json` | every color token |
@@ -42,7 +51,7 @@ Paths are under `ui/src/`.
 | Error under a field | A refusal tied to one key; drawn, it turns off its form's Save (`FormHold`). `useRefusal` says when to draw one the page knows | `FieldError` from `fields.tsx`; `FormHold`, `useRefusal`, `SubmitButton` from `form-hold.tsx` | `--error` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
 
-## Controls
+## Choices and values
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
@@ -51,17 +60,21 @@ Paths are under `ui/src/`.
 | Season ticks | Which seasons of a show are wanted, a row each | `SeasonTable` from `title-seasons.tsx` | as `Checkbox` |
 | Size slider | A file's size against its Profile's Target and Allowed; read only | `SizeSlider` from `size-slider.tsx` | `--success` `--line` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
-| Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
-| Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` |
-| Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx` | `--ink` `--selected-ink` |
+| Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
+| Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
+
+## Buttons
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx`; in a form `SubmitButton` from `form-hold.tsx`, and for a save the Save button above | `--ink` `--selected-ink` `--white` `--black` |
 | Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
-| Danger and link buttons | The one red delete; a quiet word | `ButtonDanger`, `ButtonLink` from `button.tsx` | `--red` `--dim` |
-| Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` | as above |
+| Danger button | The one red delete | `ButtonDanger` from `button.tsx` | `--red` |
+| Link button | A quiet action that reads as a link | `ButtonLink` from `button.tsx` | `--dim` `--ink` |
+| Copy button | Copies a text, then says so | `ButtonCopy` from `button.tsx` | as Primary button |
 | Delete bin | Asks in the delete dialog, then deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
-| Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` | `--dim` |
-| Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
 | Delete dialog | Names the thing ("Delete Profile 4k-web?"), then Delete and Cancel; every delete that is not a bin opens it from its own button | `AskDelete` from `delete.tsx` | `--red` `--error` `--white` |
 | Destroy | Asks in place before a step that is not a delete, or whose plan needs the page; the red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
 
@@ -71,7 +84,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Hint `?` | One sentence where there is no room; text by id in `hints.ts` | `Help` from `help.tsx` | `--line-hover` `--radius-round` `--faint` `--type-xs` |
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
-| Hint on a column | A column head's word on hover | `Th` (`tip`) from `columns.tsx` | as `Help` |
+| Hint on a column | The `?` beside a column head | `Th` (`tip`) from `columns.tsx` | as `Help` |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
 | State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; every state with its word and color in `states.ts` | `--type-s` `--ink` `--dim` `--error` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
@@ -83,7 +96,7 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Table | Every table; a bare `<table>` gets the look. Every row is a `TableRow` from `table-row.tsx` with one `rowStyle` (design-language.md, Row styles); a grid's is a `GridRow`. A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
+| Table | Every table; a bare `<table>` gets the look, and fits when columns should size to their content. Every row is a `TableRow` from `table-row.tsx` with one `rowStyle` ([Row styles](design-language.md#row-styles)); a grid's is a `GridRow`. A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens. The Organizer and Compare lists are grids in the same look | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | as Table |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
@@ -115,7 +128,3 @@ Paths are under `ui/src/`.
 | Preview | What a save would change, estimated, asked before it is saved; it reads Calculating… until the numbers are known. Only the Tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` | `ActionList` tokens |
 | Title Preview | What a Title page's save will do, and nothing it will not; red Save and delete when files go | `TitlePreviewDialog` from `title-preview.tsx` | `Dialog` tokens, `--error` |
 | Go Active | Shadow's plan before the switch to Active | `GoActive`, `GoActiveDialog` from `go-active.tsx` | `Dialog` tokens, `ActionList` tokens |
-
-## Duplicates to fold
-
-None left. `pages/Trackers.tsx` and `pages/Account.tsx` draw bare tables: their columns size to their content, and `ColumnTable` would fix them.

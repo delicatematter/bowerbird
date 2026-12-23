@@ -250,7 +250,7 @@ impl Harness {
     }
 }
 
-/// A product decision. Episode 3 has no single anywhere. The pack is taken for 1 to 3, which are
+/// The Profile allows 4K, so the whole held season is upgraded. Episode 3 has no single anywhere. The pack is taken for 1 to 3, which are
 /// upgraded; 4 to 6 keep their files; season 2 is not placed. One season search, no other call.
 #[tokio::test(start_paused = true)]
 async fn a_held_season_upgrades_from_a_4k_pack_that_also_holds_a_season_not_held() {

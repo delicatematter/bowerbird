@@ -158,7 +158,7 @@ impl SearchOrder {
     }
 }
 
-/// See docs/architecture/metadata.md: TheTVDB counts no Votes (#2031).
+/// See docs/architecture/matching.md: TheTVDB counts no Votes (#2031).
 const VOTES_PER_NAME_LANGUAGE: u64 = 500;
 
 fn votes(facts: &TitleFacts) -> u64 {

@@ -30,7 +30,7 @@ pub enum Pick<'a> {
 }
 
 /// A wrong Title is worse than asking, so only an unambiguous result is taken; the ranking
-/// is in docs/architecture/metadata.md. A result's name agrees when, as `comparable` sees
+/// is in docs/architecture/matching.md. A result's name agrees when, as `comparable` sees
 /// them, the Title's name equals its name, that name without a trailing year or country
 /// (TheTVDB's "Copper Street (2009)", "The Depot (US)"), its original name or an alias.
 /// Results that agree [`exactly`] shut out the rest, except that a show with no year keeps
@@ -159,7 +159,7 @@ fn unlisted(show: &TitleMetadata, on_disk: &[(u32, u32)]) -> Vec<(u32, u32)> {
 /// lacks far more.
 const MOST_UNLISTED_PER: usize = 50;
 
-/// Whether a Near match lacking `unlisted` is still the show (metadata.md, rule 7).
+/// Whether a Near match lacking `unlisted` is still the show (matching.md, rule 7).
 fn only_newer_seasons(
     show: &TitleMetadata,
     unlisted: &[(u32, u32)],
@@ -487,7 +487,7 @@ pub async fn with_namesakes(
 /// [`find`] for a Title a scan adopted, whose files can say more than its folder's name:
 /// `on_disk` its episodes, `files` the name its video files give.
 ///
-/// The ranking's files' name and episodes on disk steps are in docs/architecture/metadata.md.
+/// The ranking's files' name and episodes on disk steps are in docs/architecture/matching.md.
 pub async fn find_adopted(
     source: &dyn MetadataSource,
     title: &Title,
@@ -725,7 +725,7 @@ mod tests {
         );
     }
 
-    /// #1042, a product decision.
+    /// #1042: the best known Title takes the plain name; the others get their id in it.
     #[test]
     fn an_exact_tie_takes_the_sources_first() {
         let halloweens = [

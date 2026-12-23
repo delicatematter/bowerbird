@@ -62,22 +62,22 @@
   {
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "Pick x . They can be the same folder. Bowerbird files new downloads into them. Keep qBittorrent's downloads outside them.",
-    "reason": "#2107: this step explains more than a page does (#2519), and to be clear that downloads stay outside the Library."
+    "reason": "#2107: this setup step explains more than a page does (#2519), and makes clear that downloads stay outside the Library."
   },
   {
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "A x is added",
-    "reason": "#2107: this step explains more than a page does (#2519)."
+    "reason": "#2107: this setup step explains more than a page does (#2519)."
   },
   {
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "Folders for a Tag, such as stand-up, are tried first",
-    "reason": "#2107: this step explains more than a page does (#2519)."
+    "reason": "#2107: this setup step explains more than a page does (#2519)."
   },
   {
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "None fits: it goes to its default below",
-    "reason": "#2107: this step explains more than a page does (#2519)."
+    "reason": "#2107: this setup step explains more than a page does (#2519)."
   },
   {
     "file": "src/words.ts",
@@ -92,17 +92,17 @@
   {
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "Folders for stand-up, documentaries or kids: add them after setup in x .",
-    "reason": "#2107: this step explains more than a page does (#2519)."
+    "reason": "#2107: this setup step explains more than a page does (#2519)."
   },
   {
     "file": "scripts/tooltips.json",
     "text": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",
-    "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
+    "reason": "A path mapping hint must say what it does and why it is needed."
   },
   {
     "file": "scripts/tooltips.json",
     "text": "Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.",
-    "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
+    "reason": "A path mapping hint must say what it does and why it is needed."
   },
   {
     "file": "src/hints.ts",
@@ -117,37 +117,37 @@
   {
     "file": "src/hints.ts",
     "text": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "Matches a name only against the Title's names in its own language, your languages and English.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "For when qBittorrent sees a download folder under another path than Bowerbird, as in its own container. Each entry says: this path in qBittorrent is this path in Bowerbird.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "A scan asks first before it drops more than this share of files.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "With Sync watch data on, reads when each film and show was last played.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
     "text": "The Profile for imported films and shows whose own Profile has none here.",
-    "reason": "The project's wording for this hint (#2970)."
+    "reason": "This hint needs the longer text to be clear (#2970)."
   },
   {
     "file": "src/hints.ts",
@@ -212,72 +212,72 @@
   {
     "file": "src/words.ts",
     "text": "Nothing is searched or replaced.",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Does not trigger downloads.",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Search library",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Library search is running",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "Library search is done",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "x x . The search goes on by itself.",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "'s daily search limit is used up",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/words.ts",
     "text": "x until x",
-    "reason": "The words of the Library search design."
+    "reason": "The words of the agreed Library search design."
   },
   {
     "file": "src/pages/TrackerPage.tsx",
     "text": "Only for following tags",
-    "reason": "The project's own words for this switch."
+    "reason": "The agreed words for this switch."
   },
   {
     "file": "src/hints.ts",
     "text": "Tags come from metadata, your Sonarr or Radarr import, or you. They are checked before each search: a film or show needs all of these.",
-    "reason": "The project asked for this explanation beside the switch."
+    "reason": "The switch is not clear without this explanation."
   },
   {
     "file": "src/title-draft.ts",
     "text": "Will search for x",
-    "reason": "The project's words for Preview."
+    "reason": "The agreed words for Preview."
   },
   {
     "file": "src/words.ts",
     "text": "its Want is canceled",
-    "reason": "The project's mock says it so."
+    "reason": "The words of the agreed Title page design."
   },
   {
     "file": "src/words.ts",
     "text": "Another disk, so each file is copied",
-    "reason": "The project's mock says it so."
+    "reason": "The words of the agreed Title page design."
   },
   {
     "file": "src/words.ts",
     "text": "Same disk, so nothing is copied",
-    "reason": "The project's mock says it so."
+    "reason": "The words of the agreed Title page design."
   },
   {
     "file": "src/words.ts",
@@ -292,36 +292,36 @@
   {
     "file": "src/words.ts",
     "text": "A better file is downloading",
-    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+    "reason": "The Title page's heading as designed."
   },
   {
     "file": "src/words.ts",
     "text": "Better files are downloading",
-    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+    "reason": "The Title page's heading as designed."
   },
   {
     "file": "src/words.ts",
     "text": "Episodes are near x",
-    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+    "reason": "The Title page's heading as designed."
   },
   {
     "file": "src/words.ts",
     "text": "The target is x an episode",
-    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+    "reason": "The Title page's heading as designed."
   },
   {
     "file": "src/words.ts",
     "text": "The target is a file near x",
-    "reason": "The Title page's heading as designed (docs/architecture/ui.md)."
+    "reason": "The Title page's heading as designed."
   },
   {
     "file": "src/pages/ProfilesStep.tsx",
     "text": "Every film and show has a Profile, which says what to download for it. Each of these takes one resolution. Allow the one below it to have something to watch sooner: Bowerbird replaces it once the better one is out.",
-    "reason": "The project asked this step to explain more, still terse (BEHAVIORS.md 8.12)."
+    "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
   },
   {
     "file": "src/pages/ProfilesStep.tsx",
     "text": "Allow x until x is out",
-    "reason": "The project asked this step to explain more, still terse (BEHAVIORS.md 8.12)."
+    "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
   }
 ]

@@ -50,7 +50,7 @@ hyper-util = { version = "0.1", features = ["tokio", "server-graceful", "service
 # Let's Encrypt for `server.lets_encrypt_email` (#2665). No `hyper-rustls`: requests go through our reqwest, so
 # no second TLS client; `aws-lc-rs` as rustls uses it.
 instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-rs"] }
-# Script dates; bowerbird-indexers bundles the zone database (script.md).
+# Script dates; bowerbird-indexers bundles the zone database (plugins.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 # Reads RAR archives; process.md. Exact: it changes fast. No features: `write`, `recovery`, `encryption` and

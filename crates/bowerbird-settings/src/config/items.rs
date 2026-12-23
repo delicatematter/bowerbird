@@ -1524,7 +1524,7 @@ fn item_files(folder: &Path) -> Result<Vec<(String, PathBuf)>, ConfigError> {
 fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
     let mut files = Vec::new();
     for (stem, path) in item_files(folder)? {
-        // No operation can name such a file, so it is not an item; the operator renames it.
+        // No operation can name such a file, so it is not an item; a person renames it.
         let id = match ConfigItemId::try_new(&stem) {
             Ok(id) => id,
             Err(message) => {
@@ -1676,7 +1676,7 @@ pub fn place_once<K: ConfigKind>(
 }
 
 /// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config
-/// loads it: for a kind the operator renamed. `rewrite` gives an item its new shape from its
+/// loads it: for a kind a later build renamed. `rewrite` gives an item its new shape from its
 /// id, or `None` to move the file as it is. `from` goes once nothing but dotfiles is left. A crash
 /// can leave an item in both folders: when the new file is what this move writes, the old one
 /// goes; any other pair stops, naming both. The ids moved. Blocks on file I/O.

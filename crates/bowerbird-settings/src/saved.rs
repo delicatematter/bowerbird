@@ -512,7 +512,7 @@ fn remove_path(tree: &mut Map<String, Value>, key: &str) {
 }
 
 /// Renames the section `old` of [`SETTINGS_FILE`] in `state` to `new`, before settings load:
-/// for a section the operator renamed. `true` when it wrote. A file setting both is refused.
+/// for a section a later build renamed. `true` when it wrote. A file setting both is refused.
 /// Blocks on file I/O.
 pub fn rename_section_before_load(state: &Path, old: &str, new: &str) -> Result<bool, SaveError> {
     let mut file = crate::settings::read_file(state)?;
@@ -534,8 +534,8 @@ pub fn rename_section_before_load(state: &Path, old: &str, new: &str) -> Result<
     Ok(true)
 }
 
-/// What `keys` of `section` in [`SETTINGS_FILE`] hold, before settings load: for keys the
-/// operator removed, whose values move elsewhere before
+/// What `keys` of `section` in [`SETTINGS_FILE`] hold, before settings load: for keys a
+/// later build removed, whose values move elsewhere before
 /// [`remove_keys_before_load`] drops them. Blocks on file I/O.
 pub fn keys_before_load(
     state: &Path,
@@ -578,7 +578,7 @@ pub fn remove_keys_before_load(
 }
 
 /// Gives `section` of [`SETTINGS_FILE`] in `state` the shape `rewrite` returns, before settings
-/// load: for keys the operator renamed. `None` leaves it. `true` when it wrote. Blocks on file
+/// load: for keys a later build renamed. `None` leaves it. `true` when it wrote. Blocks on file
 /// I/O.
 pub fn rewrite_section_before_load(
     state: &Path,

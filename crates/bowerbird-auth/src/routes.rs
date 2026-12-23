@@ -1133,7 +1133,7 @@ mod tests {
         issuer
     }
 
-    /// A sign-in that fails on
+    /// The provider's answers are kept while its settings stay the same. A sign-in that fails on
     /// the provider's keys has the next one ask again; a refused code does not.
     #[tokio::test]
     async fn many_oidc_starts_ask_the_provider_once() {

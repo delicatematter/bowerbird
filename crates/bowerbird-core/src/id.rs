@@ -523,7 +523,7 @@ mod tests {
         }
         assert!(
             "want_h9F30sfGp2yTnMpq0".parse::<WantId>().is_ok(),
-            "a valid id"
+            "a Want's id"
         );
         assert!(serde_json::from_str::<WantId>("7").is_err(), "an integer");
         assert!(

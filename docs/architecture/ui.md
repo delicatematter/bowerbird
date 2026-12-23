@@ -1,629 +1,382 @@
-# UI
+# UI: what every page shares
 
-The rules every page follows are in [design-language.md](../design-language.md). This file keeps the decisions behind them.
+This file says why the pages load, update, word and ask things the way they do. Read it before you add a page or change a shared component in `ui/src`. Without it, a page gets its own way to show a time, an empty list or a delete, and the same thing reads two ways.
 
-### No router, component or state library
-**Chose:** React alone: a few lines over `history.pushState` for routes, a `useLoad` hook per page, plain CSS with its tokens as variables at the top of `style.css`.
-**Over:** react-router, a data-fetching library, a component kit.
-**Because:** the pages are a handful of routes that each read one or two operations; the libraries would outweigh the code they replace and pin us to their upgrade cadence.
-**Revisit if:** pages start sharing cached data or need nested layouts and loaders.
+Two files hold the rest: [ui-settings.md](ui-settings.md) for Settings and the Tuner, [ui-library.md](ui-library.md) for the Library, search, a Title's page, Wants, Downloads and Activity. How a page must look is in [design-language.md](../design-language.md), and which component to import in [components.md](../components.md).
 
-### The Library reads every held Title once, no virtualized grid
-**Chose:** `everyHeld` reads 60 Titles by Recently added, then the rest at 500 a request, and draws them as they come; the page draws 60 more cards as its end nears, and `content-visibility: auto` on each card (#2794).
-**Over:** a request per filter, sort or name change; loading every Title before the first card; virtualizing the grid.
-**Because:** a filter change waited on a server round trip, and Organize read the list twice and again per filter. At about 5,000 Titles the first card shows in 0.3 to 0.8 s; the whole list takes about ten requests and 3 s, most of it building each row (`want::titles`, `held_rates`, `titles_to_place`). The first cards draw from the first request, and every change after the load is in the page.
-**Revisit if:** a library reaches tens of thousands of Titles, and the whole read or its memory drags.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ui-dark.svg">
+  <img src="../diagrams/ui-light.svg" alt="The server sends Events, Nudges and reload down one Live stream, held by a SharedWorker, to every tab. A page reads its operation again when the message names something it shows, and otherwise keeps what it has. A Download's progress goes straight into the bars.">
+</picture>
 
-### A new Want's Scope is previewed in the browser
-**Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope, with `Scope::includes`' rule that specials join `all` only when asked. An existing Want previews with `want_rescope`'s plan, and reads No change only when the plan's `change` is null: New episodes moves no Part (#2428).
-**Over:** a `plan` on `want_add`, or adding the Want paused and re-scoping it.
-**Because:** the episodes exist only after match, so a plan on `want_add` would have to match too; a paused Want left behind by a closed tab is litter, and the worker could match it first. Counting a Selection over known episodes is a few lines; `future` cannot change the count before saving.
-**Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.
+A page never works out new data from a message. It checks if the message names something it shows. If so, it reads its operation again, and the server's counts, states and order replace the old ones. Two things skip the second read: a Download's progress goes straight into the bars, and an Event is a line of its own on Activity.
 
-### Pages follow the Live stream, and re-read what an Event names
-**Chose:** one server-sent events stream; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a Download appeared or changed state (a Title page counts a Part queued or downloading by it), or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar, shown as the client reported it and how long ago; nothing moves between Nudges. The Live read's `downloads` Nudge only redraws: no page re-reads on it, and the Downloads page draws it over its `download_list` rows, which it re-reads only on an Event or a Job moving. A Media path's scan is served by `media_path_list`'s `scanning`; the `scan` Nudge only starts the re-read, since a page opened after it never saw it. Values are kept per load key, so a page come back to draws at once. A re-read comes 150 ms after the first change and then at most once a second while changes keep coming (`rereader`); components on one key share each read, and one drawn within that second of a read with no change since takes it, so a page asks each question once (#2836).
-**Over:** a websocket; patching page data in the browser from Event payloads; polling.
-**Because:** the stream only flows one way, and SSE is a plain authenticated GET the browser reconnects and the auth layer already covers. Re-reading the operation keeps the server's logic (counts, states, sort order) in one place; mirroring it in the browser would drift. Activity is the exception: an Event is its own line, so it is prepended as it arrives.
-**Revisit if:** re-reads per Event show up in load. At 565 Titles being matched the Library re-reads its page about once a second, each a few milliseconds of server time.
+## The app
 
-### A Live stream down is quiet, then polls
-**Chose:** reconnect with backoff from the last Event seen. While down, every page re-reads every 20 s. The line under the header says "Connecting…" only after 15 s down. A planned restart shows at once: the line counts the server's `restarting` Nudges, then says "Connecting…". It says "Back online" when `system_info` answers (after a countdown, only with a new `started_at`), and goes 1 s later. 60 s without an answer is "Offline". If `system_info` answers while the stream stays down, the line goes and the 20 s re-reads carry on.
-**Over:** a connection indicator always on; a dialog for the restart; counting down on the browser's clock.
-**Because:** a blip should go unseen, but a restart someone asked for should not. Only `started_at` tells the new process from the old one.
-
-### One Live stream per browser, in a SharedWorker
-**Chose:** a SharedWorker (`live-worker.ts`) holds the only stream and passes its messages to every tab of the origin; a browser without SharedWorker (Chrome on Android) opens one per tab. The stream stays open while any tab is signed in, hidden ones included.
-**Over:** a stream per tab, closed a minute after the tab is hidden; one leader tab sharing over a BroadcastChannel.
-**Because:** browsers allow six HTTP/1.1 connections per host, shared by all tabs, and a stream holds one for good. Six tabs' streams leave calls queued until a hidden tab lets go. One stream leaves five for calls whatever the tab count. The SharedWorker lives as long as any tab and dies with the last, so nobody hands over and nothing leaks; a leader tab needs an election, a handover when it closes, and is throttled when hidden. The SharedWorker's URL carries a content hash, so after an upgrade tabs still on the old bundle keep the old SharedWorker and its stream until they reload: two of six connections, harmless.
-**Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
-
-### Posters load from the Metadata source's image host
-**Chose:** store the poster's full URL on the Title as the source gives it (TheTVDB's or TMDB's image host); the browser fetches it from there.
-**Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; the image hosts serve them from a CDN. The browser falls back to an empty graphite cover when there is none or it fails; the name drawn on it read as a genre beside the Title's own name (#2023).
-**Revisit if:** the UI must work offline, or the browser should not reach a third party.
-
-The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.
-
-### Fonts ship in the binary
-**Chose:** Inter Tight, Inter and JetBrains Mono, the latin subset of each variable font only, in the binary. The three files and their licenses are in `ui/src/fonts/`, copied from fontsource 5.3. All three are under the SIL Open Font License 1.1, which allows bundling with any software.
-**Over:** a font CDN; the system font stack; the fontsource packages, for one file of each.
-**Because:** the look (#514) is set in these faces, and the UI fetches nothing from another host but posters. Latin only keeps the binary small; other Adapters fall back to the system font per glyph.
-**Revisit if:** titles in other Adapters look wrong beside the latin ones; add that subset's file.
-
-### Words on pages
-
-The project (#369): pages read like a control panel, not a narrator. A page shows names, states, numbers, times and actions.
-
-- The same state word everywhere.
-- A count says what it counts. A reason is a short phrase with its numbers.
-- Wants' head counts the shown state tab and names it unless it is All: "0 Wants · Open" (#2440).
-- A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure: "Stalled for 3 d · reported 26 s ago".
-- A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
-- Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.
-- Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
-- No operation names. An error shows its message, capitalized, and a link where the page knows the fix; `hint` is for agents. The red box (`ErrorBox`) shows the whole message as text. Only an error beside a control, with no room, shows its kind for an `unavailable` or `internal` one (`errorWords`) and the message behind a question mark. A product decision. An answer with no error body reads its HTTP status (`refused`).
-
-This says what a page shows. How to word it: [writing.md](../conventions/writing.md).
-
-`ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, on JSX text holding a key such as `media_path` outside a `<code>` (#1655), and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it. It also holds page text and every tooltip to the writing guide's swap table and tooltip length ([writing.md](../conventions/writing.md#the-check)).
-
-### A moment reads one way
-**Chose:** `momentLabel` (`ui/src/words.ts`) and `When` (`ui/src/common.tsx`), which ticks and shows the full time on hover, for every past or coming moment on every page. A past one reads ago for a day ("3 h ago"), then its day and clock ("13 Dec 16:31"). A coming one reads in seconds or minutes within the hour ("in 15 min"), then "today 17:33" or its day and clock. A moment something waits for (a next run, a next search) reads "now" once passed. One fact shows once per page.
-The one exception is Compare's read-to (`clockLabel`): a position in history, not a moment something happened, so it reads as a clock time (#2906; Rule 5.13).
-**Over:** a bare clock time, which read as current for a run eight hours old; "in 23 h"; a bare date.
-**Because:** #1887: one search read "searched 23:33" and "22 s ago" on one page, and a last run at "15:16" with no day read as current.
-**Revisit if:** a page needs exact times, such as a log; then it shows them in a column, not a second form beside this one.
-
-### A size and a duration read one way
-**Chose:** `durationLabel` in `ui/src/words.ts`, the form of the server's `duration_words`: the largest unit and the next ("2 hrs 11 mins", "3 days 4 hrs"). `spanLabel` reads a served Span through it. A size goes through `sizeLabel` ([vocabulary.md](vocabulary.md), Size), and a served word through `Size::measured`, both in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it. A download reads its whole torrent and a file only itself, so the two differ by what placing skipped (a sample, an .nfo).
-**Over:** a Span as served ("2h10m") or minutes alone ("131 min") on a page.
-**Because:** #2100: a Profile Check read "2h10m" beside its Levels' "2 h 10 min". A field's value stays as typed (`15m`), since that is what the setting reads; MCP and CLI answers keep raw values.
-
-### An empty list reads one way
-**Chose:** `Empty` for every empty list, its line "No" and what it lists ("No wants", "No Tokens"), with at most one action, a button. A filtered list with nothing in it is `NoMatches`: "Nothing matches" and the page's one Clear filters. `FilterChips` offers Clear filters for two chips or more, and only while the list has rows. A search with no answer reads "Nothing found". A list with nothing in it at all shows `Empty` alone: no filter, sort or state tab. The Library keeps its Media path tabs, where Unmatched lives; a Media path's tab is no filter, so an empty one reads `Empty` (#2454); Wants keeps its tabs while a closed Want exists, and its empty Open tab then reads "No open Wants" (#2468).
-**Over:** each page its own line ("Nothing wanted", "Library empty", "None"); a Clear link beside the chips and a Clear filters button below them.
-**Because:** #1891: the pages read four ways, and the Library showed two Clear controls at once. #2204: an empty Wants page offered tabs, a name filter and a sort with nothing to apply them to.
-
-### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its whole key (#1805); a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `tvdb` reads "TheTVDB", the stored value unchanged). A name the schema gives a choice (`Field.choice_names`, from a `oneOf` branch's `title`) wins, so a language reads as `language_words` names it in a reason (#2078). A Media path's empty `filesystem` reads its default, Plain; Probe beside it reads the folder's filesystem into the choice (#2946). Every edit of a subpage's own settings waits in one Draft, its Field or Schedule row marked as edited, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field sends nothing. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away, from the header too, or Back asks once, a Schedule edit included; a reload asks through the browser. An Adapter's source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark. An unset group's Edit opens its keys and drafts nothing until one is typed in; its Remove follows its keys, so a second click where Edit was removes nothing (#2200). Every type with two or more keys names its order in `x-order`, the order a person fills them in (#2317).
-**Over:** a form per page; saving each field as it changes; serde_json's `preserve_order` for key order, which would change the order of every map Bowerbird writes.
-**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
-**Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
-
-### A Field's Origin is a line in its `?`
-**Chose:** `originMark` (`ui/src/field-marks.ts`) gives a simple Field read from a file or pinned a line in its key's `?`: `File: <path>` or `Pinned: <reason>` (#3031). An environment or flag Origin pins its key. A default says nothing. A Field serves its `default` wherever Rust has one, as a Profile's `tolerance` does, so the input shows the value in force. A new item holds only its required keys. A disabled input is dashed and groundless. A key never wraps: the key column is the group's widest key and its marks, measured by `useKeyColumn` (`ui/src/key-column.ts`) in `SettingsGroup`, and a phone stacks key over control, where the marks may drop under a long key. A select is at most 16rem and cuts a long option; in a row it narrows before Reset leaves its line (#2453).
-**Over:** the Origin as a caption beside the input; a default drawn as placeholder gray; a new item written with every default; a fixed 210px column a long key wrapped in, with its Origin under its last line (#2179).
-**Because:** #2008: the caption wrapped under the input and moved it. Placeholder gray read the same as an example and a disabled field, and a placeholder showed `1d12h` where `1h` applied. Defaults written into a new item stop following the default and lose the mark. #2617: a wrapped key read as two keys, and each section's column started at a different x. One column for all pages, which followed, left short keys far from their values; a product decision.
-
-### A refused value is one `FieldError`, under its input
-**Chose:** `FieldError` (`ui/src/fields.tsx`) draws every refused value on Settings pages, in dialogs, on sign-in and in a list's typed filters (#2320): under its input, capitalized, the input keeping its width; in a table cell it adds no width, so no column moves; under a Title's tag box it lies over the gap below the chips, so no chip moves (#2461). Each says what the field takes, with its bound ("At most 64 characters"); the server's `ValidationError` too ("an absolute path, like /library/movies"), never "must", held by `a_refusal_says_what_its_field_takes` (#2102). Every form with a required input sets `noValidate`, and sign-in says Required itself. Save shows no count of refusals.
-A refusal the page can know (`ui/src/refusals.ts`) holds the Save at once, and is drawn when the field is left, when a save is tried, or, for a wrong value, when typing pauses; an empty required field waits to be left. One only the server knows holds the Save until its value is edited. Each form is a `FormHold` (`ui/src/form-hold.tsx`); `Dialog`, `FormPage` and `DraftProvider` bring their own. Sign in stays pressable, as a password manager's fill may reach the page only at the press.
-**Over:** each form's own place and case; the browser's bubbles; "N not saved" beside Save.
-**Because:** #1886: one refusal read three ways across forms, and the count named the edits "N changed" was already counting. Each refusal shows at its field.
-
-### A Config item left out is one `ItemTrouble`
-**Chose:** a Config item the running process leaves out reads Invalid, or Not valid YAML when it does not parse, through `ItemTrouble` (`ui/src/common.tsx`) on every row that lists one, with its refusals behind a `?`. In a row with a State column it is the state, alone; elsewhere it follows the name. It brings its own space before the word.
-**Over:** each row drawing the pill itself; its word beside another state word ("Not set up Ignored").
-**Because:** #2117: four rows each drew the pill flush against the name or state before it, so a Tracker read "Not set upignored".
-
-### Red is a refusal; a state reads with color off
-**Chose:** the error tokens (`--red`, `--redhi`, `--red-dim`, `--red-ground`) draw only a refusal, trouble or danger, and a switch or tick that is on (rule 6 of the design language). A Draft's edit and a pressed filter are `--ink`; the current Settings entry, a held Release and every other selected thing are filled `--selected`, and no text is beige (rule 49); the current nav entry is underlined in `--ink`; the focus ring is `--beam`. A download in progress is `--beam`, a wanted frame's edge `--dim`, and a Level's target and a notice's edge (the Notice and a page's own notice line, such as Account's Revoked) `--ink`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape, fetching is striped, a target stands taller or is a diamond.
-**Over:** red for changed, pressed and current, fetching, wanted, target and a notice; a lighter shade for pressed; a new accent color, which waits on a theme.
-**Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: the current page read as a fault; #2977: the project wants an on Switch red. #2112, #2079: with color off the Switch and the kind mark were not drawn at all. #2154: a download in progress, a wanted episode and a saved form read as faults. #2198: with color off a caret drew as a bar, open or closed; the logo vanished; a held frame's number was Canvas on Canvas.
-**Revisit if:** the theme gains an accent; on, current and focus may take it, and still need their shape.
-
-### A typed name is made valid as it is typed
-**Chose:** every new-name field makes the typed text valid with `typedName`, so only taken is refused.
-**Over:** lowercasing and joining only, then refusing what is left beside the field.
-**Because:** #1911: the field changed half of `My 1080p (small)` and refused the rest, so the person saw their name edited and still refused. Dropping a bracket loses nothing a file name could keep.
-**Revisit if:** names may hold signs the server refuses today; then the server's rule changes first.
-
-### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it. On Storage they stand on the heading of the first group they save (`DraftProvider` `inHead`), since its Media paths save at once. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Tracker's Remove) goes in its `after` slot, under Save.
-**Over:** a Cancel added page by page; a tool between the fields and Save.
-**Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
-
-### A Secret is one masked field; a required value has an asterisk
-**Chose:** the Secret field of [rule 19](../design-language.md). A typed value replaces the Secret; a wrong shape is refused at save, on its field. Stored Secrets are listed only under Advanced (`ui/src/pages/Secrets.tsx`). Emptying the field removes a stored one where the key can be empty (`SecretInput`, #2975). A password typed to sign in or change it is stored nowhere, so it stays a plain password input. A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not pinned) has an asterisk after its key, but not in a list's column heads, which read in words as every table's do; an emptied required text is refused as missing on both sides.
-**Over:** Set, Replace and Remove as separate controls; a mask the length of the value; a state pill or a placeholder such as "32 hex characters" beside the field.
-**Because:** a product decision. `secret_list` serves only whether a Secret is set, so a fixed mask needs nothing more from the server, and its length tells nothing.
-
-### A Settings row or group head has one question mark
-**Chose:** a row's or group head's one `?` stands beside its key and holds the key's help, then a line per state: `File: <path>`, `Pinned: <reason>`, `Restarts: <reason>`. `StateMarks` in `ui/src/fields.tsx` draws it. No word stands beside the key (#3031).
-**Over:** a `?` after each of the key, its Origin and its Restarts (`OIDC ? Restarts ?`); state words beside the key (`Default`, `Pinned ?`).
-**Because:** the project (#2699): two question marks side by side on one line. Design language rule 23: beside a key stand its control and its `?` only.
-
-### An explanation shows only from a question mark
-**Chose:** one `Help` (`ui/src/help.tsx`): a question mark after the thing it explains, whose tooltip opens on hover, keyboard focus or a tap, above or below that thing's row (its field, header or table row, else the box of its line, so a button beside the mark stays clear). The tip takes no pointer and closes as the pointer leaves the mark, so a control it covers in the next row stays in reach (#2012). Its text comes from one dictionary, `ui/src/hints.ts`, by id: a setting's whole key, a Config key after its kind (`tracker.proxy`, `HintScope` in `help.tsx`), or a short dotted name; an id with no entry draws no mark (#2964). A fact the page holds (an error, a reason the server gave) is passed as `text` instead. `ui/scripts/hints.test.ts` fails on a hint written in a component and on an id no component reaches. A fact shown nowhere else on the page (a Level) is behind the mark too; a film's release dates are shown as a fact instead (#975). The out date shows once on a page, labeled Out (#1907). A file's path and headers are details, not help: the same `Help` and `?`, named "Details of …" (#1890). A tip stays inside the page column. A mark's name says what it sits beside, row included ("About Hard link on films"). A Media path's mark says what its first placement method is and costs, or why the check failed. The mark stays on the line of what it explains: it never wraps away from it. Hover text without the mark is the browser's `title`, only for the longer form of what is shown (a full time, path, hash or a caller's id behind their name), an icon button's name ("Reset to: 10 per minute"), and the words of the header's Warnings count ("3 open Warnings"). `ui/scripts/help.test.ts` fails on a tooltip or hover handler outside `help.tsx`, and on a `title` that is a sentence or reads an explanation's field (`description`, `reason`, `message`, …).
-**Over:** one `Tooltip` for all hover text, explanations included, on any anchor (#563); a hint line under each field; a Field's doc comment as its tooltip, which agents read too.
-**Because:** the project (#544, #946): the page stays free of explanation, and an explanation always sits behind a question mark, so a tooltip never appears where no mark promised one. The project (#2964): the hints must be fetched from one dictionary, not hard-coded in components, and a key that says it all needs none; a doc comment written for agents could not drop a self-explanatory key's text, nor say where in Sonarr a value is. The doc comment stays for agents (`described.rs` fails on a key without one). The copy check fails on a hint over 60 characters (#974). A tip's text cannot be selected: a control in reach matters more than copying a tip. The cost: a `title` shows nothing on keyboard focus or touch, which is acceptable only because it repeats in full what the page already shows or names an icon whose `aria-label` says the same.
-
-### A refused value says what its Field takes
-**Chose:** one wording from the Field ("a whole number, at least 0", "one of btrfs, xfs, zfs, plain"), served as the Field's `expects`, not kept in `words.ts`. The form shows it beside a changed value once the person has left the field, not on opening a form (#2200). A refusal judged in the browser waits the same way, until its field is left or its form sent (#2433, #2467): a Draft's `tried` is that send, even one `ready` keeps from saving. A Title's tag refuses on the key that passes its length (#2461), and a Level's min over max as its handles cross (#1886). `settings_save` checks every setting and Config item against its Fields before the Rust type parses it and refuses with the same words. A number field is a text input, so "abc" stays as typed. A new value or a reset drops that key's error.
-**Over:** serde's message ("invalid type: string, expected u32"); checking only in the browser.
-**Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
-
-### A refusal of a value as saved goes at any edit of its item
-**Chose:** after a refused save, a refusal of a value the person changed stays until that value changes. A refusal of a value still as saved goes at the next edit of its item (#1861).
-**Over:** each refusal waiting for its own value to change; every refusal going at any edit.
-**Because:** `settings_save` judges an item whole, and a value as saved passed before. Its refusal is about how it relates to an edit, such as a Media path another now lies inside, so the edit may answer it. The cost: a refusal still true, such as an unset Secret, hides until the next save names it again.
-**Revisit if:** `settings_save` names the value a refusal relates to.
-
-### An empty input shows a value in its form
-**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A key with a default value shows that value instead, as any value reads; an emptied input returns to it once left, and stores nothing. A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. An Adapter has none: no page edits it.
-**Over:** the default, or `unset`, as the placeholder; a hint line under the field.
-**Because:** a product decision. A default is shown as the value already; an example is what to type.
-
-### A list is rows; Add and Edit open the thing's own form
-A list of things (Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, `Add` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for several fields, `FormPage` at its own address for a thing with sections (a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
-
-**Chose:** each form holds its own Draft and saves alone; Cancel, Escape and a click beside a dialog ask once when something is unsaved. A confirmed Remove on any row saves at once.
-**Over:** every item drawn as an open form beside the others with one page Save (#491, #842); a dialog per page with its own look; a page per thing, a Media path included.
-**Because:** a product decision. A form apart from its list keeps a page to rows a person scans. A dialog is enough for a few fields, and leaves the list in view; a Profile's Levels and its Check need a page's width and an address to link to. A save per form means a half-edited second item never rides along with the first.
-**Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
-
-### Media paths are a board, a column per Kind
-**Chose:** `MediaPaths` draws one column per entry of `RULE_KINDS`, stacked on a narrow screen. A column lists the Media paths with a rule for its Kind as cards, in Config's order, numbered within it, each rule's Tags as tags; it ends in the Kind's Default card. A Media path with no rule that is no Default sits under the board in the red Media placement not configured tray; dragged onto a column, it opens its editor with one rule of that Kind (#2946). ↑ and ↓ move a card past its neighbor in its column, in the one order (`movedPast`); Change on a Default card picks another in place; both save at once, one after another, and go into the page's unsaved Library item too. The engine keeps the Default last (`Library::settle`), so no card is out of reach below it. A control on a Media path's second card names its column, so no two controls share a name (#1890).
-**Over:** one ordered table with a Films and Shows line above it and the Defaults as selects in the fields panel (#2107); sentences (C).
-**Because:** a product decision. Where a film goes reads down one column; a third Kind is one more entry in the list. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order (placement.md). #956: arrows work by keyboard and on a phone with no drag code.
-**Revisit if:** a Library holds so many Media paths per Kind that a column scrolls past a screen.
-
-### Every page's head is one layout
-**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: one summary beside the heading (a count, the client's state, a filter), tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a section's heading with its `Add` ending the line; every block of a Settings page has one. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included.
-**Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
-**Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
-
-### A Settings subpage reads one way
-**Chose:** a subpage's one heading is its name in the side list. Every heading under it names what it holds, a list or a group of keys, never "Settings", and no two share a name: Sign-in and Tokens has Account, OIDC, Users and Tokens (#2944).
-**Over:** a "Settings" heading above a subpage's keys; Account's buttons in one column at a set x (#2007).
-**Because:** #2201: inside Settings, the heading said Settings twice. Edit sat 250 px from the name it changes, so it read as a control of its own.
-
-### A page's one `h1` is its name; the browser title follows it
-**Chose:** Not found draws its `h1` too. `ui/src/page-name.ts` writes the browser title from the `h1`, then the h1's `data-page` or else the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. The header marks its lit link `aria-current="page"`, the one source of its look.
-**Over:** a table of route names beside the headings, a second place a page's name would live.
-**Because:** #2198: every tab read "Bowerbird", the current link was marked by look alone, and Not found had no heading.
-
-### A list keeps fixed columns
-**Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds, whose state takes the rest, a gap or failure under it): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room.
-**Over:** content-sized columns, each table sized to its own rows; set widths on every list.
-**Because:** #2006: Pick Release sat 70 px apart from one season to the next, names were cut beside 800 px of empty row, and Feeds put its state across an empty column. #2459: a set-width state wrapped beside an empty notes column. One table already lines up its own rows, and a set width can cut what a content-sized column would show, so only tables that repeat or cells that swing take them.
-**Revisit if:** a set width cuts a value people need: widen that column, not the free one.
-
-### A new Media path goes last
-**Chose:** Settings > Storage and onboarding add a Media path at the bottom of the order (`put`), just above the Default. One given its first rule of a Kind lands there too.
-**Over:** first in the order, ahead of the Media paths set up before.
-**Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A product decision.
-
-### A Schedule edits in its row
-**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save has `settings_save` check the page's settings, then sends a `schedule_set` per edited row, then saves the settings; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).
-**Over:** an Edit dialog per row; a Save per row; a control of its own for on and off, which is the one `Checkbox` (#959).
-**Because:** a product decision. One Draft keeps one Save on a page that also holds `schedules.search_every`.
-
-### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows (name, state, Adapter, seeding, the Feed's last poll or Off, and an `on` Switch that saves at once, #1523); a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks an Adapter no Tracker uses yet and gives the Tracker that Adapter's id. The page is one Draft in sections, one under the other, each a `SettingsGroup`. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `schedules.search_every` is on Settings > Schedules.
-**Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the backlog search.
-**Because:** a product decision. Named sections keep the sign-in, the Adapter, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `on` Switch.
-**Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
-
-### Adapters are one table under the Trackers
-**Chose:** every Adapter has a row in one table under the Adapters headline of Settings > Trackers (#1820, #2659). The old list address `/settings/adapters` redirects to `/settings/trackers#adapters`; an Adapter's own page stays at `/settings/adapters/<id>`. Remove works only on an Adapter no Tracker uses. Add shows while a shipped Adapter is missing, and lists those. A Config file the load refused gets a row of its own, so it can still be removed.
-**Over:** a Settings > Adapters page of its own; before that, an Adapters section on Settings > Trackers that held only those an agent added.
-**Because:** a Tracker picks from them all, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
-**Revisit if:** the list outgrows the page under the Trackers.
-
-### A Tracker is tested only on a click
-**Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found beside its mark. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in stopped), or with unsaved edits, Test is disabled.
-**Over:** testing when the page opens, as Compare connections do; a result word of its own beside the state word.
-**Because:** a Test is a real call at a private site: it spends the quota and can sign in. A result word repeated the state word ("Working Working").
-**Revisit if:** `tracker_list` stops reflecting a key's or session's last answer, so the state word no longer carries the result.
-
-### A seeding condition is turned on with a Switch
-**Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value, and their own question mark.
-**Over:** a checkbox per condition.
-**Because:** every on/off on every page is the one `Checkbox` (#959). A switch reads the same as `seeding.managed` above it.
-**Revisit if:** the project asks for checkboxes here by name.
-
-### The scan lives in the Library
-**Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab, whose head has Scan for all. `/settings/disk` is an unknown address. A Media path's row in Settings > Storage shows no scan.
-**Over:** Settings > On disk beside the Library; a redirect from its old address.
-**Because:** the project's call (#967): two pages showed one Library. A scan changes what the Library holds, so it belongs on that page. The not-found page links to the Library.
-
-### A removed Title's kept file links to its page
-**Chose:** a `removed` row's reason links to the Title it was kept from, whose page offers Add (BEHAVIORS 1.7, #2444).
-**Over:** an Add dialog in the row, which needs the Title's name and ids served on every row.
-**Because:** `library_adopt` refuses a removed Title, so the row's own actions cannot take the file back; the Title page already offers the Add, with the kept files counted.
-**Revisit if:** people miss the link and ask for a button.
-
-### Words a person reads, not the vocabulary
-**Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In Library"; code and JSON keep Title, Part and the state names.
-**Over:** showing the vocabulary's terms and state names as they are.
-**Because:** people know these words: Part is a model word; film, show, season and episode name a Title's kind. One file keeps every label in one place.
-
-### One case rule on pages
-**Chose:** sentence case for every label, state word, heading and sentence: only its first word starts with a capital. A product noun (vocabulary.md, "Case on pages") is a name and keeps its capital anywhere: "Matched 17 Titles", "No Tracker", "Pick Release", "In Library". A plain word is lower case mid-phrase: "3 downloads", "the download client". A Settings key, a field name and a Tag's own value show as they are, in code font. `copy-check.mjs` fails on a product noun in lower case, on a page or in a Rust tooltip (#2009).
-**Over:** every noun in lower case mid-phrase, as the issue first asked.
-**Because:** most pages already capitalized the product's nouns ("No Media path", "open Warning", "Add Tracker"), and the docs, operations and refusals spell them so. One spelling everywhere is the consistency the project asked for.
-**Revisit if:** a page needs a product noun as an everyday word.
-
-### `types.ts` is generated by a Rust test
-**Chose:** a test in the binary crate renders every operation's input and output schema (the registry's, built from default settings), and the types the pages read outside an operation (the sign-in routes' answers, Nudges, an error body, `MetadataSettings`), as TypeScript into `ui/src/types.ts`, rewrites the file when it differs and fails; the file is checked in.
-**Over:** `json-schema-to-typescript` or another npm generator in the Vite build; hand-written types.
-**Because:** CI's `cargo test` already catches a forgotten regeneration, the UI build needs no binary, and no npm dependency joins the lockfile. The generator handles only what schemars emits, and owning it keeps the output readable: one name per `$defs` entry, which is the Rust type's.
-**Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
-
-### The Library is what is held; `title_list` lists it by default
-**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page opens whether Held or not.
-**Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
-**Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a gone file is not.
-**Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
+### React alone: no router, component or state library
+**Chose:** a few lines over `history.pushState` for routes, a `useLoad` hook for reads, and plain CSS with its tokens at the top of `style.css`.
+**Over:** react-router, a data library, a component kit.
+**Because:** a page is a route that reads one or two operations. The libraries would be larger than the code they replace, and their upgrades would become our work.
+**Revisit if:** pages need nested layouts and loaders.
 
 ### Five top-level pages; the rest under Settings
-**Chose:** Library, Wants, Downloads, Activity and Settings in the header, and Warnings while one is open and not dismissed (#1830). Downloads lists what the client holds; its settings stay at `/settings/downloads` (#1868). Every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
-**Over:** a sidebar or nested router.
-**Because:** the project's call (#337): the header holds what people use daily. A person looks for running downloads outside Settings (#1868).
+**Chose:** the header holds Library, Wants, Downloads, Activity and Settings.
+
+- Every other page is at `/settings/<page>`. `/settings` opens `FIRST_SETTINGS`.
+- While a Warning is open and not dismissed, the Settings link carries the count and opens `/settings/warnings`.
+- `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
+- In Shadow, Compare takes Activity's place. `/activity` still opens, so links to it work. In Active, `/compare` shows Not found.
+- `ui/src/nav.ts` is the one UI file that asks the mode.
+
+**Over:** a sidebar; a nested router; a header entry for Warnings.
+**Because:** the header holds what people use daily. A person looks for running downloads outside Settings, so Downloads is a page (#1868) and only its settings are at `/settings/downloads`.
 **Revisit if:** a page under Settings becomes a daily one.
 
-### Desktop first; a phone only must not scroll sideways
-**Chose:** pages laid out for a desktop window (`main` up to 120rem); at a phone's width a page only has to fit.
-**Over:** designing and polishing each page for 390 px.
-**Because:** a product decision.
-**Revisit if:** the operator starts using Bowerbird mostly from a phone.
+### `types.ts` is generated by a Rust test
+**Chose:** a test in the binary crate (`crates/bowerbird/src/ui_types.rs`) writes `ui/src/types.ts` from every operation's schema, and from the few types the pages read outside an operation. It rewrites the file when it differs, and fails. The file is checked in.
+**Over:** an npm generator in the Vite build; types written by hand.
+**Because:** CI's `cargo test` catches a forgotten update, the UI build needs no binary, and no npm package is added. The generator handles only what schemars writes, so its output stays readable: one name per Rust type.
+**Revisit if:** the schemas use keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
-### A list's columns read the same labels at every width
-**Chose:** every `.stack` table heads each column with its cells' `data-label`, the word a phone shows beside each value. The name column reads Name; on a phone the name heads the card.
-**Over:** labels on a phone only.
-**Because:** #1946: Media path rows read Order, Placement and Method at 390 px and had no labels on a desktop.
+### Fonts ship in the binary
+**Chose:** Inter Tight, Inter and JetBrains Mono, the latin subset of each variable font. The files and their licenses are in `ui/src/fonts/`, copied from fontsource 5.3. All three are under the SIL Open Font License 1.1, which allows shipping them with any software.
+**Over:** a font CDN; the system's fonts; the fontsource packages.
+**Because:** the look is set in these faces (#514), and the UI fetches nothing from another host but posters. Latin alone keeps the binary small. Other scripts use the system font, letter by letter.
+**Revisit if:** names in other scripts look wrong beside the latin ones; then add that subset's file.
+
+### Posters load from the Metadata source's image host
+**Chose:** a Title stores its poster's full URL as the source gives it, and the browser fetches it there. With no poster, or a failed one, the page draws an empty cover with no name on it (#2023).
+**Over:** sending images through Bowerbird, or keeping them.
+**Because:** it takes no storage and no bandwidth, and the image hosts are CDNs. A name drawn on the empty cover read as a genre beside the Title's own name.
+**Revisit if:** the UI must work offline, or the browser should not reach a third party.
+
+### Scripts come only from Bowerbird; images from any https host
+**Chose:** the Content-Security-Policy (`crates/bowerbird-ui/src/lib.rs`) lets scripts, styles and fonts load only from Bowerbird, and images from any https host. `Referrer-Policy: no-referrer` is set too.
+**Over:** a list of allowed image hosts.
+**Because:** the Session is in local storage, so another host's script could take it. Images must stay open, since each Metadata source has its own image host. Without the referrer policy, a poster's request would tell that host the instance's address.
+
+### TMDB's notice is in words, without their logo
+**Chose:** a plain notice ("uses the TMDB API but is not endorsed or certified by TMDB"), on the Metadata subpage and under the search panel's results. TheTVDB gets a credit in the same places when shows come from it, directly or through the relay. On the subpage the credits are the last lines. No logo is shown or fetched.
+**Over:** their logo file in the repository; a mark drawn after it.
+**Because:** their terms ask for the logo too, but allow only their own files, unaltered. A redrawn mark is an alteration, and a copied file brings its own terms into the repository. The words are clearly asked for and clearly allowed (#330).
+**Revisit if:** the logo's terms are confirmed to allow shipping the file in the binary.
+
+## Reading and the Live stream
+
+### Pages follow the Live stream and re-read what a message names
+**Chose:** one stream of server-sent events. `useLoad` reads a page once, then again when:
+
+- an Event names something the page shows;
+- a Nudge says a Job moved, or a Download appeared or changed state;
+- the stream says `reload`.
+
+**Over:** a websocket; polling; changing the page's data in the browser from what an Event holds.
+**Because:** messages only flow one way, and the stream is a plain authenticated GET. Reading the operation again keeps counts, states and sort order in one place, the server. A copy of that logic in the browser would drift from it.
+**Revisit if:** the extra reads show up in the server's load.
+
+### Progress goes straight into the bars
+**Chose:** a Download's Nudge carries its progress, and every bar draws it as the client reported it, with how long ago. Nothing moves between Nudges. No page reads again for progress alone. On Activity, an Event is added to the list as it arrives.
+**Over:** a read for each step of progress; a bar that guesses ahead.
+**Because:** progress changes too often to read a page for, and a guessed bar shows something nobody reported.
+
+### Re-reads come at most once a second, shared by key
+**Chose:** the first re-read comes 150 ms after the first change, then at most one a second while changes keep coming (`rereader`). Components with one load key share one read (#2836). The last values are kept by key, so a page you come back to draws at once. A failed re-read keeps what is shown.
+**Over:** a read per message.
+**Because:** a scan or an import sends many Events in a row, and each would start a read on every open page.
+
+### One Live stream per browser, in a SharedWorker
+**Chose:** a SharedWorker (`live-worker.ts`) holds the only stream and passes its messages to every tab. It stays open while any tab is signed in, hidden ones too. A browser without SharedWorker, such as Chrome on Android, opens one stream per tab.
+**Over:** a stream per tab; one leader tab that shares through a BroadcastChannel.
+**Because:** a browser allows six HTTP/1.1 connections per host across all tabs, and a stream keeps one. Six tabs would leave none for calls. A SharedWorker ends with the last tab, so nothing is handed over. A leader tab needs an election, and a hidden tab is slowed down. After an upgrade, a tab still on the old bundle keeps the old worker and its stream until it reloads: two of six connections, which is harmless.
+**Revisit if:** the server speaks HTTP/2, which has no such limit.
+
+### A lost stream says nothing for 15 seconds
+**Chose:** the stream reconnects from the last Event it saw, after 1 s, then twice as long each time, up to 30 s. While it is down every page reads again every 20 s. The line under the header follows this table (`restart-line.ts`):
+
+| What happened | The line |
+| --- | --- |
+| the stream is down, under 15 s | nothing |
+| down longer | Connecting… |
+| the server said it will restart | a countdown from its Nudges, then Connecting… |
+| no answer for 60 s | Offline |
+| `system_info` answers | Back online, for 1 s |
+
+**Over:** a connection sign that is always on; a dialog for a restart; a countdown on the browser's clock.
+**Because:** a short loss should go unseen, but a restart someone asked for should not. After a countdown only a new `started_at` counts as back, since nothing else tells the new process from the old one.
+
+## Words
+
+### Words on pages
+**Chose:** a page reads like a control panel. It shows names, states, numbers, times and actions, and does not narrate (#369).
+
+- One state has one word everywhere. A count says what it counts: "0 Wants · Open" (#2440).
+- A reason is a short phrase with its numbers. What was a sentence becomes a labeled value, a column or a short reason.
+- When no operation gives a value, the page leaves it out, and an issue asks for it.
+- A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure.
+- A button is a verb and an object.
+- Two things stay sentences: an error a person must act on, and what a destructive action will do.
+- An error shows its whole message, and a link where the page knows the fix. An operation's name and an error's `hint` are for agents, so no page shows them.
+- An error beside a control has no room. It shows its kind, with the message behind a question mark (`errorWords`, #2983).
+
+**Over:** sentences that explain the page to its reader.
+**Because:** a page is where a person sees a value and acts on it, and sentences hide the value.
+
+How to word a text is in [writing.md](../conventions/writing.md).
+
+### A script checks the words
+**Chose:** `ui/scripts/copy-check.mjs` runs in `pnpm check` and fails on:
+
+- a string over twelve words that `copy-allow.json` does not list with a reason;
+- a string of three words or more that reads as prose;
+- an operation's name, a `hint`, or a key such as `media_path` outside `<code>` (#1655);
+- a word, or a tooltip's length, that breaks [writing.md](../conventions/writing.md#the-check).
+
+`--max 5 --list` prints every string of six words or more.
+**Over:** the length limit alone.
+**Because:** most narration is short, so it got past the limit. The script sees one string at a time, so a sentence built with `+` or `.join` still gets past it.
+
+### Words a person reads, not the vocabulary
+**Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In Library". Code and JSON keep Title, Part and the state names.
+**Over:** showing the vocabulary's own terms.
+**Because:** Part is a word of the model. One file keeps every label in one place (#2).
+
+### One case rule on pages
+**Chose:** sentence case for every label, state word, heading and sentence. A product noun ([vocabulary.md](vocabulary.md#case-on-pages)) keeps its capital anywhere: "Matched 17 Titles", "No Tracker". A plain word is lower case inside a phrase: "3 downloads". A key, a field name and a Tag show as they are, in code font. `copy-check.mjs` fails on a product noun in lower case, on a page or in a tooltip (#2009).
+**Over:** every noun in lower case inside a phrase.
+**Because:** the docs, the operations and the refusals already write product nouns with a capital.
+**Revisit if:** a page needs a product noun as an everyday word.
+
+### A moment reads one way
+**Chose:** `momentLabel` (`words.ts`) and `When` (`common.tsx`), which ticks and shows the full time on hover:
+
+| Moment | Reads |
+| --- | --- |
+| past, within a day | "3 hrs ago" |
+| past, older | "13 Dec 16:31" |
+| coming, within an hour | "in 15 mins" |
+| coming, later | "today 17:33", or its day and clock |
+| waited for, and now past | "now" |
+
+One fact shows once per page. Compare's read-to is the one exception (`clockLabel`): it is a position in history, so it reads as a clock time (#2906).
+**Over:** a bare clock time or date; "in 23 hrs".
+**Because:** one search read as a clock time and as an age on one page, and a clock time with no day read as current for a run hours old (#1887).
+**Revisit if:** a page needs exact times, such as a log; then they get a column.
+
+### A size and a duration read one way
+**Chose:** `durationLabel` shows the largest unit and the next: "2 hrs 11 mins". `spanLabel` reads a Span through it, and `sizeLabel` shows a size in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it.
+**Over:** a Span as served ("2h10m"); minutes alone ("131 mins").
+**Because:** one page showed both forms side by side (#2100). An answer over MCP or the CLI keeps the raw value.
+
+A download's size and its file's size may differ. The download counts the whole torrent, with the sample or `.nfo` that placing leaves out.
+
+### An empty list reads one way
+**Chose:**
+
+| Case | Shows |
+| --- | --- |
+| nothing in the list | `Empty`: "No" and what it lists, with at most one action |
+| filters hide everything | `NoMatches`: "Nothing matches" and Clear filters |
+| a search with no answer | "Nothing found" |
+
+A list with nothing at all shows no filter, sort or tab (#2204). Two pages keep their tabs: the Library, where Unmatched is one (#2454), and Wants while a closed Want exists, whose empty tab reads "No open Wants" (#2468). `FilterChips` offers Clear filters for two chips or more, and only while the list has rows.
+**Over:** a line of each page's own; two Clear controls at once.
+**Because:** the pages read four ways, and a filter over an empty list has nothing to filter (#1891).
+
+### A page's one `h1` is its name, and the browser title follows it
+**Chose:** `ui/src/page-name.ts` writes the browser title from the `h1`, then its `data-page` or the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. Not found has an `h1` too. The header marks its lit link with `aria-current="page"`, and its look comes from that.
+**Over:** a table of route names.
+**Because:** a table is a second place for a page's name. Before this, every tab read "Bowerbird" (#2198).
+
+### An explanation shows only from a question mark
+**Chose:** one `Help` (`ui/src/help.tsx`), a `?` after the thing it explains. It opens on hover, keyboard focus or a tap.
+
+- Its text comes from one dictionary, `ui/src/hints.ts`, by a setting's whole key, a Config key after its kind (`tracker.proxy`), or a short dotted name. An id with no entry draws no mark (#2964).
+- A fact the page holds, such as the server's reason, is passed as `text`.
+- The tip opens above or below the row, and closes as the pointer leaves the mark. A control it covers stays in reach (#2012).
+- The mark stays on the line of what it explains, and its name says what that is: "About Hard link on films".
+
+**Over:** a tooltip on any element (#563); a line of help under each field; a Field's doc comment as its tip.
+**Because:** a page stays free of explanation, and a tooltip never appears where no mark promised one (#544, #946). A doc comment is written for agents, so it cannot leave out a key that explains itself. The cost: a tip's text cannot be selected.
+
+### A `title` attribute only repeats or names
+**Chose:** the browser's `title` holds the longer form of what is shown (a full time, a path, a hash), an icon button's name, or the words of a count ("3 open Warnings"). `ui/scripts/help.test.ts` fails on a tooltip outside `help.tsx` and on a `title` that explains. `ui/scripts/hints.test.ts` fails on a hint written in a component and on an id nothing reaches.
+**Over:** explanations in a `title`.
+**Because:** a `title` shows nothing on keyboard focus or touch, so nothing may be only there.
+
+## Layout
+
+### Desktop first; a phone only must not scroll sideways
+**Chose:** pages are laid out for a desktop window. On a phone a page only has to fit.
+**Over:** a design for each page at 390 px.
+**Because:** work spent on a phone's layout is taken from the desktop one, where the wide tables are used.
+**Revisit if:** most use comes from phones.
 
 ### Only `main` caps a page's width
-**Chose:** `main` stops at `--max` (120rem); a page's content fills it. A cap no wider than a dialog (40rem) is a form's own, as on sign-in.
-**Over:** a cap per page (a Tracker's or Profile's form stopped at 72rem).
-**Because:** #1873: at 1920 px a form's own cap left an empty band beside it while the header ran the full width.
+**Chose:** `main` stops at `--max`, and a page's content fills it. Only a small form, such as sign-in, has a cap of its own.
+**Over:** a cap per page.
+**Because:** a form's own cap left an empty band beside it while the header ran the full width (#1873).
 
-### At a phone's width the account and placeholder are whole; long controls collapse
-**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. At 900 px and below, the navigation takes a row whose entries wrap; it never scrolls sideways (#2209). From 901 px to 75rem the search also takes a row of its own, under the nav, since beside the nav its placeholder no longer fits. The search is never narrower than its placeholder; a long account name gives way, and only once the search is at its least. While typing, the key cap's room goes to the clear mark. The Library's toolbar keeps the name box and sort; the other filters sit behind one Filters button at every width (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell or a Wants card's fact go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot (#2455).
-**Over:** hiding the account name; a shorter placeholder; a drawer for the filters; a navigation row that scrolls; a narrower nav at 1024, which still left the placeholder 30 px short.
-**Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2209: at 390 px the scrolling row cut Warnings and hid its count and Settings, with no cue. #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one. #2204: at 1024 the placeholder read "Search films and sho", and typed text ran up against the clear mark.
+### The header changes in steps as the window narrows
+**Chose:**
 
-### Settings subpages home each key by prefix, in a JSON file both sides read
-**Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_get` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
-**Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.
-**Because:** prefixes put a whole section (`tmdb`) on a page while single `engine` keys go beside what they configure, and a new key under a homed section needs no edit. CI runs `cargo test`, not the UI, so the check lives where it runs; JSON is the one format both read without a parser of our own.
-**Revisit if:** a key's page needs more than its prefix says.
+| Width | Header |
+| --- | --- |
+| 901 px to 75rem | the search takes a row under the navigation |
+| 900 px and below | the navigation takes its own row, and its entries wrap |
+| below 40rem | brand, account and Sign out on one row; search on the next |
 
-### TMDB's notice in words, without their logo
-**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime. TheTVDB gets a linked credit in the same two places whenever shows come from it, directly or through the relay. On the Metadata subpage the credits are its last lines.
-**Over:** their logo file in the repository; a mark drawn after it.
-**Because:** their terms ask for the logo too, but its use rules (approved files only, unaltered) make a redrawn mark an alteration, and a vendored file brings terms of its own into the repository; the notice in words is what is clearly asked and clearly allowed (#330).
-**Revisit if:** someone confirms the logo's terms allow shipping their file in the binary; then add it beside the notice.
+The search is never narrower than its placeholder. A long account name gives way first.
+**Over:** a navigation row that scrolls sideways; hiding the account name; a shorter placeholder.
+**Because:** a phone had no way to the account page, and the placeholder was cut (#1931). A scrolling row hid Settings and its count with no sign that more was there (#2209).
 
-### Dismissing a Warning is a write, logged as an Event
-**Chose:** `warning_dismiss` records who and when on the Warning and logs `warning_dismissed`; the header's Warnings count and the Warnings page read `warning_list` with `dismissed: false`. Raising the Warning again clears it.
-**Over:** a Nudge, or hiding it per browser.
-**Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
-**Revisit if:** dismissals become frequent enough to crowd Activity.
+### Every page's head is one layout
+**Chose:** `PageHead` (`ui/src/page-head.tsx`) puts one summary beside the heading, the actions at its right and tabs on the line below. `ListHead` draws a section's heading with its `Add` at the end of the line. A Title's page and Sign-in have heads of their own.
+**Over:** each page placing its count, tabs and Add.
+**Because:** tabs and Add sat in a different place on each page (#2007).
 
-### Dismiss all is one call over every open Warning
-**Chose:** `warning_dismiss` without `warning_id` dismisses every open Warning, as `cache_clear` and `refusal_clear` treat a left-out id; `undo: true` restores. Each Warning logs its own Event. The Warnings page lists what the navigation counts (`dismissed: false`) and has a Dismissed filter.
-**Over:** a list of ids from the page; a loop of single calls from the page; one Event for the whole batch.
-**Because:** the page reads 50 at a time, so its ids would leave the rest behind, and a loop is many writes that can stop halfway. An Event per Warning keeps each one's history and the one shape Activity reads. The cost: a Warning raised between the read and the click is dismissed unseen; the Dismissed filter shows it.
-**Revisit if:** the page gets a filter narrower than dismissed or not; then the call takes that filter too.
+### A list keeps fixed columns
+**Chose:** `ColumnTable` (`ui/src/columns.tsx`) sets every column's width but one, which takes the rest. Use it for a list drawn as several tables, such as a show's seasons, and for one whose cells change width from row to row, such as Activity's Feeds. Below 900 px a show's episodes stack.
+**Over:** columns sized to their content; set widths on every list.
+**Because:** the same button sat at a different place in each season (#2006). One table already lines up its own rows, and a set width can cut a value, so other lists do without.
+**Revisit if:** a set width cuts a value people need; then widen that column.
 
-### A Warning's answers are one component
-**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Warnings page's row alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` or `file_incomplete` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state. A kind that takes no answer carries the existing operation a person would run instead, never a second copy of it (#1883).
-**Over:** the line linking to the Warning's page for answers that ask first.
-**Because:** the same answer took one click on some rows and two on others (#611).
-
-### The search bar answers from what Bowerbird knows at every key, and from the Metadata source after 500 ms
-**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held; a `removed` one reads Removed and opens Add. The results hang from the field and scroll away with it (#1873).
-**Over:** `title_list` by name in an "In Bowerbird" group above the source's; a new operation for the local answer; merging in the browser by name alone.
-**Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
-**Revisit if:** the local answer needs more than 8 rows.
-
-### Library filters run in the page, held in the address
-**Chose:** name, tab, Tags (all of them), a resolution floor and the rest filter and sort the whole list the page read (`libraryView`, `ui/src/library-filter.ts`), each as `title_list`'s own filter does; a row carries `wants_better` and `warned`, so those filters need no request either (#2794). The page writes them to `/?name=…&media_path=movies&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` as a `want_list` input.
-**Over:** a `title_list` request per filter change; pushing a history entry per filter change; Tags matching any of several.
-**Because:** the page holds the whole list (above), and the Live re-read drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
-**Revisit if:** people want "any of these Tags", or a filter per season of a show.
-
-### Library tabs are the Media paths
-**Chose:** Everything, then one tab per Media path in the Library's order, named by its id and showing how many Titles the other filters leave under it, 0 included (#957). A Title is under the Media path `media_path_choice::choose` gives it: where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything (#1125).
-**Over:** the store placing them again in SQL, which nothing kept in step with `choose`; a tab per Tag a placement rule names (#787): with rules of several Tags no one Tag stands for a Media path; dropping the Media path filter as #396 did: that filter was where files sit, the tab is where a Title belongs, files or not; a tab only once a Title is under it: an empty Media path would vanish from the row.
-**Because:** a product decision. The tabs are the places the person named, in the order they set. At 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page with its counts took 218 ms with SQL placing and takes 62 ms with `choose`.
-**Revisit if:** a Library has so many Media paths the row no longer fits, or a page with its counts passes 100 ms.
-
-### The search bar asks `title_search` twice, film and show
-**Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.
-**Over:** a kind-less search in the metadata crate; a kind toggle beside the field.
-**Because:** one field must find both without a choice first; the source's calls are cached and rate-limited server-side, so two per pause cost little.
-**Revisit if:** a Metadata source searches both Kinds in one call.
-
-### The add dialog previews the Media path through `title_lookup`
-**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Media path choice on an unsaved Title, whose fresh id is never stored, and serves the Media paths a person may pick in the order offered, each read-only or not (`media_paths`). The dialog lists them as served, the first writable one picked; `want_add` gets `media_path_id` only when the person changed it.
-**Over:** adding first and showing them on the Want page; a separate preview operation.
-**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The choice reads only the Tags, so an unsaved Title answers the same as a stored one without files or a pick. Sending the Media path only when changed keeps a later Tag edit able to move a Title that has no files yet.
-**Revisit if:** the Media path choice reads something only a stored Title has.
-
-### A film's Profile reads in GB for its running time
-**Chose:** where a film's running time is known (the add dialog), the numbers on its Profile's Level bars read in GB for that time (10.1GB, 22.7GB and 113GB for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles and beside the Title page's select, where the size bar already reads in GB for the film; a show, whose episodes differ in length, keeps GB/h too.
-**Over:** `profile_list` or `title_lookup` serving sizes for a running time.
-**Because:** a collector thinks in file sizes (#785). The server already serves the sizes for one running time; scaling them is a multiplication, not a rule, and a second call per dialog, or sizes for every Profile in `title_lookup`, buys nothing.
-**Revisit if:** a Level's size stops being linear in the running time.
-
-### Removing states its consequence from a plan
-**Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
-**Over:** the UI reading `storage.delete_files_of_removed_titles` through `settings_get`.
-**Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
-**Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
-
-### A held film's upgrade word comes from `title_get`
-**Chose:** beside the Profile, one word from `title_get`'s `wants_better` and `level`: Upgrade or Top; none without a Profile or with nothing looked for.
-**Over:** the page judging the file against the Profile's Levels.
-**Because:** the judgment is the backlog search's (`CompiledProfile::wants_better`), and a page copy would drift.
-**Revisit if:** the page needs the judgment of a Profile the Title does not have.
-
-### A show's page reads its seasons' Parts as they open
-**Chose:** `title_get` serves every season's counts and `bytes`, and Parts and their files only when asked: `seasons` reads just those seasons, `held_or_wanted` each season with a Part not `skipped`. The Title page asks `held_or_wanted`, draws every season as its own row, and reads a season's Parts when it opens.
-**Over:** folding old seasons into one row ; every Part on every read (440 KB for a show of a thousand episodes); the page asking summaries only and then each open season.
-**Because:** an agent's first read stays small, and the page's first paint still needs every held or wanted Part in one call: the Want dialog marks the held ones and a new Download is matched to them. A season holding and wanting nothing is all `skipped`, so the dialog needs none of its Parts.
-**Revisit if:** a show holds or wants so many episodes that the `held_or_wanted` read is slow.
-
-### A Want's one state word comes from the server
-**Chose:** `WantState` on every Want, `TitleSummary` and `Known`, the first of a fixed list that holds (vocabulary.md, Want states); a show adds its counts by state. Wants sorts by it on the server.
-**Over:** each page deriving a word from `progress`.
-**Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
-**Revisit if:** a state needs a word per Part the list cannot give.
-
-### A Title has one page, by its own id
-**Chose:** `/titles/<title id>` is the only page of a film or show. The Library lists Held Titles, Wants the ones still pending, downloading or monitored, and both link there; `/wants/<id>` only redirects, keeping its query. What the Want page alone showed moved: its last search, why nothing was taken and its Download to the Release line, Refused under the lines.
-**Over:** a page per Want that shares the head (#2005); a Want id in any address.
-**Because:** a product decision. Two pages of one film showed different halves of it.
-**Dropped:** the Choosing table (the Job's story in Activity has it), the open Warnings but a gone or incomplete file (Settings > Warnings has them), the Needs help panel with Try again, Cancel Want (Wanted, the seasons or Profile None stop it) and the next search's time.
-**Revisit if:** one Title can have two Wants.
-
-### A Title's page is a draft until Save
-**Chose:** every setting on the page edits `TitleEdits` (`ui/src/title-draft.ts`) inside `DraftProvider`, whose `edits` counts and saves them with the look Settings has. The page's button reads Preview: `title_save` with `plan` answers, and the dialog lists only what will be done. Its Save sends the same input without `plan`. A refused part stands under the line it is about, and no dialog opens. Search now, Cancel… and Remove… act at once.
-**Over:** each control saving as it is changed; listing what stays as it is; searching the Trackers for the preview; a confirm per change.
-**Because:** a product decision.
-**Revisit if:** most saves are one change, so that the second click costs more than it tells.
-
-### Move to opens with no Media path chosen
-**Chose:** Move to… and Remove… open dialogs. Move to's Media path starts on none and its button stays off until a pick; until then the dialog shows only what holds for every pick. Choosing puts the plan in the page's draft. Remove acts at once, on its red confirm; one its plan refuses (Shadow while removing deletes files) is off, the reason behind its `?`. `title_move` itself still plans for the rules' pick when asked without one. Once the Tags match another Media path's rule, the page offers that move beside the path (`suggested_media_path_id`), and a click drafts it.
-**Over:** opening on the plan's own `to`, the rules' pick or the first other Media path; moving by itself after a change of Tags.
-**Because:** #2194: the page chose a destination the person never picked. An agent calling `title_move` asks for a plan it then reads, so a default there costs nothing. A product decision.
-**Revisit if:** people pick the rules' Media path almost every time.
-
-### A season is wanted whole, by its checkbox
-**Chose:** a checkbox per season, on while the Want covers it; an episode row has none. Unchecked, the row offers Delete in place of Pick Release, itself an edit the save makes. Unchecking a season still airing (`airing`) turns New episodes off in the same draft; a finished one leaves it.
-**Over:** a want per episode; a Switch that saves at once; deleting with the uncheck.
-**Because:** a product decision. With New episodes on, an unchecked airing season would still take its later episodes, so the page shows both change. A checkbox and not a Switch (#959): it selects rows of a table.
-**Revisit if:** people uncheck the airing season only to skip its known episodes.
-
-### A season's switch off takes out that season and nothing else
-**Chose:** off keeps an `all` Want's seasonless Parts through `seasonless`, and on the newest season turns `future` off. `seasonless` also takes seasonless Parts announced later, which `all` with `future` off did not: a slight widening.
-**Over:** a Switch that stays on while new episodes are on; a Scope that excludes a season.
-**Because:** a Switch reads what is true: with `future` on, a switched-off newest season would still take its later episodes. "Get new episodes" turns off beside it, so the page shows the change. Excluding a season would be a new Scope form for every reader.
-**Revisit if:** people turn off the newest season only to skip its known episodes and keep the next season.
-
-### Adding opens a dialog preselecting the New Want Profile
-**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Media path when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one. On a Title that holds files, a pick other than its Profile reads Sets Profile (#1906). Nothing offers new episodes of an ended show (`offersNewEpisodes`); a saved `future` stays, so a show that returns still takes them.
-**Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.
-**Because:** one click with the default added Wants under the wrong Profile. A pick in the dialog is for that Title only (#1880): the last pick moving the Default made one episode's Profile that user's next. A Title's own Profile wins there because `want_add` replaces it: starting elsewhere would silently change a whole show's Profile to add one episode.
-**Revisit if:** people want a Profile per Kind remembered.
-
-### The New Want Profile is on the user row, read through `profile_list`
-**Chose:** a `user` column `new_want_profile_set` sets and `want_add` reads, resolved on the server (deleted means `Profiles::default_profile`) and named by `profile_list`, which every Profile picker already loads.
-**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the Tuner changes it, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
-**Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
-**Revisit if:** a second per-user preference appears; then auth should own a preferences read.
-
-### The season chooser is one row per season
-**Chose:** `ScopePicker` lists every season as its own row, newest first (`newestFirst`, as the Title page), with its episode and held counts.
-**Over:** older seasons folded into one row, and an episode list under each season (what ran before).
-**Because:** a Want takes whole seasons only, so there is no episode to look for. A product decision.
-**Revisit if:** a show's season list grows past what a person scrolls.
-
-### A list of choices adds by a typed pick
-**Chose:** a list of choices (`engine.languages`) adds through a box offering the choices not in the list, narrowed as typed. Nothing is added until one is picked.
-**Over:** Add appending a row set to the first choice, as other lists append their default.
-**Because:** #2029: the first choice is a guess, often one already in the list, and fixing it meant scrolling a select of every language.
-A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
-**Revisit if:** a choice list's order matters, so an added choice must go somewhere other than the end.
-
-### A Title counts held Parts against out ones, specials once wanted
-**Chose:** the Library card, its Complete filter, the Title page's head and each season row show held episodes (`parts_available`) of `parts_out_all`, all from the server's `PartCounts`: every episode out (BEHAVIORS.md 6.2: out the day after it airs), wanted or not, and a special once wanted and out, or held. A season with none out counts every Part it has.
-**Over:** wanted episodes (a Want's Parts in Scope, unreleased ones included); every Part the show has; a season row's own "4 in library · 14 of 20 out".
-**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (BEHAVIORS.md 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's. The Complete filter counts in Rust for the reason in [wants.md](wants.md#the-complete-filter-counts-in-rust). A held film counts the same in either base, so the card reads `parts_out_all` for both kinds. A Wants card is the exception: it reads held of its Want's Scope from `progress`, without the Title's size (#2212). Both count only the Scope's Parts that are out; unaired ones show as upcoming frames and "not out yet", never in the "of" (#2865). A searching or missing Part a Shadow choice holds counts as missing, as it would with no choice: Shadow shows only on Compare (#3079).
-**Revisit if:** the Library is asked to count only what a Want covers.
-
-### A card's count reads one way, its size drops to fit
-**Chose:** every show card reads "7 of 120"; `HeldOf` measures the line and drops the size before the count; with room for neither, the bar alone carries it.
-**Over:** the longest of "7 of 120 episodes", "7 of 120", "7/120" that fits; wrapping under the state; an ellipsis.
-**Because:** #566: the line never wraps and a number is never cut. #890: a long show's "7/1017" beside "14 of 18" read as two kinds of count on one page.
-**Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
-
-### One Title, one card
-**Chose:** `TitleCard` draws a Title as a poster on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. A full-size `Poster` is drawn only by `TitleCard` and on a Title's own page.
-**Over:** Wants' own card, the poster beside its facts (#1913); Wants reading progress from `job_list`'s running Jobs.
-**Because:** #1943: one film read differently on the two pages, with no kind mark, genre or rating on Wants. #1955: `job_list` left out a Download queued in the client, which the Want page showed. The cost: `want_list` serves the Title twice, and the card's state word has no question mark on Wants, as on the Library.
-**Revisit if:** a Want's facts outgrow the card's width.
+### Columns have the same labels at every width
+**Chose:** each column of a `.stack` table is headed with its cells' `data-label`, the word a phone shows beside each value. On a phone the name heads the card. A list shows its column labels only once it has a row.
+**Over:** labels on a phone only.
+**Because:** some columns had a name on a phone and none on a desktop (#1946).
 
 ### One type scale; figures in the text's face
-**Chose:** eight `--type-*` steps in `style.css`, 12px to 40px, plus `--type-code` (0.87em) for mono inside text; every other font size on a page is one of the eight. A year, count or size is `.figure`: the text's face with tabular digits. Mono is only for keys, ids and file facts (`code`, a path, an episode code, a codec). Years go through `Year` and kinds through `KindMark` or `KindTag` (`ui/src/common.tsx`), whose mark carries the kind by its shape, not by a color.
-**Over:** sizes picked per rule (a 12.5px, a 13.5px and a 19px sat beside the steps); mono digits for every number.
-**Because:** #2010: a year was mono on a card and sans in search, a running time mono in one place and sans in another, and the kind mark orange on a card but gray in search. Off-step sizes read as mistakes, and a scale gives the next page no size to invent.
-**Revisit if:** a page needs a size between two steps for a reason the scale cannot meet; then a step joins the scale.
+**Chose:** the eight `--type-*` steps in `style.css`, and `--type-code` for mono inside text. A year, a count or a size is a `.figure`: the text's face with digits of equal width. Mono is only for keys, ids and file facts. Years go through `Year` and kinds through `KindMark` or `KindTag`.
+**Over:** a size picked per rule; mono for every number.
+**Because:** a year was mono on a card and sans in search, and sizes between the steps read as mistakes (#2010).
+**Revisit if:** a page needs a size between two steps; then a step joins the scale.
 
-### A card's lines sit level across a row
-**Chose:** a card's name keeps two lines' height, cut after the second with the full name as its `title`; the state line follows the year, and the bar sits last.
-**Over:** the state line pushed to the card's foot, which a bar or a note under it raised.
-**Because:** #2010: a show held in part, or a name of two lines, set its card's lines apart from its neighbors'.
-**Revisit if:** names of three lines are common enough that the cut hides what tells two Titles apart.
+### A Release name wraps between its pieces; a path only after a slash
+**Chose:** `ReleaseName` may break after each `.`, `-` and `_`. `PathName` may break only after a `/`. In a Release name, a piece wider than the line still breaks. A folder name wider than the line scrolls inside the path.
+**Over:** `word-break: break-all` or `overflow-wrap: anywhere`; cutting the middle of a path.
+**Because:** either CSS rule lets a table column shrink to one letter (#2019, #2190). A folder name is one name, so it does not break at `-`. A cut path hides the part that tells two apart.
 
-### Activity folds runs of Title Events, and hides none
-**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_canceled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
-**Over:** leaving `title_changed` out of Activity.
-**Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile change; folding keeps them in the history without one first scan filling the first screen.
-**Revisit if:** another Event kind comes in runs.
+### Joined figures are one span
+**Chose:** figures joined by " · " go through `Joined` (`common.tsx`): one span, with a no-break space before each dot (#2455).
+**Over:** loose text in the cell.
+**Because:** in a stacked cell loose text is a flex item, so the gap doubled around each dot and a line could start with one.
+
+### A long list loads as you scroll
+**Chose:** `MoreOnScroll` at the end of every list read a page at a time. It reads the next page 800 px before the end comes into view. A list with another below it sits in a `ScrollBox`, 60vh tall, and grows only as that box scrolls.
+**Over:** Previous and Next; a Show more button; two lists that both grow with the page.
+**Because:** nothing has to be pressed (#1827). If the upper list grew with the page, the lower one could never be reached.
+**Revisit if:** a box that scrolls inside the page is awkward on a phone.
+
+## Color off
+
+### Every state differs by more than color
+**Chose:** each state differs from its opposite by shape, fill, weight or a glyph. On and pressed are filled, the current entry is underlined, focus is a ring, a Kind is its mark's shape, and fetching is striped. Which color means what is in [design-language.md](../design-language.md).
+**Over:** a lighter shade for pressed; one color for changed, pressed and current.
+**Because:** a pressed filter looked like an unpressed one in grayscale (#2003), and in a high-contrast mode the Switch and the kind mark were not drawn at all (#2112, #2079).
+
+### A bar names its parts for high-contrast mode
+**Chose:** each part of a bar names its meaning in `data-mark`. One `@media (forced-colors: active)` block in `style.css` draws every mark in system colors, each with its own shape. Use `data-mark` on bar parts only, since that block clears the background of anything that has it. Its rules use `!important`.
+**Over:** `forced-color-adjust: none` with the theme's colors; a border on every bar in every mode.
+**Because:** forced colors remove backgrounds, gradients and shadows, which are all that drew a bar (#2051). The person's own colors must win over the theme, so the block outranks each page's rules.
+
+## Asking and answering
 
 ### Every delete asks in one dialog
-**Chose:** `DeleteDialog` (`ui/src/delete.tsx`): the title names the thing, then what else goes, Delete and Cancel, focus on Cancel. `BinButton` opens it itself, so a bin that asks nothing cannot be drawn. It stays open while the delete runs, and shows a refusal inside.
-**Over:** asking in the row (#494, #2209), which list rows, Levels and Tags skipped; an Undo.
-**Because:** a product decision.
-**Revisit if:** many things are deleted in one visit, one by one.
+**Chose:** `DeleteDialog` (`ui/src/delete.tsx`) names the thing and what goes with it, with Delete and Cancel, and focus on Cancel. `BinButton` opens it by itself, so a bin that does not ask cannot be drawn. The dialog stays open while the delete runs, and shows a refusal inside.
+**Over:** asking in the row (#494, #2209); an Undo.
+**Because:** a delete cannot be undone, and when each list asked in its own way, some did not ask.
+**Revisit if:** people delete many things one by one in a visit.
 
-### Another destructive action asks in place, focused on the safe choice
-**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the destructive action, then Keep, focus on Keep. One is open at a time in the whole app: opening another closes it (#2448). One whose action cannot be done says why and offers Keep alone. The button that opens it is plain. Closing a dialog or leaving a page with unsaved edits asks through it too.
-**Over:** a modal dialog (except the leave question, a `Confirm` in a `Modal`: it has no row to sit beside); the browser's `confirm()`; focus on the destructive button; a safe word per page (Keep it, Keep want, Back).
-**Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter. #1870: the destructive choice was gray text, weaker than the safe one, and the safe word changed page to page.
-**Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
+### Another destructive action asks in place
+**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the action, then Keep, with focus on Keep. One is open at a time in the whole app (#2448). When the action cannot be done, it says why and offers Keep alone. A dialog with unsaved edits asks through it before it closes.
+**Over:** a modal dialog; the browser's `confirm()`; a different safe word per page.
+**Because:** the question stays beside what it is about, and a second Enter by mistake loses nothing (#494). The safe word used to change from page to page (#1870). Leaving a page has no row to ask beside, so it asks in a dialog.
+**Revisit if:** a question needs a choice of what to keep.
 
 ### A dialog holds the keyboard until it closes
-**Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog: the page behind is inert, Tab cycles inside, Escape from anywhere and Back close it, and focus returns to what opened it. Focus shows as one `--beam` ring on every control. A skip link is the first stop on every page, shown only under keyboard focus (#2209); otherwise it is transparent as well as moved up, since a full-page capture draws above the window (#2446). A control repeated per row names its row ("Want S03E01").
-**Over:** the native `<dialog>`; a ring per control; red, which reads as a refusal.
-**Because:** #1890: Tab reached the page behind once a cycle, Back left the page, and 1,400 buttons on one show were all named Want.
-**Revisit if:** two dialogs ever stack.
+**Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog. The page behind is inert, Tab stays inside, and Escape and Back close it. Focus then returns to what opened it. When two are open, the top one takes the keys.
+**Over:** the native `<dialog>`.
+**Because:** Tab reached the page behind, and Back left the page (#1890).
+
+### Every control can be found by keyboard
+**Chose:** a skip link is the first stop on every page. It shows only under keyboard focus, and is transparent until then as well as moved up, since a full-page capture draws above the window (#2446). A control repeated in each row names its row: "Want S03E01".
+**Over:** one name for all of them.
+**Because:** a long show had over a thousand buttons with one name (#1890).
 
 ### Closing a panel gives focus back to its opener
-**Chose:** every panel a button opens in the page calls `useFocusBack` (`ui/src/panel.ts`). On close, focus goes back to the opener only if it was lost with the panel. A panel drawn in place of its opener focuses the button of the same name drawn back.
-**Over:** focusing the opener on every close; a ref on each opener, as `useConfirm` takes.
-**Because:** focus fell to the page body, so a keyboard user lost their place. Opening a second panel moves focus on purpose, and the first one's close must not take it back. A ref per opener would be one more wire per page.
+**Chose:** a panel that a button opens in the page calls `useFocusBack` (`ui/src/panel.ts`). When it closes, focus goes back only if it was lost with the panel. A panel drawn in place of its opener focuses the button of the same name that comes back.
+**Over:** focusing the opener on every close; a ref on each opener.
+**Because:** focus fell to the page's body, so a keyboard user lost their place. Opening a second panel moves focus on purpose, and closing the first must not take it back.
 **Revisit if:** two buttons beside one panel share a name.
 
 ### A dialog opens once what it shows is read
-**Chose:** `Dialog`'s `loading`: until its reads answer, its `Modal` is busy and shows only the backdrop and a Loading line (`.dialog-waiting`); then the dialog opens whole.
+**Chose:** with `loading` set, `Dialog` shows only the backdrop and a Loading line. It opens whole when its reads answer.
 **Over:** a Loading line inside the open dialog; a placeholder of its final layout.
-**Because:** #2004: the add dialog read Loading… and then grew by half a screen under the pointer. A placeholder would need a show's seasons before they are read.
-**Revisit if:** a dialog's reads take long enough that an empty backdrop reads as broken.
-
-### An action's sign is one notice in the app's frame, fading by CSS
-**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. A Take says what it started, from the operation's answer (`sayTaken`). Scan answers as it starts, so `ScanButton` says Scanned with what the scan found once `media_path_list` shows each Media path it started ended, or Scan refused (#2463).
-**Over:** each page's own notice line; a timer in script; a React context; a `say` call left to each page.
-**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
-**Revisit if:** a sign needs more than a word and a link, such as Undo.
-
-### A save's button says it is running, and its edits stay until the page reads them back
-**Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) for every save: `Saving…` at the button's own width, then the Test's check for 2 seconds or its cross. A page's edits are let go after `readBack` (`common.tsx`): once every mounted load has re-read, or after 3 seconds.
-**Over:** the notice alone; clearing the edits as the save answers.
-**Because:** a Tuner save judges every Title before it answers, about half a second at 10,000 Titles in a debug build, and its rows stayed marked with nothing said. Edits cleared at the answer showed the old values until the re-read, 165 ms later.
-**Revisit if:** a save takes long enough to need its progress.
-
-### A Test or Check spins in its row, then leaves a mark beside its button
-**Chose:** every Test and Check button is `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. Its answer is a check, or a cross with its reason behind a `?`, before the button until the page is left or it runs again. The row's state word updates too, and the mark follows a newer answer the page reads (`latest`), so the two never disagree. Onboarding's Check leaves no mark: what it found shows above.
-**Over:** the state word alone, as #2978 had it; the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.
-**Because:** design language rules 25 and 34 (#2978). A Test answers too fast for its spinner to be seen, and an unchanged state word reads as nothing having happened. The mark stands before the button, so in a right-aligned row it grows into free room. A disabled button is drawn faded and reads as unavailable.
-**Revisit if:** a Test's answer needs more than passed or failed.
-
-### A Test answers for the values in view
-**Chose:** the download client's Test (`ClientHead`) never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables it, as a Tracker's Test is. On onboarding's client step, where Next is the only Save (BEHAVIORS 8.12), Test saves the step's edit first and stays on the step. The answer stays in the head's state word.
-**Over:** one rule for both pages; a test of unsaved values, which needs an operation that takes an address.
-**Because:** #2427: a typed address tested as "Not set up" read as a verdict on that address. Disabled on the step, Test could never run before the step is left.
-**Revisit if:** an operation tests unsaved client settings.
-
-### A Switch reads its value at once, busy while it saves
-**Chose:** a tick that saves on its click is `SavedCheckbox`. It shows the new value at once and is `busy` until the save answers. `disabled` stays for one that cannot change, such as a pinned key. Hover rings it and never recolors it.
-**Over:** disabling it while it saves; a lighter or grayer track under the pointer.
-**Because:** #2192: an on Switch under the pointer and a Switch disabled while saving were both drawn gray, which reads as disabled, until a reload.
-**Revisit if:** a save takes long enough that a person needs to see it waiting.
-
-### Activity's Feeds lists only Trackers with a Feed
-**Chose:** a Tracker saved with `check_new_releases: false` is left out of Activity's Feeds.
-**Over:** listing it with a neutral "No Feed" and its search Schedule.
-**Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Trackers page.
-**Revisit if:** someone looks for a Tracker on Activity and cannot find it.
-
-### No browser in tests, ever
-**Chose:** `pnpm check` in `ui/`: the type check, the build, the source lints (copy-check, design-check, hints, help) and tests of pure functions, under plain node in a few seconds. A page is checked by hand: an agent or the operator uses it in a Local run.
-**Over:** page tests drawn on happy-dom, and measures in Chrome.
-**Because:** a product decision. 989 page tests were removed in #3026.
-**Revisit if:** the project asks for page tests again.
-
-### A frontend test process runs under limits a worker thread holds
-**Chose:** `ui/scripts/run.ts` runs every test file with a heap limit, a per-test timeout and a cap on files at once. A watchdog thread in each test process (`watchdog.ts`) ends it past a resident cap, a grace past the timeout, or when its runner is gone. The values live in `ui/scripts/limits.ts`. The relay Worker's tests run under it too.
-**Over:** the heap limit and timeout alone; a watchdog on the test's own thread; a cap on the whole run.
-**Because:** #2101: a synchronous loop in a test grew past 3 GB in 2 s under a 512 MB heap limit, since the growth was not in the old space, and no timer fired. The runner runs in-process and polls its own parent, so when `pnpm` or `timeout` dies it exits and orphans each test process, which then sees its parent change.
-**Revisit if:** a test nears its limit.
-
-### A frontend test process ends on its own, and the runner counts each file
-**Chose:** `run.ts` runs without `forceExit`. It fails the run and names a file whose process sent no summary, no result, or fewer results than tests it registered.
-**Over:** `forceExit`; trusting node's own result for each file.
-**Because:** #2357: `forceExit` ends a process with `process.exit`, which on macOS drops what it has not yet written to its pipe. Under load a file lost its last results, or all of them, and node passed it as one test with exit code 0. A file that holds a handle open now runs until the watchdog ends it, which fails it by name.
-**Revisit if:** node's runner flushes a test process's output before it exits.
-
-### A Release name wraps between its pieces
-**Chose:** `ReleaseName` (`ui/src/common.tsx`) draws every Release name, a `<wbr>` after each `.`, `-` and `_`, with `overflow-wrap: break-word`.
-**Over:** `word-break: break-all` or `overflow-wrap: anywhere`.
-**Because:** #2019: either lets a table column shrink to one letter, so `DETAiLS` split as `DETAi` / `LS`. `break-word` still breaks a piece wider than a phone.
-
-### A Download is named by its Release
-**Chose:** every page names a Download by the name its Tracker listed its Release by. The client's own name sits behind the row's details mark where it differs. A Download no Job holds has only the client's name.
-**Over:** the client's name everywhere.
-**Because:** #2443: one season pack read `Show Name S01 1080p` on its Want page and the torrent's longer name on Downloads, so a person could not match the two. Refusals, Pick Release and a Job's story already name a Release as its Tracker listed it, and a Download is a Release handed to the client.
-
-### A Media path wraps only after a slash
-**Chose:** `PathName` (`ui/src/common.tsx`) draws a Media path's or a root folder's path, a `<wbr>` after each `/` and each folder name unbroken; a folder name wider than the line scrolls inside the path. Remove's confirm opens across its card, under what it is about.
-**Over:** `overflow-wrap: anywhere`; breaking at `-` as a Release name does; the confirm in the actions cell; cutting the path in the middle with the whole in a `title`.
-**Because:** #2190: `anywhere` let the path column shrink to one letter at 768 and 1024, and the confirm in its cell took the path column's width at 1440. Short cells that always wrapped gave a long path their room even at 1440. A folder name is one name, and a cut path hides the part that tells two apart.
-
-### Pick Release is a dialog in the Tuner's look
-**Chose:** `TitlePick` (`ui/src/title-pick.tsx`) draws `release_list` with the Tuner's `ReleaseTable`: a score per row, the highest first, rows prefixed Recommended or Current. A row's comparison opens under it once picked, never all at once: 146 open tables made a page 23,500 px tall. `topRows` shows ten, the held and the recommended; `packsOnly` keeps single episodes out of a season's list. A row compared with a held file shows the comparison's score, not the ranking's, which adds the points that never count against a file (`full_season`, and the Tracker's beside a file of no known Tracker). The held file is the row of the Release it came from, else `held_file`, a row of its own scored the same way. Choose puts the pick in the page's draft; on a Warning, which has no draft, it takes it at once. The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430), and picking widens that dialog to 80rem (#2447). Each row reads `per_hour` beside its size.
-**Over:** a panel under the season that asked (#1885); groups for Best, fitting and ruled out (#2019); the browser scoring the held file.
-**Because:** a row can be checked by eye.
-**Revisit if:** the highest score is often a ruled-out Release, so the first row misleads.
-
-### A Profile's Levels are a table of values
-**Chose:** `ProfileLevels` (`ui/src/profile-levels.tsx`) under every Profile select: `Level | Smallest | Target | Largest`, the values in force. A film reads sizes for its running time; a show reads per-hour Rates. A missing end reads None. Editing is the Tuner's number fields. The Title page's select says only the first Level in a line beside it (`levelBrief`), since its size bar shows Target and Allowed.
-**Over:** a bar per Level on a shared log scale (#1851, #2456).
-**Because:** #3079, a product decision.
-
-### The Levels editor moves its bars under the inputs when its box is narrow
-**Chose:** in a box under 50rem, each Level's bar takes a line under its four inputs, and the axis a line under the keys; every row shares the same tracks. Below 40rem the table stacks like every `.stack` table. In the wide table every cell sits at the top of its row, centered on an input's line, so a refusal under one input grows the row downward and moves no other (#2457).
-**Over:** a narrower bar beside the inputs; scrolling inside the box.
-**Because:** #2305: at 1024 the Settings side list and the key column leave the editor about 530 px. The four inputs need most of it, so the box scrolled and cut the bars.
-
-### Every bar reads with color off
-**Chose:** each part of a bar names its meaning in `data-mark`. One `@media (forced-colors: active)` block in `style.css` draws each mark in system colors, and marks on one bar differ by shape. `data-mark` is reserved for bar parts: that block blanks the background of anything carrying it.
-**Over:** `forced-color-adjust: none` on the bars, keeping the theme's colors; a border on every bar in every mode.
-**Because:** #2051: forced colors drop backgrounds, gradients and shadows, the only things that drew a bar, so a Level read as loose numbers. The person's high-contrast colors win over the theme, and a new bar joins by naming its parts. Rules for a mark use `!important`: the person's mode outranks every page's own rule for a part.
-
-### Every list read a page at a time loads as you scroll; a list above another scrolls in its own box
-**Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and No match) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`.
-**Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.
-**Because:** the project asked for no Next control (#1827). Only the last list on a page can grow with the page and leave the rest in reach.
-**Revisit if:** a box inside the page scroll proves awkward on a phone.
-
-### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections draws the `compare` section as one row per stored Sonarr or Radarr, not as its Fields, and calls `compare_test` when it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex server rows do the same with `jellyfin_test` and `plex_test`, and again after each save (#2227, #2769); `ui/src/reach.tsx` holds the state and the test for all of them.
-**Over:** the section's Fields under one page Save with a Test button in the page head, as before #1806; testing only on a click; a Jellyfin row reading `sink_list`'s last send, which says nothing until a file is placed.
-**Because:** the project (#1806): the Fields read as broken. An address and its key only work together, and a state shown far from its connection, gone on reload, said nothing. A test only reads, one status call to each, so showing the state without a click costs little.
-**Revisit if:** Compare holds more than one Sonarr or Radarr; then the rows come from a list, not two fixed keys.
+**Because:** the add dialog opened small, then grew under the pointer (#2004). A placeholder would need the show's seasons before they are read.
+**Revisit if:** the reads take so long that the backdrop looks broken.
 
 ### A link inside a dialog opens a new tab
-**Chose:** `Modal` sets `InDialog`, and `Link` inside it opens its page in a new tab.
-**Over:** a same-tab link, or keeping each dialog's choices in the address to restore them on Back.
-**Because:** a dialog's choices live in the page that opened it; the Add dialog's Profiles link dropped them (#2193). A new tab costs nothing to keep.
-**Revisit if:** a dialog needs a link that should leave it.
+**Chose:** `Modal` sets `InDialog`, and a `Link` inside it opens a new tab.
+**Over:** a link in the same tab; keeping the dialog's choices in the address.
+**Because:** a dialog's choices are in the page that opened it, and following a link lost them (#2193).
 
-### Change match marks a film entry more than a tenth off the held file
-**Chose:** each film entry shows its listed running time beside the held file's (`heldRunningSeconds`, pieces added up), and reads Shorter or Longer past a tenth of the file's (`lengthAgainst`, `ui/src/rematch.ts`).
-**Over:** a fixed number of minutes; a confirm before an entry far off; `bowerbird_library::runs_whole`'s three quarters, which asks whether one disc of several runs whole, not whether this is another cut.
-**Because:** a PAL speed-up runs 4% short and credits differ by a few minutes, while another cut or another film differs by far more (#2226). Choosing stays one click: a wrong pick is undone by another (BEHAVIORS 8.14).
-**Revisit if:** the right film often reads Shorter or Longer.
+### An action's sign is one notice, faded by CSS
+**Chose:** `say` (`ui/src/notice.tsx`) shows one notice, a word and what was touched, fixed at the bottom of the app. A CSS fade ends it, and hovering pauses the fade. The shared form code says Saved or Added for every page. `ScanButton` says Scanned with what was found once each Media path it started has ended, since a scan answers as it starts (#2463).
+**Over:** a notice line on each page; a timer in script; a `say` call left to each page.
+**Because:** Remove leaves the page it was pressed on, so its sign must outlive that page (#1909). Being fixed, it moves nothing as it goes. The form's type asks for what was saved, so a new form cannot compile without it (#1881).
+**Revisit if:** a sign needs more than a word and a link, such as Undo.
 
-### The Organizer: an Organize mode of the Library, marks in the page
-**Chose:** the Organizer is the Library drawn as a table, behind an Organize button beside Scan, tinted red (`/?organize`, #2758, #2794). The Library's filters, search and sort choose its rows, so it has no filter line of its own. Rows use the product's ordinary list style (40 px rows in two barely different greys, 15 px type, card surface), and only the rows in view are drawn (#2695, #2795). Marks live in the Library page's state until Apply, which sends them as one `task_add`; turning Organize off drops them, and leaving the page with marks asks first, as the Tuner does. The Tuner draws the same way (#2701), so no page keeps a dense layout.
-**Over:** a Settings > Organizer page with its own filters and head sorts, marks kept in local storage across reloads (#2660); the dense layout it had first, 18 px rows; marks stored on the server.
-**Because:** the project asked for one set of filters and for the Organizer to be a mode of the Library (#2758). The project chose the product style over the dense one About 8 to 10 rows show at 1440 by 900 and a known cost.
-**Revisit if:** the row count hurts real use, or Apply's words need the room.
+### A save's edits stay until the page reads them back
+**Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) draw every save as it runs and ends. A page lets go of its edits after `readBack`: once every load on it has read again, or after 3 seconds.
+**Over:** clearing the edits when the save answers.
+**Because:** edits cleared at the answer showed the old values until the next read. A Tuner save judges every Title before it answers, so with a big library it takes long enough to need a sign.
+**Revisit if:** a save takes long enough to need its progress.
 
-### The Tuner ranks through the engine, from stored searches
-**Chose:** each Title in Fitting calls `release_rank` with the whole draft once an edit settles (`EDIT_WAIT_MS`). The page lists the ten best scores (`topReleases`). The engine reads the Title's last search (`last_search_result`, or its Job's `Judged` steps when none is kept) and ranks it twice: under what is tried and under what is saved. A step now keeps the whole size, publish time, Category language and ids, as optional fields (#2658).
-**Over:** ranking in the page (`model.js`), which would be a second copy of Decide's rules; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw search answers.
-**Because:** the page computes no score, and that opening it asks no Tracker. The Judged steps already hold one row per Release of each search.
-**Revisit if:** a search's step rows are pruned before a person tunes, or a rule reads a Release fact no step keeps. A step stored before #2658 has no whole size, so its Releases rank as size unknown until the Title is searched again.
+### A Test or Check leaves a mark beside its button
+**Chose:** every Test and Check is a `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it runs, a spinner covers its word at the button's own size, and the button is busy, not disabled. Its answer is a check, or a cross with the reason behind a `?`. The mark stays until the page is left or it runs again, and follows a newer answer the page reads (`latest`). Setup's Check leaves no mark, since what it found shows above it.
+**Over:** the row's state word alone; a notice (#2192); the word changing to Testing.
+**Because:** a Test often answers too fast to see, and an unchanged state word reads as if nothing happened (#2978). A longer word would resize the button. A disabled button looks unavailable.
+**Revisit if:** a Test's answer needs more than passed or failed.
 
-### The Tuner names its settings by key
-**Chose:** every row of the Tuner's Scoring, Languages and General groups shows its whole key, as every Settings row does. A score's parts read by the same keys, its language by name.
-**Over:** words for the points (`TUNER_SETTING_NAMES`, #2800), then keys for some rows and words for others.
-**Because:** a product decision.
-**Revisit if:** the keys no longer fit the grid.
+### A Switch shows its new value at once
+**Chose:** a tick or Switch that saves on its click is a `SavedCheckbox`. It shows the new value at once and is `busy` until the save answers. `disabled` is only for one that cannot change. Hover draws a ring and never changes the color.
+**Over:** disabling it while it saves.
+**Because:** a Switch that was saving looked disabled (#2192).
+
+## Warnings
+
+### Dismissing a Warning is stored and logged
+**Chose:** `warning_dismiss` records who and when on the Warning, and logs `warning_dismissed`. Raising the Warning again clears it.
+**Over:** a Nudge; hiding it in one browser.
+**Because:** every other change of a Warning is an Event, and pages already re-read on those. A dismissal kept in one browser would show the Warning again on the next device.
+**Revisit if:** dismissals crowd Activity.
+
+### Dismiss all is one call
+**Chose:** `warning_dismiss` without `warning_id` dismisses every open Warning, and `undo: true` restores them. Each Warning logs its own Event. The page has a Dismissed filter.
+**Over:** a list of ids from the page; one call per Warning; one Event for them all.
+**Because:** the page reads one part of the list at a time, so its ids would leave the rest. A loop can stop halfway. The cost: a Warning raised just before the click is dismissed unseen, and only the Dismissed filter shows it.
+**Revisit if:** the page gets a narrower filter; then the call takes it too.
+
+### A Warning's answers are the same wherever it shows
+**Chose:** one `useAnswers` in `ui/src/pages/Warnings.tsx` draws them, in the list and on the Warning's own page. An answer that asks first, for a Profile or a Release, opens in place. A Warning that takes no answer offers the existing action or page that fixes it (#1883).
+**Over:** a link to the Warning's page for answers that ask first.
+**Because:** the same answer took one click on some rows and two on others (#611).
+
+## Tests
+
+### No browser in tests
+**Chose:** `pnpm check` in `ui/` runs the type check, the build, the source checks and tests of plain functions, under node, in seconds. A page is checked by using it in a Local run.
+**Over:** page tests on happy-dom; measuring in Chrome.
+**Because:** page tests were slow and used much processor time, and the frontend checks must stay quick (#3026).
+
+### A test process runs under limits held by a worker thread
+**Chose:** `ui/scripts/run.ts` gives each test process a heap limit, a timeout per test and a cap on files at once. A watchdog thread in each process (`watchdog.ts`) ends it when it passes a memory cap, outlives the timeout or loses its runner. The values are in `limits.ts`. The relay Worker's tests run this way too.
+**Over:** the heap limit and timeout alone; a watchdog on the test's own thread; a cap on the whole run.
+**Because:** a loop that never yields grew past 3 GB in 2 s under a 512 MB heap limit, and no timer on its own thread could fire (#2101). The runner watches its own parent, so when `pnpm` dies the tests end too.
+**Revisit if:** a test nears its limit.
+
+### A test process ends on its own, and the runner counts its results
+**Chose:** `run.ts` does not use `forceExit`. It fails, and names the file, when a test process sent no summary or fewer results than the tests it registered.
+**Over:** `forceExit`; trusting node's own result for each file.
+**Because:** `forceExit` calls `process.exit`, which on macOS drops what is not yet written to the pipe. A file then lost its last results and still passed (#2357). A file that keeps a handle open runs until the watchdog ends it by name.
+**Revisit if:** node writes out a test process's results before it exits.

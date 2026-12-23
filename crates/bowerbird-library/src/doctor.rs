@@ -35,7 +35,7 @@ text_enum! {
         Long = "long",
         /// Its headers do not read as video, or it is empty or cut short.
         Unreadable = "unreadable",
-        /// No audio track, or only commentary (5.43's rule on a held file).
+        /// No audio track, or only commentary (5.40's rule on a held file).
         NoAudio = "no_audio",
         /// Another Title holds one of its Title's ids and a file for the same film or
         /// episode, and the two could not merge: an open `not_merged` names them.

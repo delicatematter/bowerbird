@@ -1326,8 +1326,8 @@ pub fn fill_resolution(
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
 /// recorded as such, a cut-short one with the HDR its headers state. A read that fails
-/// leaves the files unread. A second failure in a row records them `unreadable`, whether
-/// they would not open or not parse: one Warning, one word.
+/// leaves the files unread. A second failure in a row records why, `cannot_open` or
+/// `unreadable`.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,

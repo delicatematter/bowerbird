@@ -1,6 +1,13 @@
 # Add an Adapter
 
-How an agent adds a site no Adapter fits. You need a Token and the operations, nothing else: no new build of Bowerbird. The Adapter runs under the same limits as any other.
+This page takes an agent from a site Bowerbird does not know to a working Tracker. Follow it when no Adapter in `adapter_list` fits the site. You need a Token and the operations, and no new build of Bowerbird. A step skipped here shows up later, as a Tracker that fails or finds nothing.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/add-adapter-dark.svg">
+  <img src="diagrams/add-adapter-light.svg" alt="Seven steps: read the contract, write the Adapter, check it on recorded answers, set the Secrets, test one page live, save, and watch the first Feed poll. If one fails, its answer says what is wrong: fix it and check again.">
+</picture>
+
+An Adapter converts; Bowerbird does the rest. The Adapter describes each request and turns the site's answer into Listings. Bowerbird sends the requests, holds the keys, and keeps to the Rate limit. Steps 1 to 3 call no site. Step 5 calls it for one page. Nothing polls the site until step 6 saves.
 
 Every JSON block below is the input of the operation named above it, or its answer. `ADAPTER` stands for the Adapter of step 2, sent as JSON. A test, [`adding_an_adapter.rs`](../crates/bowerbird/src/adding_an_adapter.rs), runs the blocks in order against a site of its own, so this page stays true.
 
@@ -8,9 +15,9 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `{"adapter": "<id>"}` gives one as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
+First look in `adapter_list` for one that fits the site: an Adapter serves any number of Trackers. `adapter_contract` with `{"adapter": "<id>"}` also gives that Adapter as a Config item (`item`), with its fixtures, its check and the Trackers that use it. Add `"text": true` to get all of it, this page included, as one Markdown document.
 
-Setup adds these, beside three that are each for one site and ask only for its key or sign-in:
+Setup adds the three below. It also adds three that are each for one site, and ask only for its key or sign-in.
 
 | Adapter | For | What to know |
 |---|---|---|
@@ -97,7 +104,7 @@ source: |
   }
 ```
 
-`variables` is what differs from one Tracker to the next: its keys, and here the header's name. So a second site of the same kind needs a Tracker, not another Adapter. Each one is a row on the Tracker's page:
+`variables` is what differs from one Tracker to the next: its keys, and here the header's name. So a second site of the same kind needs only a Tracker. Each variable is a row on the Tracker's page:
 
 | Key | What it says |
 |---|---|
@@ -114,14 +121,14 @@ A plain variable needs one of `optional`, `choices`, `default` or `example`. A s
 
 What is easy to miss:
 
-- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker, not the key. Bowerbird puts the key in as the request leaves, and swaps it back to the marker in the answer before `parse` sees it.
+- Every function gets the Tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves. In the answer it puts the marker back before `parse` sees it.
 - The Script's own functions see only what they are passed: hand `variables` on.
 - A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
 - A Category that states the audio language, such as a dubbed one, sets the Listing's `language`. A Release holds it beside the languages its name states.
 - Where the site marks a dub but does not say the original is there too, the header's `added_dub` names that language. A Release stating it alone, by name or Category, holds the original too.
-- Throw a failure when the page is not a list of torrents. Bowerbird reads each one differently: the contract says how.
+- Throw a failure when the page is not a list of torrents. The contract says how Bowerbird reads each failure.
 
 ## 3. Check on a recorded answer
 
@@ -190,7 +197,7 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. `indexer_id` is the Tracker's id. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Tracker would. Use `feed: true` for the Feed's first page, or `query` for a search.
+`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. It reads one page: the Feed's first with `feed: true`, or a search's with `query`. `indexer_id` is the Tracker's id. The call waits for that id's Rate limit and counts against its daily quota, as a saved Tracker's would.
 
 A saved Secret goes only where its saved Tracker does. For a Tracker not saved yet, or an Adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `indexer_id` alone.
 
@@ -236,7 +243,12 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 ]}
 ```
 
-`adapter_list` now shows the Adapter and who saved it. To change an Adapter, one from setup too, send it whole again. To remove it, send `"item": null`. A new version of Bowerbird changes no saved Adapter: `differs_from_shipped` says that one is no longer what Bowerbird ships, and `not_in_config` lists the shipped ones that were removed. `adapter_contract` with `{"shipped": "<id>"}` gives either as `shipped_item`, to save under that id. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter and who saved it.
+
+- **To change an Adapter**, one from setup too, send it whole again.
+- **To remove it**, send `"item": null`.
+- **When a Tracker no longer fits** a changed or removed Adapter, the save is refused and names that Tracker. Change or remove the Tracker in the same save.
+- **A new version of Bowerbird** changes no saved Adapter. `differs_from_shipped` says that one is not what Bowerbird ships, and `not_in_config` lists the shipped ones that are missing. `adapter_contract` with `{"shipped": "<id>"}` gives either as `shipped_item`, to save under that id.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
@@ -265,7 +277,13 @@ A cookie refuses the keep. So does a run of 16 or more letters and digits, unles
 
 ### What a save checks
 
-A save of an Adapter runs `adapter_check` on its fixtures. A header or source problem refuses the save. A fixture that fails refuses it while a Tracker that is on uses the Adapter. A save that turns a Tracker on over such an Adapter is refused on the Tracker's `adapter`, and so is one that switches a Tracker that is on to it. Otherwise the Adapter saves, and the answer lists its `problems`. A refusal carries the same `problems`.
+A save of an Adapter runs `adapter_check` on its fixtures.
+
+- A header or source problem always refuses the save.
+- A failing fixture refuses it while a Tracker that is on uses the Adapter. Otherwise the Adapter saves, and the answer lists its `problems`.
+- Turning a Tracker on over an Adapter with a failing fixture is refused, on the Tracker's `adapter`. So is moving a Tracker that is on to it.
+
+A refusal carries the same `problems`.
 
 A save that adds a host answers `hosts_added`. A Tracker's key can be sent to those hosts, so Activity names them, with who saved.
 
@@ -289,7 +307,7 @@ If `failing` is set, `warning_list` has an `indexer_failing` Warning that says w
 
 ## What Bowerbird holds every Adapter to
 
-The same for every Adapter. The numbers are in the contract's `limits`.
+These hold for every Adapter. The numbers are in the contract's `limits`.
 
 | Limit | What happens |
 |---|---|
@@ -298,14 +316,14 @@ The same for every Adapter. The numbers are in the contract's `limits`.
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `pages_per_search`. A live `indexer_test` of an unsaved Tracker reads one. |
-| Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day. A refused one is not tried again until a person acts (below). |
+| Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day, besides the first after each start. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. There is no `sleep` and no clock. |
 | Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. |
 | Errors | The Script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. |
 
 ## A site with a sign-in form
 
-The header gains `sign_in: [form]`, the cookie that proves a sign-in worked, `session_cookie`, and two secret `variables`, `username` and `password`. Its Script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The Adapter never sees them.
+The header gains `sign_in: [form]`, two secret `variables`, `username` and `password`, and `session_cookie`, the cookie that proves a sign-in worked. The Script gains `login`. It returns one request at a time, and `()` once signed in. Bowerbird sends each request and keeps the cookies. The Adapter sees only their markers.
 
 <!-- example: login -->
 ```rhai

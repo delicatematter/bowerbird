@@ -468,8 +468,7 @@ async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
 }
 
 /// #2625: a 10-bit HEVC Matroska file whose container, sequence header and first frame
-/// state no color is not HDR.
-/// builder's caution); a player shows it as SDR.
+/// state no color is not HDR: a player shows it as SDR.
 #[tokio::test(start_paused = true)]
 async fn a_fully_read_10_bit_file_stating_no_color_reads_not_hdr() {
     let file = scanned("WEBDL-2160p", testing::matroska(silent_10_bit()), false).await;

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="A Schedule starts when it is due, when a person presses Run now, or when something it follows changes, like a new Feed. A Schedule that is off starts only by Run now. One that already runs is not started again. The next run then counts from this start, and the work runs. Every run is kept in the store, and only a run that failed or changed something logs an Event.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="20" width="210" height="250" rx="2" class="z"/>
+<text x="32" y="39" class="n">what starts a run</text>
+<rect x="36" y="56" width="178" height="46" rx="2" class="b"/>
+<text x="125" y="74.5" class="n" text-anchor="middle">it is due</text>
+<text x="125" y="90.5" class="t" text-anchor="middle">once if it was missed</text>
+<rect x="36" y="128" width="178" height="46" rx="2" class="b"/>
+<text x="125" y="146.5" class="n" text-anchor="middle">something changed</text>
+<text x="125" y="162.5" class="t" text-anchor="middle">like a new Feed</text>
+<rect x="36" y="200" width="178" height="46" rx="2" class="b"/>
+<text x="125" y="218.5" class="n" text-anchor="middle">Run now</text>
+<text x="125" y="234.5" class="t" text-anchor="middle">a person or an agent</text>
+<rect x="300" y="92" width="120" height="46" rx="2" class="b"/>
+<text x="360" y="119.5" class="n" text-anchor="middle">is it on?</text>
+<path d="M214,79L255,79L255,115L300,115" class="l" marker-end="url(#a)"/>
+<path d="M214,151L255,151L255,115" class="l"/>
+<path d="M360,92L360,40" class="l r"/>
+<path d="M352,40H368" class="l rs"/>
+<text x="370" y="66" class="t">off</text>
+<text x="360" y="28" class="t" text-anchor="middle">no run</text>
+<rect x="480" y="128" width="140" height="46" rx="2" class="b"/>
+<text x="550" y="155.5" class="n" text-anchor="middle">runs already?</text>
+<path d="M420,115L450,115L450,142L480,142" class="l g" marker-end="url(#g)"/>
+<text x="428" y="108" class="t">on</text>
+<path d="M214,223L450,223L450,160L480,160" class="l g" marker-end="url(#g)"/>
+<text x="330" y="216" class="t" text-anchor="middle">even when off</text>
+<path d="M550,128L550,60" class="l r"/>
+<path d="M542,60H558" class="l rs"/>
+<text x="560" y="96" class="t">yes</text>
+<text x="550" y="48" class="t" text-anchor="middle">no second run</text>
+<rect x="700" y="122" width="160" height="60" rx="2" class="b"/>
+<text x="780" y="140.5" class="n" text-anchor="middle">run it</text>
+<text x="780" y="156.5" class="t" text-anchor="middle">next run counts</text>
+<text x="780" y="170.5" class="t" text-anchor="middle">from this start</text>
+<path d="M620,151L700,151" class="l g" marker-end="url(#g)"/>
+<text x="660" y="144" class="t" text-anchor="middle">no</text>
+<rect x="700" y="226" width="160" height="46" rx="2" class="b"/>
+<text x="780" y="244.5" class="n" text-anchor="middle">keep the run</text>
+<text x="780" y="260.5" class="t" text-anchor="middle">last 10 of each</text>
+<path d="M780,182L780,226" class="l" marker-end="url(#a)"/>
+<rect x="700" y="326" width="160" height="46" rx="2" class="b"/>
+<text x="780" y="344.5" class="n" text-anchor="middle">log an Event</text>
+<text x="780" y="360.5" class="t" text-anchor="middle">shows in Activity</text>
+<path d="M780,272L780,326" class="l" marker-end="url(#a)"/>
+<text x="770" y="303" class="t" text-anchor="end">failed or changed something</text>
+<path d="M20,330h40" class="l g"/>
+<text x="68" y="334" class="t">may run</text>
+<path d="M20,352h40" class="l r"/>
+<text x="68" y="356" class="t">does not run</text>
+</svg>

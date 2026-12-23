@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 480" width="880" height="480" role="img" aria-label="Log lines pass a filter: Bowerbird&#x27;s own by the chosen level, a dependency&#x27;s from WARN up, a panic always. They go to stderr, as text on a terminal, else as JSON. Things that happen are counted as they commit, and how much there is, is read from the store at a scrape. Both end in /metrics.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="20" width="840" height="190" rx="2" class="z"/>
+<text x="32" y="39" class="n">Logs</text>
+<text x="848" y="39" class="t" text-anchor="end">what happened, and why</text>
+<rect x="40" y="55" width="170" height="40" rx="2" class="b"/>
+<text x="125" y="79.5" class="n" text-anchor="middle">our line</text>
+<rect x="40" y="105" width="170" height="40" rx="2" class="b"/>
+<text x="125" y="129.5" class="n" text-anchor="middle">dependency&#x27;s line</text>
+<rect x="40" y="155" width="170" height="40" rx="2" class="b"/>
+<text x="125" y="179.5" class="n" text-anchor="middle">panic</text>
+<rect x="330" y="55" width="190" height="40" rx="2" class="b"/>
+<text x="425" y="79.5" class="n" text-anchor="middle">server.log_level</text>
+<rect x="330" y="105" width="190" height="40" rx="2" class="b"/>
+<text x="425" y="129.5" class="n" text-anchor="middle">WARN or higher</text>
+<rect x="660" y="55" width="180" height="140" rx="2" class="b"/>
+<text x="750" y="106.5" class="n" text-anchor="middle">stderr</text>
+<text x="750" y="122.5" class="t" text-anchor="middle">text on a terminal,</text>
+<text x="750" y="136.5" class="t" text-anchor="middle">else one JSON</text>
+<text x="750" y="150.5" class="t" text-anchor="middle">object a line</text>
+<path d="M212,75L327,75" class="l" marker-end="url(#a)"/>
+<path d="M212,125L327,125" class="l" marker-end="url(#a)"/>
+<path d="M522,75L657,75" class="l g" marker-end="url(#g)"/>
+<text x="589.5" y="68" class="t" text-anchor="middle">high enough</text>
+<path d="M522,125L657,125" class="l g" marker-end="url(#g)"/>
+<text x="589.5" y="118" class="t" text-anchor="middle">and level allows</text>
+<path d="M212,175L657,175" class="l g" marker-end="url(#g)"/>
+<text x="434.5" y="168" class="t" text-anchor="middle">always</text>
+<rect x="20" y="240" width="840" height="190" rx="2" class="z"/>
+<text x="32" y="259" class="n">Metrics</text>
+<text x="848" y="259" class="t" text-anchor="end">how much, how often, how old</text>
+<rect x="40" y="285" width="170" height="50" rx="2" class="b"/>
+<text x="125" y="305.5" class="n" text-anchor="middle">something happens</text>
+<text x="125" y="321.5" class="t" text-anchor="middle">call, Event, Refusal</text>
+<rect x="330" y="285" width="190" height="50" rx="2" class="b"/>
+<text x="425" y="305.5" class="n" text-anchor="middle">counted</text>
+<text x="425" y="321.5" class="t" text-anchor="middle">once it is committed</text>
+<rect x="40" y="360" width="170" height="50" rx="2" class="b"/>
+<text x="125" y="380.5" class="n" text-anchor="middle">store</text>
+<text x="125" y="396.5" class="t" text-anchor="middle">Wants, Jobs, files</text>
+<rect x="330" y="360" width="190" height="50" rx="2" class="b"/>
+<text x="425" y="380.5" class="n" text-anchor="middle">gauges</text>
+<text x="425" y="396.5" class="t" text-anchor="middle">read at a scrape</text>
+<path d="M212,310L327,310" class="l" marker-end="url(#a)"/>
+<path d="M212,385L327,385" class="l" marker-end="url(#a)"/>
+<text x="269.5" y="378" class="t" text-anchor="middle">10 s apart</text>
+<rect x="660" y="285" width="180" height="125" rx="2" class="b"/>
+<text x="750" y="329" class="n" text-anchor="middle">/metrics</text>
+<text x="750" y="345" class="t" text-anchor="middle">fixed labels only,</text>
+<text x="750" y="359" class="t" text-anchor="middle">signed-in callers</text>
+<text x="750" y="373" class="t" text-anchor="middle">only</text>
+<path d="M522,310L657,310" class="l g" marker-end="url(#g)"/>
+<path d="M522,385L657,385" class="l g" marker-end="url(#g)"/>
+<path d="M30,456h40" class="l g"/>
+<text x="78" y="460" class="t">written or served</text>
+</svg>

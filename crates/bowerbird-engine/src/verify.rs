@@ -449,7 +449,7 @@ mod tests {
         );
     }
 
-    /// Replacement cases, `(case, held, new, listed, refused)`
+    /// #2915: replacement cases, `(case, held, new, listed, refused)`
     /// in seconds. The edition swaps are public runtimes, not measured.
     #[test]
     fn the_replacement_cases() {

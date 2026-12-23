@@ -10,7 +10,7 @@ use crate::want::PartNumber;
 text_enum! {
     pub enum PartState ("part state") {
         Unreleased = "unreleased",
-        // Older builds stored `needs_help`.
+        // Older builds stored `needs_help`, a state since removed.
         Missing = "missing" (was "needs_help"),
         Searching = "searching",
         Downloading = "downloading",

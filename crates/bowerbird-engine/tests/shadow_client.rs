@@ -194,7 +194,7 @@ impl Harness {
     }
 }
 
-/// A download added while Active that never starts is replaced in Shadow once
+/// #1234: a download added while Active that never starts is replaced in Shadow once
 /// another Release is known, as in Active. The stuck one is removed and refused; its
 /// replacement is recorded and never added. Back in Active the replacement is added once.
 #[tokio::test(start_paused = true)]

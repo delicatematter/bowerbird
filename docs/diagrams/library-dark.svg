@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 580" width="880" height="580" role="img" aria-label="A scan of a Media path. First its folder must be there, readable and apart from other folders, or the scan is refused with one Warning. Then records follow files that moved. Then every video is walked: a known file keeps its record, a new match is adopted, and a second copy or an unmatched file is only listed. A recorded file that is missing is gone and a Warning asks what to do, but more than 10% missing refuses the scan.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="20" width="270" height="46" rx="2" class="b"/>
+<text x="155" y="38.5" class="n" text-anchor="middle">1 folder</text>
+<text x="155" y="54.5" class="t" text-anchor="middle">there, readable, not empty</text>
+<path d="M290,43L586,43" class="l r"/>
+<path d="M586,35V51" class="l rs"/>
+<text x="438" y="36" class="t" text-anchor="middle">no</text>
+<rect x="590" y="20" width="270" height="46" rx="2" class="b"/>
+<text x="725" y="38.5" class="n" text-anchor="middle">scan refused</text>
+<text x="725" y="54.5" class="t" text-anchor="middle">one Warning; nothing is gone</text>
+<path d="M155,68L155,102" class="l g" marker-end="url(#g)"/>
+<text x="165" y="89" class="t">yes</text>
+<rect x="20" y="104" width="270" height="46" rx="2" class="b"/>
+<text x="155" y="122.5" class="n" text-anchor="middle">2 moved files</text>
+<text x="155" y="138.5" class="t" text-anchor="middle">same size, length and picture</text>
+<path d="M290,127L588,127" class="l" marker-end="url(#a)"/>
+<text x="439" y="120" class="t" text-anchor="middle">found at another path</text>
+<rect x="590" y="104" width="270" height="46" rx="2" class="b"/>
+<text x="725" y="122.5" class="n" text-anchor="middle">the record follows</text>
+<text x="725" y="138.5" class="t" text-anchor="middle">same id, quality and history</text>
+<path d="M155,152L155,186" class="l" marker-end="url(#a)"/>
+<rect x="20" y="188" width="840" height="202" rx="2" class="z"/>
+<text x="32" y="207" class="n">3 Every video in the folders</text>
+<rect x="40" y="226" width="230" height="46" rx="2" class="b"/>
+<text x="155" y="244.5" class="n" text-anchor="middle">known?</text>
+<text x="155" y="260.5" class="t" text-anchor="middle">same path and size</text>
+<path d="M270,249L588,249" class="l g" marker-end="url(#g)"/>
+<text x="429" y="242" class="t" text-anchor="middle">yes</text>
+<rect x="590" y="226" width="250" height="46" rx="2" class="b"/>
+<text x="715" y="253.5" class="n" text-anchor="middle">keep its record</text>
+<path d="M155,274L155,322" class="l" marker-end="url(#a)"/>
+<text x="165" y="302" class="t">no: a new file</text>
+<rect x="40" y="324" width="230" height="46" rx="2" class="b"/>
+<text x="155" y="342.5" class="n" text-anchor="middle">names a film or episode?</text>
+<text x="155" y="358.5" class="t" text-anchor="middle">folder, name, tags, .nfo</text>
+<path d="M270,347L328,347" class="l g" marker-end="url(#g)"/>
+<text x="299" y="340" class="t" text-anchor="middle">yes</text>
+<rect x="330" y="324" width="200" height="46" rx="2" class="b"/>
+<text x="430" y="342.5" class="n" text-anchor="middle">is one held already?</text>
+<text x="430" y="358.5" class="t" text-anchor="middle">a film or episode</text>
+<path d="M530,347L588,347" class="l g" marker-end="url(#g)"/>
+<text x="559" y="340" class="t" text-anchor="middle">no</text>
+<rect x="590" y="324" width="250" height="46" rx="2" class="b"/>
+<text x="715" y="342.5" class="n" text-anchor="middle">adopt it</text>
+<text x="715" y="358.5" class="t" text-anchor="middle">a Want once matched</text>
+<path d="M155,372L155,424" class="l r"/>
+<path d="M147,424H163" class="l rs"/>
+<text x="165" y="408" class="t">no</text>
+<path d="M430,372L430,408L240,408L240,424" class="l r"/>
+<path d="M232,424H248" class="l rs"/>
+<text x="440" y="404" class="t">yes</text>
+<rect x="40" y="428" width="270" height="46" rx="2" class="b"/>
+<text x="175" y="446.5" class="n" text-anchor="middle">listed as unmatched</text>
+<text x="175" y="462.5" class="t" text-anchor="middle">a person picks, or ignores it</text>
+<path d="M715,392L715,426" class="l" marker-end="url(#a)"/>
+<rect x="590" y="428" width="250" height="46" rx="2" class="b"/>
+<text x="715" y="446.5" class="n" text-anchor="middle">4 files still missing</text>
+<text x="715" y="462.5" class="t" text-anchor="middle">recorded, but not on disk</text>
+<path d="M590,451L530,451L530,514" class="l r"/>
+<path d="M522,514H538" class="l rs"/>
+<text x="520" y="494" class="t" text-anchor="end">over 10%</text>
+<rect x="420" y="518" width="160" height="46" rx="2" class="b"/>
+<text x="500" y="536.5" class="n" text-anchor="middle">scan refused</text>
+<text x="500" y="552.5" class="t" text-anchor="middle">adopts nothing</text>
+<path d="M715,476L715,516" class="l" marker-end="url(#a)"/>
+<text x="725" y="500" class="t">fewer</text>
+<rect x="600" y="518" width="260" height="46" rx="2" class="b"/>
+<text x="730" y="536.5" class="n" text-anchor="middle">marked gone</text>
+<text x="730" y="552.5" class="t" text-anchor="middle">a Warning asks what to do</text>
+<path d="M20,540h40" class="l g"/>
+<text x="68" y="544" class="t">passed</text>
+<path d="M20,562h40" class="l r"/>
+<text x="68" y="566" class="t">refused</text>
+</svg>

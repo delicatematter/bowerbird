@@ -1798,7 +1798,7 @@ mod tests {
     }
 
     /// One score, Level a part of it: each Level above the Profile's lowest adds `level`,
-    /// 5,000. One Level adds no row.
+    /// 5,000. A higher Level wins on points. One Level adds no row.
     #[test]
     fn each_level_above_the_lowest_adds_its_points() {
         let sd = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;

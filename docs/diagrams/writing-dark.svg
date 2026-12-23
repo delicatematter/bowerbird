@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" role="img" aria-label="Four questions for each sentence: does the reader need it, is each word simple, is it one idea in spoken order, is it still true. A no sends it back to be cut or rewritten. Page text and tooltips then go through copy-check.">
+<style>
+.b{fill:none;stroke:#e6edf3;stroke-width:1}
+.z{fill:none;stroke:#8b949e;stroke-width:1}
+.l{fill:none;stroke:#e6edf3;stroke-width:1}
+.l.g{stroke:#3fb950;stroke-width:1.5}
+.l.r{stroke:#f85149;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#f85149;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#e6edf3}
+.t{font-size:11px;fill:#8b949e}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#e6edf3"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#3fb950"/></marker>
+</defs>
+<rect x="20" y="60" width="140" height="70" rx="2" class="b"/>
+<text x="90" y="83.5" class="n" text-anchor="middle">needed?</text>
+<text x="90" y="99.5" class="t" text-anchor="middle">does it matter</text>
+<text x="90" y="113.5" class="t" text-anchor="middle">right here</text>
+<rect x="190" y="60" width="140" height="70" rx="2" class="b"/>
+<text x="260" y="83.5" class="n" text-anchor="middle">simple?</text>
+<text x="260" y="99.5" class="t" text-anchor="middle">everyday words,</text>
+<text x="260" y="113.5" class="t" text-anchor="middle">the table below</text>
+<rect x="360" y="60" width="140" height="70" rx="2" class="b"/>
+<text x="430" y="83.5" class="n" text-anchor="middle">one idea?</text>
+<text x="430" y="99.5" class="t" text-anchor="middle">in the order</text>
+<text x="430" y="113.5" class="t" text-anchor="middle">you would say it</text>
+<rect x="530" y="60" width="140" height="70" rx="2" class="b"/>
+<text x="600" y="83.5" class="n" text-anchor="middle">true?</text>
+<text x="600" y="99.5" class="t" text-anchor="middle">short must not</text>
+<text x="600" y="113.5" class="t" text-anchor="middle">mean false</text>
+<text x="20" y="35" class="t">each sentence</text>
+<path d="M160,95L187,95" class="l g" marker-end="url(#g)"/>
+<path d="M330,95L357,95" class="l g" marker-end="url(#g)"/>
+<path d="M500,95L527,95" class="l g" marker-end="url(#g)"/>
+<rect x="720" y="60" width="140" height="70" rx="2" class="b"/>
+<text x="790" y="83.5" class="n" text-anchor="middle">copy-check</text>
+<text x="790" y="99.5" class="t" text-anchor="middle">page text and</text>
+<text x="790" y="113.5" class="t" text-anchor="middle">tooltips, in CI</text>
+<path d="M670,95L717,95" class="l g" marker-end="url(#g)"/>
+<rect x="20" y="200" width="140" height="40" rx="2" class="b"/>
+<text x="90" y="224.5" class="n" text-anchor="middle">cut it</text>
+<path d="M90,130L90,197" class="l r"/>
+<path d="M82,197H98" class="l rs"/>
+<text x="98" y="167.5" class="t">no</text>
+<rect x="190" y="200" width="140" height="40" rx="2" class="b"/>
+<text x="260" y="224.5" class="n" text-anchor="middle">swap the word</text>
+<path d="M260,130L260,197" class="l r"/>
+<path d="M252,197H268" class="l rs"/>
+<text x="268" y="167.5" class="t">no</text>
+<rect x="360" y="200" width="140" height="40" rx="2" class="b"/>
+<text x="430" y="224.5" class="n" text-anchor="middle">split it</text>
+<path d="M430,130L430,197" class="l r"/>
+<path d="M422,197H438" class="l rs"/>
+<text x="438" y="167.5" class="t">no</text>
+<rect x="530" y="200" width="140" height="40" rx="2" class="b"/>
+<text x="600" y="224.5" class="n" text-anchor="middle">write another</text>
+<path d="M600,130L600,197" class="l r"/>
+<path d="M592,197H608" class="l rs"/>
+<text x="608" y="167.5" class="t">no</text>
+<rect x="720" y="200" width="140" height="40" rx="2" class="b"/>
+<text x="790" y="224.5" class="n" text-anchor="middle">fix it</text>
+<path d="M790,130L790,197" class="l r"/>
+<path d="M782,197H798" class="l rs"/>
+<text x="798" y="167.5" class="t">fails</text>
+<path d="M20,280h40" class="l g"/>
+<text x="68" y="284" class="t">yes</text>
+<path d="M150,280h40" class="l r"/>
+<text x="198" y="284" class="t">no</text>
+</svg>

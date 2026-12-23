@@ -3158,7 +3158,7 @@ mod tests {
         FileLists::from([(one.id.clone(), files)])
     }
 
-    /// An adopted film file against a Tracker's Release of that same file.
+    /// Brasswick (2009): an adopted file against a Tracker's Release of that same file.
     #[test]
     fn the_release_that_is_the_held_file_never_replaces_it() {
         let held = held_file("Brasswick 1080p", BRASSWICK);
@@ -3224,6 +3224,8 @@ mod tests {
         }
     }
 
+    /// A file came from one Tracker, then a preferred Tracker lists the same Release: the exact
+    /// same file is not downloaded again.
     #[test]
     fn the_same_release_on_a_preferred_tracker_does_not_replace() {
         let held = placed_file("other", "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GRP", 6 * GB);

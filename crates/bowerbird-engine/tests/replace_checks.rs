@@ -314,8 +314,7 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_is_placed_over_the_h
         (paper_harbor(Some(5_434)).await, 3_453),
         // Headers that gave no running time decide nothing.
         (paper_harbor(None).await, 5_434),
-        // A 20-minute disc segment is held under a 120-minute film: the film
-        // fixes it.
+        // A 20-minute disc segment is held under a 120-minute film: the whole film replaces it.
         (film(glass, Some(120), Some(Some(1_200))).await, 7_200),
         // Kingdom of Heaven's Director's Cut runs 35% over the theatrical cut held.
         (film(kingdom, Some(144), Some(Some(8_640))).await, 11_640),

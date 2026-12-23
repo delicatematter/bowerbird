@@ -84,7 +84,7 @@ text_enum! {
     pub enum MetadataSourceName ("metadata source") {
         /// The Movie Database: films and shows.
         Tmdb = "tmdb",
-        /// TheTVDB, read with the user's key: shows.
+        /// TheTVDB, read with your key: shows.
         Tvdb = "tvdb",
         /// A relay: TMDB for films, TheTVDB for shows.
         Relay = "relay",

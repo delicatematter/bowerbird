@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 570" width="880" height="570" role="img" aria-label="A request passes three checks: a Bowerbird version that is new enough, traffic under the hard cap, and an allowed path. Each failure is refused, with 426, 503 or 404. A fresh cached copy is then sent with no upstream call. Otherwise the relay checks its soft caps and upstream budget, asks TMDB or TheTVDB, stores the answer and sends it. When the budget is spent or the upstream fails, an old copy is sent if there is one, else 502, 503 or 504.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="60" y="20" width="170" height="46" rx="2" class="b"/>
+<text x="145" y="38.5" class="n" text-anchor="middle">request</text>
+<text x="145" y="54.5" class="t" text-anchor="middle">from Bowerbird</text>
+<path d="M145,68L145,98" class="l" marker-end="url(#a)"/>
+<rect x="40" y="100" width="600" height="100" rx="2" class="z"/>
+<text x="52" y="119" class="n">checks, in this order</text>
+<text x="628" y="119" class="t" text-anchor="end">refused with:</text>
+<rect x="60" y="134" width="170" height="46" rx="2" class="b"/>
+<text x="145" y="152.5" class="n" text-anchor="middle">version</text>
+<text x="145" y="168.5" class="t" text-anchor="middle">too old: 426</text>
+<rect x="255" y="134" width="170" height="46" rx="2" class="b"/>
+<text x="340" y="152.5" class="n" text-anchor="middle">hard cap</text>
+<text x="340" y="168.5" class="t" text-anchor="middle">past it: 503</text>
+<rect x="450" y="134" width="170" height="46" rx="2" class="b"/>
+<text x="535" y="152.5" class="n" text-anchor="middle">path</text>
+<text x="535" y="168.5" class="t" text-anchor="middle">not listed: 404</text>
+<path d="M232,157L253,157" class="l"/>
+<path d="M427,157L448,157" class="l"/>
+<path d="M642,150L727,150" class="l r"/>
+<path d="M727,142V158" class="l rs"/>
+<path d="M145,202L145,248" class="l g" marker-end="url(#g)"/>
+<rect x="60" y="250" width="170" height="46" rx="2" class="b"/>
+<text x="145" y="268.5" class="n" text-anchor="middle">fresh copy?</text>
+<text x="145" y="284.5" class="t" text-anchor="middle">on disk</text>
+<path d="M232,273L538,273" class="l g" marker-end="url(#g)"/>
+<text x="385" y="266" class="t" text-anchor="middle">yes: no upstream call</text>
+<path d="M145,298L145,338" class="l" marker-end="url(#a)"/>
+<text x="153" y="322" class="t">no</text>
+<rect x="60" y="340" width="170" height="60" rx="2" class="b"/>
+<text x="145" y="358.5" class="n" text-anchor="middle">may it call?</text>
+<text x="145" y="374.5" class="t" text-anchor="middle">soft caps, then</text>
+<text x="145" y="388.5" class="t" text-anchor="middle">the upstream budget</text>
+<path d="M232,370L288,370" class="l g" marker-end="url(#g)"/>
+<text x="260" y="363" class="t" text-anchor="middle">yes</text>
+<rect x="290" y="340" width="170" height="60" rx="2" class="b"/>
+<text x="375" y="358.5" class="n" text-anchor="middle">TMDB, TheTVDB</text>
+<text x="375" y="374.5" class="t" text-anchor="middle">one call serves</text>
+<text x="375" y="388.5" class="t" text-anchor="middle">all who wait</text>
+<path d="M462,370L538,370" class="l g" marker-end="url(#g)"/>
+<text x="500" y="363" class="t" text-anchor="middle">stored</text>
+<path d="M145,402L145,480L287,480" class="l r"/>
+<path d="M287,472V488" class="l rs"/>
+<text x="153" y="436" class="t">no</text>
+<path d="M375,402L375,447" class="l r"/>
+<path d="M367,447H383" class="l rs"/>
+<text x="385" y="428" class="t">it fails</text>
+<rect x="290" y="450" width="170" height="60" rx="2" class="b"/>
+<text x="375" y="468.5" class="n" text-anchor="middle">an old copy?</text>
+<text x="375" y="484.5" class="t" text-anchor="middle">kept 7 days past</text>
+<text x="375" y="498.5" class="t" text-anchor="middle">its lifetime</text>
+<rect x="540" y="250" width="140" height="150" rx="2" class="b"/>
+<text x="610" y="313.5" class="n" text-anchor="middle">answer</text>
+<text x="610" y="329.5" class="t" text-anchor="middle">with how long</text>
+<text x="610" y="343.5" class="t" text-anchor="middle">to keep it</text>
+<path d="M462,466L610,466L610,402" class="l g" marker-end="url(#g)"/>
+<text x="480" y="459" class="t">yes</text>
+<path d="M462,494L727,494" class="l r"/>
+<path d="M727,486V502" class="l rs"/>
+<text x="480" y="512" class="t">none: 502, 503 or 504</text>
+<rect x="730" y="100" width="130" height="410" rx="2" class="b"/>
+<text x="795" y="279.5" class="n" text-anchor="middle">refused</text>
+<text x="795" y="295.5" class="t" text-anchor="middle">JSON that</text>
+<text x="795" y="309.5" class="t" text-anchor="middle">names the</text>
+<text x="795" y="323.5" class="t" text-anchor="middle">reason</text>
+<text x="795" y="337.5" class="t" text-anchor="middle">never cached</text>
+<path d="M60,546h40" class="l g"/>
+<text x="108" y="550" class="t">passed</text>
+<path d="M180,546h40" class="l r"/>
+<text x="228" y="550" class="t">refused or failed</text>
+</svg>

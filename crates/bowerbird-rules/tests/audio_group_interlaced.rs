@@ -1,4 +1,4 @@
-//! #2364: three misreads of names of real shapes; names made up.
+//! #2364: three misreads, by names of real shapes; the names are made up.
 
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::{Audio, ParsedRelease, Resolution, Source};

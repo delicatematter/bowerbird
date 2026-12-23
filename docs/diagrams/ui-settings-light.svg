@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 680" width="880" height="680" role="img" aria-label="An edited value waits in the page&#x27;s one Draft. The page checks what it can know by itself, and a wrong value holds Save. Save sends every edit in one call. The server checks each value and writes all of them or none. A refusal goes back under its own field. After a save the page reads the values back, then lets go of the edits.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="230" y="20" width="280" height="46" rx="2" class="b"/>
+<text x="370" y="38.5" class="n" text-anchor="middle">an edited value</text>
+<text x="370" y="54.5" class="t" text-anchor="middle">typed, picked or switched</text>
+<rect x="230" y="106" width="280" height="60" rx="2" class="b"/>
+<text x="370" y="124.5" class="n" text-anchor="middle">Draft</text>
+<text x="370" y="140.5" class="t" text-anchor="middle">one for the page, holds only</text>
+<text x="370" y="154.5" class="t" text-anchor="middle">what differs from the stored values</text>
+<path d="M370,66L370,104" class="l" marker-end="url(#a)"/>
+<rect x="230" y="206" width="280" height="46" rx="2" class="b"/>
+<text x="370" y="224.5" class="n" text-anchor="middle">right, as far as the page knows?</text>
+<text x="370" y="240.5" class="t" text-anchor="middle">form, bounds, required</text>
+<path d="M370,166L370,204" class="l" marker-end="url(#a)"/>
+<rect x="230" y="296" width="280" height="46" rx="2" class="b"/>
+<text x="370" y="314.5" class="n" text-anchor="middle">Save</text>
+<text x="370" y="330.5" class="t" text-anchor="middle">sends every edit in one call</text>
+<path d="M370,252L370,294" class="l g" marker-end="url(#g)"/>
+<text x="378" y="277" class="t">yes</text>
+<rect x="20" y="386" width="630" height="104" rx="2" class="z"/>
+<text x="32" y="405" class="n">Server</text>
+<text x="638" y="405" class="t" text-anchor="end">settings_save: all or nothing</text>
+<path d="M370,342L370,384" class="l" marker-end="url(#a)"/>
+<rect x="354" y="426" width="280" height="46" rx="2" class="b"/>
+<text x="494" y="444.5" class="n" text-anchor="middle">every value right?</text>
+<text x="494" y="460.5" class="t" text-anchor="middle">against its Field, then as a whole</text>
+<rect x="36" y="426" width="256" height="46" rx="2" class="b"/>
+<text x="164" y="444.5" class="n" text-anchor="middle">written</text>
+<text x="164" y="460.5" class="t" text-anchor="middle">may restart Bowerbird</text>
+<path d="M354,449L294,449" class="l g" marker-end="url(#g)"/>
+<text x="324" y="442" class="t" text-anchor="middle">yes</text>
+<rect x="690" y="206" width="170" height="74" rx="2" class="b"/>
+<text x="775" y="224.5" class="n" text-anchor="middle">refused</text>
+<text x="775" y="240.5" class="t" text-anchor="middle">said under its field;</text>
+<text x="775" y="254.5" class="t" text-anchor="middle">Save is held until</text>
+<text x="775" y="268.5" class="t" text-anchor="middle">it is edited</text>
+<path d="M510,229L688,229" class="l r"/>
+<path d="M688,221V237" class="l rs"/>
+<text x="526" y="222" class="t">no</text>
+<path d="M634,449L775,449L775,282" class="l r"/>
+<path d="M767,282H783" class="l rs"/>
+<text x="662" y="442" class="t">no</text>
+<path d="M775,206L775,136L512,136" class="l" marker-end="url(#a)"/>
+<text x="620" y="129" class="t">edited again</text>
+<rect x="36" y="532" width="256" height="46" rx="2" class="b"/>
+<text x="164" y="559.5" class="n" text-anchor="middle">page reads the values back</text>
+<path d="M164,472L164,530" class="l g" marker-end="url(#g)"/>
+<rect x="36" y="614" width="256" height="46" rx="2" class="b"/>
+<text x="164" y="632.5" class="n" text-anchor="middle">edits let go</text>
+<text x="164" y="648.5" class="t" text-anchor="middle">Cancel goes straight here</text>
+<path d="M164,578L164,612" class="l" marker-end="url(#a)"/>
+<path d="M720,625h40" class="l g"/>
+<text x="768" y="629" class="t">passed</text>
+<path d="M720,647h40" class="l r"/>
+<text x="768" y="651" class="t">refused</text>
+</svg>

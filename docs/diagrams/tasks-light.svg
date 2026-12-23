@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="Changes are planned first: a refused one is never queued, the rest become Tasks. The queue takes moves and removals first, then changes that search, then bulk work. A Task starts only when one of four places is free, no Task of its Title runs, no other Task works on files when it does, and fewer than three search when it searches. Otherwise it waits. A running Task ends done or failed by its handler&#x27;s own rule, and a restart runs it again.">
+<style>
+.b{fill:none;stroke:#24292f;stroke-width:1}
+.z{fill:none;stroke:#57606a;stroke-width:1}
+.l{fill:none;stroke:#24292f;stroke-width:1}
+.l.g{stroke:#1a7f37;stroke-width:1.5}
+.l.r{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:5 3}
+.l.rs{stroke:#cf222e;stroke-width:1.5}
+text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.n{font-size:13px;fill:#24292f}
+.t{font-size:11px;fill:#57606a}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#24292f"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1L9,5L0,9z" fill="#1a7f37"/></marker>
+</defs>
+<rect x="20" y="116" width="120" height="46" rx="2" class="b"/>
+<text x="80" y="134.5" class="n" text-anchor="middle">plan</text>
+<text x="80" y="150.5" class="t" text-anchor="middle">check each one</text>
+<path d="M80,162L80,240" class="l r"/>
+<path d="M72,240H88" class="l rs"/>
+<text x="90" y="205" class="t">refused</text>
+<rect x="20" y="250" width="130" height="46" rx="2" class="b"/>
+<text x="85" y="268.5" class="n" text-anchor="middle">not queued</text>
+<text x="85" y="284.5" class="t" text-anchor="middle">says why</text>
+<rect x="210" y="50" width="190" height="246" rx="2" class="z"/>
+<text x="222" y="69" class="n">queued, in order</text>
+<rect x="226" y="86" width="158" height="46" rx="2" class="b"/>
+<text x="305" y="104.5" class="n" text-anchor="middle">1. files</text>
+<text x="305" y="120.5" class="t" text-anchor="middle">moves, removals</text>
+<rect x="226" y="156" width="158" height="46" rx="2" class="b"/>
+<text x="305" y="174.5" class="n" text-anchor="middle">2. searches</text>
+<text x="305" y="190.5" class="t" text-anchor="middle">a new Profile</text>
+<rect x="226" y="226" width="158" height="46" rx="2" class="b"/>
+<text x="305" y="244.5" class="n" text-anchor="middle">3. bulk</text>
+<text x="305" y="260.5" class="t" text-anchor="middle">scans, refreshes</text>
+<path d="M140,139L210,139" class="l g" marker-end="url(#g)"/>
+<text x="175" y="132" class="t" text-anchor="middle">passed</text>
+<rect x="460" y="50" width="200" height="246" rx="2" class="z"/>
+<text x="472" y="69" class="n">may it start?</text>
+<rect x="474" y="82" width="172" height="40" rx="2" class="b"/>
+<text x="560" y="97.5" class="n" text-anchor="middle">a place is free</text>
+<text x="560" y="113.5" class="t" text-anchor="middle">4 in all</text>
+<rect x="474" y="132" width="172" height="40" rx="2" class="b"/>
+<text x="560" y="147.5" class="n" text-anchor="middle">Title is free</text>
+<text x="560" y="163.5" class="t" text-anchor="middle">one at a time</text>
+<rect x="474" y="182" width="172" height="40" rx="2" class="b"/>
+<text x="560" y="197.5" class="n" text-anchor="middle">files are free</text>
+<text x="560" y="213.5" class="t" text-anchor="middle">if it works on files</text>
+<rect x="474" y="232" width="172" height="40" rx="2" class="b"/>
+<text x="560" y="247.5" class="n" text-anchor="middle">under 3 search</text>
+<text x="560" y="263.5" class="t" text-anchor="middle">if it searches</text>
+<path d="M400,160L460,160" class="l" marker-end="url(#a)"/>
+<text x="430" y="153" class="t" text-anchor="middle">next</text>
+<path d="M520,296L520,340L305,340L305,296" class="l" marker-end="url(#a)"/>
+<text x="412" y="333" class="t" text-anchor="middle">not yet: wait</text>
+<rect x="740" y="137" width="120" height="46" rx="2" class="b"/>
+<text x="800" y="155.5" class="n" text-anchor="middle">running</text>
+<text x="800" y="171.5" class="t" text-anchor="middle">marked alive</text>
+<path d="M660,160L740,160" class="l g" marker-end="url(#g)"/>
+<text x="700" y="153" class="t" text-anchor="middle">all yes</text>
+<path d="M780,137L780,76" class="l g" marker-end="url(#g)"/>
+<rect x="740" y="30" width="120" height="46" rx="2" class="b"/>
+<text x="800" y="57.5" class="n" text-anchor="middle">done</text>
+<path d="M780,183L780,240" class="l r"/>
+<path d="M772,240H788" class="l rs"/>
+<rect x="740" y="250" width="120" height="46" rx="2" class="b"/>
+<text x="800" y="268.5" class="n" text-anchor="middle">failed</text>
+<text x="800" y="284.5" class="t" text-anchor="middle">handler gave up</text>
+<path d="M840,183L840,220L870,220L870,380L240,380L240,296" class="l" marker-end="url(#a)"/>
+<text x="560" y="373" class="t" text-anchor="middle">restart: queued again</text>
+<path d="M20,390h40" class="l g"/>
+<text x="68" y="394" class="t">goes on</text>
+<path d="M20,412h40" class="l r"/>
+<text x="68" y="416" class="t">refused or failed</text>
+</svg>

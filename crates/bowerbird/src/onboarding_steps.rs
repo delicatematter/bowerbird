@@ -231,7 +231,7 @@ async fn levels(registry: &Registry) -> Value {
     )
 }
 
-/// A product decision. Every answer
+/// Setup writes the Profiles once, from its answers. Every answer
 /// is no until given, and a Profile a person edited is theirs.
 #[tokio::test]
 async fn setup_writes_the_profiles_from_its_answers() {

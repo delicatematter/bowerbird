@@ -1,42 +1,110 @@
 # Lessons
 
-What has bitten us, one line each, and what to do instead. Lessons, not rules: nothing checks a pull request against them. At most 25: past that, merge two or drop the least useful, and drop one a test has made impossible.
+Mistakes made here more than once, or costly enough the first time, each with what to do instead. Skim it before you design a change and again before you merge. Most of them no test can catch, so without the list they come back in new code.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/lessons-dark.svg">
+  <img src="../diagrams/lessons-light.svg" alt="A fault is found and fixed. If a test or a type can stop it, add that and write no lesson. If it could come back in other code, it becomes a lesson that says what to do instead. The list holds 25: merge two or drop one when it is full.">
+</picture>
+
+A lesson is one line with one to three issues. It guides; it does not bind. The list holds 25. When it is full, merge two or drop the least useful, and drop one that a test now makes impossible.
 
 ## Stored state
 
-- A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. #1076's `relink` rebuilt a media file field by field and dropped #1068's new `declared_bytes`, merged the same hour: copy a stored row with `..row.clone()`. A strict contract type merged into a stored one brought `deny_unknown_fields` into the store (#869): the contract keeps its own type. Installed stores are kept, so "rebuild the store" is never the fix.
-- Making `title_changed.change` required broke `event_list` on a kept store (#711), a review that dropped `release_placed.replaced`'s default as a "shim" hid every older placement (#894), one that dropped a Job record's as "old dev data" stopped every older Job reading (#909), one that made `SearchTerms.releases` required as "no default for old records" stopped every older failed search reading (#2640), #2678 removed reason words stored decisions still held and Compare failed whole (#2682), #2658 read only a search step's new `bytes`, so every older search showed Size unknown (#2844), and #685 and #894 passed CI because `kept_state` held no row of that kind (#697): an Event's fields, and those of the served structs it embeds, are stored fields too, a stored word leaves its enum only through `Word` (a retired word), and a new table or Event kind adds its row to `kept_state`.
-- A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.
+- **A stored field keeps its default forever.** Without one, older rows stop reading. Follow [Stored records](rust.md#stored-records), and give every new table or Event kind a row in `kept_state`. [#685], [#894], [#2682]
+- **Copy a stored row whole, with `..row.clone()`.** Rebuilt field by field, it drops a field someone else just added. [#1076]
 
-## Races and invariants
+## Races and limits
 
-- An unreadable stored Rate limit gave a fresh burst (#624), and a Live stream outlived its Session (#683): a read that fails refuses, and a long-lived connection checks its credential again every tick. A Tuner card's search ran inside its request, so a closed tab or a client timeout killed it (#2845): work that must finish runs in a task of its own, and the request answers at once.
-- A worker wrote a choice judged under the old Profile (#679, #674), and the second of two first calls merged a Rate limit state the first had saved meanwhile, counting a burst as calls made (#2896): a write resting on a read made before an await reads it again in its transaction and starts over if it moved.
-- A row keyed by its list index showed the next item's key as removed once an earlier item went (#709), and replaced files deduped on their relative path alone made two Media paths' files one (#914): follow a list item by its whole identity, never by its index or part of its key. A folder added again moved its files to the new Media path id but left its Titles' picks on the old one (#1926): moving an id moves every table that stores it. A removed Adapter left its fixtures for the next one saved under its id (#2396): removing an item deletes the rows it owns, through `Config::delete_with`. Recently added read a Title's oldest media file id as its arrival, and an upgrade deleting that row or a file replaced on disk getting a new id put the Title first with nothing new (#2466): a value read off a row's id lasts only as long as the row.
-- `read_only` Warnings were raised by the reads that met the Media path, so which ones showed depended on the pages someone had opened (#776), and a `metadata_unavailable` that only its source's next answer closed stayed open for good once settings sent no call there (#1723): the change of state raises a Warning, every way out of that state closes it, and a read writes nothing.
-- A Media path's last scan lived in statics, so a restart showed an older one (#682), and a Tracker's daily sign-in cap counted in memory gave three more at each restart (#1801): what a page shows, and any limit promised to a site, lives in the store. Stored, that cap then counted the sign-in every start must make, so restarts alone locked a Tracker out (#2717): a limit counts only what it guards against. The Library head knew a scan ran only from Nudges seen since it opened (#2434), and a Want read a stored Download state while Downloads read the client's (#2429): a page reads every state it shows from an operation, a Nudge only starts the re-read.
-- Splitting `send_limited` left a public half that skipped the limit (#696), and removing a Title deleted in a Media path that placing refused (#992), and a placed file counted as read by Verify because it had a Release name, so a disc image Verify never read held SDR (#2583): let the type carry the proof, and test the fact itself, never a field that usually comes with it.
-- A wall-clock read where the caller passed `now` turned main red (#510), and a match stamped by the wall clock hid its own round's search (#1986): use the `now` you were handed, in every helper too. A test read the real clock and failed in the half hour after midnight (#1894): a test whose expected text depends on the date pins the clock. Tests bounded by a real-time deadline, or reading a count or the last call before a poll or render settled, flaked under the full suite on a loaded Mac (#1940, #1957, #1959, #1967): wait on the event the test is about, never on elapsed time.
-- A refused setting or Config value came back in `config_list`, `settings_get` and log lines, and it was a key typed into the wrong field (#933, #934, #935), then again through serde's messages and a kind's own checks (#984): an error names the field and why, never the value.
+- **A read that fails refuses.** An unreadable Rate limit must not allow a fresh burst, and a long-lived connection checks its sign-in again as it runs. [#624], [#683]
+- **Work that must finish runs in a task of its own.** Inside a request, a closed tab or a timeout stops it halfway. [#2845]
+- **After an `await`, read again inside the transaction.** If what you decided on has changed, start over. [#679], [#2896]
+- **Follow an item by its whole identity.** A list index, part of a key or a row's id can all point at something else later. [#709], [#914], [#2466]
+- **Moving or removing an id touches every table that holds it.** Otherwise the next item under that id takes over the old one's rows. [#1926], [#2396]
+- **A change of state raises a Warning, and every way out of that state closes it.** A read writes nothing. [#776], [#1723]
+- **What a page shows, and any limit promised to a site, lives in the store.** Memory forgets it at a restart. Count only what the limit guards against. [#682], [#1801], [#2717]
+- **A page reads each state from an operation.** A Nudge only tells it to read again. [#2434], [#2429]
+- **Test the fact itself, not a field that usually comes with it.** Better, let a type carry the proof. [#992], [#2583], [#696]
+- **Use the `now` you were given.** A test pins the clock, and waits for the event it is about, never for time to pass. [#1986], [#1894], [#1940]
+- **An error names the field and the reason, never the value.** The value may be a key typed into the wrong field. [#933], [#984]
 
 ## One place
 
-- The same rule written twice drifted apart (#676, #648, #643, #700, #707), and #1501 moved test helpers into `test_router.rs` but wrote a second MCP request builder beside the one it left behind; #2056 wrote a second dotted-key diff beside the settings', and #2058 gave Profiles a copy of Adapters' origin enum; #2513 and #2515, open together, each added its own helper running an Adapter's check; Decide, a pick and `release_explain` each chose the Parts a season pack is judged against, and their answers differed (#2544, #2561, #2571); Compare judged a held file's Level again beside the comparison Decide stored, and one pack read two kinds (#2609); a Profile change's plan answered 0 searches where `title_set` refused (#2744), the Organizer guessed a removal's deletes from a setting, not its plan (#2742), and Activity fetched every Chose row's Job to read why it won (#2755): search for the rule before writing it, then one function, moved whole; the server serves the result a page needs.
-- Merged changes left the old word or behavior in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name; #1417 brought back `fulfil` in the hour #1415 renamed it; #2678 left test mutation notes naming the removed `by_hdr`; #2703 capitalized the state words and left `BEHAVIORS.md` 9.28 in lowercase; #2708 kept `engine.md` saying a kind's handler picks its restart after review dropped that; #2727 left `Engine::scan_library`'s doc naming the Import once only tests called it; #2738 changed the Tuner's card head and leaving and left `BEHAVIORS.md` 2.18/2.19 as they were): the pull request fixes every text it makes false. #2768 renamed never upgrade to Locked, a word Settings already used for a value set by the environment (#2771), and #2909 gave a refused match Refused, a Refusal's word: search `vocabulary.md` for a new word before taking it. #2917 keyed its Matching switches by the thing checked (`matching.audio`), and all nine were renamed (#2938): a switch's key names the rule it turns on (`matching.refuse_unrelated_name`). #1647 merged its `BEHAVIORS.md` lines and vocabulary row twice, #2143 renumbered its statement to 8.33 but still pointed at 8.32, and #2553 left a table row's tail on `vocabulary.md`'s first line: after a rebase, read the doc diff once more. A behavior statement was rewritten to match faulty code (#651): where code and [`BEHAVIORS.md`](../../BEHAVIORS.md) disagree, file the fault.
-- Locked rode in the Profile select as a fake Profile id, so a held film with no Want could pick only it, and every focused field was drawn red like an error (#1802); Media path rules drawn as Tag chips read as a Title's Tag `film` (#1823): a second setting gets its own control, red means only an error, and one concept never wears another's look.
+- **Search for the rule before you write it.** Two copies drift apart. Keep one function, and let the server serve the result a page needs. [#2544], [#2609], [#2744]
+- **Fix every text your change makes false**, descriptions and docs included, and read the doc diff again after a rebase. Where code and [BEHAVIORS.md](../../BEHAVIORS.md) disagree, file the fault; do not reword the statement to fit. [#605], [#2143], [#651]
+- **Look a new word up in [vocabulary.md](../architecture/vocabulary.md) before you take it.** Name a switch after the rule it turns on. [#2771], [#2938]
+- **Give each setting its own control, and each concept its own look.** Red means an error and nothing else. [#1802], [#1823]
 
 ## Outside services
 
-- Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477), and the relay's own 404 as TMDB's not found, because the stand-in relay answered a bare 404 (#2152). The Let's Encrypt stand-in checked at once and never lost an account, so the crate's 16 s poll and a forgotten account passed every test until Pebble (#2859): compare with what the site documents, or the relay's code, and record the real answer as a fixture first.
-- A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
-- A passkey in a path slipped past a redactor that knew parameter names (#328), and a recorded Sonarr and Radarr listing is a list of what someone owns (#916): redact by the Access's values, and never record a listing of what the operator owns. Twelve Tracker fixtures kept real titles, groups, ids and info hashes, and #2424 rewrote them: a kept fixture gets made-up ones in the recorded shape.
-- reqwest sent `X-Api-Key` on across a redirect to another host (#855), and `matroska` allocated from sizes in the file, so 30 bytes aborted the process (#853): check what a crate does with hostile input before it sees an outside answer or file.
-- An unknown Config key read as unset: `serve.mode: shadow`, renamed, started Active (#3173). Refuse the start and name the key.
+- **Record the real answer as a fixture first.** Sites send gzip unasked, an empty 200 or a bare 404, and a stand-in written from memory hides it. Compare with what Prowlarr or Sonarr expects. [#477], [#602], [#2152]
+- **A sign-in try is spent once the request has left.** Trying again can lock the account. [#599]
+- **Hide a secret by its value, not by its parameter's name.** A fixture keeps the recorded shape with made-up titles, groups, ids and hashes. [#328], [#2424]
+- **Check what a crate does with hostile input before it sees any.** One sent a key on across a redirect; another took its memory sizes from the file. [#855], [#853]
 
 ## Size and process
 
-- A Media path filter fine on the sample took 72 s at 5,000 Titles (#649), and a new index made the Title page's files walk every live file (#704): a page's queries and every new index go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table. A scan re-read a show's Parts per episode and the open Warnings per raise, all in one transaction, and held the store 464 s at 10,000 episodes (#2472): a loop over files reads what it needs once, and holds no transaction across thousands of them. Each Library page judged every Title's Wants better, 1.7 s of a 2.2 s first page (#2812): a page works on its own rows, and only a filter that needs the whole library reads it.
-- Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
-- #1397 changed only `ci-image.yml`'s triggers and merged with its image build canceled; `tag.sh` hashes that file, so every later PR failed "the CI image matches its inputs" (#1409): a PR touching a file `tag.sh` hashes builds the image and repins it before it merges.
-- A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it. A per-test tracing `set_default` lost a log line whenever another test thread hit its callsite first (#1088): capture through the global subscriber in [`logs.rs`](../../crates/bowerbird/src/logs.rs).
-- Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and Adapter helpers no Adapter called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what `BEHAVIORS.md` or the issue asks for, against a real answer.
+- **A page's queries, and every new index, go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs).** A loop over files reads what it needs once and holds no long transaction. A page works on its own rows only. [#704], [#2472], [#2812]
+- **Before you merge, rebase on main, run the full gate on that exact tree, and read the issue and the radio again.** Two green pull requests can break main together. If main is red, say on the radio that you are fixing it. [#591], [#1580], [#1617]
+- **See a new check fail on its fault before you trust it.** To check a log line, capture it through [`logs.rs`](../../crates/bowerbird/src/logs.rs). [#659], [#697], [#1088]
+- **Build only what the issue or BEHAVIORS.md asks for.** Unused features took four pull requests to delete. [#748], [#750], [#915]
+
+[#328]: https://github.com/delicatematter/bowerbird/issues/328
+[#477]: https://github.com/delicatematter/bowerbird/issues/477
+[#591]: https://github.com/delicatematter/bowerbird/issues/591
+[#599]: https://github.com/delicatematter/bowerbird/issues/599
+[#602]: https://github.com/delicatematter/bowerbird/issues/602
+[#605]: https://github.com/delicatematter/bowerbird/issues/605
+[#624]: https://github.com/delicatematter/bowerbird/issues/624
+[#651]: https://github.com/delicatematter/bowerbird/issues/651
+[#659]: https://github.com/delicatematter/bowerbird/issues/659
+[#679]: https://github.com/delicatematter/bowerbird/issues/679
+[#682]: https://github.com/delicatematter/bowerbird/issues/682
+[#683]: https://github.com/delicatematter/bowerbird/issues/683
+[#685]: https://github.com/delicatematter/bowerbird/issues/685
+[#696]: https://github.com/delicatematter/bowerbird/issues/696
+[#697]: https://github.com/delicatematter/bowerbird/issues/697
+[#704]: https://github.com/delicatematter/bowerbird/issues/704
+[#709]: https://github.com/delicatematter/bowerbird/issues/709
+[#748]: https://github.com/delicatematter/bowerbird/issues/748
+[#750]: https://github.com/delicatematter/bowerbird/issues/750
+[#776]: https://github.com/delicatematter/bowerbird/issues/776
+[#853]: https://github.com/delicatematter/bowerbird/issues/853
+[#855]: https://github.com/delicatematter/bowerbird/issues/855
+[#894]: https://github.com/delicatematter/bowerbird/issues/894
+[#914]: https://github.com/delicatematter/bowerbird/issues/914
+[#915]: https://github.com/delicatematter/bowerbird/issues/915
+[#933]: https://github.com/delicatematter/bowerbird/issues/933
+[#984]: https://github.com/delicatematter/bowerbird/issues/984
+[#992]: https://github.com/delicatematter/bowerbird/issues/992
+[#1076]: https://github.com/delicatematter/bowerbird/issues/1076
+[#1088]: https://github.com/delicatematter/bowerbird/issues/1088
+[#1580]: https://github.com/delicatematter/bowerbird/issues/1580
+[#1617]: https://github.com/delicatematter/bowerbird/issues/1617
+[#1723]: https://github.com/delicatematter/bowerbird/issues/1723
+[#1801]: https://github.com/delicatematter/bowerbird/issues/1801
+[#1802]: https://github.com/delicatematter/bowerbird/issues/1802
+[#1823]: https://github.com/delicatematter/bowerbird/issues/1823
+[#1894]: https://github.com/delicatematter/bowerbird/issues/1894
+[#1926]: https://github.com/delicatematter/bowerbird/issues/1926
+[#1940]: https://github.com/delicatematter/bowerbird/issues/1940
+[#1986]: https://github.com/delicatematter/bowerbird/issues/1986
+[#2143]: https://github.com/delicatematter/bowerbird/issues/2143
+[#2152]: https://github.com/delicatematter/bowerbird/issues/2152
+[#2396]: https://github.com/delicatematter/bowerbird/issues/2396
+[#2424]: https://github.com/delicatematter/bowerbird/issues/2424
+[#2429]: https://github.com/delicatematter/bowerbird/issues/2429
+[#2434]: https://github.com/delicatematter/bowerbird/issues/2434
+[#2466]: https://github.com/delicatematter/bowerbird/issues/2466
+[#2472]: https://github.com/delicatematter/bowerbird/issues/2472
+[#2544]: https://github.com/delicatematter/bowerbird/issues/2544
+[#2583]: https://github.com/delicatematter/bowerbird/issues/2583
+[#2609]: https://github.com/delicatematter/bowerbird/issues/2609
+[#2682]: https://github.com/delicatematter/bowerbird/issues/2682
+[#2717]: https://github.com/delicatematter/bowerbird/issues/2717
+[#2744]: https://github.com/delicatematter/bowerbird/issues/2744
+[#2771]: https://github.com/delicatematter/bowerbird/issues/2771
+[#2812]: https://github.com/delicatematter/bowerbird/issues/2812
+[#2845]: https://github.com/delicatematter/bowerbird/issues/2845
+[#2896]: https://github.com/delicatematter/bowerbird/issues/2896
+[#2938]: https://github.com/delicatematter/bowerbird/issues/2938

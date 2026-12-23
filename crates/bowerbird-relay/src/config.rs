@@ -297,7 +297,7 @@ fn default_pace() -> Pace {
         per_day: 50_000,
     }
 }
-/// An hour: a change reaches every client within it, plus the edge's 5 minutes.
+/// An hour: a change reaches every client within it.
 fn default_keep_secs() -> u64 {
     3600
 }

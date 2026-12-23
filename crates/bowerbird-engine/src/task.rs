@@ -2,7 +2,7 @@
 //! other kind's (#2690), up to [`PLACES`] at once (#2933). Work on files is one Task per file
 //! (#2685): a move of a Title is a Task for each of its files. A change runs through its
 //! single-title operation's rules, so it is refused, and behaves in Shadow, as that operation
-//! does. Why tasks are not Jobs: docs/architecture/engine.md.
+//! does. Why tasks are not Jobs: docs/architecture/tasks.md.
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};

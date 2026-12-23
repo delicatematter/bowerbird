@@ -300,7 +300,7 @@ fn old_names_copy() -> tempfile::TempDir {
     dir
 }
 
-/// The fixture's Secrets are sealed with age, which this build does not read: the operator
+/// The fixture's Secrets are sealed with age, which this build does not read: a person
 /// moves them by hand (secrets.md), under the names their Config holds after its first start.
 fn seal_moved_secrets(dir: &Path) {
     let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();

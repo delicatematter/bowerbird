@@ -24,7 +24,7 @@ pub const API: &str = "https://api4.thetvdb.com/v4";
 /// shows have a few thousand.
 const MAX_PAGES: u32 = 40;
 
-/// The Metadata source for shows, from TheTVDB with the user's key.
+/// The Metadata source for shows, from TheTVDB with your key.
 pub struct Tvdb {
     client: MetadataClient,
     /// Where the key and PIN are read; `None` through a relay, which signs in itself.
