@@ -121,7 +121,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
-          const mark = stepMark(index, at, done[each.step], state.status === "ready" && state.value.skipped);
+          const mark = stepMark(index, at, STEPS.map(({ step: one }) => done[one]), state.status === "ready" && state.value.skipped);
           // A set client that does not answer reads its state word, not Skipped (#2497).
           const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
           const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];

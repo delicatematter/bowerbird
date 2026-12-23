@@ -244,7 +244,7 @@ function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits:
           {detail && <WantLine want={detail} linked={false} />}
         </>
       ) : (
-        <span className={missing ? undefined : "tone-info"}>{releaseWords(got, parts, fits === "over", Date.now())}</span>
+        <span className={missing ? undefined : "tone-info"}>{releaseWords(got, parts, fits, Date.now())}</span>
       )}
       {missing && (
         // Its height is held while it is read.

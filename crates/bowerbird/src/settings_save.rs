@@ -681,7 +681,9 @@ async fn a_library_without_defaults_loads_with_a_hard_error_naming_them() {
         .collect();
     assert_eq!(
         defaults,
-        [&json!({"kind": "media_path_defaults", "warning_ids": [], "missing": ["film", "show"]})],
+        [
+            &json!({"kind": "media_path_defaults", "warning_ids": [], "dismissed": false, "missing": ["film", "show"]})
+        ],
         "{info}"
     );
     let listed = call(&app, "media_path_list", json!({})).await;

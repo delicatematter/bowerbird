@@ -337,8 +337,8 @@ const TROUBLED: WantState[] = ["needs_pick", "not_merged", "not_matched", "error
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
-/** A Title page's Release line with no Download: what is looked for. `smaller`: its files are over their target. */
-export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">, parts: DatedPart[], smaller: boolean, now: number): string {
+/** A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size panel draws them. */
+export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">, parts: DatedPart[], fits: "over" | "under" | "on" | undefined, now: number): string {
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
   const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
@@ -350,9 +350,9 @@ export function releaseWords(got: Pick<TitleGetOutput, "title" | "want" | "want_
     if (!looking) return NOT_LOOKING;
     if (state === "searching") return "Searching your Trackers";
     return outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : "Nothing found yet");
-  } else if (better > 0) return `Looking for a ${smaller ? "smaller" : "better"} file`;
+  } else if (better > 0) return `Looking for a ${fits === "over" ? "smaller" : "better"} file`;
   if (files.length > 0 && title.locked) return "Locked, not looking";
-  if (files.length > 0 && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
+  if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
   return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;
 }
 
@@ -986,7 +986,7 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
     byFormat.set(format, languages);
   }
   for (const [format, languages] of byFormat) {
-    lines.push({ kind: "Subtitles", line: dotJoined([format, [...languages].join(", ")]) });
+    lines.push({ kind: "Subtitles", line: dotJoined([format, cappedWords([...languages])]) });
   }
   return lines;
 }
@@ -1024,6 +1024,13 @@ export function audioFacts(tracks: Tracks | null | undefined): string {
   return [...each, shared].filter(Boolean).join(", ");
 }
 
+/** The most subtitle languages one line names. */
+const NAMED = 6;
+
+/** "English, French, 33 more": a list too long for one line, cut with how many it leaves out. */
+export const cappedWords = (words: string[]): string =>
+  (words.length > NAMED + 1 ? [...words.slice(0, NAMED), `${words.length - NAMED} more`] : words).join(", ");
+
 /** "3 English, one for the hard of hearing": how many subtitles in each language, the most first. */
 export function subtitleFacts(tracks: Tracks | null | undefined): string {
   const subtitles = tracks?.subtitles ?? [];
@@ -1034,7 +1041,7 @@ export function subtitleFacts(tracks: Tracks | null | undefined): string {
   }
   const deaf = subtitles.filter((track) => track.hearing_impaired).length;
   const each = [...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => (counts.size === subtitles.length && count === 1 ? name : `${count} ${name}`));
-  return [...each, deaf > 0 && `${deaf === 1 ? "one" : deaf} for the hard of hearing`].filter(Boolean).join(", ");
+  return [cappedWords(each), deaf > 0 && `${deaf === 1 ? "one" : deaf} for the hard of hearing`].filter(Boolean).join(", ");
 }
 
 /** The words several files share, once; past two different ones, Mixed. */

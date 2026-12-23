@@ -261,7 +261,7 @@ async fn livez(State(store): State<Store>) -> (StatusCode, &'static str) {
 
 // A fixed body: the route is unauthenticated, and the error names paths.
 async fn health(State(store): State<Store>) -> (StatusCode, &'static str) {
-    match store.check().await {
+    match store.check() {
         Ok(()) => (StatusCode::OK, "ok"),
         Err(error) => {
             tracing::warn!(%error, "store unavailable");

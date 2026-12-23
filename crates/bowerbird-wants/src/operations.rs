@@ -671,7 +671,7 @@ impl Operation for WantList {
         let due = want::Due::of(&self.match_at_of, &self.search_at_of).await?;
         let listed = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let mut listed = want::list(
                     connection,
                     name.as_deref(),
@@ -845,7 +845,7 @@ impl Operation for WantGet {
         let languages = (self.languages_of)();
         let mut output = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let mut want = match want::get(connection, &input.want_id) {
                     Err(StoreError::NotFound(_)) => {
                         return Ok(WantGetOutput {
@@ -1060,7 +1060,7 @@ impl Operation for WarningList {
         let served = self.served.clone();
         let (warnings, total) = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let filter = warning::WarningFilter {
                     want_id: input.want_id.as_ref(),
                     dismissed: input.dismissed,
@@ -1120,7 +1120,7 @@ impl Operation for WarningGet {
         let served = self.served.clone();
         Ok(self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let warning = warning::get(connection, &input.warning_id)?;
                 let wants = title_wants(connection, &served, std::slice::from_ref(&warning))?;
                 Ok(detail(warning, &wants))

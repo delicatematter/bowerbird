@@ -853,13 +853,14 @@ fn live_in(
 fn at_paths_of(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
-        "SELECT f.id, f.body FROM media_file f
-         WHERE json_extract(f.body, '$.replaced_by') IS NULL
-             AND json_extract(f.body, '$.gone_at') IS NULL
-             AND EXISTS (SELECT 1 FROM media_file o
-                 WHERE o.part_id = ?1 AND o.media_path_id = f.media_path_id AND o.path = f.path
-                     AND json_extract(o.body, '$.replaced_by') IS NULL
-                     AND json_extract(o.body, '$.gone_at') IS NULL)
+        // CROSS JOIN keeps the Part's few files outer: the other way round SQLite reads every
+        // live file in the Library, once for each Part asked about.
+        "SELECT DISTINCT f.id, f.body FROM media_file o CROSS JOIN media_file f
+         WHERE o.part_id = ?1 AND o.media_path_id = f.media_path_id AND o.path = f.path
+             AND json_extract(o.body, '$.replaced_by') IS NULL
+             AND json_extract(o.body, '$.gone_at') IS NULL
+             AND +json_extract(f.body, '$.replaced_by') IS NULL
+             AND +json_extract(f.body, '$.gone_at') IS NULL
          ORDER BY f.path, f.part_id",
         [part_id.as_str()],
     )

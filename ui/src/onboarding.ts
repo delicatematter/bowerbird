@@ -28,11 +28,14 @@ export function stepAt(query: URLSearchParams): number {
 
 export type StepMark = "done" | "skipped";
 
-/** Done once its setting holds, whichever step is open, the open one too; skipped when passed over without it, or once onboarding was skipped. */
-export function stepMark(index: number, at: number, done: boolean, skipped = false): StepMark | undefined {
-  if (done) return "done";
+/**
+ * Done once its setting holds, the open one too. Skipped when passed without it: a later step is open or done, or
+ * onboarding was skipped. `done`: every step's, in order.
+ */
+export function stepMark(index: number, at: number, done: boolean[], skipped = false): StepMark | undefined {
+  if (done[index]) return "done";
   if (index === at) return undefined;
-  return index < at || skipped ? "skipped" : undefined;
+  return index < at || skipped || done.slice(index + 1).includes(true) ? "skipped" : undefined;
 }
 
 /** Only the home page sends a person to onboarding, so every other page stays reachable. */

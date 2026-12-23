@@ -1332,6 +1332,8 @@ export type HardError = {
   client?: ClientState | null;
   /** Only for `config_item`. */
   config_item?: InvalidItem | null;
+  /** A person dismissed every one of `warning_ids`, so no list of Warnings shows them. */
+  dismissed: boolean;
   kind: HardErrorKind;
   /** The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`. */
   missing: Kind[];

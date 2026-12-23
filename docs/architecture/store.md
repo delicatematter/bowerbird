@@ -4,10 +4,10 @@ Everything Bowerbird must remember is in one SQLite file, and every later build 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/store-dark.svg">
-  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the state folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes and rewrites a few old words. After that one connection does writes and short reads, and two read-only connections do long reads.">
+  <img src="../diagrams/store-light.svg" alt="How a start opens the store. It takes the lock on the state folder, or exits when another Bowerbird holds it. It compares every table with the ones this build defines, and refuses the start when one differs. Then it adds missing tables and indexes and rewrites a few old words. After that one connection does writes and short reads, and four read-only connections do long reads.">
 </picture>
 
-The start takes a lock, checks the tables, adds what is missing, and rewrites a few old words. Only then does it serve. From there on, one connection writes and two read. A row is mostly a JSON `body`, so most changes to stored data are changes to a Rust struct and touch no SQL.
+The start takes a lock, checks the tables, adds what is missing, and rewrites a few old words. Only then does it serve. From there on, one connection writes and four read. A row is mostly a JSON `body`, so most changes to stored data are changes to a Rust struct and touch no SQL.
 
 ## What is stored where
 
@@ -97,17 +97,22 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Because:** two Bowerbirds on one folder would both take Tasks, run Schedules and write the database ([#2696](https://github.com/delicatematter/bowerbird/issues/2696)). The system drops the lock when the process dies.
 **Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
 
-### One writer connection, and two readers for long reads
+### One writer connection, and four readers for long reads
 **Chose:** all calls run on the blocking pool, on one of two paths:
 
 | Path | Connection | For |
 |---|---|---|
 | `Store::call` | the one that writes, behind a `std::sync::Mutex` | writes and short reads |
-| `Store::read` | the first free of two `query_only` ones; each call sees one snapshot | long reads, like `title_list` and `media_path_list` |
+| `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_get`, `want_get` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. WAL lets readers run beside the writer and beside each other. With two readers, `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side (#2830, #2836). The cost: a third long read waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
-**Revisit if:** three long reads often run at once.
+**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side (#2830, #2836). Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
+**Revisit if:** five long reads often run at once.
+
+### `/health` does not wait for the writer
+**Chose:** `/health` counts a busy writer as answering. A poisoned store, or one that fails a query, still answers 503.
+**Over:** a query that waits its turn on the writer.
+**Because:** after a start, the choices waiting in Shadow are judged again on the writer. The readiness probe timed out behind them for minutes, and a proxy in front served 404.
 
 ### SQLite's temporary storage is in memory
 **Chose:** `PRAGMA temp_store = MEMORY`, so sorts, temporary tables and statement journals never touch a file.

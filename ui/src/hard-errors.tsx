@@ -82,13 +82,13 @@ export function useMissing(): string[] {
 }
 
 /**
- * A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings;
+ * A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings not dismissed;
  * setup's step line shows what is not set yet.
  */
 function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
   if (path === ONBOARDING_PATH && (error.client === "off" || error.trackers === "none_on")) return true;
   if (path === DOWNLOADS_PATH) return error.kind === "download_client";
-  return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0;
+  return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0 && !error.dismissed;
 }
 
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */

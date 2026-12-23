@@ -119,6 +119,8 @@ pub struct HardError {
     /// The open Warnings that say why, dismissed ones too; empty when nothing is set or every
     /// Tracker on is Invalid.
     pub warning_ids: Vec<WarningId>,
+    /// A person dismissed every one of `warning_ids`, so no list of Warnings shows them.
+    pub dismissed: bool,
     /// The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`.
     pub missing: Vec<Kind>,
     /// The download client's state, as `download_list` reads it; only for `download_client`.
@@ -272,6 +274,7 @@ fn invalid_items(files: &[KindItems]) -> impl Iterator<Item = HardError> {
             (switched_on(item) && !errors.is_empty()).then(|| HardError {
                 kind: HardErrorKind::ConfigItem,
                 warning_ids: Vec::new(),
+                dismissed: false,
                 missing: Vec::new(),
                 client: None,
                 trackers: None,
@@ -298,6 +301,7 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
     (!library.media_paths.is_empty() && !missing.is_empty()).then(|| HardError {
         kind: HardErrorKind::MediaPathDefaults,
         warning_ids: Vec::new(),
+        dismissed: false,
         missing,
         client: None,
         trackers: None,
@@ -335,6 +339,7 @@ fn hard_errors(
         errors.push(HardError {
             kind: HardErrorKind::DownloadClient,
             warning_ids: ids(&Warning::client_down),
+            dismissed: false,
             missing: Vec::new(),
             client: down.client,
             trackers: None,
@@ -359,6 +364,7 @@ fn hard_errors(
                     _ => false,
                 })
             }),
+            dismissed: false,
             missing: Vec::new(),
             client: None,
             trackers: None,
@@ -383,6 +389,7 @@ fn hard_errors(
                         .as_ref()
                         .is_some_and(|id| trackers.contains(id))
             }),
+            dismissed: false,
             missing: Vec::new(),
             client: None,
             trackers: Some(if switched_on {
@@ -392,6 +399,10 @@ fn hard_errors(
             }),
             config_item: None,
         });
+    }
+    for error in &mut errors {
+        let mut behind = open.iter().filter(|w| error.warning_ids.contains(&w.id));
+        error.dismissed = !error.warning_ids.is_empty() && behind.all(|w| w.dismissed.is_some());
     }
     errors
 }
@@ -499,11 +510,43 @@ mod tests {
             [HardError {
                 kind: HardErrorKind::DownloadClient,
                 warning_ids: vec![wid("a")],
+                dismissed: false,
                 missing: Vec::new(),
                 client: None,
                 trackers: None,
                 config_item: None,
             }]
+        );
+    }
+
+    #[test]
+    fn a_hard_error_stands_and_says_so_once_its_warnings_are_dismissed() {
+        let open = |dismissed| {
+            [Warning {
+                dismissed,
+                ..warning("a", WarningKind::ClientUnavailable)
+            }]
+        };
+        let said = |open: &[Warning]| {
+            hard_errors(
+                open,
+                &paths(&["films"]),
+                &BTreeSet::new(),
+                &trackers(&["harbor"]),
+                true,
+            )
+            .iter()
+            .map(|error| (error.kind, error.dismissed))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(said(&open(None)), [(HardErrorKind::DownloadClient, false)]);
+        let dismissed = Some(bowerbird_core::warning::Dismissal {
+            by: String::new(),
+            at: String::new(),
+        });
+        assert_eq!(
+            said(&open(dismissed)),
+            [(HardErrorKind::DownloadClient, true)]
         );
     }
 
@@ -589,6 +632,7 @@ mod tests {
             [HardError {
                 kind: HardErrorKind::Trackers,
                 warning_ids: vec![wid("a"), wid("b")],
+                dismissed: false,
                 missing: Vec::new(),
                 client: None,
                 trackers: Some(TrackersCause::NoneWorking),

@@ -291,7 +291,7 @@ impl Engine {
                 .any(|row| row.job.stage == Stage::Search && row.job.choose_at.is_none());
             Ok((subject, last, searching))
         };
-        let (mut subject, last, job_searching) = self.inner.store.call(read).await?;
+        let (mut subject, last, job_searching) = self.inner.store.read(read).await?;
         let (tuner_searching, search_failed) = {
             let all = (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
             match all.get(&input.title_id) {
@@ -384,7 +384,7 @@ impl Engine {
         Ok(answer)
     }
 
-    /// [`held_row`], read on the store's thread.
+    /// [`held_row`], read on a store reader.
     pub(crate) async fn held(
         &self,
         title: &bowerbird_core::Title,
@@ -396,7 +396,7 @@ impl Engine {
             let (profile, by) = &judging;
             held_row(c, &title, &asked, (profile, by))
         };
-        self.inner.store.call(read).await
+        self.inner.store.read(read).await
     }
 
     /// Starts the Title's Tuner search as a task of its own, so it outlives the ask (#2845):

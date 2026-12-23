@@ -2189,9 +2189,10 @@ fn with_download(connection: &Connection, job: &mut Job) -> Result<(), StoreErro
 pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        "WHERE json_extract(body, '$.state') = ?1 AND json_extract(body, '$.stage') != ?2
+        // The state is spelled out: SQLite takes the partial index `job_running` for no parameter.
+        "WHERE json_extract(body, '$.state') = 'running' AND json_extract(body, '$.stage') != ?1
          ORDER BY id",
-        [JobState::Running.as_str(), Stage::Move.as_str()],
+        [Stage::Move.as_str()],
     )
 }
 

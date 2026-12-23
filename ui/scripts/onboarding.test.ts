@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STEPS, countedWarnings, opensOnboarding, stepAt } from "../src/onboarding.ts";
+import { STEPS, countedWarnings, opensOnboarding, stepAt, stepMark } from "../src/onboarding.ts";
 
 const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null, profiles: [], profiles_answered: false });
 
@@ -25,4 +25,12 @@ test("setup counts no Warning for a download client not set yet; every other pag
   assert.equal(countedWarnings(listed, "/start"), 2);
   assert.equal(countedWarnings(listed, "/"), 3);
   assert.equal(countedWarnings({ total: 1, items: [{ client: "refused" }] }, "/start"), 1, "a client set wrong counts");
+});
+
+test("a passed step's mark is the same whichever other step is open", () => {
+  const marks = (done: boolean[], index: number) => new Set(done.map((_, at) => at).filter((at) => at !== index).map((at) => stepMark(index, at, done)));
+  assert.deepEqual(marks([true, false, true], 1), new Set(["skipped"]), "a later step is done");
+  assert.deepEqual(marks([true, false, true], 0), new Set(["done"]));
+  assert.equal(stepMark(1, 0, [true, false, false]), undefined, "not passed yet");
+  assert.equal(stepMark(1, 0, [true, false, false], true), "skipped", "onboarding was skipped");
 });

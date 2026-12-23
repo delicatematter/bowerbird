@@ -196,7 +196,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
           <td>
             {job && download && <CancelDownload jobId={job.id} titleId={got.title.id} download={liveDownload(download)} />}
             {its.map((file) => (
-              <Help key={file.id} details text={fileHover(file, names)} about={code} />
+              <Help key={file.id} details text={fileHover(file, names).map((line, at) => <div key={at}>{line}</div>)} about={code} />
             ))}
           </td>
         </TableRow>
@@ -232,12 +232,12 @@ function InClient({ download }: { download: DownloadProgress }) {
   return <span>{inClientWords(liveDownload(download))}</span>;
 }
 
-/** An episode file's facts behind its details mark: where it is, what its headers say, when it came in, and the Release it was placed from. */
-function fileHover(file: TitleFile, names: Names): string {
+/** An episode file's facts behind its details mark, a line each: where it is, what its headers say, when it came in, and the Release it was placed from. */
+function fileHover(file: TitleFile, names: Names): string[] {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
   const facts = [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
   const from = originOf(file);
   const origin = from && [from.release_name, originWords(file, names.tracker)].filter(Boolean).join(" · ");
-  return [facts, origin, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].filter(Boolean).join("\n");
+  return [facts, origin, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].filter((line): line is string => !!line);
 }

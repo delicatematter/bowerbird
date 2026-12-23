@@ -388,7 +388,7 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   const now = Date.parse("2026-12-22T12:00:00Z");
   const film = (more: object) => ({ title: { kind: "film", locked: false, profile_id: "2160p" }, want: { state: "missing" }, want_state: "missing", media_files: [], ...more }) as unknown as Parameters<typeof releaseWords>[0];
   const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Parameters<typeof releaseWords>[1][number];
-  const say = (got: object, parts = [part({})], smaller = false) => releaseWords(film(got), parts, smaller, now);
+  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on") => releaseWords(film(got), parts, fits, now);
   const held = { part_id: "part_1", level: 1, wants_better: true };
   const onTarget = { ...held, wants_better: false };
   const dated = part({ release_dates: { digital: "2026-12-29" } });
@@ -399,7 +399,9 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   assert.equal(say({ want_state: "missing" }, [dated]), outWords(dated, now), "out in cinemas, its digital date ahead");
   assert.equal(say({ want_state: "searching" }, [dated]), say({ want_state: "searching" }), "a search running wins over the date");
 
-  assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [held] }, [part({})], true), say({ media_files: [onTarget] })]).size, 3);
+  assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [held] }, [part({})], "over"), say({ media_files: [onTarget] })]).size, 3);
+  assert.notEqual(say({ media_files: [onTarget] }, [part({})], "over"), say({ media_files: [onTarget] }), "a file over its target is not on target, looked for or not");
+  assert.equal(say({ media_files: [onTarget] }, [part({})], "over"), say({ want: null, want_state: null }));
   const locked = { kind: "film", locked: true, profile_id: "2160p" };
   assert.equal(say({ title: locked, media_files: [held] }), say({ title: locked, media_files: [onTarget] }), "Locked wins over a better file wanted");
   assert.notEqual(say({ title: locked, media_files: [onTarget] }), say({ media_files: [onTarget] }));
@@ -695,6 +697,9 @@ test("#2565: one dense line per track, languages by name, unknown facts left out
     { kind: "Subtitles", line: "" },
   ]);
   assert.deepEqual(trackLines(undefined), []);
+  const many = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "da", "fi"].map((language) => ({ format: "srt" as const, language }));
+  assert.deepEqual(numbersIn(trackLines({ subtitles: many })[0].line), ["4"], "a long list says how many it leaves out");
+  assert.deepEqual(numbersIn(trackLines({ subtitles: many.slice(0, 7) })[0].line), [], "one more is named, not counted");
   assert.deepEqual(trackLines({ video: { frame_rate: 25000 } }), [{ kind: "Video", line: "25 fps" }]);
 });
 

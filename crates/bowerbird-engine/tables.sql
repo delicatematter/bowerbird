@@ -7,6 +7,10 @@ CREATE TABLE IF NOT EXISTS job (
 
 CREATE INDEX IF NOT EXISTS job_title_id ON job (title_id);
 
+-- The worker reads the running Jobs every round; finished ones only add up.
+CREATE INDEX IF NOT EXISTS job_running ON job (id)
+    WHERE json_extract(body, '$.state') = 'running';
+
 -- The Parts a Job is for: one, or a season's.
 CREATE TABLE IF NOT EXISTS job_part (
     job_id TEXT NOT NULL REFERENCES job (id),

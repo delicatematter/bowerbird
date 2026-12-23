@@ -139,6 +139,24 @@ const SCRAPE: &[Walk] = &[
     walk_of("schedule", "LIMIT 1) FROM schedule"),
 ];
 
+/// When it is next matched is its place among every Want still to match; one Feed per Indexer.
+const WANT: &[Walk] = &[
+    walk_of("want", "json_extract(title.body, '$.needs_pick') = 0 AND"),
+    walk_of("feed", "FROM feed ORDER BY"),
+];
+
+/// A name's Titles are compared without case or punctuation, which no index holds.
+const SAME_NAMED: &[Walk] = &[walk_of(
+    "title",
+    "json_extract(body, '$.aliases') FROM title",
+)];
+
+/// Open Warnings only, counted and paged.
+const WARNINGS: &[Walk] = &[
+    walk_of("warning", "SELECT count(*) FROM warning WHERE (?1"),
+    walk_of("warning", "SELECT id FROM warning WHERE (?1"),
+];
+
 /// Titles have no index by external id, so the Titles both sides name are found in one walk;
 /// the Warnings not dismissed are counted whole, as for a scrape.
 const COMPARE: &[Walk] = &[
@@ -149,7 +167,7 @@ const COMPARE: &[Walk] = &[
     walk_of("warning", "SELECT count(*) FROM warning WHERE NOT"),
 ];
 
-fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
+fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
     // Parameters are planned unbound, so every filter's subquery is in each sort's plan.
     // These filters list nothing; the unfiltered page lists Dune, so the per-Title reads run.
     let library = |name, sort| Screen {
@@ -252,6 +270,21 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: &[],
         },
         Screen {
+            name: "A Title's Want",
+            run: Run::Operation("want_get", json!({"want_id": want_id})),
+            walks: WANT,
+        },
+        Screen {
+            name: "Tuner",
+            run: Run::Operation("release_rank", json!({"title_id": title_id})),
+            walks: SAME_NAMED,
+        },
+        Screen {
+            name: "Warnings",
+            run: Run::Operation("warning_list", json!({"dismissed": false})),
+            walks: WARNINGS,
+        },
+        Screen {
             name: "Media paths",
             run: Run::Operation("media_path_list", json!({})),
             walks: MEDIA_PATHS,
@@ -323,6 +356,7 @@ fn backlog_search(connection: &Connection, title_id: &TitleId) -> Result<(), Sto
     bowerbird_engine::job_history(connection, std::slice::from_ref(&part_id))?;
     let file = media_file::on_disk(connection, &part_id)?.expect("Dune's file");
     media_file::sharing(connection, &file)?;
+    media_file::part_incomplete(connection, &part_id)?;
     Ok(())
 }
 
@@ -386,6 +420,10 @@ fn scanned(line: &PlanLine) -> Option<&str> {
     if line.detail.contains("media_file_live_media_path") {
         return Some("media_file");
     }
+    // Partial: it holds the running Jobs only.
+    if line.detail.ends_with("USING INDEX job_running") {
+        return None;
+    }
     let (step, rest) = line.detail.split_once(' ')?;
     // A min() or max() with no index to seek plans as a bare `SEARCH`, yet reads every row.
     let whole = step == "SCAN" || (step == "SEARCH" && !rest.contains(" USING "));
@@ -437,7 +475,7 @@ fn walk(screen: &Screen, sql: &str, lines: &[PlanLine], line: &PlanLine) -> Opti
 #[tokio::test]
 async fn every_page_finds_its_rows_through_an_index() {
     let (dir, app) = crate::test_app();
-    let (title_id, event_id) = app
+    let (title_id, want_id, event_id) = app
         .store
         .call(|connection| {
             let dune = NewWant {
@@ -446,13 +484,12 @@ async fn every_page_finds_its_rows_through_an_index() {
                 year: Some(2021),
                 ids: ExternalIds::default(),
                 scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
+                profile_id: ProfileId::new("any"),
             };
             // Events by a User and by a Token, so the Events screen reads both names.
             let ada = UserId::generate();
-            let title_id = want::add(connection, &EventBus::default(), dune, ada.as_str())?
-                .title
-                .id;
+            let want = want::add(connection, &EventBus::default(), dune, ada.as_str())?;
+            let (title_id, want_id) = (want.title.id, want.id);
             bowerbird_core::store::event_log::append(
                 connection,
                 &Event::TokenRevoked {
@@ -500,7 +537,7 @@ async fn every_page_finds_its_rows_through_an_index() {
             }
             let event_id = bowerbird_core::store::event_log::last_id(connection)?
                 .expect("want_added is logged");
-            Ok((title_id, event_id))
+            Ok((title_id, want_id, event_id))
         })
         .await
         .expect("a Want and a Job add");
@@ -521,7 +558,7 @@ async fn every_page_finds_its_rows_through_an_index() {
         .expect("the Library saves");
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut faults = Vec::new();
-    for screen in screens(title_id.as_str(), event_id.as_str()) {
+    for screen in screens(title_id.as_str(), want_id.as_str(), event_id.as_str()) {
         // Both connections: a long read runs on the store's reader.
         let seen = Arc::new(Mutex::new(Vec::new()));
         for read in [false, true] {

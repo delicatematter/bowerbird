@@ -3564,9 +3564,7 @@ tr.arrived {
 .want-facts dd {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .want-counts .trouble {

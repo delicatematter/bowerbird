@@ -466,7 +466,7 @@ impl Operation for CompareList {
         let order_of = self.order_of.clone();
         let (found, warnings, reads) = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let read = |source| -> Result<_, StoreError> {
                     if !sources.contains(&source) {
                         return Ok(None);

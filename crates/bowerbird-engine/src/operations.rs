@@ -1519,7 +1519,7 @@ impl Operation for TitleGet {
         let languages = settings.languages.clone();
         Ok(self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let detail = want::wants_of_titles(connection, &served, std::slice::from_ref(&id))?
                     .remove(&id);
                 let read_only_media_path = detail

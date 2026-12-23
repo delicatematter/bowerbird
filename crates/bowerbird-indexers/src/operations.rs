@@ -222,7 +222,7 @@ impl Operation for AdapterList {
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<AdapterListOutput, OperationError> {
         let (saved, callers) = (self.indexers.store())
-            .call(|connection| {
+            .read(|connection| {
                 let saved = event_log::config_saved(connection, Adapter::KEY)?;
                 let bys = saved.values().map(|saved| saved.by.as_str());
                 let callers = caller_names(connection, date::now_seconds(), bys)?;

@@ -107,7 +107,7 @@ struct Inner {
     connection: Mutex<Connection>,
     /// For [`Store::read`]: WAL lets them read beside the writer and each other
     /// (docs/architecture/store.md).
-    readers: [Mutex<Connection>; 2],
+    readers: [Mutex<Connection>; 4],
 }
 
 impl Store {
@@ -116,6 +116,8 @@ impl Store {
     pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
         let connection = open(&path, areas)?;
         let readers = [
+            Mutex::new(open_reader(&path)?),
+            Mutex::new(open_reader(&path)?),
             Mutex::new(open_reader(&path)?),
             Mutex::new(open_reader(&path)?),
         ];
@@ -127,10 +129,14 @@ impl Store {
         })
     }
 
-    /// Checks the connection answers.
-    pub async fn check(&self) -> Result<(), StoreError> {
-        self.call(|connection| Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?))
-            .await
+    /// Checks the connection answers. One busy with a call is answering: waiting for it failed
+    /// the readiness probe for minutes after a start, and a proxy in front served 404.
+    pub fn check(&self) -> Result<(), StoreError> {
+        match self.inner.connection.try_lock() {
+            Ok(connection) => Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?),
+            Err(TryLockError::WouldBlock) => Ok(()),
+            Err(TryLockError::Poisoned(_)) => Err(StoreError::Poisoned),
+        }
     }
 
     /// A call panicked holding the connection; every later call fails until a restart.
@@ -177,7 +183,7 @@ impl Store {
     }
 
     /// [`Store::call`] for a long read, on a reader connection: neither a write nor a short
-    /// read waits for it, and two long reads run side by side; a third waits. `f` sees one
+    /// read waits for it, and four long reads run side by side; a fifth waits. `f` sees one
     /// snapshot of the store and cannot write (`query_only`).
     #[track_caller]
     pub fn read<T, F>(&self, f: F) -> impl Future<Output = Result<T, StoreError>> + use<T, F>
@@ -659,6 +665,9 @@ mod tests {
             .expect("a read never waits for a write")
             .unwrap();
         assert_eq!(read, 1, "the write is not committed yet");
+        store
+            .check()
+            .expect("a busy writer is answering, and the check waits for nothing");
         release.send(()).unwrap();
         writing.await.unwrap().unwrap();
     }
