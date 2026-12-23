@@ -67,17 +67,6 @@ docker run -d --name bowerbird --restart unless-stopped \
   ghcr.io/delicatematter/bowerbird:latest
 ```
 
-- `-d --name bowerbird`: Bowerbird runs in the background, under this name.
-- `--user`: The user and group Bowerbird runs as: the ones that own your media.
-- `--read-only`: The container can change only the folders below.
-- `--cap-drop ALL`: Bowerbird gets no special Linux rights.
-- `--security-opt no-new-privileges`: It cannot gain rights later.
-- `/state`: The database and your settings. Back it up.
-- `/secrets`: Your passwords and API keys, encrypted. Back it up.
-- `/cache`: Copies of answers from other services. Safe to delete.
-- `/key`: The key that opens the secrets. Back it up apart from them.
-- `/media`: Your films and shows. qBittorrent must see it at the same path.
-
 qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders. If they overlap, removing an item in qBittorrent could remove a library file.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
