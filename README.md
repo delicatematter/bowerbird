@@ -125,7 +125,6 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
 - That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too. Change `1000:1000` to its ids, which `id` prints.
 - If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. It copies the others, which can take the space twice.
-- With rootless Docker or Podman, use `0:0`. There it is your own user, not the machine's root.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and each merge publishes a new image.
 - No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.
