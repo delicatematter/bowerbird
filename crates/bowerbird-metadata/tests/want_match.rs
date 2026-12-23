@@ -37,8 +37,11 @@ async fn fake_tmdb(hits: Arc<AtomicUsize>) -> String {
         })
     };
     let app = Router::new()
-        .route("/3/search/movie", route("search_movie_dune_2021.json"))
-        .route("/3/movie/438631", route("movie_438631.json"));
+        .route(
+            "/3/search/movie",
+            route("search_movie_velvet_quarry_2021.json"),
+        )
+        .route("/3/movie/9300001", route("movie_9300001.json"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/3", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -110,7 +113,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     )
     .unwrap();
 
-    let add = json!({"kind": "film", "name": "dune", "year": 2021,
+    let add = json!({"kind": "film", "name": "velvet quarry", "year": 2021,
                      "profile_id": "1080p-compressed"});
     let want = call(&registry, "want_add", add.clone()).await.unwrap();
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]}))
@@ -118,20 +121,20 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         .unwrap();
 
     let title = &matched["want"]["title"];
-    assert_eq!(title["name"], "Dune", "TMDB's spelling wins");
+    assert_eq!(title["name"], "Velvet Quarry", "TMDB's spelling wins");
     assert_eq!(
         title["ids"],
-        json!({"tmdb_id": 438631, "imdb_id": "tt1160419", "tvdb_id": null})
+        json!({"tmdb_id": 9300001, "imdb_id": "tt99300001", "tvdb_id": null})
     );
     assert_eq!(
         title["poster"],
-        "https://image.tmdb.org/t/p/w342/madeUpPosterPath00000000000.jpg"
+        "https://image.tmdb.org/t/p/w342/velvet-quarry.jpg"
     );
     let parts = matched["parts"].as_array().unwrap();
     assert_eq!(parts.len(), 1, "{parts:?}");
     assert_eq!(
         parts[0]["release_dates"],
-        json!({"cinema": "2021-09-15", "digital": "2021-11-23", "physical": "2022-01-11",
+        json!({"cinema": "2021-03-10", "digital": "2021-06-01", "physical": "2021-08-10",
                "air": null})
     );
     assert_eq!(parts[0]["state"], "missing", "out since 2021");
@@ -192,7 +195,7 @@ async fn without_a_key_it_says_what_to_set() {
     let found = call(
         &registry,
         "title_search",
-        json!({"kind": "film", "name": "Dune"}),
+        json!({"kind": "film", "name": "Velvet Quarry"}),
     )
     .await;
     assert_eq!(found, Err(ErrorKind::Unavailable));

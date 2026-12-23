@@ -1,0 +1,9 @@
+{
+  "page": 1,
+  "results": [
+    {"adult": false, "first_air_date": "2001-09-02", "id": 9400001, "name": "The Long Harbor", "origin_country": ["US"], "original_language": "en", "original_name": "The Long Harbor", "overview": "Made-up overview.", "poster_path": "/long-harbor.jpg", "vote_average": 7.1, "vote_count": 40},
+    {"adult": false, "first_air_date": "2006-02-04", "id": 9400011, "name": "The Long Harbor: Shorts", "origin_country": ["US"], "original_language": "en", "original_name": "The Long Harbor: Shorts", "overview": "Made-up overview.", "poster_path": null, "vote_average": 7.1, "vote_count": 2}
+  ],
+  "total_pages": 1,
+  "total_results": 2
+}

@@ -1,5 +1,5 @@
-//! Serves the answers `record.rs` recorded from the real TMDB, by the name
-//! [`fixture_name`] gives each call.
+//! Serves the made-up TMDB answers in `fixtures/tmdb`, by the name [`fixture_name`] gives
+//! each call.
 #![allow(dead_code, reason = "each test file uses part of this module")]
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -11,13 +11,13 @@ use axum::response::{IntoResponse, Response};
 use bowerbird_http::testing::{Answer, Call, replay};
 use serde_json::json;
 
-pub fn recorded() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb/recorded")
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb")
 }
 
-/// A TMDB at `http://<addr>/3` answering from [`recorded`].
+/// A TMDB at `http://<addr>/3` answering from [`fixtures`].
 pub async fn serve() -> String {
-    let url = replay(recorded(), answer).await.unwrap();
+    let url = replay(fixtures(), answer).await.unwrap();
     format!("{url}/3")
 }
 
@@ -33,7 +33,7 @@ fn answer(call: &Call) -> Answer {
     let Some(name) = fixture_name(&call.path, &call.query) else {
         let refusal = (
             StatusCode::NOT_FOUND,
-            format!("not recorded: {}", call.path),
+            format!("no made-up answer: {}", call.path),
         );
         return Answer::Made(refusal.into_response());
     };
@@ -53,7 +53,7 @@ fn tmdb_error(status: StatusCode, code: u32, message: &str) -> Response {
     (status, axum::Json(body)).into_response()
 }
 
-/// The file a TMDB call's answer is recorded in, from what Bowerbird's TMDB client asks;
+/// The file holding a TMDB call's answer, from what Bowerbird's TMDB client asks;
 /// `None` for a call it never makes. Only the parameters that change the answer count,
 /// so a credential in the query never reaches a file name.
 pub fn fixture_name(path: &str, params: &HashMap<String, String>) -> Option<String> {
@@ -127,34 +127,34 @@ fn each_call_the_client_makes_has_one_name() {
     let cases = [
         (
             "/3/search/tv",
-            params(&[("query", "The Office"), ("api_key", "k3y")]),
-            Some("search_tv_the_office.json"),
+            params(&[("query", "The Ledger"), ("api_key", "k3y")]),
+            Some("search_tv_the_ledger.json"),
         ),
         (
             "/3/search/movie",
-            params(&[("query", "Fast & Furious"), ("year", "2009")]),
-            Some("search_movie_fast_furious_2009.json"),
+            params(&[("query", "Salt & Ember"), ("year", "2009")]),
+            Some("search_movie_salt_ember_2009.json"),
         ),
         (
             "/3/search/tv",
-            params(&[("query", "Amélie"), ("first_air_date_year", "2001")]),
-            Some("search_tv_am_lie_2001.json"),
+            params(&[("query", "Zoé"), ("first_air_date_year", "2001")]),
+            Some("search_tv_zo_2001.json"),
         ),
         (
-            "/3/tv/456",
+            "/3/tv/9400001",
             params(&[("append_to_response", "external_ids,alternative_titles")]),
-            Some("tv_456.json"),
+            Some("tv_9400001.json"),
         ),
         (
-            "/3/tv/456",
+            "/3/tv/9400001",
             params(&[("append_to_response", "season/20,season/21,season/37")]),
-            Some("tv_456_seasons_20-37.json"),
+            Some("tv_9400001_seasons_20-37.json"),
         ),
-        ("/3/movie/194", params(&[]), Some("movie_194.json")),
+        ("/3/movie/9300004", params(&[]), Some("movie_9300004.json")),
         (
-            "/3/find/tt99021191",
+            "/3/find/tt99300004",
             params(&[]),
-            Some("find_tt0211915.json"),
+            Some("find_tt99300004.json"),
         ),
         ("/3/movie/../../etc", params(&[]), None),
         ("/3/tv/1/season/1", params(&[]), None),

@@ -1,5 +1,4 @@
-//! #331: TMDB's show type, through the operations, over answers recorded from the real
-//! TMDB.
+//! #331: TMDB's show type, through the operations, over made-up TMDB answers.
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -115,7 +114,7 @@ fn has_tag(tags: &Value, tag: &str) -> bool {
 #[tokio::test]
 async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     let bowerbird = surface().await;
-    let preview = bowerbird.lookup(973606).await;
+    let preview = bowerbird.lookup(9400004).await;
     assert!(
         has_tag(&preview["tags"], "talk-show"),
         "{}",
@@ -124,9 +123,7 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     assert_eq!(preview["suggested_tags"], json!(["daily"]));
     assert_eq!(preview["title"]["facts"]["show_type"], "talk_show");
 
-    let matched = bowerbird
-        .matched("The Opposition with Jordan Klepper", 973606)
-        .await;
+    let matched = bowerbird.matched("Nightly with Orla Penn", 9400004).await;
     let title = &matched["want"]["title"];
     assert_eq!(title["kind"], "show", "the Kind asked for wins");
     assert_eq!(title["show_type"], "talk_show");
@@ -152,7 +149,7 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
 #[tokio::test]
 async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     let bowerbird = surface().await;
-    let preview = bowerbird.lookup(987108).await;
+    let preview = bowerbird.lookup(9400005).await;
     assert!(
         has_tag(&preview["tags"], "miniseries"),
         "{}",
@@ -160,7 +157,7 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     );
     assert_eq!(preview["suggested_tags"], json!([]));
 
-    let matched = bowerbird.matched("Chernobyl", 987108).await;
+    let matched = bowerbird.matched("Cold Reactor", 9400005).await;
     let title: Title = serde_json::from_value(matched["want"]["title"].clone()).unwrap();
     assert!(
         title.tags.iter().any(|tag| tag.as_str() == "miniseries"),
@@ -169,10 +166,10 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
     );
     let first: Part = serde_json::from_value(matched["parts"][0].clone()).unwrap();
     let parsed =
-        bowerbird_profiles::parser::ShowParser.parse("Chernobyl.S01E01.1080p.WEB-DL-GROUP");
+        bowerbird_profiles::parser::ShowParser.parse("Cold.Reactor.S01E01.1080p.WEB-DL-GROUP");
     let path = placed_path(&title, &[&first], &parsed, "mkv", None).unwrap();
     assert!(
-        path.as_str().starts_with("Chernobyl (2019)/Season 01/"),
+        path.as_str().starts_with("Cold Reactor (2018)/Season 01/"),
         "{path:?}"
     );
 }
@@ -180,9 +177,9 @@ async fn a_miniseries_is_tagged_and_placed_in_a_season_folder() {
 #[tokio::test]
 async fn a_scripted_show_has_no_type_tag() {
     let bowerbird = surface().await;
-    let severance = bowerbird.lookup(95396).await;
-    assert_eq!(severance["title"]["facts"]["show_type"], "scripted");
-    let tags = &severance["tags"];
+    let compass = bowerbird.lookup(9400002).await;
+    assert_eq!(compass["title"]["facts"]["show_type"], "scripted");
+    let tags = &compass["tags"];
     for tag in [
         "scripted",
         "miniseries",
@@ -193,21 +190,21 @@ async fn a_scripted_show_has_no_type_tag() {
     ] {
         assert!(!has_tag(tags, tag), "{tag} in {tags}");
     }
-    assert_eq!(severance["suggested_tags"], json!([]));
+    assert_eq!(compass["suggested_tags"], json!([]));
 }
 
 /// #868: `title_lookup` takes title_search's ids as want_add does, as well as flat.
 #[tokio::test]
 async fn title_lookup_takes_ids_as_want_add_does() {
     let bowerbird = surface().await;
-    let flat = bowerbird.lookup(987108).await;
+    let flat = bowerbird.lookup(9400005).await;
     let nested = bowerbird
         .call(
             "title_lookup",
-            json!({"kind": "show", "ids": {"tmdb_id": 987108}}),
+            json!({"kind": "show", "ids": {"tmdb_id": 9400005}}),
         )
         .await;
-    assert_eq!(nested["title"]["name"], "Chernobyl", "{nested}");
+    assert_eq!(nested["title"]["name"], "Cold Reactor", "{nested}");
     assert_eq!(nested, flat);
 }
 
@@ -215,13 +212,13 @@ async fn title_lookup_takes_ids_as_want_add_does() {
 #[tokio::test]
 async fn title_lookup_shows_a_known_titles_stored_tags() {
     let bowerbird = surface().await;
-    let add = json!({"kind": "show", "name": "The Opposition with Jordan Klepper",
-                     "ids": {"tmdb_id": 973606}, "profile_id": "1080p-compressed", "tags": ["daily"]});
+    let add = json!({"kind": "show", "name": "Nightly with Orla Penn",
+                     "ids": {"tmdb_id": 9400004}, "profile_id": "1080p-compressed", "tags": ["daily"]});
     let want = bowerbird.call("want_add", add).await;
     bowerbird
         .call("want_match", json!({"want_id": want["id"]}))
         .await;
-    let preview = bowerbird.lookup(973606).await;
+    let preview = bowerbird.lookup(9400004).await;
     assert!(has_tag(&preview["tags"], "daily"), "{}", preview["tags"]);
     assert_eq!(preview["suggested_tags"], json!([]));
 }
@@ -231,14 +228,14 @@ async fn title_lookup_shows_a_known_titles_stored_tags() {
 #[tokio::test]
 async fn title_refresh_takes_ids_as_want_add_does() {
     let bowerbird = surface().await;
-    let matched = bowerbird.matched("Chernobyl", 987108).await;
+    let matched = bowerbird.matched("Cold Reactor", 9400005).await;
     let title_id = &matched["want"]["title"]["id"];
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
     for args in [
-        json!({"title_id": title_id, "tmdb_id": 987108}),
-        json!({"title_id": title_id, "ids": {"tmdb_id": 987108}}),
+        json!({"title_id": title_id, "tmdb_id": 9400005}),
+        json!({"title_id": title_id, "ids": {"tmdb_id": 9400005}}),
     ] {
         let error = bowerbird
             .registry

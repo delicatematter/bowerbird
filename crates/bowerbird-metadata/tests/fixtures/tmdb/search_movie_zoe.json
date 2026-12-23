@@ -1,0 +1,10 @@
+{
+  "page": 1,
+  "results": [
+    {"adult": false, "id": 9300004, "original_language": "fr", "original_title": "La Vie rêvée de Zoé", "overview": "Made-up overview.", "poster_path": null, "release_date": "2003-02-12", "title": "Zoé", "video": false, "vote_average": 7.1, "vote_count": 700},
+    {"adult": false, "id": 9300014, "original_language": "he", "original_title": "זואי", "overview": "Made-up overview.", "poster_path": null, "release_date": "2020-11-19", "title": "Zoé", "video": false, "vote_average": 7.1, "vote_count": 3},
+    {"adult": false, "id": 9300024, "original_language": "en", "original_title": "Little Zoé", "overview": "Made-up overview.", "poster_path": null, "release_date": "2011-03-23", "title": "Little Zoé", "video": false, "vote_average": 7.1, "vote_count": 9}
+  ],
+  "total_pages": 1,
+  "total_results": 3
+}

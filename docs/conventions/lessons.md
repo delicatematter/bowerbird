@@ -37,7 +37,7 @@ A lesson is one line with one to three issues. It guides; it does not bind. The 
 
 ## Outside services
 
-- **Record the real answer as a fixture first.** Sites send gzip unasked, an empty 200 or a bare 404, and a stand-in written from memory hides it. Compare with what Prowlarr or Sonarr expects. [#477], [#602], [#2152]
+- **Record the real answer as a fixture first.** Sites send gzip unasked, an empty 200 or a bare 404, and a stand-in written from memory hides it. Compare with what Prowlarr or Sonarr expects. A metadata source's answer is licensed: look at it, then write a made-up one in its format. [#477], [#602], [#2152]
 - **A sign-in try is spent once the request has left.** Trying again can lock the account. [#599]
 - **Hide a secret by its value, not by its parameter's name.** A fixture keeps the recorded shape with made-up titles, groups, ids and hashes. [#328], [#2424]
 - **Check what a crate does with hostile input before it sees any.** One sent a key on across a redirect; another took its memory sizes from the file. [#855], [#853]

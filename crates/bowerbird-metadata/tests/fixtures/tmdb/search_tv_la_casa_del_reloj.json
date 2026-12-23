@@ -1,0 +1,10 @@
+{
+  "page": 1,
+  "results": [
+    {"adult": false, "first_air_date": "2015-11-13", "id": 9400007, "name": "The Clock House", "origin_country": ["ES"], "original_language": "es", "original_name": "La casa del reloj", "overview": "Made-up overview.", "poster_path": null, "vote_average": 7.1, "vote_count": 40},
+    {"adult": false, "first_air_date": "2020-02-07", "id": 9400027, "name": "The Clock House: Origins", "origin_country": ["ES"], "original_language": "es", "original_name": "La casa del reloj: Orígenes", "overview": "Made-up overview.", "poster_path": null, "vote_average": 7.1, "vote_count": 40},
+    {"adult": false, "first_air_date": "2016-05-30", "id": 9400017, "name": "La casa del reloj", "origin_country": ["ES"], "original_language": "es", "original_name": "La casa del reloj", "overview": "Made-up overview.", "poster_path": null, "vote_average": 7.1, "vote_count": 1}
+  ],
+  "total_pages": 1,
+  "total_results": 3
+}

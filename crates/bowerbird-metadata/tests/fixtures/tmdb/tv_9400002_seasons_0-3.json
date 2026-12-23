@@ -1,0 +1,19 @@
+{
+  "adult": false,
+  "first_air_date": "2022-04-06",
+  "id": 9400002,
+  "name": "Tin Compass",
+  "origin_country": ["US"],
+  "original_language": "en",
+  "original_name": "Tin Compass",
+  "overview": "Made-up overview.",
+  "poster_path": "/tin-compass.jpg",
+  "vote_average": 7.1,
+  "vote_count": 40,
+  "status": "Returning Series",
+  "type": "Scripted",
+  "season/0": {"air_date": "2022-01-12", "episodes": [{"air_date": "2022-01-12", "episode_number": 1, "episode_type": "standard", "id": 94000001, "name": "Before the Needle", "runtime": null, "season_number": 0}], "name": "Specials", "season_number": 0},
+  "season/1": {"air_date": "2022-04-06", "episodes": [{"air_date": "2022-04-06", "episode_number": 1, "episode_type": "standard", "id": 94001001, "name": "True North", "runtime": 51, "season_number": 1}, {"air_date": "2022-04-13", "episode_number": 2, "episode_type": "standard", "id": 94001002, "name": "Lodestone", "runtime": 0, "season_number": 1}], "name": "Season 1", "season_number": 1},
+  "season/2": {"air_date": "2024-09-04", "episodes": [{"air_date": "2024-09-04", "episode_number": 1, "episode_type": "standard", "id": 94002001, "name": "", "runtime": 48, "season_number": 2}, {"air_date": "2024-09-11", "episode_number": 2, "episode_type": "mid_season", "id": 94002002, "name": "Episode 2", "runtime": null, "season_number": 2}, {"air_date": "2024-11-06", "episode_number": 3, "episode_type": "finale", "id": 94002003, "name": "Episode 3", "runtime": null, "season_number": 2}], "name": "Season 2", "season_number": 2},
+  "season/3": {"air_date": null, "episodes": [], "name": "Season 3", "season_number": 3}
+}

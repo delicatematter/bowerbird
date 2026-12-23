@@ -1,0 +1,7 @@
+{
+  "movie_results": [{"adult": false, "id": 9300001, "original_language": "en", "original_title": "Velvet Quarry", "overview": "Made-up overview.", "poster_path": "/velvet-quarry.jpg", "release_date": "2021-03-10", "title": "Velvet Quarry", "video": false, "vote_average": 7.8, "vote_count": 12000, "media_type": "movie"}],
+  "person_results": [],
+  "tv_results": [],
+  "tv_episode_results": [],
+  "tv_season_results": []
+}

@@ -1,0 +1,16 @@
+{
+  "adult": false,
+  "first_air_date": "2015-11-13",
+  "id": 9400007,
+  "name": "The Clock House",
+  "origin_country": ["ES"],
+  "original_language": "es",
+  "original_name": "La casa del reloj",
+  "overview": "Made-up overview.",
+  "poster_path": null,
+  "vote_average": 7.1,
+  "vote_count": 40,
+  "status": "Ended",
+  "type": "Scripted",
+  "season/1": {"air_date": "2015-11-13", "episodes": [{"air_date": "2015-11-13", "episode_number": 1, "episode_type": "standard", "id": 94001001, "name": "Episode 1", "runtime": null, "season_number": 1}], "name": "Season 1", "season_number": 1}
+}

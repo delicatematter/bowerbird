@@ -356,7 +356,7 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
             "media_paths": media_paths, "default_for_films": "movies", "default_for_shows": "movies",
         }}]})
     };
-    let lookup = json!({"kind": "film", "tmdb_id": 438631});
+    let lookup = json!({"kind": "film", "tmdb_id": 9300001});
 
     let saved = call(&app, "settings_save", save(json!([movies, scifi]))).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -428,7 +428,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
         ],
         "{listed}"
     );
-    let lookup = json!({"kind": "film", "tmdb_id": 438631});
+    let lookup = json!({"kind": "film", "tmdb_id": 9300001});
     let looked = call(&app, "title_lookup", lookup).await;
     let choice = &looked["media_path_choice"];
     assert_eq!(

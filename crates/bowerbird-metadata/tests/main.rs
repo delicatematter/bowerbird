@@ -2,7 +2,6 @@
 
 mod by_id;
 mod long_name;
-mod recorded;
 mod refresh;
 mod replay;
 mod running;
@@ -11,6 +10,7 @@ mod series;
 mod show;
 mod show_type;
 mod switch;
+mod tmdb_answers;
 mod tvdb_switch;
 mod want_match;
 mod watched;

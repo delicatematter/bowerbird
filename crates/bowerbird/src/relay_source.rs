@@ -53,11 +53,10 @@ pub(crate) async fn save(app: &crate::App, input: Value) {
     assert_eq!(saved["errors"], json!([]), "{saved}");
 }
 
-const FILM: fn() -> Value = || json!({"kind": "film", "tmdb_id": 438631});
+const FILM: fn() -> Value = || json!({"kind": "film", "tmdb_id": 9300001});
 const SHOW: fn() -> Value = || json!({"kind": "show", "tvdb_id": 900001});
 
-/// A TMDB answering from the hand-written films and searches, then the recorded ones; every
-/// key it got, in order, from `api_key` as Bowerbird sends it or as a bearer token as the
+/// A TMDB answering from the made-up films and searches; every key it got, in order, from `api_key` as Bowerbird sends it or as a bearer token as the
 /// relay does.
 pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(Vec::new()));
@@ -75,12 +74,7 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
         if key == REFUSED_TMDB_KEY {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
         }
-        let held = |name: String| {
-            let recorded = format!("recorded/{name}");
-            [name, recorded]
-                .into_iter()
-                .find(|name| call.is_recorded(name))
-        };
+        let held = |name: String| call.is_recorded(&name).then_some(name);
         let recorded = |name: String| match held(name) {
             Some(name) => Answer::Recorded(name, StatusCode::OK),
             None => Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response()),
@@ -523,7 +517,7 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     assert_eq!(about["upstreams"][0]["name"], "tmdb", "{about}");
 
     let seen = relay.seen();
-    for id in ["438631", "900001"] {
+    for id in ["9300001", "900001"] {
         assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
     }
     for request in &seen {
@@ -580,7 +574,7 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
         "ids": looked["title"]["ids"], "profile_id": "2160p-compressed"}),
     )
     .await;
-    let matched = json!({"want_id": added["id"], "tmdb_id": 438631});
+    let matched = json!({"want_id": added["id"], "tmdb_id": 9300001});
     let matched = ok(&app, "want_match", matched).await;
     assert_eq!(matched["want"]["matched"], true, "{matched}");
 
@@ -697,7 +691,7 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
         let film = call(&app, "title_lookup", FILM())
             .await
             .unwrap_or_else(|error| panic!("{how:?}: {error}"));
-        assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{how:?}");
+        assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001, "{how:?}");
         assert_eq!(refusing.seen().len(), 1, "{how:?}: asked once");
         let last_key = tmdb_keys.lock().expect("keys").last().cloned();
         assert_eq!(last_key.as_deref(), Some(OWN_TMDB_KEY), "{how:?}");
@@ -742,7 +736,7 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
 
     let film = ok(&app, "title_lookup", FILM()).await;
 
-    assert_eq!(film["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(project.seen().len(), 1, "{:?}", project.seen());
     let settings = ok(&app, "settings_get", json!({})).await;
     let address = &settings["values"]["metadata"]["relay_url"];
@@ -773,10 +767,10 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
 
     assert_eq!(info["films_source"], "relay", "{info}");
     assert_eq!(info["shows_source"], "relay", "{info}");
-    assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{film}");
+    assert_eq!(film["title"]["ids"]["tmdb_id"], 9300001, "{film}");
     assert_eq!(show["title"]["ids"]["tvdb_id"], 900001, "{show}");
     let seen = project.seen();
-    for id in ["438631", "900001"] {
+    for id in ["9300001", "900001"] {
         assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
     }
     let keys = tmdb_keys.lock().expect("keys").clone();
@@ -800,7 +794,7 @@ async fn an_own_relay_address_is_asked_like_the_project_one() {
 
     assert_eq!(own.documents_asked(), 1);
     let seen = own.seen();
-    for id in ["438631", "900001"] {
+    for id in ["9300001", "900001"] {
         assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
     }
 }
@@ -1113,7 +1107,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
 
     for _ in 0..2 {
         let looked = ok(&app, "title_lookup", FILM()).await;
-        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     }
     assert_eq!(
         relay.documents_asked(),
@@ -1134,7 +1128,7 @@ async fn a_path_the_document_does_not_serve_is_never_called() {
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     let looked = ok(&app, "title_lookup", FILM()).await;
-    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert!(relay.seen().is_empty(), "{:?}", relay.seen());
     let keys = tmdb_keys.lock().expect("keys").clone();
     assert_eq!(keys, [OWN_TMDB_KEY], "the own key answered");
@@ -1162,7 +1156,7 @@ async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warni
 
     for _ in 0..3 {
         let looked = ok(&app, "title_lookup", FILM()).await;
-        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     }
     assert_eq!(relay.seen().len(), 1, "asked once");
     let keys = tmdb_keys.lock().expect("keys").clone();
@@ -1212,7 +1206,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
     relay.restart(at("0.0.1")).await;
     clock.fetch_add(600, Ordering::SeqCst);
     let looked = ok(&app, "title_lookup", FILM()).await;
-    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(relay.seen().len(), 1, "asked again");
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert!(too_old(&warnings).is_empty(), "{warnings}");
@@ -1237,7 +1231,7 @@ async fn an_answer_from_the_file_cache_leaves_too_old_open() {
     assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
 
     let looked = ok(&app, "title_lookup", FILM()).await;
-    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(relay.seen().len(), 2, "the cached film asked nothing");
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
@@ -1343,7 +1337,7 @@ async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
         assert_eq!(relay.seen().len(), 1, "{edge:?}: held for the day");
         clock.fetch_add(1, Ordering::SeqCst);
         let looked = ok(&app, "title_lookup", FILM()).await;
-        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 9300001);
         assert_eq!(relay.seen().len(), 2, "{edge:?}: asked after the day");
         let keys = tmdb_keys.lock().expect("keys").clone();
         assert_eq!(

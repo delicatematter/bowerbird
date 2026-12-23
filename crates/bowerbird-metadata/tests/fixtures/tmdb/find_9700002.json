@@ -1,0 +1,7 @@
+{
+  "movie_results": [],
+  "person_results": [],
+  "tv_results": [{"adult": false, "first_air_date": "2022-04-06", "id": 9400002, "name": "Tin Compass", "origin_country": ["US"], "original_language": "en", "original_name": "Tin Compass", "overview": "Made-up overview.", "poster_path": "/tin-compass.jpg", "vote_average": 7.1, "vote_count": 40, "media_type": "tv"}],
+  "tv_episode_results": [],
+  "tv_season_results": []
+}

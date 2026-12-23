@@ -130,7 +130,10 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "crates/bowerbird-indexers/tests/qbittorrent_live.rs",
         "run by hand",
     ),
-    ("crates/bowerbird-metadata/tests/record.rs", "run by hand"),
+    (
+        "crates/bowerbird-metadata/tests/tmdb_live.rs",
+        "run by hand",
+    ),
     (
         "crates/bowerbird-relay/tests/soak.rs",
         "load that other tests should not share, also run by hand",
@@ -1454,7 +1457,7 @@ fn server_text_is_found() {
     assert_eq!(line("host 192.168.1.20 up"), ["192.168.1.20"]);
     assert_eq!(line("addr 100.101.2.3."), ["100.101.2.3"]);
     assert!(line("addr 8.8.8.8 and 172.32.0.1 and 1.2.3.4.5").is_empty());
-    assert_eq!(line("see /home/user/src"), ["/home/user/src"]);
+    assert_eq!(line("see /Users/someone/src"), ["/Users/someone/src"]);
     assert!(line("a /home/ directory").is_empty());
     assert_eq!(line("write to a@mail.org now"), ["a@mail.org"]);
     assert!(line("ada@example.com and @scope/pkg and x@1.2.3 and a@b.test").is_empty());

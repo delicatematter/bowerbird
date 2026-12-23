@@ -8,7 +8,7 @@ use crate::relay_source::{
     OWN_TMDB_KEY, RELAY_TMDB_KEY, TestRelay, app, call, ok, relay, save, tmdb,
 };
 
-const LINK: &str = "https://www.themoviedb.org/movie/438631-a-name";
+const LINK: &str = "https://www.themoviedb.org/movie/9300001-a-name";
 
 fn own_keys() -> Value {
     json!({
@@ -34,7 +34,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
     let direct = app(dir.path(), &tmdb, &tvdb).await;
     save(&direct, own_keys()).await;
     let found = ok(&direct, "title_search", json!({"name": LINK})).await;
-    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 9300001);
     assert_eq!(only(&found)["known"], Value::Null);
     assert_eq!(*keys.lock().expect("keys"), [OWN_TMDB_KEY], "one call");
 
@@ -43,10 +43,10 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
     let through = json!({"values": {"metadata.films": "relay", "metadata.relay_url": relay.url}});
     save(&relayed, through).await;
     let found = ok(&relayed, "title_search", json!({"name": LINK})).await;
-    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 9300001);
     let asked = asked(&relay);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(asked[0].contains("438631"), "{asked:?}");
+    assert!(asked[0].contains("9300001"), "{asked:?}");
     assert_eq!(
         *keys.lock().expect("keys"),
         [OWN_TMDB_KEY, RELAY_TMDB_KEY],
@@ -94,7 +94,7 @@ async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
     let looked = ok(
         &app,
         "title_lookup",
-        json!({"kind": "film", "tmdb_id": 438631}),
+        json!({"kind": "film", "tmdb_id": 9300001}),
     )
     .await;
     let imdb_id = looked["title"]["ids"]["imdb_id"]
@@ -108,7 +108,7 @@ async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
     save(&app, json!({"values": {"metadata.films": "relay"}})).await;
     let calls = keys.lock().expect("keys").len();
 
-    for name in [imdb_id.as_str(), "tmdb:438631", LINK] {
+    for name in [imdb_id.as_str(), "tmdb:9300001", LINK] {
         for local in [true, false] {
             let found = ok(&app, "title_search", json!({"name": name, "local": local})).await;
             let known = &only(&found)["known"];

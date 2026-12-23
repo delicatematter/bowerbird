@@ -1,0 +1,16 @@
+{
+  "adult": false,
+  "first_air_date": "2018-03-04",
+  "id": 9400005,
+  "name": "Cold Reactor",
+  "origin_country": ["US"],
+  "original_language": "en",
+  "original_name": "Cold Reactor",
+  "overview": "Made-up overview.",
+  "poster_path": null,
+  "vote_average": 7.1,
+  "vote_count": 40,
+  "status": "Ended",
+  "type": "Miniseries",
+  "season/1": {"air_date": "2018-03-04", "episodes": [{"air_date": "2018-03-04", "episode_number": 1, "episode_type": "standard", "id": 94001001, "name": "Episode 1", "runtime": null, "season_number": 1}, {"air_date": "2018-03-11", "episode_number": 2, "episode_type": "standard", "id": 94001002, "name": "Episode 2", "runtime": null, "season_number": 1}, {"air_date": "2018-03-18", "episode_number": 3, "episode_type": "finale", "id": 94001003, "name": "Episode 3", "runtime": null, "season_number": 1}], "name": "Season 1", "season_number": 1}
+}

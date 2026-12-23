@@ -18,22 +18,19 @@ use bowerbird_settings::Live;
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> Value {
-    let path = format!(
-        "{}/tests/fixtures/tmdb/recorded/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let path = format!("{}/tests/fixtures/tmdb/{name}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// Severance's seasons, and once `later` is set, as TMDB would answer after episode 11
-/// was announced and episode 10 moved.
+/// The show's seasons, and once `later` is set, as TMDB would answer after episode 4 of
+/// season 2 was announced and episode 3 moved.
 fn seasons(later: bool) -> Value {
-    let mut seasons = fixture("tv_95396_seasons_0-3.json");
+    let mut seasons = fixture("tv_9400002_seasons_0-3.json");
     if later {
         let episodes = seasons["season/2"]["episodes"].as_array_mut().unwrap();
-        episodes[9]["air_date"] = json!("2025-03-28");
-        let mut announced = episodes[9].clone();
-        announced["episode_number"] = json!(11);
+        episodes[2]["air_date"] = json!("2024-11-13");
+        let mut announced = episodes[2].clone();
+        announced["episode_number"] = json!(4);
         announced["air_date"] = json!("2099-01-01");
         episodes.push(announced);
     }
@@ -46,16 +43,16 @@ async fn fake_tmdb(later: Arc<AtomicBool>) -> String {
         let body = if query.contains("season%2F") {
             seasons(later.load(Ordering::SeqCst))
         } else {
-            fixture("tv_95396.json")
+            fixture("tv_9400002.json")
         };
         async move { axum::Json(body) }
     });
     let app = Router::new()
         .route(
             "/3/search/tv",
-            get(|| async { axum::Json(fixture("search_tv_severance.json")) }),
+            get(|| async { axum::Json(fixture("search_tv_tin_compass.json")) }),
         )
-        .route("/3/tv/95396", show);
+        .route("/3/tv/9400002", show);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/3", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -95,30 +92,30 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let url = fake_tmdb(Arc::clone(&later)).await;
     let registry = registry(&store, settings, &url, &caches, secrets);
 
-    let add = json!({"kind": "show", "name": "severance",
+    let add = json!({"kind": "show", "name": "tin compass",
                      "profile_id": "1080p-compressed"});
     let want = call(&registry, "want_add", add).await;
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     let title = &matched["want"]["title"];
-    assert_eq!(title["name"], "Severance");
+    assert_eq!(title["name"], "Tin Compass");
     assert_eq!(
         title["ids"],
-        json!({"tmdb_id": 95396, "imdb_id": "tt99112807", "tvdb_id": 371980})
+        json!({"tmdb_id": 9400002, "imdb_id": "tt99400002", "tvdb_id": 9700002})
     );
     let parts = &matched["parts"];
-    assert_eq!(parts.as_array().unwrap().len(), 20, "{parts}");
+    assert_eq!(parts.as_array().unwrap().len(), 6, "{parts}");
     let pilot = part(parts, 1, 1);
-    assert_eq!(pilot["release_dates"]["air"], "2022-02-17");
+    assert_eq!(pilot["release_dates"]["air"], "2022-04-06");
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
     // The same show again: one Want per Title, so it changes.
-    let again = json!({"kind": "show", "name": "severance",
+    let again = json!({"kind": "show", "name": "tin compass",
                        "profile_id": "1080p-compressed"});
     let changed = call(&registry, "want_add", again).await;
     assert_eq!(changed["id"], want["id"]);
 
-    // Episode 10 was found and placed before TMDB moved its date.
-    let finale_id = part(parts, 2, 10)["id"].as_str().unwrap().to_owned();
+    // Episode 3 was found and placed before TMDB moved its date.
+    let finale_id = part(parts, 2, 3)["id"].as_str().unwrap().to_owned();
     let finale = finale_id.clone();
     store
         .call(move |connection| {
@@ -138,16 +135,16 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(first["redated"], json!([finale_id]));
 
     let parts = want_parts(&registry, &want).await;
-    // 21 with the special, which is outside its Scope.
-    assert_eq!(parts.as_array().unwrap().len(), 20);
-    let announced = part(&parts, 2, 11);
+    // 7 with the special, which is outside its Scope.
+    assert_eq!(parts.as_array().unwrap().len(), 6);
+    let announced = part(&parts, 2, 4);
     assert_eq!(announced["state"], "unreleased", "future on, airs in 2099");
-    let finale = part(&parts, 2, 10);
+    let finale = part(&parts, 2, 3);
     assert_eq!(
         finale["state"], "available",
         "a refresh leaves states alone"
     );
-    assert_eq!(finale["release_dates"]["air"], "2025-03-28");
+    assert_eq!(finale["release_dates"]["air"], "2024-11-13");
 
     // Nothing new the second time.
     let unchanged = call(&registry, "title_refresh", json!({"title_id": title["id"]})).await;
@@ -158,7 +155,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
 
     // Wanted again after a cancel: the same Want, matched, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
-    let again = json!({"kind": "show", "name": "severance", "scope": {"future": false},
+    let again = json!({"kind": "show", "name": "tin compass", "scope": {"future": false},
                        "profile_id": "1080p-compressed"});
     let readded = call(&registry, "want_add", again).await;
     assert_eq!(readded["id"], want["id"]);
@@ -170,7 +167,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         .iter()
         .find(|group| group["season"] == 2)
         .unwrap();
-    assert_eq!(part(&season_2["parts"], 2, 10)["state"], "available");
+    assert_eq!(part(&season_2["parts"], 2, 3)["state"], "available");
 }
 
 /// #864: `want_get` serves the Parts in the Want's Scope; `skipped: true` serves the rest.
@@ -188,7 +185,7 @@ async fn want_get_serves_the_parts_in_its_scope() {
     let url = fake_tmdb(Arc::new(AtomicBool::new(false))).await;
     let registry = registry(&store, settings, &url, &caches, secrets);
 
-    let add = json!({"kind": "show", "name": "severance", "profile_id": "1080p-compressed",
+    let add = json!({"kind": "show", "name": "tin compass", "profile_id": "1080p-compressed",
                      "scope": {"selection": {"seasons": [2]}, "future": false}});
     let want = call(&registry, "want_add", add).await;
     call(&registry, "want_match", json!({"want_id": want["id"]})).await;
@@ -197,7 +194,7 @@ async fn want_get_serves_the_parts_in_its_scope() {
     let seasons = scoped["seasons"].as_array().unwrap();
     assert_eq!(seasons.len(), 1, "{scoped}");
     assert_eq!(seasons[0]["season"], 2);
-    assert_eq!(seasons[0]["parts"].as_array().unwrap().len(), 10);
+    assert_eq!(seasons[0]["parts"].as_array().unwrap().len(), 3);
     let all = call(
         &registry,
         "want_get",
@@ -205,7 +202,7 @@ async fn want_get_serves_the_parts_in_its_scope() {
     )
     .await;
     let parts = seasons_parts(&all);
-    assert_eq!(parts.as_array().unwrap().len(), 20, "{all}");
+    assert_eq!(parts.as_array().unwrap().len(), 6, "{all}");
     assert_eq!(part(&parts, 1, 1)["state"], "skipped");
 }
 

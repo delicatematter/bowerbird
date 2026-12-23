@@ -52,7 +52,7 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
     let relayed = app(relayed_dir.path(), &tmdb, &tvdb).await;
     save(&relayed, through(&relay)).await;
 
-    let film = json!({"kind": "film", "tmdb_id": 438631});
+    let film = json!({"kind": "film", "tmdb_id": 9300001});
     let shows = [
         json!({"kind": "show", "tvdb_id": 900001}),
         json!({"kind": "show", "tmdb_id": 700001}),
@@ -63,7 +63,7 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
         let through = ok(&relayed, "title_lookup", lookup.clone()).await;
         assert_eq!(through["title"], own["title"], "{lookup}");
     }
-    let by_imdb = json!({"kind": "film", "imdb_id": "tt1160419"});
+    let by_imdb = json!({"kind": "film", "imdb_id": "tt99300001"});
     let by_imdb = ok(&relayed, "title_lookup", by_imdb).await;
     let by_tmdb = ok(&relayed, "title_lookup", film).await;
     assert_eq!(by_imdb["title"], by_tmdb["title"], "one film by either id");
@@ -75,12 +75,12 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
         let through = ok(&relayed, "title_search", search(name)).await;
         assert_eq!(names_and_ids(&through), names_and_ids(&own), "{name}");
     }
-    let films = json!({"kind": "film", "name": "Dune", "year": 2021});
+    let films = json!({"kind": "film", "name": "Velvet Quarry", "year": 2021});
     let found = ok(&relayed, "title_search", films).await;
     let ids: Vec<Value> = (names_and_ids(&found).into_iter())
         .map(|(_, ids)| ids["tmdb_id"].clone())
         .collect();
-    assert_eq!(ids, [json!(438631), json!(900001)], "{found}");
+    assert_eq!(ids, [json!(9300001), json!(900001)], "{found}");
 
     only_own_paths(&relay);
     let seen = relay.seen();
@@ -91,7 +91,7 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
     );
     assert!(
         seen.iter()
-            .any(|request| request.starts_with("GET /search/film?q=dune&year=2021 ")),
+            .any(|request| request.starts_with("GET /search/film?q=velvet+quarry&year=2021 ")),
         "{seen:?}"
     );
 }
@@ -132,7 +132,7 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
             let found = ok(app, "title_search", show(Some(year))).await;
             assert_eq!(names_and_ids(&found), names_and_ids(&own), "{year}");
         }
-        let film = json!({"kind": "film", "name": "Dune", "year": year});
+        let film = json!({"kind": "film", "name": "Velvet Quarry", "year": year});
         ok(&relayed, "title_search", film).await;
     }
     // Each search with its year left off is one URL, so the cache answers the repeats.
@@ -142,7 +142,10 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
         .collect();
     assert_eq!(
         searched,
-        ["/search/show?q=harbor+lights", "/search/film?q=dune"]
+        [
+            "/search/show?q=harbor+lights",
+            "/search/film?q=velvet+quarry"
+        ]
     );
 }
 

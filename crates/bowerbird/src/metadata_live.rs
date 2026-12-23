@@ -42,14 +42,14 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     }
     let sent_keys = Arc::new(Mutex::new(Vec::new()));
     let tmdb = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bowerbird-metadata/tests/fixtures/tmdb/recorded");
+        .join("../bowerbird-metadata/tests/fixtures/tmdb");
     let keys = Arc::clone(&sent_keys);
     let tmdb_url = replay(tmdb, move |call| {
         keys.lock()
             .unwrap()
             .push(call.query.get("api_key").cloned());
         Answer::Recorded(
-            "search_tv_severance.json".to_owned(),
+            "search_tv_tin_compass.json".to_owned(),
             axum::http::StatusCode::OK,
         )
     })
@@ -81,9 +81,12 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         &saved,
         json!({"metadata.shows": "tmdb", "tmdb.api_key": "tmdb.one"}),
     );
-    assert_eq!(first_show(source.as_ref(), "severance").await, "Severance");
+    assert_eq!(
+        first_show(source.as_ref(), "tin compass").await,
+        "Tin Compass"
+    );
     save(&saved, json!({"tmdb.api_key": "tmdb.two"}));
-    first_show(source.as_ref(), "the office").await;
+    first_show(source.as_ref(), "the ledger").await;
     assert_eq!(
         *sent_keys.lock().unwrap(),
         [Some("first-key".to_owned()), Some("second-key".to_owned())]

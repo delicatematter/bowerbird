@@ -30,8 +30,8 @@ name = "main"
 path = "tests/main.rs"
 
 [[test]]
-name = "record"
-path = "tests/record.rs"
+name = "tmdb_live"
+path = "tests/tmdb_live.rs"
 
 [lints]
 workspace = true

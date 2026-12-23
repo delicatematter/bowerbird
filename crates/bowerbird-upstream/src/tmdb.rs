@@ -555,17 +555,17 @@ mod tests {
 
     #[test]
     fn earliest_date_of_each_type_across_countries() {
-        let dune = fixture::<Movie>("movie_438631.json").into_metadata();
-        assert_eq!(dune.name, "Dune");
-        assert_eq!(dune.year, Some(2021));
-        assert_eq!(dune.ids.tmdb_id, Some(438631));
-        assert_eq!(dune.ids.imdb_id.as_deref(), Some("tt1160419"));
-        assert_eq!(dune.parts.len(), 1, "a film is one Part");
-        let dates = &dune.parts[0].release_dates;
-        // The Venice premiere (type 1) is earlier and does not count.
-        assert_eq!(dates.cinema.as_deref(), Some("2021-09-15"));
-        assert_eq!(dates.digital.as_deref(), Some("2021-11-23"));
-        assert_eq!(dates.physical.as_deref(), Some("2022-01-11"));
+        let quarry = fixture::<Movie>("movie_9300001.json").into_metadata();
+        assert_eq!(quarry.name, "Velvet Quarry");
+        assert_eq!(quarry.year, Some(2021));
+        assert_eq!(quarry.ids.tmdb_id, Some(9300001));
+        assert_eq!(quarry.ids.imdb_id.as_deref(), Some("tt99300001"));
+        assert_eq!(quarry.parts.len(), 1, "a film is one Part");
+        let dates = &quarry.parts[0].release_dates;
+        // The festival premiere (type 1) and the TV showing (6) are earlier and do not count.
+        assert_eq!(dates.cinema.as_deref(), Some("2021-03-10"));
+        assert_eq!(dates.digital.as_deref(), Some("2021-06-01"));
+        assert_eq!(dates.physical.as_deref(), Some("2021-08-10"));
     }
 
     #[test]
@@ -586,29 +586,29 @@ mod tests {
     #[test]
     fn aliases_are_the_original_and_alternative_titles_in_latin_script() {
         let movie: Movie = serde_json::from_value(serde_json::json!({
-            "id": 129, "title": "Spirited Away", "original_title": "千と千尋の神隠し",
+            "id": 1, "title": "The Paper Crane", "original_title": "折り鶴の家",
             "alternative_titles": {"titles": [
-                {"iso_3166_1": "JP", "title": "Sen to Chihiro no Kamikakushi", "type": "romaji"},
-                {"iso_3166_1": "US", "title": "Spirited away", "type": ""},
-                {"iso_3166_1": "FR", "title": "Le Voyage de Chihiro", "type": ""},
-                {"iso_3166_1": "FR", "title": "Le voyage de Chihiro", "type": ""},
+                {"iso_3166_1": "JP", "title": "Orizuru no Ie", "type": "romaji"},
+                {"iso_3166_1": "US", "title": "The paper crane", "type": ""},
+                {"iso_3166_1": "FR", "title": "La Maison des Grues", "type": ""},
+                {"iso_3166_1": "FR", "title": "La maison des grues", "type": ""},
             ]}
         }))
         .unwrap();
         assert_eq!(
             movie.into_metadata().aliases,
-            ["Sen to Chihiro no Kamikakushi", "Le Voyage de Chihiro"]
+            ["Orizuru no Ie", "La Maison des Grues"]
         );
         let show: Show = serde_json::from_value(serde_json::json!({
-            "id": 1429, "name": "Attack on Titan", "original_name": "進撃の巨人",
+            "id": 2, "name": "Paper Comet", "original_name": "紙の彗星",
             "alternative_titles": {"results": [
-                {"iso_3166_1": "JP", "title": "Shingeki no Kyojin", "type": "Romaji"},
+                {"iso_3166_1": "JP", "title": "Kami no Suisei", "type": "Romaji"},
             ]}
         }))
         .unwrap();
         assert_eq!(
             show.into_metadata(Kind::Show, Vec::new()).aliases,
-            ["Shingeki no Kyojin"]
+            ["Kami no Suisei"]
         );
     }
 
@@ -674,8 +674,8 @@ mod tests {
         assert_eq!(original("Spider-Man", Some("Spider Man")), None);
         assert_eq!(original("WALL·E", Some("Wall-E")), None);
         assert_eq!(
-            original("Spirited Away", Some("千と千尋の神隠し")).as_deref(),
-            Some("千と千尋の神隠し")
+            original("The Paper Crane", Some("折り鶴の家")).as_deref(),
+            Some("折り鶴の家")
         );
     }
 
@@ -692,14 +692,14 @@ mod tests {
 
     #[test]
     fn find_by_imdb_id_gives_the_tmdb_id() {
-        let found: FindResponse = fixture("find_tt1160419.json");
+        let found: FindResponse = fixture("find_tt99300001.json");
         let ids: Vec<u64> = found.movie_results.iter().map(|m| m.id).collect();
-        assert_eq!(ids, [438631]);
+        assert_eq!(ids, [9300001]);
     }
 
     #[test]
     fn search_results_in_order() {
-        let search: SearchResponse<SearchResult> = fixture("search_movie_dune_2021.json");
+        let search: SearchResponse<SearchResult> = fixture("search_movie_velvet_quarry_2021.json");
         let titles: Vec<TitleMetadata> = search
             .results
             .into_iter()
@@ -710,23 +710,21 @@ mod tests {
         assert_eq!(
             names,
             [
-                ("Dune", Some(2021)),
-                ("Dune: Behind the Scenes", Some(2021))
+                ("Velvet Quarry", Some(2021)),
+                ("Velvet Quarry: Behind the Scenes", Some(2021))
             ],
             "{titles:?}"
         );
-        assert_eq!(titles[0].ids.tmdb_id, Some(438631));
+        assert_eq!(titles[0].ids.tmdb_id, Some(9300001));
         let votes: Vec<_> = titles.iter().map(|t| t.facts.votes).collect();
         assert_eq!(votes, [Some(12000), Some(0)]);
     }
 
-    /// The recorded answers were trimmed of `vote_average`; the hand-written film keeps it.
     #[test]
-    fn a_film_has_its_genre_and_rating_and_a_trimmed_show_none() {
-        let dune = fixture::<Movie>("movie_438631.json").into_metadata();
-        assert_eq!(dune.facts.genre().as_deref(), Some("Science Fiction"));
-        assert_eq!(dune.facts.rating.map(Rating::score), Some(7.8));
-        assert_eq!(severance().facts.rating, None);
+    fn a_film_has_its_genre_and_a_rating_once_voted_on() {
+        let quarry = fixture::<Movie>("movie_9300001.json").into_metadata();
+        assert_eq!(quarry.facts.genre().as_deref(), Some("Science Fiction"));
+        assert_eq!(quarry.facts.rating.map(Rating::score), Some(7.8));
         let unvoted: Movie = serde_json::from_value(serde_json::json!({
             "id": 900003,
             "title": "Unseen Lantern",
@@ -737,10 +735,10 @@ mod tests {
         assert_eq!(unvoted.into_metadata().facts.rating, None);
     }
 
-    fn severance() -> TitleMetadata {
-        let show: Show = fixture("recorded/tv_95396.json");
+    fn tin_compass() -> TitleMetadata {
+        let show: Show = fixture("tv_9400002.json");
         let appended: serde_json::Map<String, serde_json::Value> =
-            fixture("recorded/tv_95396_seasons_0-3.json");
+            fixture("tv_9400002_seasons_0-3.json");
         let seasons = ["season/2", "season/3", "season/0", "season/1"]
             .map(|key| serde_json::from_value(appended[key].clone()).unwrap());
         show.into_metadata(Kind::Show, seasons.into())
@@ -762,19 +760,19 @@ mod tests {
 
     #[test]
     fn a_show_has_a_part_per_episode_dated_by_air_date() {
-        let show = severance();
-        assert_eq!((show.kind, show.name.as_str()), (Kind::Show, "Severance"));
+        let show = tin_compass();
+        assert_eq!((show.kind, show.name.as_str()), (Kind::Show, "Tin Compass"));
         assert_eq!(show.year, Some(2022));
         assert_eq!(
             show.ids,
             ExternalIds {
-                tmdb_id: Some(95396),
-                imdb_id: Some("tt99112807".to_owned()),
-                tvdb_id: Some(371980),
+                tmdb_id: Some(9400002),
+                imdb_id: Some("tt99400002".to_owned()),
+                tvdb_id: Some(9700002),
             }
         );
-        // A special, 9 and 10 episodes, and a third season announced with none yet.
-        assert_eq!(show.parts.len(), 20);
+        // A special, 2 and 3 episodes, and a third season announced with none yet.
+        assert_eq!(show.parts.len(), 6);
         assert_eq!(
             show.status,
             Some(ShowStatus::Continuing),
@@ -786,20 +784,20 @@ mod tests {
             (Some(0), Some(1)),
             "sorted"
         );
-        assert_eq!(special.release_dates.air.as_deref(), Some("2021-12-15"));
+        assert_eq!(special.release_dates.air.as_deref(), Some("2022-01-12"));
         let pilot = &show.parts[1];
         assert_eq!((pilot.season, pilot.number), (Some(1), Some(1)));
-        assert_eq!(pilot.name.as_deref(), Some("Good News About Hell"));
+        assert_eq!(pilot.name.as_deref(), Some("True North"));
         assert_eq!(
             pilot.release_dates,
             ReleaseDates {
-                air: Some("2022-02-17".to_owned()),
+                air: Some("2022-04-06".to_owned()),
                 ..ReleaseDates::default()
             }
         );
-        let last = &show.parts[19];
-        assert_eq!((last.season, last.number), (Some(2), Some(10)));
-        assert_eq!(last.release_dates.air.as_deref(), Some("2025-03-20"));
+        let last = &show.parts[5];
+        assert_eq!((last.season, last.number), (Some(2), Some(3)));
+        assert_eq!(last.release_dates.air.as_deref(), Some("2024-11-06"));
     }
 
     #[test]
@@ -829,15 +827,15 @@ mod tests {
 
     #[test]
     fn show_search_results_carry_no_parts() {
-        let search: SearchResponse<ShowResult> = fixture("recorded/search_tv_severance.json");
+        let search: SearchResponse<ShowResult> = fixture("search_tv_tin_compass.json");
         let found: Vec<TitleMetadata> = search
             .results
             .into_iter()
             .map(|show| show.into_metadata(Kind::Show))
             .collect();
-        assert_eq!(found[0].name, "Severance");
+        assert_eq!(found[0].name, "Tin Compass");
         assert_eq!(found[0].year, Some(2022));
-        assert_eq!(found[0].ids.tmdb_id, Some(95396));
+        assert_eq!(found[0].ids.tmdb_id, Some(9400002));
         assert!(found[0].parts.is_empty());
     }
 }

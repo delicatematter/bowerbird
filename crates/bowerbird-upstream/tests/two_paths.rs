@@ -113,8 +113,8 @@ fn tmdb_titles(dir: &Path) -> usize {
 
 #[test]
 fn tmdb_films_shows_and_searches_read_the_same_through_the_relay() {
-    let read = tmdb_titles(&fixtures("tmdb")) + tmdb_titles(&fixtures("tmdb").join("recorded"));
-    assert!(read >= 30, "the fixtures were found: {read}");
+    let read = tmdb_titles(&fixtures("tmdb"));
+    assert!(read >= 20, "the fixtures were found: {read}");
 }
 
 #[test]

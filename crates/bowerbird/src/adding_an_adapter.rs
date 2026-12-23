@@ -453,11 +453,15 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let want = mcp(
         "want_add",
-        json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 438631}}),
+        json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 9300001}}),
     )
     .await;
     let want_id = want["id"].clone();
-    let matched = mcp("want_match", json!({"want_id": want_id, "tmdb_id": 438631})).await;
+    let matched = mcp(
+        "want_match",
+        json!({"want_id": want_id, "tmdb_id": 9300001}),
+    )
+    .await;
     let imdb_id = matched["want"]["title"]["ids"]["imdb_id"].as_str();
     let searched_for = format!("imdb={}&page=1", imdb_id.expect("an IMDb id"));
 

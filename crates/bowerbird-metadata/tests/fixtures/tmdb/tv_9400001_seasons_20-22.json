@@ -1,0 +1,17 @@
+{
+  "adult": false,
+  "first_air_date": "2001-09-02",
+  "id": 9400001,
+  "name": "The Long Harbor",
+  "origin_country": ["US"],
+  "original_language": "en",
+  "original_name": "The Long Harbor",
+  "overview": "Made-up overview.",
+  "poster_path": "/long-harbor.jpg",
+  "vote_average": 7.1,
+  "vote_count": 40,
+  "status": "Returning Series",
+  "type": "Scripted",
+  "season/20": {"air_date": "2020-09-02", "episodes": [{"air_date": "2020-09-02", "episode_number": 1, "episode_type": "standard", "id": 94020001, "name": "Episode 1", "runtime": null, "season_number": 20}], "name": "Season 20", "season_number": 20},
+  "season/21": {"air_date": "2021-09-02", "episodes": [{"air_date": "2021-09-02", "episode_number": 1, "episode_type": "standard", "id": 94021001, "name": "Episode 1", "runtime": null, "season_number": 21}, {"air_date": "2099-01-01", "episode_number": 2, "episode_type": "standard", "id": 94021002, "name": "TBA", "runtime": null, "season_number": 21}], "name": "Season 21", "season_number": 21}
+}

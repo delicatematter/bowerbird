@@ -1,0 +1,9 @@
+{
+  "page": 1,
+  "results": [
+    {"adult": false, "id": 9300004, "original_language": "fr", "original_title": "La Vie rêvée de Zoé", "overview": "Made-up overview.", "poster_path": null, "release_date": "2003-02-12", "title": "Zoé", "video": false, "vote_average": 7.1, "vote_count": 700},
+    {"adult": false, "id": 9300034, "original_language": "en", "original_title": "The Making of Zoé", "overview": "Made-up overview.", "poster_path": null, "release_date": "2003-02-12", "title": "The Making of Zoé", "video": false, "vote_average": 0, "vote_count": 0}
+  ],
+  "total_pages": 1,
+  "total_results": 2
+}

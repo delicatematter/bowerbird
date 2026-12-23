@@ -330,17 +330,11 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 **Because:** they touch the store and the Media path choice, and each source would have copied them.
 **Revisit if:** a source needs an operation the others cannot answer.
 
-### Tests run on answers recorded from TMDB
-**Chose:** about forty real answers, recorded through Bowerbird's own client and the Fixture scrubber by an ignored test (`tests/record.rs` says how). Each is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for *Dune* are written by hand.
-**Over:** hand-written show answers, which got air dates, specials and empty announced seasons wrong; recording in CI, which would need a key and the network.
-**Because:** only real answers show the shapes the client must survive.
-**Revisit if:** the client starts reading a field the scrubber drops, or the answers grow old enough to mislead.
-
-### Recorded answers keep their shape, not their licensed text ([#2425](https://github.com/delicatematter/bowerbird/issues/2425))
-**Chose:** overviews read "Made-up overview.", episodes are "Episode SxE", and one poster is kept. A new recording is edited the same way before it is committed.
-**Over:** writing every answer by hand.
-**Because:** the tests need the dates, ids and numbering. The text and images are the source's licensed content, which the repository must not hold in bulk.
-**Revisit if:** a test starts reading an overview, an episode name or a second image.
+### Tests run on made-up answers in the source's format
+**Chose:** no answer from a source is kept in the repository. `tests/format.rs` in `bowerbird-upstream` builds an answer and tries every field missing, `null`, empty and of another type. The fixtures beside `bowerbird-metadata`'s tests hold one small made-up show or film per shape the client and the matching handle. `tests/tmdb_live.rs`, run by hand, checks that TMDB still answers in that format.
+**Over:** recorded answers, which were licensed data in bulk; recorded answers with the text replaced, which still held the source's dates and ids; a property-test library, as the fields and the values to try are few enough to try them all.
+**Because:** the format is what the code depends on, and it is not the source's content. The cost: an oddity of a real answer that nobody thought of shows up only in use.
+**Revisit if:** a real answer breaks the reading. Add its shape to the format tests, with made-up values.
 
 ### TMDB's terms
 [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) ask for three things that bind the code. The application shows TMDB's logo and a "not endorsed or certified by TMDB" notice; [ui.md](ui.md) says how the UI does it. Content is cached for at most six months. Handing cached data to others counts as commercial use.
