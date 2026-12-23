@@ -3240,6 +3240,12 @@ pub fn change_seasons(
         )));
     }
     let before = of_title(transaction, title_id)?.map_or_else(Scope::nothing, |want| want.scope);
+    // A season announced later that joined is named now: a Scope set anew would drop it.
+    let joined = (listed.iter().filter_map(|part| part.season))
+        .filter(|season| before.covers_season(Some(*season), &listed))
+        .filter(|season| !before.includes_season(Some(*season), Announced::Before))
+        .collect();
+    let before = before.widened(&Scope::seasons(joined, false));
     let scope = before.with_seasons(change, &listed, title.status, today);
     ask_scope(transaction, title_id, &scope, today, by)
 }
@@ -4717,6 +4723,32 @@ impl PartCounts {
         self.parts_processing += one(part.state == PartState::Processing);
         self.parts_missing += one(part.state == PartState::Missing || shadowed);
     }
+}
+
+/// Marks a Part that now holds a file `available`, but one its Want leaves out: that stays
+/// `skipped`, and the Library reads it by [`held_state`] (1.3). `announced` is how a Part no
+/// chosen season names counts: [`Announced::Later`] for a file that comes back, since the Part
+/// may have joined by `future` before it went.
+pub fn hold_part(
+    connection: &Connection,
+    id: &PartId,
+    announced: Announced,
+) -> Result<(), StoreError> {
+    let part = part(connection, id)?;
+    if part.state == PartState::Skipped
+        && let Some(want_id) = held_by(connection, &part.title_id, None)?
+    {
+        let want = read_want(connection, &want_id)?;
+        let scope = want.scope();
+        let covered = scope.is_empty()
+            || !want.matched(&read_title(connection, &part.title_id)?)
+            || scope.includes(&part, Announced::Before)
+            || scope.includes(&part, announced);
+        if !covered {
+            return Ok(());
+        }
+    }
+    set_part_state(connection, id, PartState::Available)
 }
 
 /// A Part's state as the Library reads it: one holding a live file is `available`, though

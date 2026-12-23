@@ -13,12 +13,12 @@ use bowerbird_core::plugin::{
     Rating, ReleaseDates, Stuck,
 };
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::want::season_airing;
+use bowerbird_core::want::{Seeks, season_airing};
 use bowerbird_core::{
-    Announced, CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints,
-    LibraryPath, Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part,
-    PartNumber, PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Scope, Size,
-    Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, LanguagePoints, LibraryPath,
+    Limit, NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber,
+    PartState, Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want,
+    Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::doctor::{self, Finding};
@@ -33,7 +33,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, judge_held};
+use crate::engine::{
+    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, judge_held, measured_over,
+};
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
@@ -1149,11 +1151,13 @@ pub struct ListedTitle {
     /// Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
     /// none on disk.
     pub hdr: Option<HdrSeen>,
-    /// Bytes per hour of its files on disk at the Levels of its Profile they meet, a show's
-    /// averaged over its episodes; null when none meets a Level with a `target`.
+    /// Bytes per hour of its files on disk at the Levels of its Profile they meet, else at the
+    /// first, a show's averaged over its episodes; null when none of those has a `target`.
     pub per_hour: Option<u64>,
     /// Those Levels' `target` in bytes per hour, averaged as `per_hour` is.
     pub target: Option<u64>,
+    /// What those files would weigh at their targets, a multi-episode file once.
+    pub target_bytes: Option<u64>,
     /// The `wants_better` filter keeps it.
     pub wants_better: bool,
     /// The `warned` filter keeps it.
@@ -1304,6 +1308,7 @@ impl Operation for TitleList {
                             hdr: rate.hdr,
                             per_hour: rate.per_hour,
                             target: rate.target,
+                            target_bytes: rate.target_bytes,
                             wants_better: wanting.contains(id),
                             warned: warned.contains(id),
                             findings: findings.remove(id).unwrap_or_default(),
@@ -1413,7 +1418,7 @@ pub struct TitleSeason {
     pub first_out_date: Option<String>,
     /// The latest `out_date` of its Parts; null with none known.
     pub last_out_date: Option<String>,
-    /// Its Want covers it: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+    /// Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
     /// film's one is its Want being on.
     pub wanted: bool,
     /// Still airing: taking it out of the Want also stops new episodes.
@@ -1427,13 +1432,7 @@ impl TitleSeason {
     /// `files` are the Title's live files. A multi-episode file counts once in `bytes`, as
     /// in the store's Title total (`DISTINCT media_path_id, path`); one spanning two
     /// seasons counts in each.
-    fn of(
-        group: PartGroup,
-        files: &[MediaFile],
-        served: bool,
-        scope: Option<&Scope>,
-        airing: bool,
-    ) -> Self {
+    fn of(group: PartGroup, files: &[MediaFile], served: bool, wanted: bool, airing: bool) -> Self {
         let mut distinct_files = HashSet::new();
         for file in files {
             if group
@@ -1458,12 +1457,7 @@ impl TitleSeason {
             bytes: distinct_files.iter().map(|(_, _, bytes)| bytes).sum(),
             first_out_date: dates().min(),
             last_out_date: dates().max(),
-            wanted: scope.is_some_and(|scope| {
-                group
-                    .parts
-                    .iter()
-                    .any(|dated| scope.includes(&dated.part, Announced::Before))
-            }),
+            wanted,
             airing,
             parts: served.then_some(group.parts),
         }
@@ -1478,9 +1472,14 @@ pub struct TitleFile {
     /// The Level of the Title's Profile its Part's file meets, 1 the best; null without a
     /// Profile, or when it meets none.
     pub level: Option<u32>,
+    /// The minutes its size is measured over: its container's, else the metadata source's, else a
+    /// usual length; of every Part the file holds.
+    pub measured_minutes: u32,
     /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
     /// which the backlog search looks for; a done one's only for a higher Level, from a Feed.
     pub wants_better: bool,
+    /// What it looks for in its place; null unless `wants_better`.
+    pub seeks: Option<Seeks>,
     /// Why it meets no Level of the Profile, when it meets none.
     pub unmet: Option<String>,
     /// Its HDR is not known: no read of its headers has worked, and its name states none.
@@ -1536,6 +1535,14 @@ impl Operation for TitleGet {
                     .filter(|season| season_airing(*season, status, &parts, &today))
                     .collect();
                 let files = media_file::live_of_title(connection, &id)?;
+                let scope = want.as_ref().map(|want| &want.scope);
+                let wanted: HashSet<Option<u32>> = (parts.iter().map(|part| part.season))
+                    .collect::<HashSet<_>>()
+                    .into_iter()
+                    .filter(|season| {
+                        scope.is_some_and(|scope| scope.covers_season(*season, &parts))
+                    })
+                    .collect();
                 let outside: HashSet<PartId> = (parts.iter())
                     .filter(|part| part.state == PartState::Skipped)
                     .map(|part| part.id.clone())
@@ -1571,8 +1578,8 @@ impl Operation for TitleGet {
                                     .any(|dated| dated.part.state != PartState::Skipped))
                     });
                     let airing = group.season.is_some_and(|season| airing.contains(&season));
-                    let scope = want.as_ref().map(|want| &want.scope);
-                    TitleSeason::of(group, &files, served, scope, airing)
+                    let wanted = wanted.contains(&group.season);
+                    TitleSeason::of(group, &files, served, wanted, airing)
                 })
                 .collect();
                 let served: Vec<&DatedPart> = seasons
@@ -1682,17 +1689,28 @@ fn judged(
             judgments.insert(part.id.clone(), judgment);
         }
     }
+    let running = want::running_minutes(connection, &title.id)?;
+    let mut holds: HashMap<_, Vec<PartId>> = HashMap::new();
+    for file in &files {
+        (holds.entry((file.media_path_id.clone(), file.path.clone())))
+            .or_default()
+            .push(file.part_id.clone());
+    }
     Ok(files
         .into_iter()
         .map(|file| {
             let judgment = judgments.get(&file.part_id).cloned().unwrap_or_default();
+            let parts = holds.get(&(file.media_path_id.clone(), file.path.clone()));
+            let parts = parts.map_or(&[][..], Vec::as_slice);
             TitleFile {
+                measured_minutes: measured_over(&file, title.kind, &running, parts).minutes(),
                 hdr_unread: file.hdr_unread(),
                 file,
                 level: judgment
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
                 wants_better: judgment.wants_better(looking),
+                seeks: judgment.seeks(looking),
                 unmet: judgment.unmet,
             }
         })
@@ -2525,7 +2543,7 @@ mod tests {
             &date::today(),
         );
         // Served, so the season carries its Parts to read `out` from.
-        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true, None, false);
+        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true, false, false);
         let out: Vec<bool> = season
             .parts
             .iter()

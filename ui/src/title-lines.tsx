@@ -19,8 +19,8 @@ import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type E
 import { ChangeMatch, MediaPathLine, SearchNow, TagAdder, canPick, missedLines, useAttempt, useSearchPlan, useTagOrder, useWantDetail, type HeadPanel } from "./title-head";
 import { placesOf } from "./title-places";
 import { useNames } from "./tracker-names";
-import type { DatedPart, DownloadProgress, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
+import type { DatedPart, DownloadProgress, NotSearched, SaveLooks, TitleGetOutput, TitleMoveOutput, Warning } from "./types";
+import { ATTEMPT_OUTCOME_LABEL, METADATA_SOURCE_LABEL, RELEASE_CHOICE_LABEL, WANTED_LABEL, NO_MATCH_LABEL, REQUIRED, barredBy, clientSays, downloadLine, downloadWord, downloadsLine, isMoving, isShow, missedLead, releaseWords, troubled, withoutYear } from "./words";
 import { WantFileAgain } from "./pages/Warnings";
 
 /** True from the first time `now` is, until the page is left: a save that ends the need for the room moves nothing (rule 34). */
@@ -33,6 +33,8 @@ function useHeldRoom(now: boolean): boolean {
 export function TitleLines(props: {
   got: TitleGetOutput;
   edits: TitleEdits;
+  /** What they would have it look for (`useLooks`). */
+  looks: SaveLooks | null | undefined;
   /** The drafted one too. */
   profileId: string | null;
   refused: Partial<Record<EditKey, string>>;
@@ -40,7 +42,7 @@ export function TitleLines(props: {
   onEdit: (change: TitleEdits) => void;
   onPanel: (panel: HeadPanel) => void;
 }) {
-  const { got, edits, profileId, refused, again, onEdit, onPanel } = props;
+  const { got, edits, looks, profileId, refused, again, onEdit, onPanel } = props;
   const { title, want } = got;
   const show = isShow(title.kind);
   const line = (key: Exclude<EditKey, `season.${number}`>) => ({ changed: key in edits, error: refused[key] });
@@ -69,7 +71,7 @@ export function TitleLines(props: {
           <Checkbox type="switch" label={WANTED_LABEL} on={edits.wanted ?? !asks(want)} onChange={(wanted) => onEdit({ wanted })} />
         </SettingLine>
       )}
-      <ReleaseLine got={got} edits={edits} profileId={profileId} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
+      <ReleaseLine got={got} edits={edits} looks={looks} profileId={profileId} again={again} {...line("release")} undo={undo("release")} onPanel={onPanel} />
       <SettingLine
         label="Media path"
         {...line("move")}
@@ -152,8 +154,8 @@ function Suggested({ titleId, to, onMove }: { titleId: string; to: string; onMov
 }
 
 /** What it looks for or downloads, or the Release picked for a film. */
-function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
-  const { got, edits, profileId, again, changed, error, undo, onPanel } = props;
+function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; profileId: string | null; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
+  const { got, edits, looks, profileId, again, changed, error, undo, onPanel } = props;
   const { title, want, downloads, jobs, media_files: files } = got;
   const show = isShow(title.kind);
   const parts = got.seasons.flatMap((group) => group.parts ?? []);
@@ -191,7 +193,7 @@ function ReleaseLine(props: { got: TitleGetOutput; edits: TitleEdits; profileId:
         ) : downloads.length > 0 ? (
           <ShowDownloads downloads={downloads} />
         ) : (
-          <Looking got={got} edits={edits} profileId={profileId} parts={parts} />
+          <Looking got={got} edits={edits} looks={looks} barred={barredBy(plan?.not_searched)} profileId={profileId} parts={parts} />
         )}
         {cancel.asking}
         {cancel.error}
@@ -227,13 +229,14 @@ function ShowDownloads({ downloads }: { downloads: DownloadProgress[] }) {
 }
 
 /** What it looks for, in words; a state a person can clear, as the Wants page words it; then the last search and what it missed. */
-function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits: TitleEdits; profileId: string | null; parts: DatedPart[] }) {
+function Looking(props: { got: TitleGetOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; barred?: NotSearched; profileId: string | null; parts: DatedPart[] }) {
+  const { got, edits, looks, barred, profileId, parts } = props;
   const { title, want, want_state: state } = got;
   const detail = useWantDetail(want, state);
   const names = useNames();
   const fits = useFits(got, profileId);
-  const drafted = draftedWords(got, edits, fits);
-  const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null));
+  const drafted = draftedWords(got, edits, looks, fits);
+  const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null), barred);
   const missing = !drafted && parts.some((part) => part.state === "missing");
   const last = detail?.last_attempt?.at ?? detail?.searched_at;
   const missed = missing && detail ? missedLines(detail, parts) : [];

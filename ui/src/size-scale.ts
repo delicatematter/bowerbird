@@ -45,18 +45,25 @@ export function placedOn(scale: number, sizes: Sizes, held?: number): { range: S
 
 export type HeldSize = { bytes: number; seconds: number; level: number | null };
 
-/** Each Part's held bytes and running time, its pieces added up; one with an unread running time is left out. */
+/**
+ * Each Part's held bytes and the time the engine measures them over: pieces added up, a file of several Parts shared evenly.
+ */
 export function heldSizes(files: TitleFile[]): HeldSize[] {
+  const holds = new Map<string, number>();
+  const at = ({ media_path_id, path }: TitleFile) => `${media_path_id}/${path}`;
+  for (const file of files) holds.set(at(file), (holds.get(at(file)) ?? 0) + 1);
   const byPart = new Map<string, HeldSize & { whole: boolean }>();
   for (const file of files) {
     const before = byPart.get(file.part_id);
     // Two whole copies of one Part are not one file: the first stands for it.
     if (before && file.piece == null) continue;
+    const parts = holds.get(at(file)) ?? 1;
     byPart.set(file.part_id, {
-      bytes: (before?.bytes ?? 0) + file.bytes,
-      seconds: (before?.seconds ?? 0) + (file.running_seconds ?? 0),
+      bytes: (before?.bytes ?? 0) + file.bytes / parts,
+      // A piece is measured over the whole film.
+      seconds: before?.seconds ?? (file.measured_minutes * 60) / parts,
       level: before?.level ?? file.level,
-      whole: (before?.whole ?? true) && !!file.running_seconds && !file.not_found,
+      whole: (before?.whole ?? true) && !file.not_found,
     });
   }
   return [...byPart.values()].filter((held) => held.whole).map(({ bytes, seconds, level }) => ({ bytes, seconds, level }));

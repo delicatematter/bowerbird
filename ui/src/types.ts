@@ -1921,8 +1921,8 @@ export type ListedTitle = {
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /**
-   * Bytes per hour of its files on disk at the Levels of its Profile they meet, a show's
-   * averaged over its episodes; null when none meets a Level with a `target`.
+   * Bytes per hour of its files on disk at the Levels of its Profile they meet, else at the
+   * first, a show's averaged over its episodes; null when none of those has a `target`.
    */
   per_hour: number | null;
   /**
@@ -1932,6 +1932,8 @@ export type ListedTitle = {
   resolution: Resolution | null;
   /** Those Levels' `target` in bytes per hour, averaged as `per_hour` is. */
   target: number | null;
+  /** What those files would weigh at their targets, a multi-episode file once. */
+  target_bytes: number | null;
   title: Title;
   /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
@@ -3456,6 +3458,20 @@ export type SaveFieldError = {
   problems?: unknown[];
 };
 
+/** What the Title looks for once saved. */
+export type SaveLooks = {
+  /** Held ones it takes a better file for. */
+  better: number;
+  /** The seasons those are of; empty for a film. */
+  better_seasons: number[];
+  /** Films or episodes missing. */
+  missing: number;
+  /** Why nothing would search or take a Release for them; null while something may. */
+  not_searched: NotSearched | null;
+  /** What it takes for those: `better` where they differ; null with none. */
+  seeks: Seeks | null;
+};
+
 export type SaveMove = {
   bytes: number;
   files: number;
@@ -3721,6 +3737,9 @@ export type SeedingRule = {
   /** Removed once it has seeded this long. */
   seed_time?: Span | null;
 };
+
+/** What a held file's Want looks for in its place. */
+export type Seeks = "better" | "smaller" | "larger";
 
 /**
  * `"all"`, or `{"seasons": [2, 3], "seasonless": true}`: whole seasons, never single episodes.
@@ -4352,6 +4371,11 @@ export type TitleFile = {
    * Profile, or when it meets none.
    */
   level: number | null;
+  /**
+   * The minutes its size is measured over: its container's, else the metadata source's, else a
+   * usual length; of every Part the file holds.
+   */
+  measured_minutes: number;
   media_path_id: MediaPathId;
   /**
    * A refused scan found it missing from its path, and no scan has since found it moved
@@ -4369,6 +4393,8 @@ export type TitleFile = {
   release_name?: string | null;
   revision: Revision;
   running_seconds?: number | null;
+  /** What it looks for in its place; null unless `wants_better`. */
+  seeks: Seeks | null;
   /** The Tracker's own id for that torrent. */
   site_id?: string | null;
   /** The name inside the torrent file, where it is not `release_name`. */
@@ -4464,7 +4490,7 @@ export type TitleSeason = {
   parts_unreleased: number;
   season: number | null;
   /**
-   * Its Want covers it: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
+   * Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
    * film's one is its Want being on.
    */
   wanted: boolean;
@@ -6211,6 +6237,8 @@ export type TitleSaveOutput = {
   jobs: Job[];
   /** Files of `seasons_deleted` that stay, each with why. */
   kept: string[];
+  /** A plan's; null once saved, when `title_get` says it. */
+  looks: SaveLooks | null;
   move: SaveMove | null;
   /** Whether new episodes are wanted once saved; null when that stays. */
   new_episodes: boolean | null;

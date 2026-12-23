@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::want::SearchWait;
+use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
     FileFacts, Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath,
@@ -9804,6 +9804,17 @@ fn own_running(file: &media_file::MediaFile) -> Option<u32> {
     Some((seconds / 60).max(1))
 }
 
+/// The running time a held file's size is measured over: its container's, else what is known of
+/// every Part in `parts`, those it holds.
+pub(crate) fn measured_over(
+    file: &media_file::MediaFile,
+    kind: Kind,
+    running: &HashMap<PartId, u32>,
+    parts: &[PartId],
+) -> Running {
+    own_running(file).map_or_else(|| decide::running_of(kind, running, parts), Running::known)
+}
+
 /// A file measured as a Release is: its bytes over the running time of every Part it holds,
 /// its Quality's size per Part. A file whose container gave its running time is measured
 /// over that, as Verify measured it, so it is held at the Level it was let in at.
@@ -9849,8 +9860,7 @@ fn held_file(
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),
-            running: own_running(file)
-                .map_or_else(|| decide::running_of(kind, running, &parts), Running::known),
+            running: measured_over(file, kind, running, &parts),
             hdr_unread: file.hdr_unread(),
         },
     }
@@ -9988,6 +9998,8 @@ pub(crate) struct HeldJudgment {
     wants_better: bool,
     /// [`CompiledProfile::off_target`]: a fulfilled Want still searches for it, last.
     pub off_target: bool,
+    /// Off target, whether it is over.
+    over_target: Option<bool>,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
     /// A Profile judges the file, so a Feed Release may replace it by Level and score,
@@ -10006,6 +10018,7 @@ impl HeldJudgment {
             level,
             wants_better: profile.wants_better(&file.quality, file.measured, held_in),
             off_target: profile.off_target(&file.quality, file.measured),
+            over_target: profile.over_target(&file.quality, file.measured),
             unmet,
             replaceable: true,
         }
@@ -10014,6 +10027,17 @@ impl HeldJudgment {
     /// Whether the Want `looking` takes better than the file.
     pub(crate) fn wants_better(&self, looking: Looking) -> bool {
         looking != Looking::Nothing && self.wants_better
+    }
+
+    /// What the Want `looking` takes in the file's place. A higher Level wins whatever its size, so
+    /// only a file at the top Level seeks a size.
+    pub(crate) fn seeks(&self, looking: Looking) -> Option<Seeks> {
+        self.wants_better(looking)
+            .then_some(match (self.level, self.over_target) {
+                (Some(0), Some(true)) => Seeks::Smaller,
+                (Some(0), Some(false)) => Seeks::Larger,
+                _ => Seeks::Better,
+            })
     }
 
     /// Nothing looks for better.
@@ -10124,6 +10148,11 @@ pub(crate) struct JudgedTitle {
 }
 
 impl JudgedTitle {
+    /// What the Want looks for over each held file it would replace.
+    pub(crate) fn seeks(&self) -> impl Iterator<Item = (PartId, Seeks)> {
+        (self.parts.iter()).filter_map(|(id, part)| Some((id.clone(), part.seeks(self.looking)?)))
+    }
+
     pub(crate) fn served(self) -> HashMap<PartId, bowerbird_core::Judged> {
         (self.parts.into_iter())
             .map(|(id, judged)| (id, judged.judged(self.looking)))

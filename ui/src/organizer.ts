@@ -264,12 +264,6 @@ export function offTarget(row: ListedTitle): number | undefined {
   return Math.round(((row.per_hour - row.target) / row.target) * 100);
 }
 
-/** The size its Level's target is for its running time; undefined where `offTarget` is. */
-export function targetBytes(row: ListedTitle): number | undefined {
-  if (offTarget(row) === undefined || !row.per_hour || !row.target) return undefined;
-  return (row.bytes * row.target) / row.per_hour;
-}
-
 /** Over, under or on its target, `tolerance` percent either way counting as on. */
 export function targetSide(row: ListedTitle, tolerance: number): "over" | "under" | "on" | undefined {
   const off = offTarget(row);

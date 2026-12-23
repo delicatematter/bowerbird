@@ -370,6 +370,14 @@ impl CompiledProfile {
             .is_ok_and(|fit| !fit.on_target && self.can_be_on_target(fit.level))
     }
 
+    /// [`Self::off_target`], and whether its size is over the target.
+    pub fn over_target(&self, on_disk: &Quality, measured: Measured) -> Option<bool> {
+        let fit = self.fit(on_disk, measured).ok()?;
+        let target = self.levels.get(fit.level)?.target?;
+        let off = !fit.on_target && self.can_be_on_target(fit.level);
+        off.then_some(fit.bytes_per_hour? > target.bytes())
+    }
+
     fn can_be_on_target(&self, level: usize) -> bool {
         self.levels
             .get(level)

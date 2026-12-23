@@ -158,6 +158,18 @@ impl From<Want> for WantDetail {
 }
 
 text_enum! {
+    /// What a held file's Want looks for in its place.
+    pub enum Seeks ("seeks") {
+        /// A higher Level, or a language with more points.
+        Better = "better",
+        /// At the top Level and over its target.
+        Smaller = "smaller",
+        /// At the top Level and under its target.
+        Larger = "larger",
+    }
+}
+
+text_enum! {
     /// Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
     /// shows beside its state.
     pub enum NotSearched ("not searched") {
@@ -423,6 +435,19 @@ impl Scope {
             } => season.map_or(*seasonless, |season| seasons.contains(&season)),
         };
         selected || (in_whole && self.future && announced != Announced::Before)
+    }
+
+    /// Whether `season` is wanted whole: chosen, or announced later and joined, when every Part
+    /// of it in `stored` left `skipped`. `stored` are the Title's Parts as stored, not as
+    /// the Library reads them.
+    pub fn covers_season(&self, season: Option<u32>, stored: &[Part]) -> bool {
+        let mut parts = (stored.iter())
+            .filter(|part| part.season == season)
+            .peekable();
+        !self.is_empty()
+            && parts.peek().is_some()
+            && (self.includes_season(season, Announced::Before)
+                || parts.all(|part| part.state != PartState::Skipped))
     }
 
     /// The state `part` takes under this Scope: `skipped` outside it. Inside, it keeps its

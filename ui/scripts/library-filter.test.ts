@@ -52,6 +52,7 @@ function row(id: string, over: Partial<ListedTitle> & { title?: Partial<ListedTi
     per_hour: null,
     resolution: "1080p",
     target: null,
+    target_bytes: null,
     unchecked: null,
     upgrading: false,
     want_state: null,

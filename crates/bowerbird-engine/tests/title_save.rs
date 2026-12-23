@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
-use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
+use bowerbird_core::plugin::{IndexerProtocol, ShowStatus, TitleMetadata};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Mode, OperationError, PartState, Registry, WarningKind,
 };
@@ -58,8 +58,12 @@ impl Page {
         Self::in_mode(Mode::Active).await
     }
 
-    /// The whole show wanted, and its seasons 1 and 2 held.
     async fn in_mode(mode: Mode) -> Self {
+        Self::with(mode, &["tracker"]).await
+    }
+
+    /// The whole show wanted, and its seasons 1 and 2 held.
+    async fn with(mode: Mode, trackers: &[&str]) -> Self {
         let mut world = World::with_media_paths(|dir| {
             vec![
                 ("shows", dir.join("shows")),
@@ -100,10 +104,20 @@ impl Page {
         let profiles = common::profiles(json!({
             "hd": {"levels": [{"resolution": "1080p"}]},
             "any": {"levels": [{"resolution": "1080p"}, {"resolution": "720p"}]},
+            "near": {"levels": [{"resolution": "1080p", "target": "4GB/h"}]},
+            "uhd": {"levels": [
+                {"resolution": "2160p", "target": "8GB/h"},
+                {"resolution": "1080p", "target": "4GB/h"},
+            ]},
+            "uhd-only": {"levels": [{"resolution": "2160p", "target": "8GB/h"}]},
         }));
         let plugins = Plugins {
             metadata_source: source,
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            indexers: common::indexers(
+                (trackers.iter())
+                    .map(|id| (*id, tracker.clone() as Arc<dyn IndexerProtocol>))
+                    .collect(),
+            ),
             profiles: profiles.clone(),
             placer: Arc::new(bowerbird_files::placer::FilePlacer),
             ..world.plugins()
@@ -597,4 +611,142 @@ async fn locked_waits_for_a_better_file_moving_into_the_library() {
     let plan = page.plan(json!({"locked": true})).await;
     let refusal = json!([{"part": "locked", "cause": "conflict", "reason": want::MOVING}]);
     assert_eq!(plan["refused"], refusal, "{plan}");
+}
+
+impl Page {
+    /// Every held file weighs `bytes`.
+    async fn weigh(&self, bytes: u64) {
+        (self.world.store)
+            .call(move |c| {
+                let sql = "UPDATE media_file SET body = json_set(body, '$.bytes', ?1)";
+                c.execute(sql, [i64::try_from(bytes).unwrap()])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Season 2's episode as one that joined when it was announced: out of `skipped`, its season
+    /// not chosen.
+    async fn join_season_2(&self) {
+        self.save(json!({"seasons_unwanted": [1, 2, 3]}))
+            .await
+            .unwrap();
+        self.save(json!({"new_episodes": true})).await.unwrap();
+        self.set_season_2(PartState::Available).await;
+    }
+
+    async fn set_season_2(&self, state: PartState) {
+        let title = self.title.clone();
+        (self.world.store)
+            .call(move |c| {
+                for part in want::parts(c, &title)? {
+                    if part.season == Some(2) {
+                        want::set_part_state(c, &part.id, state)?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plan_looks_for_better_only_over_what_stays_wanted() {
+    let page = Page::new().await;
+    let looks = |unwanted: Value| {
+        let input = json!({"profile_id": "uhd", "seasons_unwanted": unwanted});
+        async { page.plan(input).await["looks"].clone() }
+    };
+    let said = |missing: u32, better: u32, seasons: Value, seeks: Value| json!({"missing": missing, "better": better, "better_seasons": seasons, "seeks": seeks, "not_searched": null});
+    assert_eq!(
+        looks(json!([])).await,
+        said(1, 3, json!([1, 2]), json!("better"))
+    );
+    assert_eq!(
+        looks(json!([1])).await,
+        said(1, 1, json!([2]), json!("better"))
+    );
+    assert_eq!(
+        looks(json!([1, 2])).await,
+        said(1, 0, json!([]), Value::Null)
+    );
+    let none = page.plan(json!({"profile_id": null})).await;
+    assert_eq!(none["looks"], said(0, 0, json!([]), Value::Null));
+    let locked = page
+        .plan(json!({"profile_id": "uhd", "locked": true}))
+        .await;
+    assert_eq!(locked["looks"], said(1, 0, json!([]), Value::Null));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_seeks_a_size_only_at_the_top_level() {
+    let page = Page::new().await;
+    for (bytes, profile, seeks) in [
+        (2_000_000_000, "near", "larger"),
+        (5_000_000_000, "near", "smaller"),
+        (2_000_000_000, "uhd", "better"),
+        (5_000_000_000, "uhd", "better"),
+    ] {
+        page.weigh(bytes).await;
+        let plan = page.plan(json!({"profile_id": profile})).await;
+        assert_eq!(plan["looks"]["seeks"], seeks, "{bytes} under {profile}");
+        page.save(json!({"profile_id": profile})).await.unwrap();
+        let got = json!({"title_id": page.title, "held_or_wanted": true});
+        let got = page.call("title_get", got).await.unwrap();
+        for file in got["media_files"].as_array().unwrap() {
+            assert_eq!(file["seeks"], seeks, "{file:#}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plan_says_when_nothing_can_be_searched() {
+    let page = Page::with(Mode::Active, &[]).await;
+    let plan = page.plan(json!({"profile_id": "uhd"})).await;
+    assert_eq!(plan["search"], Value::Null);
+    assert_eq!(plan["looks"]["not_searched"], "no_tracker", "{plan}");
+    assert_eq!(plan["looks"]["better"], 3, "a Tracker added later finds it");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_season_that_joined_reads_wanted_stays_when_another_is_added_and_can_be_taken_out() {
+    let page = Page::new().await;
+    page.join_season_2().await;
+    assert_eq!(
+        page.seasons().await,
+        [(1, false, false), (2, true, false), (3, false, true)]
+    );
+    let error = page.save(json!({"seasons_deleted": [2]})).await;
+    assert_eq!(error.unwrap_err().kind, ErrorKind::Conflict, "still wanted");
+
+    page.save(json!({"seasons_wanted": [1]})).await.unwrap();
+    assert_eq!(
+        page.seasons().await,
+        [(1, true, false), (2, true, false), (3, false, true)]
+    );
+    page.save(json!({"seasons_unwanted": [2]})).await.unwrap();
+    assert_eq!(
+        page.seasons().await,
+        [(1, true, false), (2, false, false), (3, false, true)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_list_and_the_page_give_one_target_the_first_levels_where_none_fits() {
+    let page = Page::new().await;
+    page.weigh(3_000_000_000).await;
+    page.save(json!({"profile_id": "uhd-only"})).await.unwrap();
+    let listed = page.call("title_list", json!({})).await.unwrap();
+    let row = &listed["items"][0];
+    assert_eq!(row["target"], 8_000_000_000_u64, "{row:#}");
+    assert!(row["per_hour"].is_u64(), "{row:#}");
+    // The page sizes each file by the minutes it is served with; the list says the same.
+    let got = json!({"title_id": page.title, "held_or_wanted": true});
+    let got = page.call("title_get", got).await.unwrap();
+    let minutes: u64 = (got["media_files"].as_array().unwrap().iter())
+        .map(|file| file["measured_minutes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(row["target_bytes"], 8_000_000_000 * minutes / 60, "{row:#}");
 }

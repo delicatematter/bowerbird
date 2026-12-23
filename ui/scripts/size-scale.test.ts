@@ -10,7 +10,7 @@ const web: LevelSummary = {
   two_hours: { min: "8GB", max: "90GB", target: "20GB", on_target_min: "16GB", on_target_max: "24GB" },
 };
 const open: LevelSummary = { resolution: "1080p", two_hours: { min: null, max: null, target: null, on_target_min: null, on_target_max: null } };
-const file = (more: Partial<TitleFile>) => ({ part_id: "a", bytes: 3 * G, running_seconds: 3600, level: 1, piece: null, ...more }) as TitleFile;
+const file = (more: Partial<TitleFile>) => ({ part_id: "a", bytes: 3 * G, measured_minutes: 60, media_path_id: "films", path: `${more.part_id}/${more.piece}/${more.bytes}`, level: 1, piece: null, ...more }) as TitleFile;
 
 test("a Level's sizes for a running time, by the hour", () => {
   assert.deepEqual(sizesAt(web, 3600), { min: 4 * G, max: 45 * G, target: 10 * G, onTarget: { from: 8 * G, to: 12 * G } });
@@ -33,17 +33,21 @@ test("the Level is the one the file meets, else the first", () => {
   assert.equal(levelOf([], undefined), undefined);
 });
 
-test("pieces add up, a second copy does not, and an unread running time is left out", () => {
+test("pieces add up over the whole film, a second copy does not, and a file of two episodes is shared", () => {
   const held = heldSizes([
     file({ part_id: "cd", piece: 1 }),
     file({ part_id: "cd", piece: 2, bytes: G }),
     file({ part_id: "twice" }),
     file({ part_id: "twice", bytes: 9 * G }),
-    file({ part_id: "unread", running_seconds: null }),
+    file({ part_id: "one", path: "both", bytes: 4 * G }),
+    file({ part_id: "two", path: "both", bytes: 4 * G }),
+    file({ part_id: "lost", not_found: true }),
   ]);
   assert.deepEqual(held, [
-    { bytes: 4 * G, seconds: 7200, level: 1 },
+    { bytes: 4 * G, seconds: 3600, level: 1 },
     { bytes: 3 * G, seconds: 3600, level: 1 },
+    { bytes: 2 * G, seconds: 1800, level: 1 },
+    { bytes: 2 * G, seconds: 1800, level: 1 },
   ]);
 });
 

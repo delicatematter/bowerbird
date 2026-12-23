@@ -2,6 +2,8 @@
 import type {
   Compression,
   NotSearched,
+  SaveLooks,
+  Seeks,
   TaskChange,
   Finding,
   Audio,
@@ -344,9 +346,27 @@ export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 /** The words a missing film rests on after its last search; one that took a Release or still runs is no answer. */
 const RESTS: AttemptOutcome[] = ["failed", "canceled", "none_fit"];
 
+/** What a held file's Want takes in its place, one word for several: "better" where they differ. */
+export function seeksOf(files: Pick<TitleFile, "seeks">[]): Seeks | null {
+  const all = new Set(files.flatMap(({ seeks }) => seeks ?? []));
+  return all.size > 1 ? "better" : ([...all][0] ?? null);
+}
+
+/** What is looked for: "8 missing episodes, and better files for 3", "a smaller file"; undefined for nothing. */
+export function soughtWords(show: boolean, { missing, better, seeks }: Pick<SaveLooks, "missing" | "better" | "seeks">): string | undefined {
+  const word = seeks ?? "better";
+  if (!show) return better > 0 ? `a ${word} file` : missing > 0 ? "a file" : undefined;
+  return [missing > 0 && countOf(missing, "missing episode"), better > 0 && `${word} files for ${missing > 0 ? better : countOf(better, "episode")}`].filter(Boolean).join(", and ") || undefined;
+}
+
+/** Why a search would start nothing until a person acts; undefined while one may, or waits only for its Trackers' limits. */
+export const barredBy = (why: NotSearched | null | undefined): NotSearched | undefined =>
+  why && why !== "quota_spent" && why !== "rate_limited" && why !== "canceled" ? why : undefined;
+
 /**
- * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the
- * size panel draws them. `last`: the Want's last search, as its card words it; null for none, undefined until read.
+ * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size
+ * panel draws them. `last`: the Want's last search, as its card words it; null for none, undefined until read. `barred`:
+ * why nothing can be searched.
  */
 export function releaseWords(
   got: Pick<TitleGetOutput, "title" | "want" | "want_state" | "media_files">,
@@ -354,21 +374,23 @@ export function releaseWords(
   fits: "over" | "under" | "on" | undefined,
   now: number,
   last: AttemptOutcome | null | undefined,
+  barred?: NotSearched,
 ): string {
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
   const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
   const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching").length : 0;
-  if (isShow(title.kind)) {
-    const asked = [missing > 0 && countOf(missing, "missing episode"), better > 0 && `better files for ${missing > 0 ? better : countOf(better, "episode")}`].filter(Boolean);
-    if (asked.length > 0) return `Looking for ${asked.join(", and ")}`;
+  const show = isShow(title.kind);
+  if (show || better > 0) {
+    const sought = soughtWords(show, { missing, better, seeks: seeksOf(files) });
+    if (sought) return barred ? `${STATES[barred].word}, not looking` : `Looking for ${sought}`;
   } else if (files.length === 0) {
     if (!looking) return NOT_LOOKING;
     if (state === "searching") return "Searching your Trackers";
     const ahead = outWords(parts[0], now) ?? (state === "unreleased" ? STATES.unreleased.word : undefined);
     if (ahead) return ahead;
     return last === undefined ? "" : ATTEMPT_OUTCOME_LABEL[last && RESTS.includes(last) ? last : "nothing_found_yet"];
-  } else if (better > 0) return `Looking for a ${fits === "over" ? "smaller" : "better"} file`;
+  }
   if (files.length > 0 && title.locked) return "Locked, not looking";
   if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
   return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;

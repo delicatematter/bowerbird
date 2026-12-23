@@ -15,8 +15,8 @@ use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{StoreError, Tables};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering, Part,
-    PartState, Quality, Release, Resolution, Revision, TagOrigin, date, text_enum,
+    Announced, ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering,
+    Part, PartState, Quality, Release, Resolution, Revision, TagOrigin, date, text_enum,
 };
 use bowerbird_wants::{tag, want};
 use rusqlite::{Connection, OptionalExtension, Params, Statement};
@@ -183,7 +183,7 @@ pub fn adopt(
             }
             continue;
         }
-        want::set_part_state(connection, &part_id, PartState::Available)?;
+        want::hold_part(connection, &part_id, Announced::Before)?;
         let title_name = want::title(connection, &title_id)?.name;
         let first = Piece {
             path: file.path,
@@ -292,7 +292,7 @@ pub fn adopt(
                 continue;
             }
             for part_id in part_ids {
-                want::set_part_state(connection, &part_id, PartState::Available)?;
+                want::hold_part(connection, &part_id, Announced::Before)?;
                 let media_file_id = record(
                     connection,
                     &NewMediaFile {
@@ -512,7 +512,7 @@ impl Adoption {
             {
                 continue;
             }
-            want::set_part_state(connection, &part_id, PartState::Available)?;
+            want::hold_part(connection, &part_id, Announced::Before)?;
             let media_file_id = copy_to(connection, &model, &part_id)?;
             self.adopted.push(Adopted {
                 path: episode.path.clone(),
@@ -642,7 +642,7 @@ fn make_live(connection: &Connection, mut file: MediaFile) -> Result<MediaFile, 
 fn back_available(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
     let state = want::part(connection, part_id)?.state;
     if matches!(state, PartState::Missing | PartState::Skipped) {
-        want::set_part_state(connection, part_id, PartState::Available)?;
+        want::hold_part(connection, part_id, Announced::Later)?;
     }
     Ok(())
 }
@@ -1144,7 +1144,7 @@ pub fn relink(
         .collect();
     let mut left: Vec<PartId> = spare.iter().map(|row| row.part_id.clone()).collect();
     for part_id in part_ids {
-        want::set_part_state(connection, part_id, PartState::Available)?;
+        want::hold_part(connection, part_id, Announced::Before)?;
         if held.contains(part_id) {
             continue;
         }
@@ -1425,10 +1425,7 @@ pub(crate) fn follow(
     }
     for mut row in rows {
         if row.gone_at.take().is_some() {
-            let state = want::part(connection, &row.part_id)?.state;
-            if matches!(state, PartState::Missing | PartState::Skipped) {
-                want::set_part_state(connection, &row.part_id, PartState::Available)?;
-            }
+            back_available(connection, &row.part_id)?;
         }
         make_room(connection, to_media_path, to, &row.part_id)?;
         row.media_path_id = to_media_path.clone();

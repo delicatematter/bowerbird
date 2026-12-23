@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bowerbird_core::size::Rate;
 use bowerbird_core::{Kind, Span, duration_words};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,12 @@ impl Measured {
         let bytes = u128::from(self.bytes?);
         let minutes = u128::from(self.running.minutes().max(1));
         u64::try_from(bytes * 60 / minutes).ok()
+    }
+
+    /// The size of a file of this running time at `rate`.
+    pub fn bytes_at(self, rate: Rate) -> u64 {
+        let minutes = u128::from(self.running.minutes().max(1));
+        u64::try_from(u128::from(rate.bytes()) * minutes / 60).unwrap_or(u64::MAX)
     }
 
     pub fn gb_per_hour(self) -> Option<f64> {

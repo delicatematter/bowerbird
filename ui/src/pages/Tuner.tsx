@@ -65,7 +65,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED } from "../words";
+import { COMPRESSION_WORDS, DEFAULT_NOT_SAVED, DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue, REQUIRED, withoutYear } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow } from "../table-row";
@@ -993,7 +993,7 @@ function TitleRow(props: {
       <div className="tuner-title-head">
         <button type="button" className="tuner-title-name" aria-expanded={open} onClick={props.onToggle}>
           <span className="tuner-chevron" aria-hidden="true" />
-          <span>{title.name}</span>
+          <span>{withoutYear(title.name, title.year)}</span>
           {title.year != null && <span className="muted">{title.year}</span>}
         </button>
         <span className="muted">

@@ -46,6 +46,8 @@ import {
   rateBytes,
   reasonLine,
   releaseWords,
+  barredBy,
+  seeksOf,
   revisionWord,
   saveRefusalWords,
   scanNews,
@@ -389,9 +391,9 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   const now = Date.parse("2026-12-22T12:00:00Z");
   const film = (more: object) => ({ title: { kind: "film", locked: false, profile_id: "2160p" }, want: { state: "missing" }, want_state: "missing", media_files: [], ...more }) as unknown as Parameters<typeof releaseWords>[0];
   const part = (more: object) => ({ id: "part_1", state: "missing", release_dates: {}, ...more }) as unknown as Parameters<typeof releaseWords>[1][number];
-  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on", last: Parameters<typeof releaseWords>[4] = null) => releaseWords(film(got), parts, fits, now, last);
-  const held = { part_id: "part_1", level: 1, wants_better: true };
-  const onTarget = { ...held, wants_better: false };
+  const say = (got: object, parts = [part({})], fits: "over" | "under" | "on" | undefined = "on", last: Parameters<typeof releaseWords>[4] = null, barred?: Parameters<typeof releaseWords>[5]) => releaseWords(film(got), parts, fits, now, last, barred);
+  const held = { part_id: "part_1", level: 1, wants_better: true, seeks: "better" };
+  const onTarget = { ...held, wants_better: false, seeks: null };
   const dated = part({ release_dates: { digital: "2026-12-29" } });
 
   assert.equal(say({ want: null, want_state: null }), say({ want: { state: "canceled" }, want_state: "canceled" }));
@@ -405,7 +407,10 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   assert.equal(releaseWords(film({}), [part({})], "on", now, undefined), "", "nothing is said before the last search is read");
   assert.equal(say({}, [dated], "on", "failed"), outWords(dated, now));
 
-  assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [held] }, [part({})], "over"), say({ media_files: [onTarget] })]).size, 3);
+  assert.equal(new Set([say({ media_files: [held] }), say({ media_files: [{ ...held, seeks: "smaller" }] }), say({ media_files: [onTarget] })]).size, 3);
+  assert.equal(say({ media_files: [held] }, [part({})], "over"), say({ media_files: [held] }), "over a lower Level's target, a higher Level is still what it takes");
+  const barred = say({ media_files: [held] }, [part({})], "over", null, "no_tracker");
+  assert.ok(barred.includes(STATES.no_tracker.word) && barred !== say({ media_files: [held] }), "nothing is looked for with no Tracker");
   assert.notEqual(say({ media_files: [onTarget] }, [part({})], "over"), say({ media_files: [onTarget] }), "a file over its target is not on target, looked for or not");
   assert.equal(say({ media_files: [onTarget] }, [part({})], "over"), say({ want: null, want_state: null }));
   const locked = { kind: "film", locked: true, profile_id: "2160p" };
@@ -415,6 +420,13 @@ test("a Title's Release line: which of its states wins, and what it counts", () 
   const show = { title: { kind: "show", locked: false, profile_id: "1080p" }, media_files: [held] };
   assert.deepEqual(numbersIn(say(show, [part({ id: "part_2" }), part({ id: "part_3" })])), ["2", "1"], "missing, then to better");
   assert.deepEqual(numbersIn(say(show, [])), ["1"]);
+});
+
+test("files that seek different sizes seek better ones, and a Tracker's limit bars nothing", () => {
+  assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: null }, { seeks: "smaller" }]), "smaller");
+  assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: "larger" }]), "better");
+  assert.equal(seeksOf([{ seeks: null }]), null);
+  assert.deepEqual((["quota_spent", "rate_limited", "no_tracker", "read_only", null] as const).map(barredBy), [undefined, undefined, "no_tracker", "read_only", undefined]);
 });
 
 const running = (more: object) => ({ part_ids: ["part_1"], state: "downloading", progress: 0.61, seconds_left: 240, stuck: null, stopping: false, ...more }) as unknown as DownloadProgress;

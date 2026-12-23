@@ -8,8 +8,8 @@ use bowerbird_core::confined;
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, LibraryPath,
-    Operation, OperationError, PartNumber, PartState, Title,
+    Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind,
+    LibraryPath, Operation, OperationError, PartNumber, Title,
 };
 use bowerbird_wants::want;
 use rusqlite::Connection;
@@ -242,7 +242,7 @@ impl Operation for LibraryAdopt {
                 };
                 let mut adopted = Vec::new();
                 for part_id in part_ids {
-                    want::set_part_state(&transaction, &part_id, PartState::Available)?;
+                    want::hold_part(&transaction, &part_id, Announced::Before)?;
                     let media_file_id = record(
                         &transaction,
                         &NewMediaFile {
@@ -306,7 +306,7 @@ pub fn adopt_known(
     let parsed = bowerbird_profiles::parser::for_kind(kind).parse_file(file_name);
     let mut recorded = Vec::new();
     for part_id in part_ids {
-        want::set_part_state(connection, part_id, PartState::Available)?;
+        want::hold_part(connection, part_id, Announced::Before)?;
         recorded.push(media_file::record(
             connection,
             &NewMediaFile {

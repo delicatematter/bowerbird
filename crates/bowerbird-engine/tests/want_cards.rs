@@ -234,6 +234,7 @@ async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
         "hdr",
         "per_hour",
         "target",
+        "target_bytes",
         "wants_better",
         "warned",
         "findings",

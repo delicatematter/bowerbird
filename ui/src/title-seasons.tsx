@@ -15,7 +15,7 @@ import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
 import { STATES } from "./states";
-import type { DatedPart, DownloadProgress, Job, TitleFile, TitleGetOutput, TitleSeason, Warning } from "./types";
+import type { DatedPart, DownloadProgress, Job, SaveLooks, TitleFile, TitleGetOutput, TitleSeason, Warning } from "./types";
 import {
   GONE_LABEL,
   NOT_FOUND,
@@ -50,6 +50,8 @@ type TableProps = Shared & {
   /** The drafted one too. */
   profileId: string | null;
   edits: TitleEdits;
+  /** What they would have it look for (`useLooks`). */
+  looks: SaveLooks | null | undefined;
   refused: Partial<Record<EditKey, string>>;
   wantable: boolean;
   onEdits: (edits: TitleEdits) => void;
@@ -79,7 +81,7 @@ export function SeasonTable(props: TableProps) {
 }
 
 function SeasonRow(props: TableProps & { group: TitleSeason }) {
-  const { group, got, edits, profileId, refused, wantable, onEdits, onPick, again } = props;
+  const { group, got, edits, looks, profileId, refused, wantable, onEdits, onPick, again } = props;
   const [open, setOpen] = useState(false);
   const { season } = group;
   const name = season === null ? "Episodes" : seasonLabel(season);
@@ -99,7 +101,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             <span className="chevron" aria-hidden="true" />
             <span>
               {name}
-              {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null)}</span>}
+              {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null, looks)}</span>}
             </span>
           </button>
           {error && <FieldError aside>{error}</FieldError>}

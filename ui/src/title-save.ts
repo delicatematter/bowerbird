@@ -1,8 +1,9 @@
 // The one place a Title's page asks what its edits do, and saves them.
 import { call } from "./api";
-import { toOperationError } from "./common";
-import { changesOf, refusedKeys, saveInput, type EditKey, type TitleEdits } from "./title-draft";
-import type { SaveRefusal, TitleGetOutput, TitleSaveOutput } from "./types";
+import { toOperationError, useLoad } from "./common";
+import { named } from "./live";
+import { changesOf, looksInput, refusedKeys, saveInput, type EditKey, type TitleEdits } from "./title-draft";
+import type { SaveLooks, SaveRefusal, TitleGetOutput, TitleSaveOutput } from "./types";
 import { saveRefusalWords } from "./words";
 
 /** What the server refused, under the line it was edited on. */
@@ -23,6 +24,20 @@ export async function planSave({ title }: TitleGetOutput, edits: TitleEdits): Pr
   } catch (error: unknown) {
     return { refused: whole(edits, error) };
   }
+}
+
+/** What the Title would look for once `edits` are saved; undefined until its plan answers, or where they decide nothing. */
+export function useLooks({ title }: TitleGetOutput, edits: TitleEdits): SaveLooks | null | undefined {
+  const input = looksInput(title, edits);
+  const loaded = useLoad(
+    `title_save:looks:${JSON.stringify(input ?? null)}`,
+    async () => (input ? (await call<TitleSaveOutput>("title_save", input)).looks : null),
+    (change) =>
+      !!input &&
+      ((change.kind === "nudge" && change.nudge.name === "job") ||
+        (change.kind === "event" && (named(change.event).titles.includes(title.id) || change.event.name === "config_applied"))),
+  );
+  return input && loaded.status === "ready" ? loaded.value : undefined;
 }
 
 /** Saves them all or, refused, none. */

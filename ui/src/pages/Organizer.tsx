@@ -28,7 +28,6 @@ import {
   planOf,
   queued,
   removeMarked,
-  targetBytes,
   targetSide,
   tidied,
   titlesOf,
@@ -684,14 +683,12 @@ function Cell(props: {
           {row.held ? heldPicture(row) : ""}
         </div>
       );
-    case "target": {
-      const bytes = targetBytes(row);
+    case "target":
       return (
         <div className="organizer-right organizer-dim" title={row.target ? rateLabel(row.target) : undefined}>
-          {bytes === undefined ? "" : sizeLabel(bytes)}
+          {row.target_bytes === null ? "" : sizeLabel(row.target_bytes)}
         </div>
       );
-    }
     case "size": {
       const off = offTarget(row);
       const side = targetSide(row, tolerance);

@@ -3,19 +3,22 @@
 //! the same writes and rolls them back, so it answers what a save does. Why:
 //! docs/architecture/engine.md.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, ProfileId, TitleId};
+use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
+use bowerbird_core::want::Seeks;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
-    OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, date,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, LanguagePoints, LoggedEvent, NotSearched,
+    Nudge, Operation, OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title,
+    date,
 };
 use bowerbird_library::guard::Cleared;
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::tag;
 use bowerbird_wants::want::{self, TitleChange};
 use rusqlite::Connection;
@@ -23,8 +26,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, asks_held, clear_files, delete_cleared, holds_nothing_asked,
-    search_asked_now, search_now, stops_now,
+    ClearedFiles, Engine, JudgedTitle, asks_held, clear_files, delete_cleared, holds_nothing_asked,
+    judge_titles, search_asked_now, search_now, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput, move_tasks};
@@ -189,6 +192,21 @@ pub struct SaveSearch {
     pub waits: Option<NotSearched>,
 }
 
+/// What the Title looks for once saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SaveLooks {
+    /// Films or episodes missing.
+    pub missing: u32,
+    /// Held ones it takes a better file for.
+    pub better: u32,
+    /// The seasons those are of; empty for a film.
+    pub better_seasons: Vec<u32>,
+    /// What it takes for those: `better` where they differ; null with none.
+    pub seeks: Option<Seeks>,
+    /// Why nothing would search or take a Release for them; null while something may.
+    pub not_searched: Option<NotSearched>,
+}
+
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SaveMove {
     pub from: MediaPathId,
@@ -226,6 +244,8 @@ pub struct TitleSaveOutput {
     pub title: Title,
     /// Null when nothing is searched for.
     pub search: Option<SaveSearch>,
+    /// A plan's; null once saved, when `title_get` says it.
+    pub looks: Option<SaveLooks>,
     #[serde(rename = "move")]
     pub moves: Option<SaveMove>,
     pub deleted: Vec<SeasonDeletion>,
@@ -388,6 +408,7 @@ impl Engine {
             title,
             deleted: written.deleted,
             kept: written.kept,
+            looks: None,
             applied: true,
             jobs,
             change: (!said.is_empty()).then(|| said.join(" · ")),
@@ -529,7 +550,9 @@ impl Engine {
                         });
                     }
                 }
-                let groups = if unsearched.is_some_and(|why| !why.waits()) {
+                let barred = unsearched.filter(|why| !why.waits());
+                let looks = looks(&transaction, &profiles, &languages, &title, &parts)?;
+                let groups = if barred.is_some() {
                     Vec::new()
                 } else if wider {
                     search_now(&transaction, &profiles, &languages, &title)?
@@ -560,6 +583,10 @@ impl Engine {
                 Ok(TitleSaveOutput {
                     title,
                     search,
+                    looks: Some(SaveLooks {
+                        not_searched: barred,
+                        ..looks
+                    }),
                     moves: None,
                     deleted: written.deleted,
                     kept: written.kept,
@@ -649,6 +676,37 @@ impl Engine {
         self.started(started.iter().map(|job| &job.id));
         Ok(started)
     }
+}
+
+/// What the Title's Want looks for, each held file judged as `title_get` judges it.
+fn looks(
+    connection: &Connection,
+    profiles: &Profiles,
+    languages: &[LanguagePoints],
+    title: &Title,
+    parts: &[Part],
+) -> Result<SaveLooks, StoreError> {
+    let missing = (parts.iter())
+        .filter(|part| matches!(part.state, PartState::Missing | PartState::Searching))
+        .count();
+    let judged = judge_titles(connection, profiles, languages, &[title], (None, None))?;
+    let sought: BTreeMap<PartId, Seeks> = (judged.get(&title.id).into_iter())
+        .flat_map(JudgedTitle::seeks)
+        .collect();
+    let mut kinds: Vec<Seeks> = sought.values().copied().collect();
+    kinds.dedup();
+    let seeks = match kinds[..] {
+        [] => None,
+        [one] => Some(one),
+        _ => Some(Seeks::Better),
+    };
+    Ok(SaveLooks {
+        missing: count(missing),
+        better: count(sought.len()),
+        better_seasons: seasons_of(parts, |part| sought.contains_key(&part.id)),
+        seeks,
+        not_searched: None,
+    })
 }
 
 fn count(n: usize) -> u32 {
@@ -860,8 +918,7 @@ fn delete_seasons(
     let parts = want::parts(transaction, title_id)?;
     let of_seasons = |part: &&Part| part.season.is_some_and(|season| seasons.contains(&season));
     let wanted = (parts.iter().filter(of_seasons)).find(|part| {
-        (scope.as_ref())
-            .is_some_and(|scope| scope.includes(part, bowerbird_core::Announced::Before))
+        (scope.as_ref()).is_some_and(|scope| scope.covers_season(part.season, &parts))
     });
     if let Some(season) = wanted.and_then(|part| part.season) {
         written.refused.push(SaveRefusal {

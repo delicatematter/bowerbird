@@ -51,6 +51,14 @@ impl Harness {
     /// Ember Cove, season 1 of three episodes on disk at 1080p and S02E04 out, found by a scan and
     /// matched as the worker matches it. No Profile.
     async fn new() -> (Self, TitleId) {
+        let h = Self::with_nothing_on_disk();
+        h.scan_season_1().await;
+        h.engine.match_adopted_at(now()).await.unwrap();
+        let title_id = h.title_id().await;
+        (h, title_id)
+    }
+
+    fn with_nothing_on_disk() -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let metadata = common::show(
@@ -73,25 +81,29 @@ impl Harness {
             ..world.plugins()
         };
         let engine = world.engine(world.settings(), plugins);
-        let h = Self {
+        Self {
             world,
             tracker,
             engine,
-        };
+        }
+    }
+
+    async fn scan_season_1(&self) {
         for number in 1..=3 {
             let relative = format!(
                 "Ember Cove (2024)/Season 01/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv"
             );
-            let path = h.world.path("films").join(relative);
+            let path = self.world.path("films").join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"video").unwrap();
         }
-        let scanned = h.engine.scan_library().await.unwrap().unwrap();
+        let scanned = self.engine.scan_library().await.unwrap().unwrap();
         let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.adopted, 3, "{scanned:#?}");
-        h.engine.match_adopted_at(now()).await.unwrap();
-        let title_id = h
-            .world
+    }
+
+    async fn title_id(&self) -> TitleId {
+        self.world
             .store
             .call(|c| {
                 let ids = ExternalIds {
@@ -101,8 +113,7 @@ impl Harness {
                 Ok(want::find(c, Kind::Show, "-", None, &ids)?.unwrap().id)
             })
             .await
-            .unwrap();
-        (h, title_id)
+            .unwrap()
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
@@ -467,4 +478,36 @@ fn only_episode_4(queries: &[SearchQuery]) {
         .windows(2)
         .all(|pair| pair[1] == episode || pair == [episode, season]);
     assert!(pairs_ok, "{asked:?}");
+}
+
+/// A show asked for its new episodes only, then found on disk by a scan: its files are in the
+/// Library and outside the Want, so nothing judges or replaces them, and its season is not wanted.
+#[tokio::test(start_paused = true)]
+async fn a_scan_that_finds_a_season_not_asked_for_leaves_it_out_of_the_want() {
+    let h = Harness::with_nothing_on_disk();
+    let ask = json!({
+        "kind": "show",
+        "name": "Ember Cove",
+        "year": 2024,
+        "ids": { "tmdb_id": TMDB },
+        "scope": { "selection": { "seasons": [] }, "future": true },
+        "profile_id": "two",
+    });
+    h.call("want_add", ask).await;
+    h.run_a_day(now()).await;
+    h.scan_season_1().await;
+    h.run_a_day(now() + DAY).await;
+
+    let title_id = h.title_id().await;
+    let title = h.title(&title_id).await;
+    assert_eq!(title["parts_available"], 3, "{title:#}");
+    assert_eq!(title["want"]["progress"]["parts"], 0, "{title:#}");
+    for file in title["media_files"].as_array().unwrap() {
+        assert_eq!(file["wants_better"], false, "{file:#}");
+    }
+    for season in title["seasons"].as_array().unwrap() {
+        assert_eq!(season["wanted"], false, "{season:#}");
+    }
+    assert!(h.job_episodes().await.is_empty(), "{title:#}");
+    assert!(h.tracker.queries().is_empty(), "nothing is searched");
 }

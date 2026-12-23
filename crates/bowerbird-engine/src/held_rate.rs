@@ -17,8 +17,10 @@ pub(crate) struct HeldRate {
     pub hdr: Option<HdrSeen>,
     /// Bytes per hour, a show's averaged over its held episodes that have one.
     pub per_hour: Option<u64>,
-    /// The target per hour of the Levels they meet, averaged over the same episodes.
+    /// The target per hour of the Levels they meet, else of the first, averaged over the same episodes.
     pub target: Option<u64>,
+    /// What those files would weigh at their targets.
+    pub target_bytes: Option<u64>,
 }
 
 /// Each of `titles` holding a file, read through `files` and the page's `parts`. The store's
@@ -46,6 +48,8 @@ pub(crate) fn held_rates(
         };
         let mut hdrs = Vec::new();
         let (mut per_hour, mut target, mut counted) = (0_u128, 0_u128, 0_u128);
+        // A file of several episodes weighs once.
+        let mut at_target = HashMap::new();
         for (part_id, _) in &read.parts {
             let Some((file, held)) = read.on_disk.get(part_id) else {
                 continue;
@@ -54,14 +58,17 @@ pub(crate) fn held_rates(
             let Some((config, compiled)) = profile else {
                 continue;
             };
-            let Ok(fit) = compiled.fit(&held.quality, held.measured) else {
-                continue;
-            };
-            let aim = config.levels.get(fit.level).and_then(|level| level.target);
-            if let (Some(rate), Some(aim)) = (fit.bytes_per_hour, aim) {
+            // One that meets no Level is held to the first, as on its Title's page.
+            let level = (compiled.fit(&held.quality, held.measured)).map_or(0, |fit| fit.level);
+            let aim = config.levels.get(level).and_then(|level| level.target);
+            if let (Some(rate), Some(aim)) = (held.measured.bytes_per_hour(), aim) {
                 per_hour += u128::from(rate);
                 target += u128::from(aim.bytes());
                 counted += 1;
+                at_target.insert(
+                    (&file.media_path_id, &file.path),
+                    held.measured.bytes_at(aim),
+                );
             }
         }
         if hdrs.is_empty() {
@@ -75,6 +82,7 @@ pub(crate) fn held_rates(
                 hdr: Some(lowest_hdr(&hdrs)),
                 per_hour: mean(per_hour),
                 target: mean(target),
+                target_bytes: (counted > 0).then(|| at_target.values().sum()),
             },
         );
     }

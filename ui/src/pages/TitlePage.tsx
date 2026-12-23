@@ -21,7 +21,7 @@ import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-h
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
 import { RefusedPreview, TitlePreviewDialog } from "../title-preview";
-import { planSave, saveTitle, type Refused as RefusedEdits } from "../title-save";
+import { planSave, saveTitle, type Refused as RefusedEdits, useLooks } from "../title-save";
 import { SeasonTable } from "../title-seasons";
 import { Refused } from "../title-refused";
 import { TitleSide } from "../title-side";
@@ -198,8 +198,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const profileId = edits.profile === undefined ? title.profile_id : edits.profile || null;
   const wanted = wantedAfter(got, edits);
   const fits = useFits(got, profileId);
-  // As the Release line: a running Download or a picked Release stands there instead.
-  const looks = edits.release || got.downloads.length > 0 ? undefined : draftedWords(got, edits, fits);
+  const looks = useLooks(got, edits);
   return (
     <article className="title-page">
       <TitleSide got={got} />
@@ -231,7 +230,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
             </section>
           )}
           <TitleSizes got={got} profileId={profileId} wanted={wanted} />
-          <TitleLines got={got} edits={edits} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
+          <TitleLines got={got} edits={edits} looks={looks} profileId={profileId} refused={refused} again={again} onEdit={edit} onPanel={setPanel} />
           {show &&
             (seasons.length === 0 ? (
               <Empty title="No episodes" />
@@ -239,6 +238,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
               <SeasonTable
                 got={got}
                 edits={edits}
+                looks={looks}
                 profileId={profileId}
                 refused={refused}
                 again={again}
@@ -255,7 +255,10 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         <History title={title} />
       </div>
       {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan.title, aim)} looks={looks} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
+        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan, aim)}
+          // As the Release line: a running Download or a picked Release stands there instead.
+          looks={previewing.of.release || got.downloads.length > 0 ? undefined : draftedWords(got, previewing.of, previewing.plan.looks, fits)}
+          film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
       {cannot && <RefusedPreview refused={cannot} onClose={() => setCannot(undefined)} />}
       {panel && "pick" in panel && (

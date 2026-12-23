@@ -1,7 +1,8 @@
 // What a Title's page has changed and not saved: every edit, what `title_save` is asked, and what Preview says Save does.
 import { asks } from "./scope-adding.ts";
-import type { SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
-import { countOf, dotJoined, isShow, nameAndYear, seasonLabel } from "./words.ts";
+import { STATES } from "./states.ts";
+import type { SaveLooks, SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
+import { barredBy, countOf, dotJoined, isShow, nameAndYear, seasonLabel, soughtWords } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
 
@@ -117,8 +118,11 @@ export function needsProfile(title: Pick<Title, "profile_id">, edits: TitleEdits
   return Boolean(edits.wanted || edits.newEpisodes || edits.release) || Object.values(edits.seasons ?? {}).some(({ wanted, release }) => wanted || release);
 }
 
-/** What a season's edit does, under its name. `profiled`: the Title has a Profile, or the draft gives it one. */
-export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true): string | undefined {
+/**
+ * What a season's edit does, under its name. `profiled`: the Title has a Profile, or the draft gives it one. `looks`: what
+ * the save would look for, undefined until its plan answers.
+ */
+export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true, looks?: SaveLooks | null): string | undefined {
   const have = group.parts_available;
   const missing = Math.max(0, group.parts_out_all - have);
   const its = have === 1 ? "Its file" : `Its ${have} files`;
@@ -127,8 +131,11 @@ export function seasonNote(group: TitleSeason, edit: SeasonEdit, profiled = true
   if (edit.release) return edit.release.name;
   if (edit.wanted === false) return have > 0 ? `${its} ${have === 1 ? "stays" : "stay"}` : "Not wanted";
   if (!edit.wanted) return undefined;
-  if (missing > 0) return `Searches ${countOf(missing, "missing episode")}`;
-  return have > 0 ? "Looks for better files" : "Wanted once it airs";
+  const barred = barredBy(looks?.not_searched);
+  if (missing > 0) return barred ? dotJoined([countOf(missing, "missing episode"), STATES[barred].word]) : `Searches ${countOf(missing, "missing episode")}`;
+  if (have === 0) return "Wanted once it airs";
+  if (group.season === null || !looks?.better_seasons.includes(group.season)) return undefined;
+  return barred ? STATES[barred].word : "Looks for better files";
 }
 
 // ---- Save.
@@ -174,21 +181,40 @@ export function refusedKeys(edits: TitleEdits, part: SavePart): EditKey[] {
   }
 }
 
-/**
- * The Release line under a draft that changes what is looked for, in words; undefined where it changes nothing. `fits`: the
- * held file, or a show's average episode, against the drafted Profile.
- */
-export function draftedWords(got: Pick<Got, "title" | "media_files">, edits: TitleEdits, fits: "over" | "under" | "on" | undefined): string | undefined {
-  const held = got.media_files.length > 0;
-  if (edits.wanted === false && !held) return "Not looking once saved";
-  if (edits.wanted) return "Looks for a file once saved";
-  if (!held || (edits.profile === undefined && edits.locked === undefined)) return undefined;
-  if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved, not looking" : undefined;
-  if (edits.profile === "" || !fits) return edits.profile === "" ? "Not looking once saved" : undefined;
-  if (fits === "on") return edits.profile === undefined ? undefined : "On target once saved, not looking";
-  const size = fits === "over" ? "smaller" : "larger";
-  return got.title.kind === "film" ? `Looks for a ${size} file once saved` : `Looks for ${size} files once saved`;
+/** The edits that decide what is looked for, as `title_save` plans them; undefined when `edits` has none. */
+export function looksInput(title: Pick<Title, "id">, edits: TitleEdits): TitleSaveInput | undefined {
+  const seasons = Object.entries(edits.seasons ?? {}).flatMap(([season, { wanted }]) => (wanted === undefined ? [] : [[season, { wanted }]]));
+  const { profile, locked, wanted, newEpisodes } = edits;
+  const deciding = defined({ profile, locked, wanted, newEpisodes, seasons: seasons.length > 0 ? Object.fromEntries(seasons) : undefined });
+  return Object.keys(deciding).length > 0 ? { ...saveInput(title, deciding), plan: true } : undefined;
 }
+
+/**
+ * The Release line under a draft that changes what is looked for, in words; undefined where it changes nothing. `looks`: what
+ * the save would look for, by its plan, so nothing is promised over a season it leaves out. `fits`: the held file, or a
+ * show's average episode, against the drafted Profile.
+ */
+export function draftedWords(
+  got: Pick<Got, "title" | "media_files">,
+  edits: TitleEdits,
+  looks: SaveLooks | null | undefined,
+  fits: "over" | "under" | "on" | undefined,
+): string | undefined {
+  const held = got.media_files.length > 0;
+  if (edits.wanted === false && !held) return NOT_ONCE_SAVED;
+  if (!edits.wanted && (!held || (edits.profile === undefined && edits.locked === undefined))) return undefined;
+  if (edits.profile === "") return NOT_ONCE_SAVED;
+  if (!looks) return undefined;
+  const barred = barredBy(looks.not_searched);
+  // A film asked for before it is out misses nothing yet.
+  const sought = soughtWords(isShow(got.title.kind), looks) ?? (edits.wanted ? "a file" : undefined);
+  if (sought) return barred ? `${STATES[barred].word}, not looking once saved` : `Looks for ${sought} once saved`;
+  if (edits.locked ?? got.title.locked) return edits.locked ? "Locked once saved, not looking" : undefined;
+  if (edits.profile === undefined) return undefined;
+  return fits === "on" ? "On target once saved, not looking" : NOT_ONCE_SAVED;
+}
+
+const NOT_ONCE_SAVED = "Not looking once saved";
 
 const EDIT_NAMES: Record<Exclude<EditKey, `season.${number}`>, string> = {
   profile: "Profile",
@@ -240,12 +266,12 @@ const tagsSaid = (has: string[], no: string[]) => {
 };
 
 /** What the season's own line promises beyond its After: a picked Release stands under Downloads, and Not wanted is the After. */
-function seasonPromise(group: TitleSeason, edit: SeasonEdit): string | undefined {
-  return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit);
+function seasonPromise(group: TitleSeason, edit: SeasonEdit, looks: SaveLooks | null): string | undefined {
+  return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit, true, looks);
 }
 
-/** Each edited setting as it is and as Save leaves it, a season with what its line promises; `saved` is the plan's Title, whose new match brings Tags of its own, `aim` is the size a Profile aims for here. */
-export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags">, aim: (profileId: string) => string | undefined = () => undefined): SettingChange[] {
+/** Each edited setting as it is and as Save leaves it, a season with what its line promises; the plan's Title may bring Tags of a new match, `aim` is the size a Profile aims for here. */
+export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }: { title: Pick<Title, "tags">; looks: SaveLooks | null }, aim: (profileId: string) => string | undefined = () => undefined): SettingChange[] {
   const { title } = got;
   const rows: SettingChange[] = [];
   const row = (name: string, now: string, after: string) => void rows.push({ name, now, after });
@@ -264,7 +290,7 @@ export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
     if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;
     const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${have} of ${group.parts_out_all || group.parts_total}`;
-    row(seasonLabel(group.season), of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit)]));
+    row(seasonLabel(group.season), of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit, looks)]));
   }
   if (edits.newEpisodes !== undefined) row("New episodes", onOff(!edits.newEpisodes), onOff(edits.newEpisodes));
   if (edits.locked !== undefined) row("Locked", onOff(!edits.locked), onOff(edits.locked));

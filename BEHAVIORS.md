@@ -42,15 +42,17 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - If the season is still airing, New episodes turns off too. The page shows that before you save.
   - No other season changes.
 
-  An episode you hold from a season you did not ask for still reads In Library. The season's count and the Library's counts include it. The request does not count it, judge it or search for it. This is also true after an import.
+  An episode you hold from a season you did not ask for still reads In Library. The season's count and the Library's counts include it. The request does not count it, judge it or search for it. This is also true after an import, and when a scan finds the file.
+
+  A season announced later that New episodes took in has its tick too. A change to another season keeps it, and you can take it out like any other.
 
   A request stored by an older version may name single episodes. The first start changes it to whole seasons:
   - A season wanted in every episode stays wanted.
   - A season wanted in part is taken out, as above.
   - A request left with no season reads Canceled, and Ask again asks for those seasons whole (1.29).
-  - Tests: `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen`; `a_chosen_season_fetches_its_episode_announced_later`; `a_season_clicked_on_a_done_shows_page_reopens_it_and_off_closes_it`; `single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one`, `a_season_is_whole_when_every_episode_has_it_or_is_yet_to_come`, `a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once`; `a_scope_that_asks_for_nothing_is_refused`, `a_plan_answers_the_change_saving_would_log` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/scope-adding.test.ts`, `ui/scripts/title-draft.test.ts`; `asking_one_season_leaves_the_held_ones_in_the_library`, `an_import_asking_one_season_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
+  - Tests: `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen`; `a_chosen_season_fetches_its_episode_announced_later`; `a_season_clicked_on_a_done_shows_page_reopens_it_and_off_closes_it`; `single_episodes_read_from_a_stored_scope_and_are_refused_in_an_asked_one`, `a_season_is_whole_when_every_episode_has_it_or_is_yet_to_come`, `a_stored_want_of_single_episodes_rounds_down_to_whole_seasons_once`; `a_scope_that_asks_for_nothing_is_refused`, `a_plan_answers_the_change_saving_would_log` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/scope-adding.test.ts`, `ui/scripts/title-draft.test.ts`; `asking_one_season_leaves_the_held_ones_in_the_library`, `an_import_asking_one_season_leaves_the_held_ones_in_the_library`, `a_scan_that_finds_a_season_not_asked_for_leaves_it_out_of_the_want` (`crates/bowerbird-engine/tests/held_asks.rs`); `a_season_that_joined_reads_wanted_stays_when_another_is_added_and_can_be_taken_out` (`crates/bowerbird-engine/tests/title_save.rs`); `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
   - Waits on #456: a local run, by hand
-  - Code: `Selection`, `Scope::asked`, `whole_seasons` (`bowerbird-core/src/want.rs`); `round_down` (`bowerbird-wants/src/whole_seasons.rs`); `chosenStart` (`ui/src/scope-adding.ts`); `seasonSelected` (`ui/src/title-draft.ts`), `SeasonTable` (`ui/src/title-seasons.tsx`); `check_asks_something` (`bowerbird-wants/src/operations.rs`); `want::held_state` in `want::part_counts` and `title_get`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`); `ScopePicker` (`ui/src/scope.tsx`)
+  - Code: `Selection`, `Scope::asked`, `Scope::covers_season`, `whole_seasons` (`bowerbird-core/src/want.rs`); `want::hold_part`, `want::change_seasons` (`bowerbird-wants/src/want.rs`); `round_down` (`bowerbird-wants/src/whole_seasons.rs`); `chosenStart` (`ui/src/scope-adding.ts`); `seasonSelected` (`ui/src/title-draft.ts`), `SeasonTable` (`ui/src/title-seasons.tsx`); `check_asks_something` (`bowerbird-wants/src/operations.rs`); `want::held_state` in `want::part_counts` and `title_get`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`); `ScopePicker` (`ui/src/scope.tsx`)
 - **1.4** A film or show has one request for its whole life. Asking again uses that request, so nothing is downloaded twice. This holds for one already on disk and for one you canceled.
 
   Asking again does this:
@@ -284,15 +286,17 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - what is deleted, and the button then reads Save and delete
   - which downloads stop
   - which settings change, with the tags a new match brings
-  - what the page says each edit does, such as Looks for larger files once saved, or Searches 8 missing episodes on a season
+  - what the page says each edit does, such as Looks for larger files for 3 episodes once saved, or Searches 8 missing episodes on a season
+
+  The page and Preview say only what the request will look for once saved. A held season you do not want is not counted. Smaller or larger is said only of files at the profile's top level. Any other file is looked for as better. When nothing can be searched, they say why instead, such as No Tracker.
 
   One refused change refuses the whole save. Preview names each refused change and why. A picked release cannot be saved together with a new match, because it was listed for the old one.
 
   Nothing can be wanted without a profile. The page marks Profile as Required and holds Preview until you pick one.
 
   The save makes the match first and searches once, at the end. A save that asks for nothing more searches for nothing.
-  - Tests: `a_plan_says_what_a_save_does_and_changes_nothing`, `a_save_makes_every_change_and_searches_once`, `one_refused_part_refuses_the_whole_save`, `nothing_is_wanted_without_a_profile`, `taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not`, `a_match_goes_first_so_the_seasons_are_the_new_entrys`, `a_download_nothing_wants_any_more_is_named_as_canceled`, `a_save_takes_a_release_for_each_of_two_seasons` (`crates/bowerbird-engine/tests/title_save.rs`)
-  - Code: `TitleSave`, `Engine::save_title` (`bowerbird-engine/src/title_save.rs`); `Scope::with_seasons` (`bowerbird-core/src/want.rs`)
+  - Tests: `a_plan_says_what_a_save_does_and_changes_nothing`, `a_save_makes_every_change_and_searches_once`, `one_refused_part_refuses_the_whole_save`, `nothing_is_wanted_without_a_profile`, `taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_does_not`, `a_match_goes_first_so_the_seasons_are_the_new_entrys`, `a_download_nothing_wants_any_more_is_named_as_canceled`, `a_save_takes_a_release_for_each_of_two_seasons`, `a_plan_looks_for_better_only_over_what_stays_wanted`, `a_file_seeks_a_size_only_at_the_top_level`, `a_plan_says_when_nothing_can_be_searched` (`crates/bowerbird-engine/tests/title_save.rs`); `ui/scripts/title-draft.test.ts`, `ui/scripts/words.test.ts`
+  - Code: `TitleSave`, `Engine::save_title`, `looks` (`bowerbird-engine/src/title_save.rs`); `HeldJudgment::seeks` (`bowerbird-engine/src/engine.rs`); `soughtWords`, `releaseWords` (`ui/src/words.ts`); `Scope::with_seasons` (`bowerbird-core/src/want.rs`)
 - **1.41** You can delete the files of a season you do not want. You name each season, and it happens in the same save as your other changes (1.40). The setting that deletes the files of removed films and shows (8.5) does not matter here, because you named the season.
 
   A file that also holds an episode of another season stays. The delete is refused in these cases:
@@ -2117,10 +2121,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The media path it is listed under.
   - When its first file arrived.
   - The HDR of its held files. It is `unread` when one file's HDR is not known, else `sdr` when one file has none.
-  - Its size per hour, and the target of the level it meets. A show's are the average over its held episodes.
+  - Its size per hour, and the target of the level it meets, or of the first level when it meets none. A show's are the average over its held episodes.
+  - What its files would weigh at that target. The film's page shows the same size.
   - Whether the Wants better filter and the Warning filter would keep it, whether or not you filter.
   - What Library Doctor found (8.48).
-  - Tests: `a_held_film_lists_its_media_path_added_time_hdr_and_rate_against_target` (`crates/bowerbird-engine/tests/listed_title.rs`, #2794: `the_list_reads_no_disk_and_says_which_filters_keep_a_row`); `the_plain_list_says_the_film_wants_better` (`crates/bowerbird-engine/tests/held_below_profile.rs`)
+  - Tests: `a_held_film_lists_its_media_path_added_time_hdr_and_rate_against_target` (`crates/bowerbird-engine/tests/listed_title.rs`, #2794: `the_list_reads_no_disk_and_says_which_filters_keep_a_row`); `the_plain_list_says_the_film_wants_better` (`crates/bowerbird-engine/tests/held_below_profile.rs`); `the_list_and_the_page_give_one_target_the_first_levels_where_none_fits` (`crates/bowerbird-engine/tests/title_save.rs`); `ui/scripts/size-scale.test.ts`
   - Code: `ListedTitle` (`crates/bowerbird-engine/src/operations.rs`), `held_rates` (`crates/bowerbird-engine/src/held_rate.rs`), `want::added_at`
 - **8.42** A finished download of a film or show waits while a move of that film or show is being checked, queued or running. Bowerbird places it once the move ends, in the new place. So no file stays behind in the old place, and the move's list of files misses none.
 
