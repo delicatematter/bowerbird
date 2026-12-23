@@ -12,7 +12,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 ## Which Media path
 
 ### Ordered Media paths with placement rules
-**Chose:** `media_paths` is a list, top first. Each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches. When none matches, its Kind's default takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start (#952).
+**Chose:** `media_paths` is a list, top first. Each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches. When none matches, its Kind's default takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start.
 **Over:** one `holds` Tag per Media path, narrowest first, then a default; a Rhai Placement script; a `media_path_order` key beside a map of Media paths.
 **Because:** a rule with no "not", no "any of" and no priority reads at a glance. A second rule is "or", and order is the only priority. The list's own order is what a person sees in the file; a second key repeating the ids could disagree with it.
 **Revisit if:** a placement needs a condition a Kind and Tags cannot say, such as a year.
@@ -24,8 +24,8 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** people want a rule edit to place Titles again.
 
 ### A Title no rule takes goes to its Kind's default
-**Chose:** the Library names a default Media path for films (`default_for_films`) and one for shows (`default_for_shows`); one may be both. A Title with no files in a Media path, no pick and no rule it matches goes there (reason `default`). A save with Media paths and without both is refused, so a default cannot be removed while it is one (#2127).
-**Over:** refusing the Title and warning (#955); sending it to the last Media path; filling the defaults at load from the first `{kind: film}` and `{kind: show}` rules.
+**Chose:** the Library names a default Media path for films (`default_for_films`) and one for shows (`default_for_shows`); one may be both. A Title with no files in a Media path, no pick and no rule it matches goes there (reason `default`). A save with Media paths and without both is refused, so a default cannot be removed while it is one.
+**Over:** refusing the Title and warning; sending it to the last Media path; filling the defaults at load from the first `{kind: film}` and `{kind: show}` rules.
 **Because:** every Title is a film or a show, so two defaults leave none without a place. A person picked each one, so nothing lands where nobody asked. Filling them at load would be a guess.
 **Revisit if:** a Kind is added beyond film and show.
 
@@ -37,13 +37,13 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 ### A Library without both defaults places as before
 **Chose:** a `library.yaml` written before the defaults still loads, with no rewrite. Until both name a listed Media path, a Title no rule takes cannot be placed, and a `media_path_defaults` Hard error names the missing ones. Only a save requires them (`library_on_save`).
 **Over:** refusing to load such a Library; filling the defaults at start.
-**Because:** a Library that fails to load drops every Media path at once, and a rewrite at start would guess (#2127).
-**Revisit if:** no install older than #2127 is left.
+**Because:** a Library that fails to load drops every Media path at once, and a rewrite at start would guess.
+**Revisit if:** no install from before the two defaults is left.
 
 ### Refuse placement into a read-only Media path before fetching
-**Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `want_add` and a `file_gone`'s `want` refuse, and the worker starts no Job (#523, #773).
+**Chose:** the Probe's `read_only` decides. For a Title whose Media path is read-only, `want_add` and a `file_gone`'s `want` refuse, and the worker starts no Job.
 - A Probe that finds the Media path read-only raises its `read_only` Warning, unless one is open or a person kept it.
-- `keep` is marked on the probe row (`kept`), and a Probe error carries it. A Probe that writes there closes the Warning and clears it (#776, #799).
+- `keep` is marked on the probe row (`kept`), and a Probe error carries it. A Probe that writes there closes the Warning and clears it.
 
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made Warnings depend on which pages someone had opened.
 **Because:**
@@ -62,7 +62,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 | `plain` (ext4 and the rest; used when nothing is saved) | `hardlink`, `copy` |
 
 ### The saved kind places, else Plain
-**Chose:** a Media path's `storage.filesystem` decides its Placement methods; unset is `plain` (#2946).
+**Chose:** a Media path's `storage.filesystem` decides its Placement methods; unset is `plain`.
 - `serve` still writes a 64 KiB file in each Media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount: `statvfs` first, else the write that fails.
 - Probe in the editor reads `statfs` without writing, in Shadow too (`FolderCheck::filesystem`), and `FilesystemPreset::of_filesystem` maps it. Saving is what keeps it.
 
@@ -73,7 +73,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 ### A typed folder is checked by the real probe
 **Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing. In Shadow it only looks for the folder and names its filesystem.
 **Over:** a check that only reads, by `statfs` and permissions.
-**Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The method shown comes from the saved kind, not this probe (#2946). The probe removes its files.
+**Because:** only writing a file tells a read-only mount from a writable one, so a folder that takes no write reads Read-only before it is saved. The method shown comes from the saved kind, not this probe. The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
@@ -93,22 +93,22 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** block sharing turns out slow or unreliable on ZFS.
 
 ### Report the method tried, not proof of sharing
-**Chose:** `block_share` means `copy_file_range` succeeded. Between two ZFS pools it is never tried: it falls back with the two pool names, and the next method places the file (#1048).
+**Chose:** `block_share` means `copy_file_range` succeeded. Between two ZFS pools it is never tried: it falls back with the two pool names, and the next method places the file.
 **Over:** checking the pool's clone counters per placement; comparing device ids alone.
 **Because:** the filesystem decides whether to share and says nothing; ext4 copies in the kernel. Counters cover the whole pool, so they mean something only in a controlled test. Across two pools ZFS cannot clone, but the call still succeeds as a kernel copy, slower than `copy`. Every dataset has its own device id, so ids cannot tell two datasets of one pool, which share, from two pools.
 **Revisit if:** a filesystem shows cheaply whether one file's blocks are shared.
 
 ### `copy` is a read/write loop over the data, keeping holes
-**Chose:** our own loop. It reads only the ranges `SEEK_DATA` and `SEEK_HOLE` name and sets the length, so a sparse source stays sparse (#425). Where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), it copies every byte. It stops at the source's length when placement began, since a finished download does not grow.
+**Chose:** our own loop. It reads only the ranges `SEEK_DATA` and `SEEK_HOLE` name and sets the length, so a sparse source stays sparse. Where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), it copies every byte. It stops at the source's length when placement began, since a finished download does not grow.
 **Over:** `std::fs::copy` or `std::io::copy`.
-**Because:** on Linux both call `copy_file_range` with their own round size. That would make `copy` an unaligned try at block sharing and leave no real copy to fall back on. Copied byte for byte, a 30 GB sparse file takes 30 GB of disk (#412).
+**Because:** on Linux both call `copy_file_range` with their own round size. That would make `copy` an unaligned try at block sharing and leave no real copy to fall back on. Copied byte for byte, a 30 GB sparse file takes 30 GB of disk.
 **Revisit if:** std offers a copy that never calls `copy_file_range`.
 
 ## Films and episodes in pieces
 
 ### A Download in numbered pieces places every piece or none
-**Chose:** Place runs the [scan's numbered-set rule](library.md#a-film-in-numbered-pieces-is-one-film-with-several-files-only-when-certain) on the Download's video file names. When those form no set, it runs the rule on each folder and file name together, so `CD1/film.avi` and `CD2/film.avi` are pieces too (#1492).
-- A set certain by its pieces' lengths is verified as one video, its running times summed against the film's. Every piece is placed as ` - cd<n>` or ` - part<n>` after the film's name (#1462).
+**Chose:** Place runs the [scan's numbered-set rule](library.md#a-film-in-numbered-pieces-is-one-film-with-several-files-only-when-certain) on the Download's video file names. When those form no set, it runs the rule on each folder and file name together, so `CD1/film.avi` and `CD2/film.avi` are pieces too.
+- A set certain by its pieces' lengths is verified as one video, its running times summed against the film's. Every piece is placed as ` - cd<n>` or ` - part<n>` after the film's name.
 - A set that is not certain is refused.
 - When a piece fails to place, none is recorded. The Part stays missing, and a `placer` step names the pieces left on disk.
 
@@ -117,13 +117,13 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Revisit if:** sets whose pieces differ in both folder and file name (`CD1/a.avi`, `CD2/b.avi`) show up.
 
 ### An episode in numbered pieces is refused
-**Chose:** the episode Matcher runs the same rule on the videos that name one episode. Place refuses a set it finds (`no_video`), and the whole Release with it (#1493).
+**Chose:** the episode Matcher runs the same rule on the videos that name one episode. Place refuses a set it finds (`no_video`), and the whole Release with it.
 **Over:** the largest piece as the episode; joining an episode's pieces like a film's.
 **Because:** one piece of two often runs over half the episode, so the episode would read available with half of it. The Library never joins an episode's pieces, and refusing lets the next Release be tried.
 **Revisit if:** episodes in pieces turn up often enough that people miss them.
 
 ### One disc alone is refused
-**Chose:** a lone video whose name carries a disc mark (`cd`, `disc` or `dvd` and a number) is refused as `no_video` (#1540). It is placed when its container runs at least three quarters of the listed running time (#1677). With no listed time or no readable length, it is refused.
+**Chose:** a lone video whose name carries a disc mark (`cd`, `disc` or `dvd` and a number) is refused as `no_video`. It is placed when its container runs at least three quarters of the listed running time. With no listed time or no readable length, it is refused.
 
 | Name | A disc mark? | Why |
 |---|---|---|

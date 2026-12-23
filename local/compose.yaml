@@ -28,7 +28,7 @@ services:
     networks:
       local:
         ipv4_address: 172.31.79.10
-    # Started before the Web UI listens, Bowerbird raised client_unavailable on every fresh start (#830).
+    # Started before the Web UI listens, Bowerbird raised client_unavailable on every fresh start.
     depends_on:
       qbittorrent:
         condition: service_healthy

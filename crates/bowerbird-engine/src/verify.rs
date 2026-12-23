@@ -165,7 +165,7 @@ pub(crate) fn size_only(
     ))
 }
 
-/// How far apart, the longer over the shorter, two running times are another work's (#2915).
+/// How far apart, the longer over the shorter, two running times are another work's.
 /// Extended cuts run up to about 35% over their theatrical cut; another film can run 58% over.
 pub(crate) const OTHER_LENGTH_PERCENT: u64 = 40;
 
@@ -449,7 +449,7 @@ mod tests {
         );
     }
 
-    /// #2915: replacement cases, `(case, held, new, listed, refused)`
+    /// Replacement cases, `(case, held, new, listed, refused)`
     /// in seconds. The edition swaps are public runtimes, not measured.
     #[test]
     fn the_replacement_cases() {

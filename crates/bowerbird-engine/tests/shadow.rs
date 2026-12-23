@@ -1,6 +1,6 @@
-//! Shadow's one stop point (invariant 7, #1236): a Shadow choice is recorded, nothing is
+//! Shadow's one stop point (invariant 7): a Shadow choice is recorded, nothing is
 //! fetched or added, and a restart in Active decides afresh. A waiting Shadow choice takes a
-//! better Release, and ends when a file appears on disk (#1237).
+//! better Release, and ends when a file appears on disk.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -180,7 +180,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         assert_eq!(h.fetched(), NOTHING, "client {client}: chosen");
         assert_eq!(h.taken(), NOTHING, "client {client}: chosen");
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
-        // A Shadow choice reads as its Part would without it (#3079).
+        // A Shadow choice reads as its Part would without it.
         assert_eq!(got["want"]["state"], "missing", "client {client}: {got}");
         assert_eq!(got["want"]["progress"]["missing"], 1);
         assert_eq!(got["want"]["progress"]["queued"], 0);
@@ -237,7 +237,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
 
 /// A held 1080p film whose Profile wants 2160p: the 2160p Release is the Shadow choice. It waits
 /// beside the file, there at the choice, until one appears: at another path once Radarr deleted
-/// the old one (a video beside a held one is not the film's, #1480), or at the same path (#1313).
+/// the old one (a video beside a held one is not the film's), or at the same path.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears() {
     for same_path in [false, true] {
@@ -385,7 +385,7 @@ async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
     assert_eq!(h.fetched(), NOTHING);
 }
 
-/// #1315: a file adopted between Decide and the first Shadow round was not there at the choice,
+/// A file adopted between Decide and the first Shadow round was not there at the choice,
 /// so it ends the wait. A new Profile decides outside the worker's round.
 #[tokio::test(start_paused = true)]
 async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
@@ -410,8 +410,8 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     assert_eq!(h.fetched(), NOTHING);
 }
 
-/// #2865: S01E09 waits on a Shadow choice, the season's other eight
-/// held. `title_get` counts it missing on its season and the Title, as with no choice (#3079),
+/// S01E09 waits on a Shadow choice, the season's other eight
+/// held. `title_get` counts it missing on its season and the Title, as with no choice,
 /// so held and missing add up to the episodes out.
 #[tokio::test(start_paused = true)]
 async fn an_episode_held_by_a_shadow_choice_counts_missing_on_its_season_and_title() {

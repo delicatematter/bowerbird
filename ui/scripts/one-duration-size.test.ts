@@ -1,5 +1,5 @@
 // pnpm check
-// #2100: a length of time and a size read one way on every page (ui.md, "A size and a duration read one way").
+// A length of time and a size read one way on every page (ui.md, "A size and a duration read one way").
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -62,7 +62,7 @@ test("no page writes a size or a duration itself: words.ts's helpers, never a un
       const line = code.slice(code.lastIndexOf("\n", match.index) + 1, code.indexOf("\n", match.index));
       wrong.push(`${name}: ${line.trim()}`);
     }
-    // Bytes divided by hand, or a binary unit (#2207): `/ 1_000_000`, `/ 1048576`, `/ 2 ** 20`, `>> 20`, `MiB`.
+    // Bytes divided by hand, or a binary unit: `/ 1_000_000`, `/ 1048576`, `/ 2 ** 20`, `>> 20`, `MiB`.
     const divided = /\/ ?(?:1e[369]|1024|1_?048_?576|1_?000_?000(?:_?000)*|2 ?\*\* ?\d+)\b|>> ?[123]0\b|\b[KMGT]iB\b/g;
     for (const match of code.matchAll(divided)) wrong.push(`${name}: ${match[0]}`);
     // A served Span or Size put on the page as is: `{first.by}`, `${rule.seed_time}`, `{size ?? ""}`.

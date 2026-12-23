@@ -1,4 +1,4 @@
 # One Level, so nothing it holds is replaced but a cam. With no target the largest wins, the
-# best on offer (#311), and a held file is not searched for again.
+# best on offer, and a held file is not searched for again.
 levels:
   - {resolution: any, min: 0B/h, max: 200GB/h}

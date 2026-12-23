@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 /// Why `item` failed to deserialize, without the value it refused, which may be a Secret
-/// typed into the wrong field (lesson #933). serde's own forms quote it before `, expected`;
+/// typed into the wrong field. serde's own forms quote it before `, expected`;
 /// a type's own message (a `FromStr` error) that quotes the value gives way to a plain one.
 pub fn message_without_value(
     error: serde_path_to_error::Error<serde_json::Error>,

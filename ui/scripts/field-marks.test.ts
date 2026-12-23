@@ -1,5 +1,5 @@
 // pnpm check
-// #1309: a key a save restarts for says Restarts beside it, with settings_get's reason behind its mark.
+// A key a save restarts for says Restarts beside it, with settings_get's reason behind its mark.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { marks, originMark } from "../src/field-marks.ts";
@@ -15,7 +15,7 @@ test("a key under a marked group does not repeat its group's mark", () => {
   assert.equal(marks(inside, field("tmdb.other", { shape: "group" })).restarts, "Read once at start");
 });
 
-// #2008, #3031: a pinned key or one read from a file says so in its `?`; a default says nothing.
+// A pinned key or one read from a file says so in its `?`; a default says nothing.
 test("a Field's Origin mark", () => {
   const span = field("pruning.keep_activity", { shape: "span", default: "365d" });
   assert.equal(originMark(span, false, null), undefined);

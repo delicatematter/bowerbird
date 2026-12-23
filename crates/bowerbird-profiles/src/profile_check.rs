@@ -30,7 +30,7 @@ pub struct ProfileCheckInput {
     /// Shaped as the answer's `quality`; `release_name` is then ignored. Its `size` is
     /// per Part.
     #[serde(default)]
-    // The answer's schema spells the shape out; here it would cost tools/list 2 KB (#2658).
+    // The answer's schema spells the shape out; here it would cost tools/list 2 KB.
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub quality: Option<Quality>,
     /// The release's whole size.
@@ -286,7 +286,7 @@ mod tests {
         check.call(context, input).await.unwrap().level
     }
 
-    /// #1486: the running time is a Span, to the nearest minute; the old key is refused.
+    /// The running time is a Span, to the nearest minute; the old key is refused.
     #[tokio::test]
     async fn a_running_time_is_a_span() {
         let context = CallContext {
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
     }
 
-    /// #1620: the running time it answers with is a Span, as it is asked with.
+    /// The running time it answers with is a Span, as it is asked with.
     #[tokio::test]
     async fn the_running_time_served_is_a_span() {
         let served = |input: serde_json::Value| async move {
@@ -340,7 +340,7 @@ mod tests {
         );
     }
 
-    /// #1896: a 3D name reads 3D in the Quality it answers.
+    /// A 3D name reads 3D in the Quality it answers.
     #[tokio::test]
     async fn a_3d_name_reads_3d() {
         let context = CallContext {
@@ -356,8 +356,8 @@ mod tests {
         assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
     }
 
-    /// 1080p web episodes run 1.8 to 6 GB/h (#951), the smallest near 1.3; a re-encode under
-    /// 0.8 (#2105).
+    /// 1080p web episodes run 1.8 to 6 GB/h, the smallest near 1.3; a re-encode under
+    /// 0.8.
     #[tokio::test]
     async fn the_1080p_level_takes_a_small_web_episode() {
         assert_eq!(level_of("1080p-compressed", 1_500_000_000).await, Some(1));

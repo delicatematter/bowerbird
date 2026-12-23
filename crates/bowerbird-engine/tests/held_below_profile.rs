@@ -1,4 +1,4 @@
-//! #2437: a held film whose file meets no Level of its Profile. Its Want is `available` (1.6), its
+//! A held film whose file meets no Level of its Profile. Its Want is `available` (1.6), its
 //! file wants better (2.6, 3.3), and asking for it again searches at once (2.8, 2.11).
 #![allow(
     clippy::unwrap_used,
@@ -75,7 +75,7 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
     let row = [(json!(title_id), json!(true))];
     let better = listed(&rig, json!({ "wants_better": true })).await;
     assert_eq!(better, row, "done: the Wants better filter");
-    // #2794: the Library filters in the page, so the plain row says it too.
+    // The Library filters in the page, so the plain row says it too.
     assert_eq!(listed(&rig, json!({})).await, row, "done: the plain list");
 
     // The reviewer's case: the kept file is the Want's at once, and what the Profile wants

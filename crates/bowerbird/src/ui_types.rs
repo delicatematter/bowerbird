@@ -103,7 +103,7 @@ fn render(registry: &Registry) -> String {
         );
         declare(&mut out, name, schema, renames);
     }
-    // The UI tries a read again while the server restarts, never a write (#2998).
+    // The UI tries a read again while the server restarts, never a write.
     let reads: Vec<String> = registry
         .iter()
         .filter(|spec| spec.read_only)

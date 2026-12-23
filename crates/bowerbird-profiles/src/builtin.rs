@@ -17,7 +17,7 @@ pub const ALIAS_WITHOUT_YEAR: &str = "alternative title, no year in name";
 
 /// Ids the Indexer attaches decide when they contradict the Title's; one agreement outweighs
 /// any contradiction. An agreeing id is refused still when the name is none of the Title's
-/// (`names_the_title`): Trackers have tagged one film with another's id (#2916).
+/// (`names_the_title`): Trackers have tagged one film with another's id.
 /// Otherwise the name must be one of the Title's counted names and the year one the Title
 /// has. A name without a year passes: some Indexers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
@@ -47,8 +47,8 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
 }
 
 /// A Release that fits the Title by name and also fits another known Title of the Kind
-/// could be either, and is taken for neither (#1459). A pick names the Title, so it
-/// overrules this Rule and not `title_match` (#1564). A Title with no year contests no
+/// could be either, and is taken for neither. A pick names the Title, so it
+/// overrules this Rule and not `title_match`. A Title with no year contests no
 /// Release that names one: it would block every Release of its same-named Titles while it
 /// needs a match.
 pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
@@ -94,7 +94,7 @@ fn counted<'a>(title: &'a Title, languages: &Languages, checks: NameChecks) -> V
 
 /// The name and year alone: `Ok` with the accept reason, `Err` with the reject reason.
 /// Under `matching.skip_names_in_other_languages` a film named by an Alias alone needs its year: one
-/// wrong Alias at a source would otherwise let another film through (#2916).
+/// wrong Alias at a source would otherwise let another film through.
 fn fits(
     parsed: &ParsedRelease,
     title: &Title,
@@ -188,7 +188,7 @@ fn sorted(mut words: Vec<String>) -> Vec<String> {
 }
 
 /// `Some(Ok)` naming the id the Release and the Title share, `Some(Err)` naming one they
-/// disagree on, `None` when no id is on both. An agreement wins over a disagreement (#2902).
+/// disagree on, `None` when no id is on both. An agreement wins over a disagreement.
 fn compare_ids(release: &ExternalIds, title: &ExternalIds) -> Option<Result<String, String>> {
     let imdb = |id: &Option<String>| {
         id.as_deref()
@@ -371,7 +371,7 @@ mod tests {
                 Accept,
             ),
             ("[G] Titans Attack - 28 (1080p)", none.clone(), Reject),
-            // An id on both sides decides, with a name of the Title's (#2916).
+            // An id on both sides decides, with a name of the Title's.
             (
                 "[G] Shingeki no Kyojin - 28 (1080p)",
                 ids(None, Some(267_440), None),
@@ -387,7 +387,7 @@ mod tests {
                 ids(Some(99), None, None),
                 Reject,
             ),
-            // #2902: one equal id outweighs a different one beside it.
+            // One equal id outweighs a different one beside it.
             (
                 "[G] Attack on Titan - 28 (1080p)",
                 ids(Some(1429), Some(1), None),
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
     }
 
-    /// #2902: a Tracker gave a show its own imdb id and a tmdb id from elsewhere.
+    /// A Tracker gave a show its own imdb id and a tmdb id from elsewhere.
     #[test]
     fn night_garden_an_equal_imdb_id_outweighs_a_different_tmdb_id() {
         let ids = |tmdb: Option<u64>, imdb: Option<&str>| ExternalIds {
@@ -471,7 +471,7 @@ mod tests {
         );
     }
 
-    /// #1449: a regional variant of the Title's own language is kept; a country Tag spelled
+    /// A regional variant of the Title's own language is kept; a country Tag spelled
     /// like a language code is no language.
     #[test]
     fn the_titles_own_language_includes_its_regional_variants() {
@@ -505,8 +505,8 @@ mod tests {
         }
     }
 
-    /// #1516: only the list's languages are taken. A lone `HUN` on an HD Release is
-    /// Hungarian too. With no language Tag on the film, `ENG` is no original (#2049).
+    /// Only the list's languages are taken. A lone `HUN` on an HD Release is
+    /// Hungarian too. With no language Tag on the film, `ENG` is no original.
     #[test]
     fn only_a_release_in_a_listed_language_is_taken() {
         use Language::{Hungarian, Original};
@@ -550,7 +550,7 @@ mod tests {
         }
     }
 
-    /// A Release in the Title's own language is in the original (#1449).
+    /// A Release in the Title's own language is in the original.
     #[test]
     fn the_titles_own_language_is_the_original() {
         let mut film = title(
@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(verdict("languages", &film, &german).0, Verdict::Reject);
     }
 
-    /// #2887: a disc image is refused while `storage.allow_unchecked_files` is off, and passes
+    /// A disc image is refused while `storage.allow_unchecked_files` is off, and passes
     /// once it is on. A codec word reads as an encode.
     #[test]
     fn a_disc_image_is_refused_while_allow_unchecked_files_is_off() {
@@ -607,7 +607,7 @@ mod tests {
         }
     }
 
-    /// #1082: a release may leave out the year or country a source adds in brackets, but
+    /// A release may leave out the year or country a source adds in brackets, but
     /// one it gives must be the Title's.
     #[test]
     fn a_bracketed_year_or_country_is_optional_but_must_agree() {
@@ -673,7 +673,7 @@ mod tests {
         }
     }
 
-    /// #1459: two shows of one name, a remake among them, or one told apart by country. An
+    /// Two shows of one name, a remake among them, or one told apart by country. An
     /// episode naming neither year nor country fits both and is taken for neither.
     #[test]
     fn an_episode_fitting_two_shows_of_one_name_is_refused() {
@@ -818,7 +818,7 @@ mod tests {
         }
     }
 
-    /// #2916: "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor". An agreeing
+    /// "Quill and Lantern" tagged with the id of "Nora Quill: Paper Harbor". An agreeing
     /// id does not take a Release whose name is none of the Title's; the name may be loose.
     #[test]
     fn paper_harbor_is_not_quill_and_lantern_with_its_id() {
@@ -856,7 +856,7 @@ mod tests {
         assert_eq!(off.judge(name, &tmdb(900_001)).verdict, Accept, "key off");
     }
 
-    /// #2916: a part of the name split at its colon is enough beside an agreeing id; a name
+    /// A part of the name split at its colon is enough beside an agreeing id; a name
     /// of another film is not. With no id the whole name is needed.
     #[test]
     fn avengers_infinity_war_a_part_of_its_name_is_enough_with_its_id() {
@@ -901,7 +901,7 @@ mod tests {
         }
     }
 
-    /// #2916: the comedian's name before the special's is a whole name inside the Release's.
+    /// The comedian's name before the special's is a whole name inside the Release's.
     #[test]
     fn cold_lasagne_a_whole_name_inside_the_release_name_is_enough_with_its_id() {
         let special = Named::new(
@@ -916,7 +916,7 @@ mod tests {
         assert_eq!(decision.verdict, Verdict::Accept, "{}", decision.reason);
     }
 
-    /// #2916, #2760: a translated title counts in a language on `engine.languages`, not in
+    /// A translated title counts in a language on `engine.languages`, not in
     /// another one. With the key off, every one counts as before.
     #[test]
     fn attack_of_the_clones_a_translation_counts_in_a_listed_language_only() {
@@ -963,7 +963,7 @@ mod tests {
         }
     }
 
-    /// #2916: the source's Spanish title of Paper Harbor is "Quill & Lantern". With no
+    /// The source's Spanish title of Paper Harbor is "Quill & Lantern". With no
     /// id, an English film is not named by a Spanish title; a Spanish film is, with its
     /// year. With the key off, both count as before.
     #[test]

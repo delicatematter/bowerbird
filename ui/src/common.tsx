@@ -141,7 +141,7 @@ function shared<T>(key: string, load: () => Promise<T>, since: number): Promise<
 
 /**
  * A component drawn after another read `key` takes that read: one started since the last change, under way or answered
- * within `REREAD_EVERY_MS`, so a page asks each question once as its parts appear (#2836). Sound only while every
+ * within `REREAD_EVERY_MS`, so a page asks each question once as its parts appear. Sound only while every
  * Live change sets `changed`.
  */
 const answeredLately = (key: string) => cache.has(key) && (answered.get(key) ?? -Infinity) >= Math.max(changed, Date.now() - REREAD_EVERY_MS);
@@ -304,12 +304,12 @@ export function When({ at, due }: { at: string; due?: boolean }) {
   );
 }
 
-/** No break before the dot: a wrapped line never starts with a separator (#2011). */
+/** No break before the dot: a wrapped line never starts with a separator. */
 const SEPARATOR = "\u00a0· ";
 
 /**
  * Figures joined by " · " in one span: as loose text in a stacked cell, each piece would be a
- * flex item and the cell's gap would double the space around each separator (#2011).
+ * flex item and the cell's gap would double the space around each separator.
  */
 export function Joined({ parts }: { parts: ReactNode[] }) {
   if (parts.length === 0) return null;
@@ -449,7 +449,7 @@ export function useLibraryConfig() {
   );
 }
 
-/** A Jellyfin or a Plex syncs watch data: only then do the Library's Never watched filter and Last watched sort exist (#2759, #2769). */
+/** A Jellyfin or a Plex syncs watch data: only then do the Library's Never watched filter and Last watched sort exist. */
 export function useWatchSync(): boolean {
   const applied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
   const jellyfin = useLoad("config_list:jellyfin_sink", () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }), applied);
@@ -502,7 +502,7 @@ export function ErrorWords({ error }: { error: OperationError }) {
   );
 }
 
-/** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks (#2222). */
+/** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks. */
 export function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
@@ -562,7 +562,7 @@ export function StatePill({ state, label, to }: { state: State | Said; label?: s
 
 /**
  * A Config item's mark when the running process leaves it out, on every row that lists one. It
- * brings its own space: it follows a name or a state word, never flush against it (#2117).
+ * brings its own space: it follows a name or a state word, never flush against it.
  */
 export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
   const word = itemTroubleWord(file);
@@ -579,7 +579,7 @@ export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
 
 /**
  * A Want's last and next search, or match while unmatched, as `dt`/`dd` rows: its card and its
- * page both draw them here, so they read one time (#2224). `missed`: a line each under the last; the card
+ * page both draw them here, so they read one time. `missed`: a line each under the last; the card
  * passes none, so it shows no miss lines.
  */
 export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?: ReactNode[] }) {
@@ -624,7 +624,7 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
   );
 }
 
-/** A last search's or match try's word, with its tip when it has one. The mark is held to the last word, which wraps with it (#2455). */
+/** A last search's or match try's word, with its tip when it has one. The mark is held to the last word, which wraps with it. */
 export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
   const word = ATTEMPT_OUTCOME_LABEL[outcome];
   const tip = `attempt.${outcome}`;
@@ -744,7 +744,7 @@ export function Tags(props: {
   );
 }
 
-/** The metadata source's poster; an empty graphite cover when there is none or it fails (#2023). */
+/** The metadata source's poster; an empty graphite cover when there is none or it fails. */
 export function Poster({ url, small }: { url?: string | null; small?: boolean }) {
   // The address that failed: a flag reset by an effect would lose an error that comes before the effect runs.
   const [broken, setBroken] = useState<string>();
@@ -761,7 +761,7 @@ export function Poster({ url, small }: { url?: string | null; small?: boolean })
 export const sameRelease = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();
 
 /**
- * A Release's name, on every page. It wraps only after `.`, `-` or `_` (#2019); a piece longer
+ * A Release's name, on every page. It wraps only after `.`, `-` or `_`; a piece longer
  * than the line still breaks, so a phone never scrolls sideways. A `mark` stays on its last piece's line.
  */
 export function ReleaseName({ name, className, mark }: { name: string; className?: "inline" | "muted" | "cell-note"; mark?: ReactNode }) {
@@ -787,7 +787,7 @@ export function ReleaseName({ name, className, mark }: { name: string; className
 
 /**
  * A folder path in a table cell. It wraps only after a `/`, never at a `-`, so its column never shrinks below its
- * longest folder name (#2190).
+ * longest folder name.
  */
 export function PathName({ path }: { path: string }) {
   return (

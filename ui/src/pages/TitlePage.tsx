@@ -50,7 +50,7 @@ type TitleTab = "library" | "wants";
 
 export type LitTab = { titleId: string; tab: TitleTab };
 
-/** A wanted Title that is not Held is not in the Library (#340), so it belongs to Wants. */
+/** A wanted Title that is not Held is not in the Library, so it belongs to Wants. */
 function tabOf(loaded: Loaded<TitleGetOutput>): TitleTab | undefined {
   if (loaded.status === "loading") return undefined;
   if (loaded.status === "ready" && loaded.value.want && loaded.value.media_files.length === 0) return "wants";
@@ -340,7 +340,7 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   );
 }
 
-/** Search and pick the match of a Title that has none; a refused match names the Title it is kept apart from (#3107). */
+/** Search and pick the match of a Title that has none; a refused match names the Title it is kept apart from. */
 function Identify({ title }: { title: Title }) {
   const loaded = useAttempt(title);
   const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
@@ -418,7 +418,7 @@ function KeepOne({ files }: { files: FileCopy[] }) {
   );
 }
 
-/** Files whose format Bowerbird cannot read: it never saw inside them (#261). */
+/** Files whose format Bowerbird cannot read: it never saw inside them. */
 function Unchecked({ files }: { files: TitleFile[] }) {
   const unchecked = files.filter((file) => file.unchecked != null);
   if (unchecked.length === 0) return null;

@@ -1,5 +1,5 @@
-//! A form Tracker's Site session, kept in memory alone (#2662), and its day's sign-ins across
-//! a restart (#1801): the stand-in site counts its sign-ins, and each restart builds the
+//! A form Tracker's Site session, kept in memory alone, and its day's sign-ins across
+//! a restart: the stand-in site counts its sign-ins, and each restart builds the
 //! Indexers again on the same Store and key.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the Store's file")]
@@ -320,7 +320,7 @@ async fn until_sign_in_rows(folders: &Folders, rows: i64) {
     assert!(settled.is_ok(), "sign-in rows: {}", folders.sign_in_rows());
 }
 
-/// #2662: a sign-in's session is never stored. A restart signs in at the first call that
+/// A sign-in's session is never stored. A restart signs in at the first call that
 /// needs the Tracker, not at start, and once for ten calls waiting on it.
 #[tokio::test]
 async fn a_restart_signs_in_once_at_first_need_however_many_wait() {
@@ -394,7 +394,7 @@ async fn a_tracker_left_out_of_config_loses_its_days_sign_ins() {
     assert_eq!(sign_ins(&site), 2);
 }
 
-/// `gone`'s file is removed and `site`'s fails to load (#1993). Fixing `site` costs no sign-in.
+/// `gone`'s file is removed and `site`'s fails to load. Fixing `site` costs no sign-in.
 #[tokio::test]
 async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
     let (url, site) = stand_in().await;
@@ -462,7 +462,7 @@ async fn ended_and_polled(instance: &Instance, site: &Shared) -> Result<FeedPage
     instance.feed().await
 }
 
-/// #2717: a start's sign-in uses none of the day's. Five starts, then the day's three.
+/// A start's sign-in uses none of the day's. Five starts, then the day's three.
 #[tokio::test]
 async fn a_starts_sign_in_is_free() {
     let (url, site) = stand_in().await;
@@ -542,7 +542,7 @@ async fn the_count_survives_a_start() {
     assert_eq!(spent.message, SPENT);
 }
 
-/// BEHAVIORS 3.8 (#1819): the old Adapter's session is not the new one's.
+/// BEHAVIORS 3.8: the old Adapter's session is not the new one's.
 #[tokio::test]
 async fn switching_a_trackers_adapter_signs_in_once_at_the_next_poll() {
     let (url, site) = stand_in().await;
@@ -558,7 +558,7 @@ async fn switching_a_trackers_adapter_signs_in_once_at_the_next_poll() {
     assert_eq!(sign_ins(&site), 2);
 }
 
-/// BEHAVIORS 3.8 (#1819): the hold is about the account, which a switch keeps.
+/// BEHAVIORS 3.8: the hold is about the account, which a switch keeps.
 #[tokio::test]
 async fn a_switch_keeps_the_sign_in_hold() {
     let (url, site) = stand_in().await;
@@ -574,7 +574,7 @@ async fn a_switch_keeps_the_sign_in_hold() {
     assert_eq!(sign_ins(&site), 1, "the held password was posted again");
 }
 
-/// BEHAVIORS 3.8 (#1819): new code under the same Adapter is no switch.
+/// BEHAVIORS 3.8: new code under the same Adapter is no switch.
 #[tokio::test]
 async fn changing_an_adapters_code_keeps_the_session() {
     let (url, site) = stand_in().await;

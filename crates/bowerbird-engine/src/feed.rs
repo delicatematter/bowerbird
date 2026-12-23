@@ -33,7 +33,7 @@ pub(crate) struct FeedRow {
     /// When the last poll that read the Feed did, if it could not page back to its Cursor.
     #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
-    /// While the last poll was refused for a spent daily quota, when that resets (#3145).
+    /// While the last poll was refused for a spent daily quota, when that resets.
     #[serde(default, with = "date::stored_option")]
     pub quota_resets_at: Option<i64>,
     /// While the last poll was held back by a pause the site asked for, or by the Tracker's
@@ -67,7 +67,7 @@ pub(crate) struct FeedRecord {
     /// [`refused`] and [`answered`].
     #[serde(default, with = "date::stored_option")]
     pub refused_since: Option<i64>,
-    /// When a Feed poll, search or link last worked: kept by [`worked`] (#2237).
+    /// When a Feed poll, search or link last worked: kept by [`worked`].
     #[serde(default, with = "date::stored_option")]
     pub worked_at: Option<i64>,
 }
@@ -95,7 +95,7 @@ impl Worked {
     fn clears(self, cause: FailingCause) -> bool {
         match self {
             Self::Link => matches!(cause, FailingCause::LinkRefused | FailingCause::Refused),
-            // A Feed poll does not ask for links, so it cannot say they work (#382).
+            // A Feed poll does not ask for links, so it cannot say they work.
             Self::Read => cause != FailingCause::LinkRefused,
         }
     }

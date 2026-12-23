@@ -17,7 +17,7 @@ const end = (code: number) => process.exit(code);
 setInterval(() => process.ppid !== parent && end(1), 500).unref();
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => end(1));
 
-// No `forceExit` (#2357): it ends a test process with `process.exit`, which on macOS drops what the
+// No `forceExit`: it ends a test process with `process.exit`, which on macOS drops what the
 // process has not yet written to its pipe, so a file's last results never arrive and it reads green.
 const tests = run({
   files,

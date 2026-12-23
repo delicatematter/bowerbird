@@ -1,5 +1,5 @@
-//! Move to: a Title's files to another Media path, only when a person asks (#2128), as one Task
-//! per file (#2685). Each path it writes or deletes is in docs/architecture/file-safety.md.
+//! Move to: a Title's files to another Media path, only when a person asks, as one Task
+//! per file. Each path it writes or deletes is in docs/architecture/file-safety.md.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;

@@ -1,5 +1,5 @@
 // pnpm check
-// Why a value is refused before any save, when a form says so, and which of the server's refusals an edit clears (#1886).
+// Why a value is refused before any save, when a form says so, and which of the server's refusals an edit clears.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { refusalShows, refusalsIn, standing, valueRefusal } from "../src/refusals.ts";

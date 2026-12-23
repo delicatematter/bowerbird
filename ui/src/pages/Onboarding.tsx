@@ -117,7 +117,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
           const mark = stepMark(index, at, furthest, awaitSaved(done, finished), state.status === "ready" && state.value.skipped);
-          // A set client that does not answer reads its state word, not Skipped (#2497).
+          // A set client that does not answer reads its state word, not Skipped.
           const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
           const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];
           return (
@@ -172,7 +172,7 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     // It asks for nothing, so seen is done.
     missing: furthest > STEPS.findIndex((one) => one.step === "missing") ? true : undefined,
     client: client === undefined ? undefined : client === "ready",
-    // #2639: Done once the walk ends with Done waits on that end being recorded apart from Skip.
+    // Done once the walk ends with Done waits on that end being recorded apart from Skip.
     agent: from(tokens, (listed) => listed.tokens.length > 0),
   };
 }

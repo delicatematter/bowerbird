@@ -111,7 +111,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 }
 
-/// A settings file from before #3173, read as unset, would start Active. Each key a Config
+/// A settings file from an older build, read as unset, would start Active. Each key a Config
 /// file holds and no field names refuses too.
 #[tokio::test]
 async fn an_old_name_refuses_the_start_and_is_not_ignored() {
@@ -147,7 +147,7 @@ async fn an_old_name_refuses_the_start_and_is_not_ignored() {
 }
 
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
-/// the download client off (#747): with one file a reset removes the key and leaves the rest.
+/// the download client off: with one file a reset removes the key and leaves the rest.
 #[tokio::test]
 async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -199,7 +199,7 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     );
 }
 
-/// #491: a refused value names its key and what the Field takes, never a Rust type.
+/// A refused value names its key and what the Field takes, never a Rust type.
 #[tokio::test]
 async fn a_refused_value_says_what_its_field_takes() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -247,7 +247,7 @@ async fn a_refused_value_says_what_its_field_takes() {
 /// What `ask_when_missing_more_than` takes, in the words both its typed check and a save give.
 const MAX_GONE_EXPECTS: &str = "a percentage, at most 100%";
 
-/// #2607: `ask_when_missing_more_than` over 100% is refused by its Field's bound, so the page's typed check
+/// `ask_when_missing_more_than` over 100% is refused by its Field's bound, so the page's typed check
 /// (`config_schema`'s `expects` and `maximum`) and a save say it in one text. 12.5% saves.
 #[tokio::test]
 async fn ask_when_missing_more_than_over_100_percent_is_refused_in_its_fields_words() {
@@ -287,7 +287,7 @@ async fn ask_when_missing_more_than_over_100_percent_is_refused_in_its_fields_wo
     assert_eq!(saved["errors"], json!([]), "{saved}");
 }
 
-/// #1473: Add Tracker sends an emptied field as null, or as "" once typed in and erased.
+/// Add Tracker sends an emptied field as null, or as "" once typed in and erased.
 #[tokio::test]
 async fn an_empty_tracker_field_is_refused_as_required() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -463,7 +463,7 @@ fn refusals(answer: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// #2127: Media paths save only with a default for films and one for shows, each a listed
+/// Media paths save only with a default for films and one for shows, each a listed
 /// Media path. One Media path may be both.
 #[tokio::test]
 async fn media_paths_save_only_with_both_defaults() {
@@ -543,8 +543,8 @@ async fn media_paths_save_only_with_both_defaults() {
     );
 }
 
-/// #2222: `media_path_list` says why a Media path cannot be removed in the words the save
-/// refuses its removal with, so Remove says it before asking. #2518: a default can go in a save
+/// `media_path_list` says why a Media path cannot be removed in the words the save
+/// refuses its removal with, so Remove says it before asking. A default can go in a save
 /// that names the new default, so its removal is refused only by a save that does not.
 #[tokio::test]
 async fn a_media_path_says_what_a_save_removing_it_refuses() {
@@ -612,7 +612,7 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     assert_eq!(json!(messages), said, "{answer}");
 }
 
-/// #2335: an overlap the disk made after the save refuses removing a third Media path, as the
+/// An overlap the disk made after the save refuses removing a third Media path, as the
 /// save does.
 #[tokio::test]
 async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
@@ -643,7 +643,7 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
         .iter())
     .find(|m| m["media_path_id"] == "extra")
     .map_or(Value::Null, |m| m["remove_refused"].clone());
-    // #2485: each half says what its own path takes, so Remove names whose path it is.
+    // Each half says what its own path takes, so Remove names whose path it is.
     let halves = json!([
         "`media_paths.films.path` A folder that does not hold Media path shows",
         "`media_paths.shows.path` A folder outside Media path films",
@@ -657,7 +657,7 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
     assert_eq!(json!(messages), extra, "{answer}");
 }
 
-/// #2127: a `library.yaml` written before the defaults loads, and the Hard error names both.
+/// A `library.yaml` written before the defaults loads, and the Hard error names both.
 /// `no_media_path.rs` shows it places as before.
 #[tokio::test]
 async fn a_library_without_defaults_loads_with_a_hard_error_naming_them() {
@@ -747,7 +747,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert_eq!(view["values"]["server"]["mode"], "shadow");
 }
 
-/// #2681: OIDC builds its Redirect URL from `server.public_url`, so it is refused without one:
+/// OIDC builds its Redirect URL from `server.public_url`, so it is refused without one:
 /// by a save turning it on, by a save removing the URL under it, and by a settings file.
 #[tokio::test]
 async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
@@ -994,7 +994,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     assert_eq!(used_by["id"], "alpha", "{secrets}");
 }
 
-/// #552: an Indexer without its Secret is not in `tracker_list` (Settings reads it off);
+/// An Indexer without its Secret is not in `tracker_list` (Settings reads it off);
 /// once the Secret is saved it is, with no session, refusal or pause (ready).
 #[tokio::test]
 async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
@@ -1022,7 +1022,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     );
 }
 
-/// #2662: the signing key, read at start, shows its last use by `session`; a Secret only
+/// The signing key, read at start, shows its last use by `session`; a Secret only
 /// listed, or read for a Tracker's state, shows none.
 #[tokio::test]
 async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
@@ -1056,8 +1056,8 @@ async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
     assert!(bowerbird_core::date::seconds(at).is_some(), "{listed}");
 }
 
-/// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
-/// without a hint, and `settings_save` refuses to set that one (#751). One nothing names is
+/// `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
+/// without a hint, and `settings_save` refuses to set that one. One nothing names is
 /// removed.
 #[tokio::test]
 async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
@@ -1130,7 +1130,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     );
 }
 
-/// #746: an agent changes a setting, a Config item and a Secret through settings_save
+/// An agent changes a setting, a Config item and a Secret through settings_save
 /// alone, reads each back, and is told by name of a key no field names.
 #[tokio::test]
 async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
@@ -1202,7 +1202,7 @@ async fn event_count(app: &crate::App) -> usize {
     events["items"].as_array().map_or(0, Vec::len)
 }
 
-/// #865: a save that changes nothing, as an agent unsure the first went through repeats it,
+/// A save that changes nothing, as an agent unsure the first went through repeats it,
 /// answers empty lists and logs nothing.
 #[tokio::test]
 async fn a_repeated_save_changes_nothing_and_logs_nothing() {
@@ -1236,7 +1236,7 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     assert_eq!(event_count(&app).await, logged, "no Event");
 }
 
-/// #818: a save refuses a Media path whose folder is missing or unreadable, by its `path`;
+/// A save refuses a Media path whose folder is missing or unreadable, by its `path`;
 /// a read-only one saves. One already saved that went missing does not block an edit.
 #[tokio::test]
 async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_one_saved() {
@@ -1320,7 +1320,7 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     );
 }
 
-/// #1861: a save is judged on the Library it leaves. The only Media path gives way to two
+/// A save is judged on the Library it leaves. The only Media path gives way to two
 /// inside its folder in one save; two that nest are refused at both, and only for that.
 #[tokio::test]
 async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
@@ -1380,7 +1380,7 @@ fn adapter(name: &str) -> Value {
     json!({"name": name, "url": "https://tracker.example/", "search": ["film"], "source": source})
 }
 
-/// #1163: an Adapter and the Indexer using it save in one call, in either order, and the Indexer
+/// An Adapter and the Indexer using it save in one call, in either order, and the Indexer
 /// is checked against that Adapter. A refused Adapter refuses both, naming only its own fault.
 #[tokio::test]
 async fn an_adapter_and_its_tracker_save_in_one_call() {
@@ -1471,7 +1471,7 @@ async fn two_trackers_share_an_adapter_each_with_its_own_name_and_values() {
     );
 }
 
-/// #1177: a save that deletes or changes an Adapter is refused while a saved Indexer no longer
+/// A save that deletes or changes an Adapter is refused while a saved Indexer no longer
 /// fits it, naming that Indexer, unless the save changes the Indexer too.
 #[tokio::test]
 async fn an_adapter_change_is_checked_against_its_saved_trackers() {
@@ -1529,7 +1529,7 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     assert_eq!(errors_after("example", save).await, none);
 }
 
-/// #1820: removing an added Adapter a Tracker uses, even one that is off, is refused on that Tracker, and the
+/// Removing an added Adapter a Tracker uses, even one that is off, is refused on that Tracker, and the
 /// Adapter stays.
 #[tokio::test]
 async fn a_used_adapter_cannot_be_removed() {
@@ -1568,7 +1568,7 @@ fn giving(listings: usize) -> Value {
     json!({"name": "Example", "url": "https://tracker.example/", "source": source})
 }
 
-/// #1817: a save runs `adapter_check`. A failing fixture refuses the save while a Tracker that
+/// A save runs `adapter_check`. A failing fixture refuses the save while a Tracker that
 /// is on uses the Adapter, with the check's problems; one no Tracker that is on uses saves, its
 /// problems told. A source problem is refused either way.
 #[tokio::test]
@@ -1636,7 +1636,7 @@ async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when
     assert_eq!(problems[0]["line"], "fn parse(response) {", "{answer}");
 }
 
-/// #2477: a save that turns a Tracker on over a failing Adapter, or switches a Tracker that is
+/// A save that turns a Tracker on over a failing Adapter, or switches a Tracker that is
 /// on to one, is refused on that Tracker with the check's problems. A Tracker that is off may
 /// point at a failing Adapter, a save that fixes the Adapter may turn it on, and an edit to a
 /// Tracker already on is not checked.
@@ -1725,7 +1725,7 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
     assert_eq!(answer["errors"], json!([]), "{answer}");
 }
 
-/// #1817: a save that adds a host to an Adapter answers `hosts_added`; its `config_applied`
+/// A save that adds a host to an Adapter answers `hosts_added`; its `config_applied`
 /// names the Caller and the hosts before and after, which Activity reads.
 #[tokio::test]
 async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
@@ -1768,7 +1768,7 @@ async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
     );
 }
 
-/// #923: `adapter_list` says who saved an Adapter and when; one placed at setup has no saver
+/// `adapter_list` says who saved an Adapter and when; one placed at setup has no saver
 /// until a person edits it.
 #[tokio::test]
 async fn an_adapter_names_its_saver_and_one_placed_at_setup_has_none() {
@@ -1826,7 +1826,7 @@ async fn an_adapter_names_its_saver_and_one_placed_at_setup_has_none() {
         placed.get("by").is_none() && placed.get("saved_at").is_none(),
         "{placed}"
     );
-    // #1813: the Adapters moved to `adapter_list`.
+    // The Adapters moved to `adapter_list`.
     let trackers = call(&app, "tracker_list", json!({})).await;
     assert_eq!(
         trackers
@@ -1938,7 +1938,7 @@ async fn an_adapter_already_under_a_shipped_id_is_left_alone() {
     assert!(!adapters_by_id(&app).await.contains_key("example-form"));
 }
 
-/// #1818: `adapter_list` names every Tracker using an Adapter, on or off, and its check.
+/// `adapter_list` names every Tracker using an Adapter, on or off, and its check.
 #[tokio::test]
 async fn adapter_list_names_the_trackers_that_use_each() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -2014,7 +2014,7 @@ async fn a_profile_saved_under_the_id_new_is_refused() {
     saving_under_new_is_refused("profile", profile, json!({})).await;
 }
 
-/// #2219: no Title, and so no Want, is left on a Profile that is gone; once none has it, the
+/// No Title, and so no Want, is left on a Profile that is gone; once none has it, the
 /// Profile is removed.
 #[tokio::test]
 async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
@@ -2110,7 +2110,7 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     assert_eq!(title["title"]["profile_id"], "mine", "{title}");
 }
 
-/// #2310: profile_list says why removing a Profile is refused in the save's own words, and
+/// Profile_list says why removing a Profile is refused in the save's own words, and
 /// nothing for one a save removes.
 #[tokio::test]
 async fn profile_list_serves_the_refusal_the_save_gives() {
@@ -2139,7 +2139,7 @@ async fn profile_list_serves_the_refusal_the_save_gives() {
     assert_eq!(said["errors"], json!([]), "{said}");
 }
 
-/// Invariant 6, #933: no URL field, of a Config kind or of settings, keeps a credential in
+/// Invariant 6: no URL field, of a Config kind or of settings, keeps a credential in
 /// its userinfo or query, whether it comes by a save or is found in a file at start, and no
 /// refusal answers any part of it back.
 #[tokio::test]
@@ -2260,7 +2260,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     }
 }
 
-/// #1224: the old kind is gone, with no alias.
+/// The old kind is gone, with no alias.
 #[tokio::test]
 async fn the_old_indexer_kind_is_unknown() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -2275,7 +2275,7 @@ async fn the_old_indexer_kind_is_unknown() {
     );
 }
 
-/// #1212, #1213, #1281: a key names no unit; a length of time is a Span, a size per hour a Rate,
+/// A key names no unit; a length of time is a Span, a size per hour a Rate,
 /// a share a Percent and a count per time a Frequency.
 #[tokio::test]
 async fn no_setting_or_config_key_ends_in_a_unit() {
@@ -2357,7 +2357,7 @@ async fn an_old_profile_loads_meaning_the_same() {
     );
 }
 
-/// #1239: the Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
+/// The Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
 #[tokio::test]
 async fn a_stored_sonarr_and_radarr_keep_their_keys_as_secrets_never_shown() {
     const KEY: &str = "made-up-arr-key-1239";
@@ -2391,7 +2391,7 @@ async fn a_stored_sonarr_and_radarr_keep_their_keys_as_secrets_never_shown() {
     }
 }
 
-/// #1239: an address carrying a login or a query is refused without echoing it, and either
+/// An address carrying a login or a query is refused without echoing it, and either
 /// half of a connection alone is refused naming the other.
 #[tokio::test]
 async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
@@ -2435,7 +2435,7 @@ async fn a_compare_connection_half_given_or_carrying_a_key_is_refused() {
     );
 }
 
-/// #1226: a Tracker's `seeding` saves and lists as sent; `tracker_list` serves the rule
+/// A Tracker's `seeding` saves and lists as sent; `tracker_list` serves the rule
 /// Bowerbird follows, Unmanaged when it has none or `enabled` is off.
 #[tokio::test]
 async fn a_trackers_seeding_rule_saves_as_sent() {
@@ -2481,8 +2481,8 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     assert!(!fields.contains(r#""shape":"any""#), "{fields}");
 }
 
-/// #1226: each refused `seeding` names its field and what it takes; Managed with nothing
-/// checked is refused (#1217), and `0s` is how to say at once.
+/// Each refused `seeding` names its field and what it takes; Managed with nothing
+/// checked is refused, and `0s` is how to say at once.
 #[tokio::test]
 async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -2579,7 +2579,7 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
     assert_eq!(info["mode"], "shadow", "{info}");
 }
 
-/// #1263: setup's Start in Shadow is one save of the mode and the Compare connection, and the
+/// Setup's Start in Shadow is one save of the mode and the Compare connection, and the
 /// next start runs in Shadow holding both.
 #[tokio::test]
 async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart() {
@@ -2683,7 +2683,7 @@ fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) 
 /// saveable key with no row fails here, so a new key is placed on purpose.
 #[tokio::test]
 async fn a_live_key_saved_restarts_nothing() {
-    // #1304 to #1308 add a row for each key they take off the restart list.
+    // A key taken off the restart list gets a row here.
     let live: Vec<(&str, Value)> = vec![
         // The Secret `qbittorrent.password` is set below, so a user name comes first.
         ("qbittorrent.username", json!("operator")),
@@ -2773,7 +2773,7 @@ async fn a_live_key_saved_restarts_nothing() {
         .filter(|key| !live.iter().any(|(listed, _)| listed == key))
         .collect();
     assert!(unlisted.is_empty(), "no row in `live`: {unlisted:?}");
-    // Rows may name only a Secret that is set. #1375: a Rate limit key saved alone needs its
+    // Rows may name only a Secret that is set. A Rate limit key saved alone needs its
     // group in the file.
     let secrets = json!({
         "qbittorrent.password": "x",
@@ -2822,7 +2822,7 @@ fn groups_without_a_default<'a>(
     }
 }
 
-/// The Settings page saves each changed key alone (#1375).
+/// The Settings page saves each changed key alone.
 #[tokio::test]
 async fn one_key_of_a_group_without_a_default_saves_on_a_fresh_instance() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -3181,7 +3181,7 @@ async fn a_plan_hides_a_secret_value_typed_into_the_file() {
     assert!(!planned.to_string().contains("Hunter"), "{planned}");
 }
 
-/// #1852: a new Tracker saved with its access left empty takes the Secrets already set under
+/// A new Tracker saved with its access left empty takes the Secrets already set under
 /// its own names, and is ready with them.
 #[tokio::test]
 async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
@@ -3206,7 +3206,7 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
     assert_eq!(trackers["trackers"][0]["standing"], "none", "{trackers}");
 }
 
-/// #1852: a setting holding no Secret's name takes the one set under its key, so the page,
+/// A setting holding no Secret's name takes the one set under its key, so the page,
 /// settings_get and secret_list agree. Remove writes null, which takes none, and the same
 /// save deletes the Secret.
 #[tokio::test]
@@ -3236,7 +3236,7 @@ async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     assert!(!listed.to_string().contains("tmdb.api_key"), "{listed}");
 }
 
-/// #3284: a Compare connection's key goes in the save that removes the connection, and a
+/// A Compare connection's key goes in the save that removes the connection, and a
 /// refused save deletes nothing.
 #[tokio::test]
 async fn a_removed_connection_takes_its_key_with_it() {
@@ -3263,7 +3263,7 @@ async fn a_removed_connection_takes_its_key_with_it() {
     assert_eq!(answer["secrets_removed"], json!(["compare.sonarr.api_key"]));
 }
 
-/// #2934: a page that never saw a typed value saves the Secret's name with no secrets: the
+/// A page that never saw a typed value saves the Secret's name with no secrets: the
 /// stored Secret stays set and in use.
 #[tokio::test]
 async fn a_save_with_the_unchanged_form_of_a_secret_keeps_it() {
@@ -3285,7 +3285,7 @@ async fn a_save_with_the_unchanged_form_of_a_secret_keeps_it() {
     );
 }
 
-/// #2396: the save that removes an added Adapter removes its kept fixtures, so one saved later
+/// The save that removes an added Adapter removes its kept fixtures, so one saved later
 /// under the same id starts with none. A changed Adapter keeps them.
 #[tokio::test]
 async fn a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none() {
@@ -3318,7 +3318,7 @@ async fn a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none() {
     assert_eq!(fixtures().await, json!([]));
 }
 
-/// #2943: a user name or a password alone is refused on the empty one; both empty is a client
+/// A user name or a password alone is refused on the empty one; both empty is a client
 /// with no sign-in.
 #[tokio::test]
 async fn a_user_name_without_a_password_or_the_reverse_is_refused_on_the_empty_field() {
@@ -3404,7 +3404,7 @@ async fn hard_errors(app: &crate::App) -> Vec<String> {
     named.collect()
 }
 
-/// #3177: it read as a Library with no Media path, so Onboarding as unfinished, which hid
+/// It read as a Library with no Media path, so Onboarding as unfinished, which hid
 /// every line.
 #[tokio::test]
 async fn a_library_that_does_not_load_is_a_hard_error_beside_the_others() {

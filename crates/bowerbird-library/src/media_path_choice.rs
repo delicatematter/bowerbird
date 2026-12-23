@@ -56,13 +56,13 @@ pub fn validate_library(
     move |library: &Library, _: &SaveItems| own_folders.validate(library)
 }
 
-/// For `Config::kind_checked`: a save refuses a Media path whose folder is missing or unreadable
-/// (#818), but only one new or moved since `before`, so an unmounted drive neither keeps the
+/// For `Config::kind_checked`: a save refuses a Media path whose folder is missing or unreadable,
+/// but only one new or moved since `before`, so an unmounted drive neither keeps the
 /// Library from loading nor blocks an edit to the rest. A read-only folder saves: that is a
 /// Warning. Blocks on file I/O.
 ///
 /// It also refuses Media paths without both defaults. Only a save checks that, so a
-/// `library.yaml` written before them still loads (#2127).
+/// `library.yaml` written before them still loads.
 pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
     let mut errors = unreadable_folders(library, before);
     if !library.media_paths.is_empty() {
@@ -367,7 +367,7 @@ mod tests {
         }
     }
 
-    /// #952's example: four Media paths, plus a catch-all for films.
+    /// Four Media paths, plus a catch-all for films.
     fn library() -> Library {
         serde_saphyr::from_str(
             "
@@ -414,7 +414,7 @@ media_paths:
         }
     }
 
-    /// Every row of #952's worked cases.
+    /// Worked cases, one per row.
     #[test]
     fn a_title_goes_to_the_first_media_path_with_a_rule_it_matches() {
         use MediaPathReason::{AlreadyThere, Picked, Rule};
@@ -585,7 +585,7 @@ media_paths:
         assert_eq!(none_takes(&plain), "no Media path takes Inside");
     }
 
-    /// #2520: By rules lands where a new Title goes, and a card it misses names only the Tags
+    /// By rules lands where a new Title goes, and a card it misses names only the Tags
     /// the Title lacks.
     #[test]
     fn by_rules_lands_where_choose_puts_a_new_title() {
@@ -676,7 +676,7 @@ media_paths:
         );
     }
 
-    /// Settings > Storage's Explain draws `placement-example.json` (#2946): each Title lands
+    /// Settings > Storage's Explain draws `placement-example.json`: each Title lands
     /// where the picture says, by the real choice.
     #[test]
     fn the_explain_example_lands_where_it_is_drawn() {

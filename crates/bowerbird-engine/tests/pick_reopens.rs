@@ -129,7 +129,7 @@ fn film_again() -> Value {
 }
 
 /// BEHAVIORS.md 4.8: a pick reopens a canceled film's one request, asked again through
-/// `want_add` or, though a canceled Want's own search answers `canceled`, `want_search` (#1902).
+/// `want_add` or, though a canceled Want's own search answers `canceled`, `want_search`.
 #[tokio::test(start_paused = true)]
 async fn a_pick_reopens_a_canceled_film_and_takes_it() {
     for operation in ["want_add", "want_search"] {

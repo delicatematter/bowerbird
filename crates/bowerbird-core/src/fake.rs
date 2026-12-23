@@ -79,7 +79,7 @@ impl MetadataSource for FakeMetadataSource {
     }
 }
 
-/// A source that misses a long name whole (#2023): a search of more than three words
+/// A source that misses a long name whole: a search of more than three words
 /// finds nothing; a shorter one finds each Title of its Kind whose name starts with it,
 /// ignoring ASCII case. Looks up as `titles` does. Counts every call.
 #[derive(Debug, Default)]
@@ -559,7 +559,7 @@ impl DownloadClient for FakeDownloadClient {
             return future::ready(Err(down.clone())).boxed();
         }
         // A worker round that keeps taking one Release never returns, and neither a round count
-        // nor a timeout under the paused clock can stop it; this fails the test instead (#2407).
+        // nor a timeout under the paused clock can stop it; this fails the test instead.
         let again = (downloads.added.iter())
             .filter(|added| added.id == release.id)
             .count();

@@ -13,7 +13,7 @@ There are two routes. A media file under a Media path goes through the `Guard` (
 
 ## What holds for every path
 
-- **One `Guard`.** It is built from the disk just before each use. It refuses a Media path that now overlaps another folder, and one that is absent, which may be a drive not mounted. A `Cleared` file comes only from `guard::clear` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks (#992).
+- **One `Guard`.** It is built from the disk just before each use. It refuses a Media path that now overlaps another folder, and one that is absent, which may be a drive not mounted. A `Cleared` file comes only from `guard::clear` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `guard.rs` in bowerbird-library, `confined.rs` in bowerbird-core, the Placer's `placement.rs` in bowerbird-files, and `cache.rs` and `limit.rs` in bowerbird-relay, which has no Library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a Media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
 - **Folders removed** under a Media path are only a Job's own Unpack folder, a move Task's own move folder, and a Title's old folder that Move to left empty.
@@ -34,7 +34,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 **Retire on upgrade:** `job::apply` → `guard::clear`, then `guard::delete` after the commit
 - **Starts from:** Place of a Job whose Title has a Profile.
-- **Can touch:** the Part's other live media files. Never a video a scan listed beside a held one (#1480), nor old pieces put back beside new ones (#1675).
+- **Can touch:** the Part's other live media files. Never a video a scan listed beside a held one, nor old pieces put back beside new ones.
 - **Held by:** the Guard, in `apply`'s transaction, before the row is marked. `delete` checks the inode and folder again.
 - **Tests:**
   - `an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it`
@@ -80,7 +80,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the Title's live media files.
 - **Held by:**
   - refused in Shadow, its plan too;
-  - an absent Media path of its files refuses the whole removal, its plan too (#1084, #1112);
+  - an absent Media path of its files refuses the whole removal, its plan too;
   - then the Guard: a refused file stays on disk and is named in `kept`, in the plan too, and the Title is removed all the same;
   - an apply carrying its plan's `deletes_files` refuses, removing nothing, when deleting changed since.
 - **Tests:**
@@ -99,7 +99,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Tests:** `title_save.rs`: `deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares`, `a_season_still_wanted_is_not_deleted`, `in_shadow_a_save_refuses_a_move_and_a_deletion`
 
 **Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unrecorded` for a second video; `guard::delete` after the commit
-- **Starts from:** a `file.keep` Task (#3078). With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
+- **Starts from:** a `file.keep` Task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
 - **Can touch:** the dropped files, which are the other files of the same film or episode.
 - **Held by:**
   - refused in Shadow while deleting;
@@ -204,7 +204,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 ### Retire checks in the transaction, deletes after the commit
 **Chose:** `guard::clear` runs in the transaction that records the new file, before the old row is marked. The file is deleted once that commits, before the store's lock is let go, and only if its inode and resolved folder are unchanged.
 **Over:** deleting inside the transaction.
-**Because:** a crash after the commit leaves the old file on disk with its row replaced, so at least one file is always there. The next scan adopts it as a new file beside the upgrade's (#1328), as it does a file the Guard keeps because another row of the Title shares it. A crash before the commit runs Place again, which finds its own file at the destination.
+**Because:** a crash after the commit leaves the old file on disk with its row replaced, so at least one file is always there. The next scan adopts it as a new file beside the upgrade's, as it does a file the Guard keeps because another row of the Title shares it. A crash before the commit runs Place again, which finds its own file at the destination.
 **Revisit if:** old files are seen left behind in practice.
 
 ### The same file is found by inode, among rows of the same name
@@ -243,12 +243,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### Placing never replaces, except the old file under the same name, in one rename
 **Chose:** a rename that fails on an existing name, else a hard link then an unlink; when neither works, the step fails. An upgrade under the old file's name writes and syncs the placing file. Then the Guard checks the old file's inode and renames the new one over it.
-**Over:** deleting the old file, then naming the new one (#991); renaming the old one aside first.
+**Over:** deleting the old file, then naming the new one; renaming the old one aside first.
 **Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put there after the check is a different inode and is kept. Between the inode check and the rename a person's file could still be replaced; `guard::delete` has the same short gap.
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it. Or a filesystem in use has neither a rename that refuses to replace nor hard links (some FUSE and SMB mounts).
 
 ### A film's pieces replace the old pieces all or none
-**Chose:** each new piece under an old piece's name waits under its placing name. Once every piece is placed, every old piece is checked, then each is renamed over (#1675). When an old piece is missing or changed, none is renamed and the waiting files are removed.
+**Chose:** each new piece under an old piece's name waits under its placing name. Once every piece is placed, every old piece is checked, then each is renamed over. When an old piece is missing or changed, none is renamed and the waiting files are removed.
 **Over:** replacing each piece as it is placed; placing into a folder aside and swapping folders.
 **Because:** a piece that failed after the first was renamed over left half the new film over half the old one, with no copy of the old first piece. The placing name is recorded before it is written, so a crash's waiting pieces are removed at start like any placing file. The folder holds subtitles and a person's other files, so it is never swapped.
 **Revisit if:** a rename after the checks fails in practice: the pieces before it are already replaced.
@@ -278,7 +278,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 ### A Download's files are deleted only when provably outside the Library
 **Chose:** `Delete` only when every Media path and every file resolves here, and no file's resolved folders are a Media path's folder by device and inode. Anything else keeps the files. A file hardlinked into the Library is deleted all the same.
-**Over:** comparing resolved paths as text and passing over what does not resolve (#852).
+**Over:** comparing resolved paths as text and passing over what does not resolve.
 **Because:** an unmapped save path, an unmounted Media path or a bind mount made the old check say "not in the Library" about Library files. A kept Download costs disk that a person clears; a hardlink's other link keeps the data.
 **Revisit if:** kept files pile up from Downloads whose files the client lists before writing them. Or someone mounts a subfolder of a Media path a second time as the downloads folder: its files share no folder inode with the Media path, so this check misses it, as `OwnFolders` does.
 
@@ -291,9 +291,9 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | A Media path that holds the state folder | refused | it holds most of the above |
 | A Media path inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders above |
 | A Media path inside or equal to another Media path | refused | the outer one's scan adopts the inner's files a second time, under another path |
-| `qbittorrent.save_path`, through `path_mappings`, and a Media path, either inside the other | refused at `settings_save` | a person learns at the save, not when a download fails (#2206) |
+| `qbittorrent.save_path`, through `path_mappings`, and a Media path, either inside the other | refused at `settings_save` | a person learns at the save, not when a download fails |
 
-- **The save path before and after the save:** `media_path_check` says it before the save. One already in the files raises a `save_path_overlap` Warning. Each Download is still refused at Process. With no save path set, qBittorrent is asked for its own (#3255); while it does not answer, the form says so, and the files the client names stay the last check.
+- **The save path before and after the save:** `media_path_check` says it before the save. One already in the files raises a `save_path_overlap` Warning. Each Download is still refused at Process. With no save path set, qBittorrent is asked for its own; while it does not answer, the form says so, and the files the client names stay the last check.
 - **How paths are compared:** after resolving symlinks, by device and inode where the outer folder exists, so another spelling on a case-insensitive filesystem or a bind mount counts. A folder not created yet is compared by name, ignoring ASCII case.
 
 **Over:** checking only at load; comparing paths as text; refusing the save path at load, which would stop a start over a folder the disk moved.

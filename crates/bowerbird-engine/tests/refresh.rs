@@ -49,9 +49,9 @@ fn asking(world: World, source: Arc<dyn MetadataSource>) -> Rig {
     Rig::with(world, json!({}), |plugins| plugins.metadata_source = source)
 }
 
-/// #2245: a running show with more to come is looked up once a week, and takes the
+/// A running show with more to come is looked up once a week, and takes the
 /// source's new episode and changed air date. An ended one, every episode out, is looked
-/// up only by age. #2260: a match is a lookup, and its stored time outlives the process.
+/// up only by age. A match is a lookup, and its stored time outlives the process.
 #[tokio::test(start_paused = true)]
 async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ended_one_by_age() {
     let world = World::new();
@@ -180,7 +180,7 @@ fn refreshing(rig: &Rig) -> Registry {
     registry
 }
 
-/// #1537, #2690: `title_refresh` with no `title_id` queues a `title.refresh` Task per show
+/// `title_refresh` with no `title_id` queues a `title.refresh` Task per show
 /// and answers before any runs. A second call while they wait queues none twice. Each Task
 /// ends Done, or Failed with why.
 #[tokio::test(start_paused = true)]
@@ -323,7 +323,7 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
     assert_eq!(third.state, PartState::Skipped, "announced later");
 }
 
-/// #1776: a person's `title_refresh` of one Title asks the source past its File cache, once.
+/// A person's `title_refresh` of one Title asks the source past its File cache, once.
 /// A refresh of every show and a worker run with no feed release the show does not list
 /// still read the cache.
 #[tokio::test(start_paused = true)]

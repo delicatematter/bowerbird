@@ -628,7 +628,7 @@ mod tests {
         assert!(movie.into_metadata().aliases.is_empty());
     }
 
-    /// #2916: the Mexican Spanish title of "Nora Quill: Paper Harbor" is "Quill &
+    /// The Mexican Spanish title of "Nora Quill: Paper Harbor" is "Quill &
     /// Lantern", another film. It is kept tagged Spanish, so it never names an English film;
     /// each title carries its country's languages, a translation its own.
     #[test]

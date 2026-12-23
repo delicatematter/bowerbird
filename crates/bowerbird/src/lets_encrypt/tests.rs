@@ -261,7 +261,7 @@ async fn a_failed_request_shows_its_reason_and_backs_off() {
     assert_eq!((state.state, state.reason), (CertificateWord::Active, None));
 }
 
-/// Pebble failed a check that could not connect after 15 s; the reason is the check's (#2859).
+/// Pebble failed a check that could not connect after 15 s; the reason is the check's.
 #[tokio::test]
 async fn a_slow_check_is_waited_for() {
     let s = started(true).await;
@@ -277,7 +277,7 @@ async fn a_slow_check_is_waited_for() {
     );
 }
 
-/// Pebble, restarted, refused the kept account at the next renewal (#2859).
+/// Pebble, restarted, refused the kept account at the next renewal.
 #[tokio::test]
 async fn an_account_the_server_no_longer_knows_is_made_again() {
     let s = started(true).await;

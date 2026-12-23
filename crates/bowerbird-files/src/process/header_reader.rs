@@ -146,13 +146,13 @@ mod tests {
                     width: 1280,
                     height: 720
                 }),
-                // #2409: its H.264 stream is 8 bits, which no HDR is.
+                // Its H.264 stream is 8 bits, which no HDR is.
                 color: Some(bowerbird_core::plugin::Color {
                     dolby_vision: false,
                     hdr: None,
                     silent: false,
                 }),
-                // #2565: its one audio track states `und`.
+                // Its one audio track states `und`.
                 tracks: Tracks {
                     video: Some(VideoTrack {
                         codec: Some(Codec::H264),
@@ -204,7 +204,7 @@ mod tests {
         }
     }
 
-    /// #1036: a download that never finished says so, with how much of it is there.
+    /// A download that never finished says so, with how much of it is there.
     #[tokio::test]
     async fn says_a_file_is_empty_or_cut_short() {
         let dir = tempfile::tempdir().unwrap();
@@ -248,7 +248,7 @@ mod tests {
         }
     }
 
-    /// #1037: Blu-ray remuxes and TV captures in 188- and 192-byte packets.
+    /// Blu-ray remuxes and TV captures in 188- and 192-byte packets.
     #[tokio::test]
     async fn reads_transport_streams_from_disk() {
         use crate::process::sequence_header::build as header;
@@ -304,7 +304,7 @@ mod tests {
         }
     }
 
-    /// Each fixture under another container's name, and a file that is not there (#797).
+    /// Each fixture under another container's name, and a file that is not there.
     #[tokio::test]
     async fn says_why_a_file_was_not_read() {
         let dir = tempfile::tempdir().unwrap();
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(container.duration.map(|d| d.as_secs()), Some(620));
     }
 
-    /// #2250: the color a 4K file's headers give, in both containers, from a file on disk.
+    /// The color a 4K file's headers give, in both containers, from a file on disk.
     #[tokio::test]
     async fn hdr10_hlg_dolby_vision_and_sdr_files_read_as_such_from_their_headers() {
         use bowerbird_core::Hdr;
@@ -446,7 +446,7 @@ mod tests {
         }
     }
 
-    /// #2409: the color a file's headers give, read from `bytes` written to disk as `name`.
+    /// The color a file's headers give, read from `bytes` written to disk as `name`.
     async fn color_of(name: &str, bytes: &[u8]) -> Option<bowerbird_core::plugin::Color> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(name);
@@ -605,7 +605,7 @@ mod tests {
         }
     }
 
-    /// #2625: a 10-bit stream whose container, sequence header and first frame state no
+    /// A 10-bit stream whose container, sequence header and first frame state no
     /// transfer (or an unspecified one), no record, no RPU and no HDR10+ is not HDR. The
     /// same MP4 with its first sample not found stays not known.
     #[tokio::test]
@@ -669,7 +669,7 @@ mod tests {
         }
     }
 
-    /// #2410: a 4K film whose stream's header is `sps` and whose first frame carries `frame`,
+    /// A 4K film whose stream's header is `sps` and whose first frame carries `frame`,
     /// in Matroska, MP4 and MPEG-TS.
     fn with_frame(
         container_transfer: Option<u16>,
@@ -836,7 +836,7 @@ mod tests {
         })
     }
 
-    /// #2494: a 1080p HEVC Main 10 stream whose 23-byte record holds no parameter sets: its
+    /// A 1080p HEVC Main 10 stream whose 23-byte record holds no parameter sets: its
     /// first frame's SPS states `transfer`. In Matroska as measured, and in MP4 (`hev1`).
     fn sets_in_the_frame(transfer: u8) -> [(&'static str, Vec<u8>); 2] {
         use crate::process::sequence_header::build::{self, Hevc};
@@ -875,7 +875,7 @@ mod tests {
         }
     }
 
-    /// #2494: H.264 stating BT.709, from its record or, with a 7-byte record of no sets, from
+    /// H.264 stating BT.709, from its record or, with a 7-byte record of no sets, from
     /// its first frame; in Matroska and MP4.
     #[tokio::test]
     async fn an_h264_stream_stating_bt709_reads_not_hdr_from_its_record_or_first_frame() {
@@ -901,7 +901,7 @@ mod tests {
         }
     }
 
-    /// #2494: a codec that carries 8 bits proves no HDR by its name alone: MPEG-2, MPEG-4 part
+    /// A codec that carries 8 bits proves no HDR by its name alone: MPEG-2, MPEG-4 part
     /// 2 and VC-1, by Matroska codec id, FourCC or MP4 entry; VP9 by its frame's profile 0;
     /// H.264 by its SPS's 8 bits. VP9 profile 2 and an H.264 FourCC prove nothing.
     #[tokio::test]
@@ -974,7 +974,7 @@ mod tests {
         }
     }
 
-    /// #2494: a download that stopped part way still states its Dolby Vision record (no
+    /// A download that stopped part way still states its Dolby Vision record (no
     /// compatible base, as profile 5 writes) and the color its headers give.
     #[tokio::test]
     async fn a_cut_short_mkv_keeps_the_dolby_vision_its_record_states() {
@@ -1000,7 +1000,7 @@ mod tests {
         );
     }
 
-    /// #2415: an AV1 stream's first frame: its HDR10+ metadata OBU, and a sequence header
+    /// An AV1 stream's first frame: its HDR10+ metadata OBU, and a sequence header
     /// carried only there. In Matroska and MP4.
     #[tokio::test]
     async fn an_av1_first_frame_states_hdr10_plus_and_its_own_sequence_header() {
@@ -1045,7 +1045,7 @@ mod tests {
         }
     }
 
-    /// #2415: an H.264 stream's first frame: its alternative transfer of HLG over a stated
+    /// An H.264 stream's first frame: its alternative transfer of HLG over a stated
     /// BT.2020, in Matroska, MP4 and MPEG-TS.
     #[tokio::test]
     async fn an_h264_first_frame_with_an_hlg_alternative_transfer_reads_hlg() {
@@ -1084,7 +1084,7 @@ mod tests {
         header
     }
 
-    /// The three files of #853 that aborted the process through `matroska` and `re_mp4`.
+    /// Three files that aborted the process through `matroska` and `re_mp4`.
     #[tokio::test]
     async fn refuses_headers_whose_sizes_would_abort_the_process() {
         // An Info whose SegmentUID claims 2^52 bytes.
@@ -1131,7 +1131,7 @@ mod tests {
     }
 
     /// Every cut of a muxer-written head is refused, or reads its picture where only Tags past
-    /// the cut are lost (#2494); random damage ends in a value, never an abort.
+    /// the cut are lost; random damage ends in a value, never an abort.
     #[test]
     fn cut_or_damaged_headers_end_in_a_value() {
         type Reader = fn(&mut BoundedFile<std::io::Cursor<Vec<u8>>>) -> Result<Container, String>;

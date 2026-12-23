@@ -1,4 +1,4 @@
-//! #2565: a held file's record holds every track its headers state, as `title_get` serves
+//! A held file's record holds every track its headers state, as `title_get` serves
 //! it. Videos are Matroska heads built by `bowerbird_files::process::testing`, read from disk by
 //! `HeaderReader`.
 #![allow(
@@ -136,7 +136,7 @@ async fn a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan() 
     assert_eq!(after["tracks"], film_tracks(), "{after:#}");
 }
 
-/// #2625: a scanned remux serves what its first frames state: TrueHD Atmos with its 7.1,
+/// A scanned remux serves what its first frames state: TrueHD Atmos with its 7.1,
 /// and the DTS:X Matroska names only `A_DTS`. A PGS track named "English (Forced)" whose
 /// forced flag is not set reads forced; one named "English SDH" reads hearing impaired.
 #[tokio::test(start_paused = true)]

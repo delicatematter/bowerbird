@@ -38,7 +38,7 @@ impl fmt::Display for LibraryPath {
 
 /// The one Library: the Media paths it spans and which Titles each takes. Its file is
 /// `config/library/library.yaml`; an item under any other id is refused.
-// #1919: its keys are bare under the item until a prefix is decided.
+// Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "ask_when_missing_more_than"]))]
@@ -116,7 +116,7 @@ impl PlacementRule {
 }
 
 impl MediaPath {
-    /// A `path` its empty field shows, and its refusal names (#2436).
+    /// A `path` its empty field shows, and its refusal names.
     pub const EXAMPLE: &'static str = "/media/films";
 
     /// The first of its rules `title` matches.
@@ -150,7 +150,7 @@ impl Library {
     }
 
     /// Where a Title of `kind` no rule takes goes. `None` until both defaults name a listed
-    /// Media path (#2127): a Library written before them places as it did.
+    /// Media path: a Library written before them places as it did.
     pub fn default_for(&self, kind: Kind) -> Option<&MediaPathId> {
         if !self.missing_defaults().is_empty() {
             return None;
@@ -221,7 +221,7 @@ impl ConfigKind for Library {
         })
     }
 
-    /// #1854: deleting it drops every Media path at once, past the rule that keeps one.
+    /// Deleting it drops every Media path at once, past the rule that keeps one.
     fn refuse_delete() -> Option<String> {
         Some("the Library is never deleted; remove a Media path from `media_paths`".to_owned())
     }
@@ -232,7 +232,7 @@ impl ConfigKind for Library {
     /// takes all its Titles for being a default.
     ///
     /// An item without both defaults stays as it is, so the save asks for the one missing and,
-    /// until then, a Title no rule takes is refused (#2127).
+    /// until then, a Title no rule takes is refused.
     fn settle(item: &mut Value) {
         let Some(media_paths) = item.get("media_paths").and_then(Value::as_array) else {
             return;

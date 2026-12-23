@@ -1,9 +1,9 @@
-// One way to ask before a destructive action, in the page (#494).
+// One way to ask before a destructive action, in the page.
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ButtonDanger } from "./button";
 import { KEEP_LABEL } from "./words";
 
-/** Closes the one confirm open: opening another closes it (#2448). */
+/** Closes the one confirm open: opening another closes it. */
 let closeOpen: (() => void) | undefined;
 
 /**
@@ -51,7 +51,7 @@ export function useConfirm<T = true>() {
  * The one place a destructive button is drawn (`button.danger`).
  */
 export function Confirm(props: {
-  /** Absent when it cannot be done: only Keep shows (#2448). */
+  /** Absent when it cannot be done: only Keep shows. */
   action?: ReactNode;
   onConfirm: () => void;
   onBack: () => void;

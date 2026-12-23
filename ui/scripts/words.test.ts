@@ -171,7 +171,7 @@ test("a show with everything out held reads In Library, and on Wants why it is s
   assert.equal(titleState({ ...show, parts_out: 0, parts_available: 0, want_state: "unreleased" }).word, STATES.unreleased.word, "nothing held");
 });
 
-test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {
+test("a show with no Parts reads its Want's word, Not wanted without one", () => {
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, STATES.unreleased.word);
   // A match kept apart from another Title waits on a person, not on a lookup.
@@ -179,7 +179,7 @@ test("a show with no Parts reads its Want's word, Not wanted without one (#1777)
   assert.equal(titleState({ ...show, want_state: null }).tone, "off");
 });
 
-test("a held film whose file is not whole reads why, not In Library (#1865)", () => {
+test("a held film whose file is not whole reads why, not In Library", () => {
   const film = {
     title: { kind: "film" } as Title,
     parts_out: 1,
@@ -218,15 +218,15 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
   assert.deepEqual(counts("unreleased", { progress: p, out_date: "2027-01-14" }), [["2"], ["3"], ["14", "2027"]]);
   const all = progress({ parts: 24, available: 24, wants_better: 6 });
   assert.deepEqual(counts("may_return", { progress: all }), [["6"]]);
-  assert.deepEqual(counts("available", { progress: all }), [], "#2620: a done Want says no count, the card says 24 of 24, and it upgrades nothing");
+  assert.deepEqual(counts("available", { progress: all }), [], "a done Want says no count, the card says 24 of 24, and it upgrades nothing");
   const off = progress({ parts: 24, available: 24, wants_better: 6, off_target: 2 });
-  assert.deepEqual(counts("off_target", { progress: off }), [["2"]], "#2142: only the files off target");
+  assert.deepEqual(counts("off_target", { progress: off }), [["2"]], "only the files off target");
   assert.deepEqual(counts("canceled", { progress: all }), []);
   assert.deepEqual(counts("not_matched", { matched: false }), []);
   assert.deepEqual(counts("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }), [["2", "2027"]]);
 });
 
-// #2197: what the last search saw is the Last search row's (`AttemptFacts`), never the line's.
+// What the last search saw is the Last search row's (`AttemptFacts`), never the line's.
 test("a missing Want's line counts what is missing and how many were refused", () => {
   const got = line("missing", { progress: progress({ parts: 10, available: 8, missing: 2 }), refusals: 3 });
   assert.deepEqual([got.words.map(numbersIn), got.refused], [[["2"]], 3]);
@@ -271,10 +271,8 @@ test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused
   assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "working");
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
   assert.equal(trackerState(listed(), feed({}), true), "working");
-  // #2208.
   assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
   assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
-  // #2237.
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
   assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no Feed, no Access");
   // A Tracker Config leaves out reads Invalid, not Not set up beside Invalid.
@@ -284,13 +282,12 @@ test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused
   assert.equal(trackerOn("off"), false);
 });
 
-test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts (#827)", () => {
+test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts", () => {
   assert.equal(partState({ state: "searching", choosing: true, queued: false }), "choosing");
   assert.equal(partState({ state: "searching", choosing: false, queued: true }), "queued");
   assert.equal(partState({ state: "searching", choosing: false, queued: false }), "searching");
   const part = { state: "downloading", choosing: false, queued: true } as const;
   assert.equal(partState(part, { state: "downloading" }), "downloading", "the stream is newer than the read");
-  // #1055.
   assert.equal(partState(part, { state: "downloading", stuck: { kind: "stalled", since: "2026-12-13T05:00:00Z" } }), "stalled");
 });
 
@@ -301,7 +298,6 @@ test("an episode's percent rounds down, and shows only once the client reports a
 
 const stuck = (kind: "not_started" | "stalled") => ({ kind, since: "2026-12-01T00:00:00Z" });
 
-// #1878.
 test("a running Download reads one word, from its state as served, in the Want's order", () => {
   const moving = { state: "downloading", stopping: false, stuck: null } as const;
   assert.equal(downloadWord(moving), STATES.downloading.word);
@@ -324,7 +320,6 @@ test("several Downloads read as moving only once every one is complete", () => {
   assert.equal(downloadsLabel([complete, one({})], false), STATES.downloading.word);
 });
 
-// #1878.
 test("a running Job in Fetch reads its Download's word", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: null } as const;
   const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
@@ -333,7 +328,6 @@ test("a running Job in Fetch reads its Download's word", () => {
   assert.equal(jobWord({ ...job, stage: "process" }, download).word, STATES.process.word, "a done Download stays in the client");
 });
 
-// #1878.
 test("a Library card reads a stuck Download as the Want does, and Client down before it", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0, bytes: null, ...over });
   const card = {
@@ -352,7 +346,6 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
   assert.equal(titleState({ ...card, want_state: "client_down" }).word, STATES.client_down.word);
 });
 
-// #1989.
 test("a Library card reads a paused or failed Download as the Want does, in the Want's order", () => {
   const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over });
   const card = {
@@ -372,12 +365,12 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
   assert.deepEqual(titleState(failed), { word: STATES.error.word, tone: STATES.error.tone });
 });
 
-test("a Shadow choice's Job reads Shadowed, never Downloading (#1236)", () => {
+test("a Shadow choice's Job reads Shadowed, never Downloading", () => {
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job).word, SHADOWED_LABEL);
 });
 
-test("a show's Episodes line leaves out the word its State says (#824)", () => {
+test("a show's Episodes line leaves out the word its State says", () => {
   const show = { parts: 337, available: 0, downloading: 1 };
   const counts = (more: object, said?: string) => numbersIn(countsWords({ ...show, ...more }, "episode", said));
   assert.deepEqual(counts({}), ["0", "337", "1"]);
@@ -462,7 +455,7 @@ test("a file's header facts: runtime, picture and overall bitrate, each absent u
   assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
 });
 
-test("#2391: a held file's HDR has three readings, and not known is never SDR", () => {
+test("a held file's HDR has three readings, and not known is never SDR", () => {
   const file = (hdr: string | null, hdr_unread: boolean) => ({ quality: { hdr }, hdr_unread }) as TitleFile;
   assert.equal(heldHdrLabel(file("dolby_vision_hdr10", false)), HDR_WORDS.dolby_vision_hdr10);
   assert.equal(heldHdrLabel(file(null, false)), SDR_WORD);
@@ -475,7 +468,7 @@ test("Proper and Repack only for a redone release", () => {
   assert.equal(revisionWord({ version: 2, repack: true }), "Repack");
 });
 
-test("a measured Rate rounds away from the end it misses (#1009)", () => {
+test("a measured Rate rounds away from the end it misses", () => {
   const level = {
     resolution: "1080p",
     two_hours: { min: "1.8GB", max: "20GB", target: null },
@@ -483,7 +476,7 @@ test("a measured Rate rounds away from the end it misses (#1009)", () => {
   assert.equal(perHourWithin(10.04e9, level), "10.1 GB/h");
 });
 
-test("a far moment reads today and its clock, its day this year, its year when far off (#770)", () => {
+test("a far moment reads today and its clock, its day this year, its year when far off", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const at = (year: number, month: number, day: number, hours: number, minutes: number) =>
     new Date(year, month, day, hours, minutes).toISOString();
@@ -492,13 +485,13 @@ test("a far moment reads today and its clock, its day this year, its year when f
   assert.equal(momentLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });
 
-test("a range of Rates reads as saved, never rounded (#828)", () => {
+test("a range of Rates reads as saved, never rounded", () => {
   assert.equal(sizeRange(perHour("4.44GB"), perHour("4.62GB"), "/h"), "2.22 GB/h to 2.31 GB/h");
-  assert.equal(sizeRange(null, perHour("4.246913578GB"), "/h"), "up to 2.123456789 GB/h", "to the byte (#1441)");
+  assert.equal(sizeRange(null, perHour("4.246913578GB"), "/h"), "up to 2.123456789 GB/h", "to the byte");
   assert.equal(sizeRange(perHour("0B"), perHour("400GB"), "/h"), "up to 200 GB/h");
 });
 
-test("a Release's Rate reads on the side of its Level's range it is on (#844)", () => {
+test("a Release's Rate reads on the side of its Level's range it is on", () => {
   const level = {
     resolution: "1080p",
     two_hours: { min: "3GB", max: "4.46GB", target: null },
@@ -527,19 +520,18 @@ test("a measured size reads as `Size::measured` writes it, to three significant 
 test("a scan's news and its result name only what is not zero", () => {
   assert.equal(scanNews({ adopted: 0, unmatched: 0, gone: 0 }), "");
   assert.deepEqual(numbersIn(scanNews({ adopted: 2, unmatched: 0, gone: 1 })), ["2", "1"]);
-  // #2735.
   assert.deepEqual(numbersIn(scanWords({ adopted: 0, known: 46, unmatched: 0, gone: 0 })), ["46"]);
   assert.deepEqual(numbersIn(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 })), ["46", "1"]);
 });
 
-test("an Adapter says who saved it and when; one placed at setup does not (#923)", () => {
+test("an Adapter says who saved it and when; one placed at setup does not", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
   assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 mins ago");
   assert.equal(adapterSavedWords({}, now), null);
 });
 
-test("a Tracker's seeding rule reads as #1217's decision table decides it", () => {
+test("a Tracker's seeding rule reads as its settings decide it", () => {
   const unmanaged = seedingWords({ enabled: false });
   assert.equal(seedingWords({ enabled: false, ratio: 2, seed_time: "5d" }), unmanaged, "conditions saved under Unmanaged are not followed");
   const rule = (more: object) => seedingWords({ enabled: true, ...more });
@@ -548,7 +540,7 @@ test("a Tracker's seeding rule reads as #1217's decision table decides it", () =
   for (const one of [{ ratio: 1.5 }, { seed_time: "1d12h" }]) {
     assert.equal(rule({ ...one, remove_when: "any" }), rule({ ...one, remove_when: "all" }), "one condition has nothing to join");
   }
-  // `0s` is how a person asks for at once (#1217).
+  // `0s` is how a person asks for at once.
   const atOnce = rule({ seed_time: "0s" });
   assert.deepEqual(numbersIn(atOnce), []);
   assert.notEqual(atOnce, unmanaged);
@@ -556,14 +548,13 @@ test("a Tracker's seeding rule reads as #1217's decision table decides it", () =
   assert.equal(rule({ ratio: 2, seed_time: "0s", remove_when: "all" }), rule({ ratio: 2 }));
 });
 
-test("an ended Job reads what became of its files (#906)", () => {
+test("an ended Job reads what became of its files", () => {
   const ended = (placed: "held" | "replaced" | "gone" | null) => jobWord({ state: "succeeded", stage: "place", placed }).word;
   assert.equal(ended("held"), STATES.available.word);
   assert.equal(ended(null), STATES.available.word);
   assert.equal(ended("gone"), GONE_LABEL);
   assert.equal(new Set([ended("held"), ended("replaced"), ended("gone")]).size, 3);
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }).word, JOB_OUTCOME_LABEL.failed);
-  // #2147.
   assert.equal(jobWord({ state: "failed", stage: "fetch", outcome: "canceled" }).word, JOB_OUTCOME_LABEL.canceled);
 });
 
@@ -581,7 +572,7 @@ test("a film's one missing file has no count, a show's are counted, none reads n
   assert.equal(notFoundLabel("show", 0), undefined);
 });
 
-// #572: a source may name a show "The Quiet Harbor (2018)" to tell it from an older namesake.
+// A source may name a show "The Quiet Harbor (2018)" to tell it from an older namesake.
 test("a name that carries its year shows the year once", () => {
   assert.equal(nameAndYear("The Quiet Harbor (2018)", 2018), "The Quiet Harbor (2018)");
   assert.equal(nameAndYear("The Quiet Harbor", 2018), "The Quiet Harbor (2018)");
@@ -591,7 +582,7 @@ test("a name that carries its year shows the year once", () => {
   assert.equal(withoutYear("The Quiet Harbor (UK)", 2018), "The Quiet Harbor (UK)");
 });
 
-// #1486: a served measured value carries its unit in the value, not the key.
+// A served measured value carries its unit in the value, not the key.
 test("a served Size and Span read as a page writes them", () => {
   assert.equal(sizeTextLabel("450.412345678GB"), "450 GB");
   assert.equal(sizeTextLabel(null), "");
@@ -600,7 +591,6 @@ test("a served Size and Span read as a page writes them", () => {
   assert.equal(spanMinutes(undefined), undefined);
 });
 
-// #1887.
 test("a moment reads ago for a day back, in minutes for an hour ahead, else its clock and day", () => {
   const now = Date.parse("2026-12-14T12:00:00");
   const ahead = (seconds: number) => new Date(now + seconds * 1000).toISOString();
@@ -617,7 +607,6 @@ test("a moment reads ago for a day back, in minutes for an hour ahead, else its 
   assert.equal(momentLabel(ahead(2 * 86400), now), "16 Dec 12:00");
 });
 
-// #2006.
 test("an episode name all in capitals reads word by word; a mixed or one-word name is kept", () => {
   assert.equal(episodeName("THE LONG WALK HOME (PART ONE)"), "The Long Walk Home (Part One)");
   assert.equal(episodeName("DON'T LOOK BACK"), "Don't Look Back");
@@ -639,7 +628,7 @@ test("a changed value hides a URL's password and reads an empty string as not se
 /** The server's words as a page reads them: a size or rate as number, space, unit (design rule 43). */
 const read = (server: string) => server.replace(/(\d)(B|KB|MB|GB|TB)\b/g, "$1 $2");
 
-test("#2374: a Quality reads as the server writes it, an interlaced height with i", () => {
+test("a Quality reads as the server writes it, an interlaced height with i", () => {
   const cases: { quality: Quality; lead: string; words: string }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/quality-words.cases.json", import.meta.url), "utf8"),
   );
@@ -649,12 +638,12 @@ test("#2374: a Quality reads as the server writes it, an interlaced height with 
   }
 });
 
-test("#2488: a comparison's cells read as the server writes them", () => {
+test("a comparison's cells read as the server writes them", () => {
   const cases: { comparison: Comparison; line: string; cells: Record<Fact, [string, string]> }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
   for (const c of cases) {
-    // #3080: the line is the server's, with no sentence.
+    // The line is the server's, with no sentence.
     assert.equal(reasonLine(c.comparison), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
       assert.equal(factCell(fact, c.comparison.held), read(held), `${c.line} ${fact}`);
@@ -663,7 +652,6 @@ test("#2488: a comparison's cells read as the server writes them", () => {
   }
 });
 
-// #3080.
 test("a comparison's Difference is Release minus held, the score with the minimum it had to pass", () => {
   const side = { beside_another: false, bytes_per_hour: 2_000_000_000, hdr: "sdr", language: "original", level: 2, resolution: "1080p", source: "web_dl", target: null, tracker: null } as const;
   const comparison: Comparison = {
@@ -686,8 +674,7 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   assert.deepEqual(numbersIn(comparisonWords(comparison)), ["541", "712"]);
 });
 
-// #2657.
-test("#2657: a score's parts read by their keys, signed, a language by its name", () => {
+test("a score's parts read by their keys, signed, a language by its name", () => {
   const parts: Score["parts"] = [
     { point: "level", points: 5000 },
     { point: "language", language: "original", points: 100 },
@@ -696,7 +683,7 @@ test("#2657: a score's parts read by their keys, signed, a language by its name"
   assert.equal(scoreParts({ total: 5080, parts }), "scoring.level +5000 · Original +100 · tracker -20");
 });
 
-test("#2565: one dense line per track, languages by name, unknown facts left out", () => {
+test("one dense line per track, languages by name, unknown facts left out", () => {
   const lines = trackLines({
     video: { codec: "h265", bit_depth: 10, frame_rate: 23976 },
     audio: [
@@ -721,7 +708,7 @@ test("#2565: one dense line per track, languages by name, unknown facts left out
   assert.deepEqual(trackLines({ video: { frame_rate: 25000 } }), [{ kind: "Video", line: "25 fps" }]);
 });
 
-test("#2619: subtitles read one line per format, each language once, a name its language says left out", () => {
+test("subtitles read one line per format, each language once, a name its language says left out", () => {
   const lines = trackLines({
     subtitles: [
       { format: "srt", language: "en", name: "SDH", hearing_impaired: true, default: true },
@@ -741,8 +728,8 @@ test("#2619: subtitles read one line per format, each language once, a name its 
   ]);
 });
 
-// #2633: the reader and the page read one file, so a word added there is dropped here.
-test("#2633: a name made of a kind's words is left out beside that kind, whatever the reader's file lists", async () => {
+// The reader and the page read one file, so a word added there is dropped here.
+test("a name made of a kind's words is left out beside that kind, whatever the reader's file lists", async () => {
   const { default: file } = await import("../../crates/bowerbird-files/src/process/track_kind_words.json", { with: { type: "json" } });
   const { KIND_WORDS } = await import("../src/words.ts");
   assert.deepEqual(Object.keys(KIND_WORDS).sort(), Object.keys(file).sort());
@@ -755,7 +742,7 @@ test("#2633: a name made of a kind's words is left out beside that kind, whateve
   }
 });
 
-test("#2629: a flagged subtitle and audio track read their kind once, named or not", () => {
+test("a flagged subtitle and audio track read their kind once, named or not", () => {
   const lines = trackLines({
     audio: [
       { codec: "ac3", channels: 6, language: "en", commentary: true },
@@ -777,7 +764,7 @@ test("#2629: a flagged subtitle and audio track read their kind once, named or n
   ]);
 });
 
-// #3053: three switched on, one of them paused, read "2 of 3 on".
+// Three switched on, one of them paused, read "2 of 3 on".
 test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
   const count = (...states: TrackerState[]) => numbersIn(trackersOnWords(states.map((state) => ({ state, on: state !== "off" }))));
   assert.deepEqual(count("working", "working", "paused"), ["3", "1"]);
@@ -816,7 +803,7 @@ test("a Sign-in hold reads as its why and what the site did, past the message's 
   assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
 });
 
-test("#3108: a Level stored by an older build reads capitalized; #3110: a Feed's error drops its Tracker lead", () => {
+test("a Level stored by an older build reads capitalized; a Feed's error drops its Tracker lead", () => {
   assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
   assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
   assert.equal(feedError("example", "Tracker example: daily quota of 100 spent"), "daily quota of 100 spent");

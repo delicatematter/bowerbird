@@ -1,7 +1,7 @@
 // Credit for the metadata sources in use. TMDB's API terms ask for their attribution and a
-// notice that TMDB does not endorse us (#330); TheTVDB's ask for a credit with a link (#1720).
-// Through a relay, each source it passes through gets the credit the relay's `/about` names
-// (#2133). In Settings each has its source's own logo file, unaltered: docs/architecture/ui.md.
+// notice that TMDB does not endorse us; TheTVDB's ask for a credit with a link.
+// Through a relay, each source it passes through gets the credit the relay's `/about` names.
+// In Settings each has its source's own logo file, unaltered: docs/architecture/ui.md.
 import type { ReactNode } from "react";
 import { call } from "./api";
 import { useLoad } from "./common";

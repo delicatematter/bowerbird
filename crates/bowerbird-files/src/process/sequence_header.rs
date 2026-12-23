@@ -1299,7 +1299,7 @@ mod tests {
         }
     }
 
-    /// #2409: the transfer and bits per sample past every SPS field before the VUI, through
+    /// The transfer and bits per sample past every SPS field before the VUI, through
     /// sub-layers, scaling lists, predicted reference sets and emulation prevention.
     #[test]
     fn reads_the_color_an_hevc_sequence_header_states() {

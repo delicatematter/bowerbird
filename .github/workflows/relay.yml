@@ -75,11 +75,17 @@ jobs:
             echo "::error::$bin links a shared library"; exit 1
           fi
 
+      - name: third-party license texts
+        if: ${{ !steps.built.outputs.digest }}
+        run: .github/third-party-notices.sh bowerbird-relay >"target/$CARGO_BUILD_TARGET/relay/THIRD-PARTY-NOTICES"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !steps.built.outputs.digest }}
         with:
           name: bowerbird-relay
-          path: target/${{ env.CARGO_BUILD_TARGET }}/relay/bowerbird-relay
+          path: |
+            target/${{ env.CARGO_BUILD_TARGET }}/relay/bowerbird-relay
+            target/${{ env.CARGO_BUILD_TARGET }}/relay/THIRD-PARTY-NOTICES
           retention-days: 1
           if-no-files-found: error
 

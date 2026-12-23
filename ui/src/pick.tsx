@@ -6,7 +6,7 @@ import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
 import { LENGTH_LABEL, MATCH_LABEL, REMOVED_LABEL, durationLabel } from "./words";
 
-/** `heldSeconds`: the held film's running time by its headers, shown beside each entry's listed one (#2226). */
+/** `heldSeconds`: the held film's running time by its headers, shown beside each entry's listed one. */
 export function Candidates(props: {
   found: Found[];
   onPick: (title: TitleMetadata) => void;

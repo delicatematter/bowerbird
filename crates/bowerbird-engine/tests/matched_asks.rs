@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1.33 (#2016): asking for more of a matched Title does not match it again.
+//! BEHAVIORS.md 1.33: asking for more of a matched Title does not match it again.
 //! Its poster, genre and Tags stay, and the metadata source is not called. A Title with no
 //! match, or an ask naming an episode its stored list lacks, is still matched.
 #![allow(
@@ -218,7 +218,7 @@ async fn asking_for_what_the_stored_list_lacks_matches_the_want() {
 #[tokio::test(start_paused = true)]
 async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
     let h = Harness::new();
-    // Continuing, so the run looks it up (#2245).
+    // Continuing, so the run looks it up.
     let metadata = TitleMetadata {
         status: Some(ShowStatus::Continuing),
         ..ember_bay("/first.jpg", "Drama", 4)

@@ -1,6 +1,6 @@
 # Compare
 
-In Shadow, Bowerbird runs beside Sonarr and Radarr and downloads nothing. Compare puts its choices next to theirs, so a person can judge Bowerbird before it goes Active ([#1234](https://github.com/delicatematter/bowerbird/issues/1234)). Read this before you change the crate `bowerbird-compare`: most of it is about not blaming the wrong side, and a small change can make a row say something false.
+In Shadow, Bowerbird runs beside Sonarr and Radarr and downloads nothing. Compare puts its choices next to theirs, so a person can judge Bowerbird before it goes Active. Read this before you change the crate `bowerbird-compare`: most of it is about not blaming the wrong side, and a small change can make a row say something false.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/compare-dark.svg">
@@ -26,7 +26,7 @@ The poller fills the store: their history, and one search for some of their grab
 ### The first read goes back 30 days
 **Chose:** a source with no `compare_last_read` row, one that never answered, starts its read 30 days back. A record kept without its size gains it when read again.
 **Over:** reading back at every start; a table marking the read back done; a setting; waiting for both sides to act on the same film or episode.
-**Because:** their history holds weeks of grabs, and judging their names costs no Tracker call (#1771). A read back at every start would fetch weeks of records, each with its show and episode attached. The last read already says that a source answered, in the transaction that keeps its records. To read a store back again, delete its `compare_last_read` rows.
+**Because:** their history holds weeks of grabs, and judging their names costs no Tracker call. A read back at every start would fetch weeks of records, each with its show and episode attached. The last read already says that a source answered, in the transaction that keeps its records. To read a store back again, delete its `compare_last_read` rows.
 **Revisit if:** 30 days of a large library nears the 256 MiB answer limit.
 
 ### The last read is stored
@@ -45,17 +45,17 @@ The poller fills the store: their history, and one search for some of their grab
 | a file deleted for `Upgrade` | `deleted` |
 
 Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, info URL and download id. A grab also keeps its `releaseSource` and custom format score. A link is kept only as its hash, taken without its secret parameters and user-info. Their `downloadUrl` is not kept, because nothing reads it. Renames, ignored downloads, folder imports and other deletes are left out.
-**Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. What found the grab, and its score, is all their history says about why (#1778). A Prowlarr or tracker link carries a key or passkey, which the store must not hold. A hash is enough, because the one use of a link is whether it equals our info URL ([below](#refused-and-ruled-out-come-from-what-is-stored)). A row stored before this holds its link, hashed as it is read.
+**Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release. That match uses the site's own id where they give one, else the name. What found the grab, and its score, is all their history says about why. A Prowlarr or tracker link carries a key or passkey, which the store must not hold. A hash is enough, because the one use of a link is whether it equals our info URL ([below](#refused-and-ruled-out-come-from-what-is-stored)). A row stored before this holds its link, hashed as it is read.
 
 ### A failed read is a Warning
 **Chose:** a read that fails raises `history_unreadable` for that source, its cause in the message. An answer whose records all fail to decode counts as failed. The next read that works closes it.
 **Over:** a log line only.
-**Because:** otherwise only the log says why Compare is empty (#1701).
+**Because:** otherwise only the log says why Compare is empty.
 
 ### Only the start poll tries a read again
 **Chose:** in the poll at start, a read with no answer or an error answer is tried again after 5, 10, 20 and 40 seconds. Only then is it a Warning. Later polls try once.
 **Over:** trying again in every poll.
-**Because:** when a machine starts, the network or Sonarr itself comes up a moment after Bowerbird (#1737). Without the tries, each start raised Warnings that stayed open until the next poll. Later, a source that does not answer is news, and the next poll is the next try. A refused key or an unreadable answer is an answer, so it is not tried again.
+**Because:** when a machine starts, the network or Sonarr itself comes up a moment after Bowerbird. Without the tries, each start raised Warnings that stayed open until the next poll. Later, a source that does not answer is news, and the next poll is the next try. A refused key or an unreadable answer is an answer, so it is not tried again.
 **Revisit if:** a short outage mid-run raises Warnings people learn to ignore.
 
 ### Their cutoff comes from the hourly Import's read
@@ -78,7 +78,7 @@ It already follows the profile's upgrade switch. With upgrades off, `qualityCuto
 
 The answer is kept per record in `compare_search`, so no grab is searched twice.
 **Over:** leaving it to the engine; a ranking of Compare's own; searching every grab Bowerbird chose nothing for.
-**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare (#1774). A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Grabs from the first read's 30 days are left alone, since what the Trackers list has moved on.
+**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side has nothing to compare. A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Grabs from the first read's 30 days are left alone, since what the Trackers list has moved on.
 **Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
 
 ### A search that takes nothing is why Bowerbird chose nothing
@@ -115,7 +115,7 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 - Bowerbird's: Decide's Level, its reason and what the choice replaces, or why Bowerbird chose nothing.
 
 **Over:** four outcome words over two logs set side by side.
-**Because:** the question a person has is whether the two sides matched, and if not, what differed and why (#1778). No outcome is stored: each call works it out, so changing the words needs no mapping.
+**Because:** the question a person has is whether the two sides matched, and if not, what differed and why. No outcome is stored: each call works it out, so changing the words needs no mapping.
 
 ### Quality differs by what both names read to
 **Chose:** both Release names go through Bowerbird's Parser; their source, resolution and remux are compared.
@@ -125,7 +125,7 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 ### HDR differs as its own field; codec and audio stay out
 **Chose:** each line carries the HDR its name reads to. `hdr` differs when the two lines read another HDR, or one reads none. It is listed apart from `quality`.
 **Over:** folding HDR into `quality`; also comparing codec and audio.
-**Because:** HDR alone can be why the sides chose differently (#1949), and their Quality name does not carry it. Folded into `quality`, a row differing only by HDR would mark two equal quality words. An HDR release names its HDR, so a name with none is SDR. Names often leave out codec and audio, so a missing one says nothing.
+**Because:** HDR alone can be why the sides chose differently, and their Quality name does not carry it. Folded into `quality`, a row differing only by HDR would mark two equal quality words. An HDR release names its HDR, so a name with none is SDR. Names often leave out codec and audio, so a missing one says nothing.
 **Revisit if:** HDR rows differ on names that leave their HDR out.
 
 ### The Tracker is matched by name
@@ -137,11 +137,11 @@ The answer is kept per record in `compare_search`, so no grab is searched twice.
 ### A name differs only by season and episode
 **Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an Absolute number or an air date never differs.
 **Over:** also comparing Absolute numbers against the Parts'.
-**Because:** a row is keyed by season and episode, and the scene numbering gap (#1518) is about seasons. Absolute numbers would need each Part's from the store, and anime already follows the source's (#1349). `named` still shows them, so an agent can count them by eye.
+**Because:** a row is keyed by season and episode, and the scene numbering gap is about seasons. Absolute numbers would need each Part's from the store, and anime already follows the source's. `named` still shows them, so an agent can count them by eye.
 **Revisit if:** anime grabs turn out filed under another episode than their number.
 
 ### A choice's kind comes from Decide's own comparison
-**Chose:** the kind, the chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release (#2609). The kind reads the Levels of the comparison that covers the Part (`Comparison::covers`):
+**Chose:** the kind, the chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. The kind reads the Levels of the comparison that covers the Part (`Comparison::covers`):
 
 | The Part | Kind |
 |---|---|
@@ -209,13 +209,13 @@ The first cause that holds is given. A kept search that would take nothing then 
 ### A Not seen row carries a verdict on their Release
 **Chose:** `compare_list` judges each Not seen row's Release through `bowerbird_profiles::judge`, the path `release_explain` uses. It gives the stored Title with its aliases and Tags, the other Titles of the same name, their grab's size, the row's Part count and the file held at their grab. It judges every such row, off the store.
 **Over:** a judge of Compare's own; judging only the rows served; asking a Tracker.
-**Because:** one path keeps one set of rules (#1771). The held file is measured by `bowerbird_engine::held_measured`, Decide's measure: a multi-episode file's bytes split across its Parts, over its own running time when its container gives one.
+**Because:** one path keeps one set of rules. The held file is measured by `bowerbird_engine::held_measured`, Decide's measure: a multi-episode file's bytes split across its Parts, over its own running time when its container gives one.
 **Revisit if:** a verdict and Decide disagree.
 
 ## Shadow choices and Go Active
 
 ### A waiting choice is judged again when what it was judged from changes
-**Chose:** each round compares a waiting Shadow choice's Profile and its Parts' live files with what this process last judged it from, kept in memory (#2542).
+**Chose:** each round compares a waiting Shadow choice's Profile and its Parts' live files with what this process last judged it from, kept in memory.
 **Over:** a stored fingerprint, which is a store change; hooks on every write of a Profile or a media file, where one missed writer leaves a stale choice; judging every choice every round.
 **Because:** it reads the facts Decide reads, so no writer is missed, for one short read per choice per round. Judging runs off the store lock, and each choice writes in its own short transaction. On a release build with 100 waiting choices, a round takes 0.07 s, 0.11 s when a start judges all of them again, and 0.32 s when a saved Profile ends all of them.
 **Revisit if:** that read shows in a round's time.

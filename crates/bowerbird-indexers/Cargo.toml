@@ -22,7 +22,7 @@ jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 markup5ever_rcdom.workspace = true
 metrics.workspace = true
 regex.workspace = true
-# gzip: a site may answer gzip even to a request that never offered it (#469).
+# gzip: a site may answer gzip even to a request that never offered it.
 reqwest = { workspace = true, features = ["form", "gzip", "http2", "json", "multipart", "query"] }
 rhai.workspace = true
 rusqlite.workspace = true

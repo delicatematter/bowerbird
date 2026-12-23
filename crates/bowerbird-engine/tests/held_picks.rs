@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1.13 and 4.8, Pick Release on a Title's page (#1533): a person picks a
+//! BEHAVIORS.md 1.13 and 4.8, Pick Release on a Title's page: a person picks a
 //! Release for a film already held. It replaces the held file only once it passes Verify,
 //! and nothing replaces it until the person asks. Real Placer, Verify and unpacker on a temp
 //! folder.
@@ -269,8 +269,7 @@ async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_aske
 }
 
 /// The held file goes only after the new one passes Verify, and a pick that ends before then
-/// leaves it as it was: Bowerbird's choice, not the person's, so upgrades may still replace it
-/// (#1666, #1899).
+/// leaves it as it was: Bowerbird's choice, not the person's, so upgrades may still replace it.
 #[tokio::test(start_paused = true)]
 async fn a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was() {
     #[derive(Debug, PartialEq)]
@@ -408,7 +407,7 @@ async fn a_row_scores_as_its_comparison_with_an_adopted_file() {
     assert_eq!(row["score"], listed["held_file"]["score"]["total"]);
 }
 
-/// #1774: listed as at a time before the file was recorded, the film reads as holding
+/// Listed as at a time before the file was recorded, the film reads as holding
 /// nothing then, so Best Release takes the 1080p it now holds.
 #[tokio::test]
 async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
@@ -497,7 +496,7 @@ async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
 }
 
 /// A Profile picked for a held film with no Want asks for what it holds, a Want done at once,
-/// Locked as it was (#1802). None is no Profile: a call that names none takes no Profile away.
+/// Locked as it was. None is no Profile: a call that names none takes no Profile away.
 #[tokio::test]
 async fn a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away() {
     let lib = lib(false).await;
@@ -518,7 +517,7 @@ async fn a_profile_for_a_held_film_asks_for_it_and_none_takes_it_away() {
     }
 }
 
-/// #1802: Locked is a switch beside the Profile: on and off, the Profile and the
+/// Locked is a switch beside the Profile: on and off, the Profile and the
 /// Want stay.
 #[tokio::test]
 async fn locked_keeps_the_profile_and_the_want() {
@@ -532,7 +531,7 @@ async fn locked_keeps_the_profile_and_the_want() {
     }
 }
 
-/// #2781: the Release a held file came from, taken again, shares its Download and places
+/// The Release a held file came from, taken again, shares its Download and places
 /// nothing. Its Job ends Done, its step says the file was already in place, and the Download
 /// reads seeding since its first Job placed it.
 #[tokio::test(start_paused = true)]

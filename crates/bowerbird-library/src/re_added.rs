@@ -1,6 +1,6 @@
 //! A folder added again as a Media path under a new id takes over what the removed one
-//! recorded there (#1855), so its files are never a second video of their own Titles and a
-//! Title placed on it stays placed (#1926).
+//! recorded there, so its files are never a second video of their own Titles and a
+//! Title placed on it stays placed.
 
 use bowerbird_core::Library;
 use bowerbird_core::id::MediaPathId;

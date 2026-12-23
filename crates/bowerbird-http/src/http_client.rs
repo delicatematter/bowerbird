@@ -367,7 +367,7 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
         .tls_certs_only(roots)
         .user_agent(bowerbird_core::build::user_agent())
         // reqwest reads HTTP_PROXY and its kin, which send every host through one proxy:
-        // only a Tracker names a proxy (#1763).
+        // only a Tracker names a proxy.
         .no_proxy())
 }
 
@@ -840,8 +840,7 @@ fn challenged(response: &Response) -> bool {
 }
 
 /// Whether a page is a challenge, by its [`MITIGATED`] header. Cloudflare sends one as a
-/// 403, but it refuses a robot, not the key, so it never reaches [`refuses_the_key`]
-/// (#1688).
+/// 403, but it refuses a robot, not the key, so it never reaches [`refuses_the_key`].
 pub fn is_challenge(mitigated: Option<&str>) -> bool {
     mitigated.is_some_and(|value| value.trim().eq_ignore_ascii_case("challenge"))
 }
@@ -901,7 +900,7 @@ mod tests {
         HttpClient::new().unwrap();
     }
 
-    /// The live `indexer_test` once said only "error sending request" (#92).
+    /// The live `indexer_test` once said only "error sending request".
     #[tokio::test]
     async fn a_refused_connection_names_its_cause_but_not_the_key() {
         let address = crate::testing::REFUSING;
@@ -919,7 +918,7 @@ mod tests {
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
     }
 
-    /// #1523: a site out of reach spends no quota; one that answers, even 500, does.
+    /// A site out of reach spends no quota; one that answers, even 500, does.
     #[tokio::test]
     async fn a_call_that_never_connects_spends_no_quota() {
         let address = crate::testing::REFUSING;
@@ -997,7 +996,7 @@ mod tests {
     /// Set in the child [`no_client_reads_the_proxy_environment`] starts.
     const PROXY_ENV_CHILD: &str = "BOWERBIRD_TEST_PROXY_ENV_CHILD";
 
-    /// #1763: reqwest would send every host through `HTTPS_PROXY` and its kin. The variables
+    /// Reqwest would send every host through `HTTPS_PROXY` and its kin. The variables
     /// are set in a child process: setting them here would reach every other test.
     #[tokio::test]
     async fn no_client_reads_the_proxy_environment() {
@@ -1197,7 +1196,7 @@ mod tests {
         assert!(!seen[1].1.contains_key("referer"), "{other}");
     }
 
-    /// The shapes qBittorrent's login and an Arr import send (#855): a 307 to another port
+    /// The shapes qBittorrent's login and an Arr import send: a 307 to another port
     /// would re-send each whole.
     #[tokio::test]
     async fn a_redirect_elsewhere_carries_no_secret_there() {
@@ -1254,8 +1253,8 @@ mod tests {
         assert!(!same("http://qb/a", "http://sso.example/login"));
     }
 
-    /// A 4xx is the Release's fault and refuses it (#174), but 401 and 403 are the
-    /// Indexer's (#229); anything else is retried. No message holds the key.
+    /// A 4xx is the Release's fault and refuses it, but 401 and 403 are the
+    /// Indexer's; anything else is retried. No message holds the key.
     #[tokio::test]
     async fn a_link_that_answers_4xx_refuses_the_release() {
         let base = serve(Router::new().route(
@@ -1287,7 +1286,7 @@ mod tests {
         }
     }
 
-    /// #1688: a Cloudflare challenge is a 403 that says nothing of the key: the site is
+    /// A Cloudflare challenge is a 403 that says nothing of the key: the site is
     /// down to Bowerbird, so the link is retried.
     #[tokio::test]
     async fn a_link_answering_a_challenge_is_retried_not_refused() {

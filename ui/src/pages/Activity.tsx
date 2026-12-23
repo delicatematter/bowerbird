@@ -615,7 +615,7 @@ function partsOf(parts: Part[]): string {
 }
 
 /**
- * A re-scope by its Title's kind (#2028): a film is wanted again; a show counts the episodes it
+ * A re-scope by its Title's kind: a film is wanted again; a show counts the episodes it
  * gained and lost, or names its Scope when only new episodes or specials changed.
  */
 function rescopedWords(want: Want, more: number, fewer: number): [string, string] {
@@ -1022,7 +1022,7 @@ function hostsAdded(change: ConfigChange): string[] {
 
 /**
  * Each changed key, whole, with its value before and after: "`engine.languages` english → english, german".
- * A Secret, or a group, reads by key alone. An Event logged before #2196 holds no values, so its keys read alone.
+ * A Secret, or a group, reads by key alone. An Event logged by an older build holds no values, so its keys read alone.
  */
 function ChangedValues(props: { keys: string[]; values: ChangedValue[] | undefined }) {
   const told: Partial<ChangedValue>[] = props.values?.length ? props.values : props.keys.map((key) => ({ key }));
@@ -1102,5 +1102,5 @@ function Feeds() {
   );
 }
 
-/** The name, then its state with any gap or failure under it, taking the rest (#2459). */
+/** The name, then its state with any gap or failure under it, taking the rest. */
 const FEED_COLUMNS: Columns = { name: "feeds", widths: ["12rem", null] };

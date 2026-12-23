@@ -224,7 +224,7 @@ async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscale
     assert_eq!(film.taken(), [UHD], "the search");
 }
 
-/// #2657: one comparison with the held file in the Job's step, the pick list and
+/// One comparison with the held file in the Job's step, the pick list and
 /// `release_explain`, and the Release side shows the mark.
 #[tokio::test]
 async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
@@ -291,7 +291,7 @@ async fn two_languages() -> Wanted {
     film
 }
 
-/// A held file's language is its Release's, by name or by its Tracker's Category (#1781), and
+/// A held file's language is its Release's, by name or by its Tracker's Category, and
 /// an adopted file's is its own name's: the original replaces each Hungarian one. An original
 /// one stays.
 #[tokio::test(start_paused = true)]
@@ -408,7 +408,7 @@ async fn a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a
 }
 
 /// An open Want's episode at the top Level wants nothing better in any language, listed or
-/// not, nor when its title names one (#1662), and is never searched for (2.9). The original
+/// not, nor when its title names one, and is never searched for (2.9). The original
 /// from a Feed replaces one in another language.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed() {

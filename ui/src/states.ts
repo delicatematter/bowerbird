@@ -50,7 +50,7 @@ export const STATES: Record<State, Said> = {
   // A Download's own.
   completed: { word: "Downloaded" },
   seeding: { word: "Seeding" },
-  /** No Part wants it any more, until the worker removes it (#1905). */
+  /** No Part wants it any more, until the worker removes it. */
   stopping: { word: "Stopping" },
   // A running Job's Stage.
   search: WANT.searching,

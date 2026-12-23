@@ -39,7 +39,7 @@ test("the Downloads page re-reads the client on an Event, a Job moving or a save
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "download", download: progress() } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "feed", indexer_id: "indexer_x" } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "job", job_id: "job_x" } }), true);
-  // #2497: a page's save, so a saved client address is tested at once.
+  // A page's save, so a saved client address is tested at once.
   assert.equal(rereadsDownloadList({ kind: "reload" }), true);
   // 30 batches, a minute of a page open: no `download_list` call.
   const calls = Array.from({ length: 30 }, () => batch([progress()])).filter(rereadsDownloadList).length;
@@ -98,7 +98,7 @@ test("a bar that is not downloading leads with its one state word, never the cli
   const lead = (over: Partial<DownloadProgress>) => downloadWords(progress(over), NOW).lead;
   // As qBittorrent reports each (torrent.rs `download_state`).
   assert.deepEqual(lead({ state: "queued", progress: 0, reported_state: "queuedDL" }), [STATES.queued.word]);
-  // #1878: the client's own word sits behind the bar's question mark, never in it.
+  // The client's own word sits behind the bar's question mark, never in it.
   assert.deepEqual(lead({ state: "queued", reported_state: "checkingDL", message: "checking" }), [STATES.queued.word]);
   assert.deepEqual(lead({ state: "paused", reported_state: "stoppedDL" }), [STATES.paused.word]);
   assert.deepEqual(lead({ state: "error", reported_state: "missingFiles", message: "files missing" }), [STATES.error.word]);
@@ -107,7 +107,7 @@ test("a bar that is not downloading leads with its one state word, never the cli
   assert.deepEqual(downloadWords(completed, NOW), { lead: [STATES.processing.word], rest: ["100 MB of 100 MB"] });
 });
 
-test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {
+test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue", () => {
   const page = {
     title: { id: "title_1" },
     seasons: [{ season: 29, parts: [{ id: "part_1" }] }],
@@ -124,7 +124,6 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: true }, page), false, "a scan started");
 });
 
-// #1878.
 test("a Title page re-reads once a stored Download of its Part turns stuck, so its State reads the same word", () => {
   const page = {
     title: { id: "title_1" },

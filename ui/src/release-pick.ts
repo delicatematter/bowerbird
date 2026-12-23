@@ -44,7 +44,7 @@ export function pickAtParts(parts: { season: number | null; number: number | nul
 }
 
 /**
- * Where Pick Release opens on a whole show (#2191): the first season with a wanted episode out and not held, specials
+ * Where Pick Release opens on a whole show: the first season with a wanted episode out and not held, specials
  * last; else the first season. A Part served without `out` is never counted as out.
  */
 export function openingSeason(seasons: number[], wanted: { season: number | null; state: PartState; out?: boolean }[]): number | undefined {

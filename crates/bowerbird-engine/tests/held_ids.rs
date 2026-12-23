@@ -1,5 +1,5 @@
-//! A refresh that learns an id another Title holds (#1429), or an adopted Title's match that
-//! names another Title (#1539): the scan's Title from a folder id and the Want's Title from
+//! A refresh that learns an id another Title holds, or an adopted Title's match that
+//! names another Title: the scan's Title from a folder id and the Want's Title from
 //! TMDB are one show, and only one of them may keep the id.
 #![allow(
     clippy::unwrap_used,
@@ -260,7 +260,7 @@ fn named(warning: &Warning) -> (Option<&TitleId>, Vec<&TitleId>) {
 }
 
 /// Both Titles hold a file for S01E02, and one Part takes one file: the scan's Title keeps
-/// the id, and each keeps its file. The Want's Title gets one Warning naming both (#1580),
+/// the id, and each keeps its file. The Want's Title gets one Warning naming both,
 /// and later refreshes no second. Removing the holder closes it, and a refresh after that
 /// raises none, though the removed Title keeps the id.
 #[tokio::test(start_paused = true)]
@@ -328,7 +328,7 @@ async fn not_merged_does_not_stop_the_merge_that_closes_it() {
 }
 
 /// The scan adopts the folder and the Want's Title is matched with no TVDB id. Then the scan's
-/// Title is matched, and the source never gives the TVDB id (#1539): its match names the
+/// Title is matched, and the source never gives the TVDB id: its match names the
 /// Want's Title by TMDB id. `chosen` runs on the scan's Title and the Want's before the match.
 /// Returns the two in that order.
 async fn scan_want_match_adopted(
@@ -412,7 +412,7 @@ async fn a_want_and_a_scan_share_a_title_when_the_name_carries_its_year() {
 
 /// The scan's Title joins the Want's: its file feeds the Want, and its TVDB id comes along. A
 /// file named by air date lands on the numbered episode's Part, not on a second one, and joins
-/// too when the Want's Title holds another episode (#1659).
+/// too when the Want's Title holds another episode.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_whose_match_names_a_held_one_joins_it() {
     let aired_third = AIRED.replace("01-02", "01-03");
@@ -453,9 +453,9 @@ async fn an_adopted_title_whose_match_names_a_held_one_joins_it() {
 }
 
 /// A Want for season 1 takes the scan's S02E01 as `skipped`, so nothing upgrades it: new to
-/// the Want (#1575) or listed there with no file (#1658), joined by a match of the scan's
+/// the Want or listed there with no file, joined by a match of the scan's
 /// Title or by a refresh that learns its id. A moved Part was known before, so a Want for
-/// every episode but no later ones takes it as `available` (#1575).
+/// every episode but no later ones takes it as `available`.
 #[tokio::test]
 async fn a_joined_episode_reads_by_the_wants_scope_and_keeps_its_file() {
     let every_episode = Scope {
@@ -539,10 +539,10 @@ async fn match_scanned(
 }
 
 /// Both Titles hold a file for S01E02: they stay two, and the scan's stays unmatched under one
-/// `not_merged` naming the Want's, however often it is tried (#1614). The refusal names the
-/// Title it already is by name, never by its id (#2221). The Warning serves its reason as a
+/// `not_merged` naming the Want's, however often it is tried. The refusal names the
+/// Title it already is by name, never by its id. The Warning serves its reason as a
 /// constant beside the words; a row an older build stored, with only the words, serves
-/// `kept_apart` (#3117).
+/// `kept_apart`.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_stays_apart_when_both_hold_the_same_episode() {
     let world = World::new();
@@ -583,7 +583,7 @@ async fn an_adopted_title_stays_apart_when_both_hold_the_same_episode() {
 }
 
 /// A person's choice on the scan's Title keeps it apart, though no episode meets. Once it is
-/// undone, the next match joins the two and closes the Warning (#1614).
+/// undone, the next match joins the two and closes the Warning.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_undone() {
     let lock = |locked: bool| want::TitleChange {
@@ -619,7 +619,7 @@ async fn an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_und
     assert!(open.is_empty(), "unlocked: {open:#?}");
 }
 
-/// #1575: the matched scan's Title holds an aired S01E04 with no file, `skipped` since
+/// The matched scan's Title holds an aired S01E04 with no file, `skipped` since
 /// nobody asked for it. A Want that takes later episodes takes it as `missing`. S01E05,
 /// which the refresh does not list, stays `skipped`: an unlisted episode is not searched.
 #[tokio::test(start_paused = true)]
@@ -648,7 +648,7 @@ async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_ski
     assert_eq!(state_of(&rig, &wanted, 1, 5).await, PartState::Skipped);
 }
 
-/// #1575: the scan's S01E04 file is gone and a person answered `remove`. A Want for everything
+/// The scan's S01E04 file is gone and a person answered `remove`. A Want for everything
 /// leaves it `skipped`: nothing a person let go turns back on.
 #[tokio::test(start_paused = true)]
 async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
@@ -678,9 +678,9 @@ async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
     assert_eq!(state_of(&rig, &wanted, 1, 4).await, PartState::Skipped);
 }
 
-/// The scan's Title holds S01E02 by air date or Absolute number only, the Want's by number
-/// (#1659); or both of the scan's S01E02 files pair with the Want's one, which joined would
-/// hold two (#1708). A match of the scan's Title and a refresh that learns the id each keep
+/// The scan's Title holds S01E02 by air date or Absolute number only, the Want's by number;
+/// or both of the scan's S01E02 files pair with the Want's one, which joined would
+/// hold two. A match of the scan's Title and a refresh that learns the id each keep
 /// the two apart with one Warning.
 #[tokio::test]
 async fn an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart() {

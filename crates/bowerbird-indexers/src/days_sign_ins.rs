@@ -1,5 +1,5 @@
-//! A Tracker's day's sign-ins in the Store, so a restart keeps them (#1801). Its Site
-//! session is never stored (#2662): the row seals an empty Jar, which binds the count to the
+//! A Tracker's day's sign-ins in the Store, so a restart keeps them. Its Site
+//! session is never stored: the row seals an empty Jar, which binds the count to the
 //! Access.
 
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ pub(crate) struct DaysSignIns {
     /// An empty Jar as JSON, sealed under [`associated`]: base64. A row an older build
     /// wrote holds its cookies, never read.
     sealed: String,
-    /// Zero in a row kept before #1801: its build counted in memory alone, so the row
+    /// Zero in a row kept by an older build: its build counted in memory alone, so the row
     /// grants no more than that build did.
     #[serde(default)]
     sign_ins: SignIns,

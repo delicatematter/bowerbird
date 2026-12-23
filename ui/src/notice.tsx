@@ -1,4 +1,4 @@
-// A sign that an action worked and outlives the page (#1909, #1881): a word, and what it touched, linked where
+// A sign that an action worked and outlives the page: a word, and what it touched, linked where
 // it has a page. It lives in the app's frame, so one said before a page change shows on the next page.
 import { useEffect, useState } from "react";
 import { Link } from "./router";
@@ -54,7 +54,7 @@ export async function sayDone(submit: Submit, saving: Promise<Saved>): Promise<S
 
 export type Titled = { id: string; name: string; year?: number | null };
 
-/** A Take: Taken, then the episodes it widened the Want by (#2220). */
+/** A Take: Taken, then the episodes it widened the Want by. */
 export function sayTaken(title: Titled, { widened }: Pick<WantSearchOutput, "widened">) {
   const answer = widened.length > 0 ? `${WANTED_LABEL} ${episodesLabel(widened)}` : undefined;
   say({ word: ATTEMPT_OUTCOME_LABEL.taken, ...titleNamed(title), answer });

@@ -32,7 +32,7 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 ### Bowerbird rewrites the whole file
 **Chose:** a save writes the item as YAML with sorted keys and multi-line strings as `|` blocks. A comment in the file is lost.
 **Over:** a YAML editor that keeps comments; keeping the comment block a file starts with.
-**Because:** no maintained pure-Rust YAML library edits a document in place, and Bowerbird writes these files, not people (#746). Sorted keys make a git diff show only what changed.
+**Because:** no maintained pure-Rust YAML library edits a document in place, and Bowerbird writes these files, not people. Sorted keys make a git diff show only what changed.
 **Revisit if:** people keep commenting Config files by hand.
 
 ### A save can say what it read
@@ -44,7 +44,7 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 **Chose:** a start changes old files before Config loads them, and nothing reads the old name after.
 
 - `rewrite_before_load` rewrites a file into the new shape, atomically.
-- `move_before_load` moves a renamed kind's files into its new folder, and the start renames its Secret files to match (`indexer` to `tracker`, #1224). If an old and a new file of one name differ, the start stops.
+- `move_before_load` moves a renamed kind's files into its new folder, and the start renames its Secret files to match (`indexer` to `tracker`). If an old and a new file of one name differ, the start stops.
 - Each step is safe to run again, so the next start finishes one that crashed.
 
 **Over:** an alias or `#[serde(alias)]` beside the new key.
@@ -66,15 +66,15 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 ### A kind's check sees the kinds claimed before it
 **Chose:** kinds load, are checked and reach their receivers in the order the binary claims them.
 
-- A check reads the receivers of kinds claimed earlier, and the items of those kinds in the same save (`SaveItems`). So a Tracker and its Adapter save in one call (#1163).
-- A save also checks again every item of each kind claimed after one it changes. It is refused if one would break: an Adapter a saved Tracker needs cannot be deleted (#1177).
+- A check reads the receivers of kinds claimed earlier, and the items of those kinds in the same save (`SaveItems`). So a Tracker and its Adapter save in one call.
+- A save also checks again every item of each kind claimed after one it changes. It is refused if one would break: an Adapter a saved Tracker needs cannot be deleted.
 
 **Over:** each kind declaring which kinds it names; checking the save twice; checking again only the items that name a changed one.
 **Because:** the claim order in `main.rs` already had to put the named kind first for a load to pass. The cost: a kind claimed in the wrong order is checked against old items, and only a test shows it. The extra pass per save is cheap for items people write.
 **Revisit if:** two kinds name each other, or the claim order stops being one list.
 
 ### A check of the disk runs only on a save, and only on what changed
-**Chose:** `kind_checked` adds a check only a save runs, given the item it replaces. The Library's refuses a new or moved Media path whose folder is missing, not a folder, or unreadable, naming its `path` (#818). A read-only folder saves, and the Probe raises `read_only`.
+**Chose:** `kind_checked` adds a check only a save runs, given the item it replaces. The Library's refuses a new or moved Media path whose folder is missing, not a folder, or unreadable, naming its `path`. A read-only folder saves, and the Probe raises `read_only`.
 **Over:** the folder check at claim time, which a load runs too.
 **Because:** a drive not mounted at start would then drop the whole Library and refuse every later edit of it. The scan already refuses a missing Media path (`missing`).
 
@@ -82,16 +82,16 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 
 ### A bad file is skipped, not fatal
 **Chose:** an item that fails its check, or has a known key of the wrong type, is logged and left out of what receivers see. `config_list` shows it with its errors. A key no field names is the exception: it [refuses the start](settings.md#a-key-no-field-names-refuses-the-start).
-**Over:** failing the start for any error, as a bad settings file does; using an item without its unknown key, named only in a log line (#746).
+**Over:** failing the start for any error, as a bad settings file does; using an item without its unknown key, named only in a log line.
 **Because:** agents repair Config through the running process. A misspelled key is worse than a missing item: the item still works, but does something else, and nobody reads the log.
 **Revisit if:** a missing item does more harm than a refused start. A Library left out leaves nowhere to put files.
 
 ### A refused value is never shown back
 **Chose:** no error repeats the value it refuses.
 
-- `config_list` answers an item as data, without the value of any field in its errors (#935).
+- `config_list` answers an item as data, without the value of any field in its errors.
 - A Secret field that names no set Secret says only `Secret is not set`, and hides the field's other errors.
-- A YAML error carries no snippet, and no message quotes the value (#984).
+- A YAML error carries no snippet, and no message quotes the value.
 - One exception: an Adapter's `source` error keeps Rhai's message, because the field is code and the error must point at the wrong token.
 
 **Over:** the file's text beside the item; a marker in place of the value.

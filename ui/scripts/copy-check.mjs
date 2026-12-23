@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Fails on any string in ui/src over --max words (default 12) that copy-allow.json does not
-// list with a reason (#369): on a page, a string that long is a sentence explaining something.
-// A shorter one fails too when it reads as an explanation (#409, `explains` below), and any that names an
-// operation or reads an error's `hint` (#806), and JSX text holding a key outside a <code> (#1655).
+// list with a reason: on a page, a string that long is a sentence explaining something.
+// A shorter one fails too when it reads as an explanation (`explains` below), and any that names an
+// operation or reads an error's `hint`, and JSX text holding a key outside a <code>.
 // `--max 5 --list` prints every string of six words or more: the copy inventory.
 // A JSX run counts each `{…}` or child element as one word, so a sentence split by a <code>
 // is still one sentence. A word is a token with a letter or digit.
-// Page text and tooltips, those in tooltips.json too, also follow docs/conventions/writing.md (#974).
+// Page text and tooltips, those in tooltips.json too, also follow docs/conventions/writing.md.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,7 +106,7 @@ function unplain(text, tooltip) {
   const problems = [...new Set([...words.matchAll(SWAP)].map(([, word]) => squash(word).toLowerCase()))].map(
     (word) => `"${word}", say "${SWAPS.get(word)}"`,
   );
-  // Indexer is the service inside Bowerbird; what a person sets up is a Tracker (#1217).
+  // Indexer is the service inside Bowerbird; what a person sets up is a Tracker.
   if (INDEXER.test(words)) problems.push(`"indexer", say "Tracker"`);
   problems.push(...new Set([...lowerNouns(words), ...capitalPlain(words)]));
   const shown = text.replace(/`/g, "").length;
@@ -133,7 +133,7 @@ function explains(text) {
   return null;
 }
 
-// The sentences #409 took off the pages fail; labels in the same style pass. Run each time,
+// Sentences once taken off the pages fail; labels in the same style pass. Run each time,
 // so a change to the rule that lets one back in fails here first.
 const EXPLAINS = [
   "New episodes join when they are announced",

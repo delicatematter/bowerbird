@@ -1,4 +1,4 @@
-// What an action will do, before it is done: a row per group with its figures, opening to its lines (#3080).
+// What an action will do, before it is done: a row per group with its figures, opening to its lines.
 import type { ReactNode } from "react";
 
 export type ActionLine = { key: string; name: ReactNode; detail?: ReactNode };

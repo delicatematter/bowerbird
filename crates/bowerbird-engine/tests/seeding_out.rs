@@ -1,4 +1,4 @@
-//! A Download its Job lets go of unplaced (#990, #1228): a complete one follows its Tracker's
+//! A Download its Job lets go of unplaced: a complete one follows its Tracker's
 //! rule as a placed one does, whatever refused or canceled it; an incomplete one goes at
 //! once.
 #![allow(
@@ -245,7 +245,7 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
 }
 
 /// A refused Download is served as seeding out until it is removed, under Unmanaged for good,
-/// named by the Release its refusal names and not by the client's name for it (#2443).
+/// named by the Release its refusal names and not by the client's name for it.
 #[tokio::test]
 async fn a_refused_download_shows_seeding_until_removed() {
     let hours_72_served = json!({"enabled": true, "seed_time": "3d"});
@@ -515,7 +515,7 @@ async fn job(world: &World) -> Value {
 
 /// A Download its Job fetches again from a twin stays while that runs, and the Job forgets it
 /// seeds out. Canceled part way, an incomplete one goes at once, but this one still seeds out
-/// for `fake`, so it waits for `fake`'s rule (#1541).
+/// for `fake`, so it waits for `fake`'s rule.
 #[tokio::test]
 async fn a_seeding_out_download_its_job_fetches_again_waits_for_every_rule() {
     let (rig, _, start) = refused_then_twin(8 * GB, true, SeedingRule::UNMANAGED).await;
@@ -536,7 +536,7 @@ async fn a_seeding_out_download_its_job_fetches_again_waits_for_every_rule() {
 
 /// The Job places from the twin: its Download is kept under the placed Release's Tracker, and
 /// where that rule (1 hour) is met long before the refused Release's (72 hours), for both.
-/// Removing it then would be a hit-and-run on `fake` (#1541).
+/// Removing it then would be a hit-and-run on `fake`.
 #[tokio::test]
 async fn a_seeding_out_download_its_job_placed_from_waits_for_both_rules() {
     for (rule, stays, goes) in [

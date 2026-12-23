@@ -160,7 +160,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   );
 }
 
-/** Past the header to the page (#1890). Not a `#main` address: the router would take it as leaving. */
+/** Past the header to the page. Not a `#main` address: the router would take it as leaving. */
 function SkipLink() {
   const skip = (event: MouseEvent) => {
     event.preventDefault();

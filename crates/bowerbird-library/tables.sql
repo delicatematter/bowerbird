@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS media_file_live_media_path ON media_file (
 CREATE INDEX IF NOT EXISTS media_file_part_first ON media_file (part_id, id);
 
 -- `title_list`'s files not found and files cut short, empty or unreadable: the few live files
--- marked so, without reading every file's body (#2830).
+-- marked so, without reading every file's body.
 CREATE INDEX IF NOT EXISTS media_file_live_not_found ON media_file (
     part_id,
     json_extract(body, '$.replaced_by'),
@@ -102,9 +102,9 @@ CREATE TABLE IF NOT EXISTS media_path_storage (
 ) STRICT;
 
 -- A Job's destinations, from before anything is placed there until the Job's next
--- transition commits: a scan leaves them to the Job, after a restart too (#1285). Every
+-- transition commits: a scan leaves them to the Job, after a restart too. Every
 -- transition clears a Job's rows, so none outlives its Job: no foreign key or retention rule.
--- `job_id` is a move's Task id while it renames a file into place (#2685).
+-- `job_id` is a move's Task id while it renames a file into place.
 CREATE TABLE IF NOT EXISTS in_flight (
     media_path_id TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -112,13 +112,13 @@ CREATE TABLE IF NOT EXISTS in_flight (
     PRIMARY KEY (media_path_id, path)
 ) STRICT;
 
--- Library Doctor (#2928): a held file whose findings a person set aside with Ignore. Keyed by
+-- Library Doctor: a held file whose findings a person set aside with Ignore. Keyed by
 -- the file's rows, so a file changed on disk, which a scan records as a new row, is judged anew.
 CREATE TABLE IF NOT EXISTS finding_ignored (
     media_file_id TEXT PRIMARY KEY
 ) STRICT;
 
--- Library Doctor (#2928): a held file a person asked to Replace. It holds nothing, as an
+-- Library Doctor: a held file a person asked to Replace. It holds nothing, as an
 -- Incomplete file does, until a new file replaces it (`media_file::part_incomplete`).
 CREATE TABLE IF NOT EXISTS replace_asked (
     media_file_id TEXT PRIMARY KEY

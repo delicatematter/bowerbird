@@ -185,7 +185,7 @@ async fn jellyfin_is_told_the_folder_a_film_is_placed_in_and_deleted_from() {
 #[tokio::test]
 async fn jellyfin_down_is_told_once_it_answers() {
     // Held throughout, dropping each connection until Jellyfin comes up: a port freed and bound
-    // again can be taken by another test in between (#2145).
+    // again can be taken by another test in between.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (up, mut coming_up) = tokio::sync::oneshot::channel::<()>();

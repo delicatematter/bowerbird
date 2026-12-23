@@ -1,4 +1,4 @@
-//! A queued Profile change searches inside its Task (#2736): the Task ends once no search of
+//! A queued Profile change searches inside its Task: the Task ends once no search of
 //! its Title runs, so searches leave one Title at a time through the Tracker's real Rate
 //! limit, and a move or removal asked meanwhile runs next. The paused tokio clock is the
 //! limiter's clock and the Tasks'.
@@ -272,7 +272,7 @@ fn set_uhd(titles: &[TitleId]) -> Value {
         .collect()
 }
 
-/// #2736: a Profile change over 30 Titles plans 30 searches and starts 30. Every Task
+/// A Profile change over 30 Titles plans 30 searches and starts 30. Every Task
 /// is Done only once its Title's search has ended: when the queue is empty, all 60 calls
 /// went, two per Title, and no 60 seconds hold more than the 14 calls 10 a minute with a
 /// burst of 5 lets go.
@@ -307,8 +307,8 @@ async fn a_profile_change_over_many_titles_searches_each_within_the_rate_limit()
     }
 }
 
-/// #2736: a Task that waits for its search reads Searching at the nudge it sends then, not at
-/// the once-a-minute alive mark (#2744). A restart while it waits queues it again; its run
+/// A Task that waits for its search reads Searching at the nudge it sends then, not at
+/// the once-a-minute alive mark. A restart while it waits queues it again; its run
 /// again starts no second search and waits for the first. Each Title is searched once.
 #[tokio::test(start_paused = true)]
 async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
@@ -352,7 +352,7 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     }
 }
 
-/// #2736: `title_set` for one Title is no Task: it starts its search at once and answers
+/// `title_set` for one Title is no Task: it starts its search at once and answers
 /// before it runs.
 #[tokio::test(start_paused = true)]
 async fn title_set_searches_at_once_outside_the_queue() {
@@ -372,8 +372,8 @@ async fn title_set_searches_at_once_outside_the_queue() {
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
 }
 
-/// #2736: a move and a removal asked while the first of 20 Profile changes search run next,
-/// in the place searches leave free (#2940), before the other 17.
+/// A move and a removal asked while the first of 20 Profile changes search run next,
+/// in the place searches leave free, before the other 17.
 #[tokio::test(start_paused = true)]
 async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_running() {
     let lib = Lib::new();
@@ -421,7 +421,7 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     }
 }
 
-/// #2736: the plan counts the searches Apply starts for a film with a Want and a held file
+/// The plan counts the searches Apply starts for a film with a Want and a held file
 /// the new Profile wants better.
 #[tokio::test(start_paused = true)]
 async fn the_plan_counts_the_search_apply_starts_for_a_held_film() {
@@ -546,8 +546,8 @@ async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
     assert_eq!(lib.tracker.calls_for("Cedar Point"), 0);
 }
 
-/// #2744: a Profile change `title_set` refuses, here for a Title with no Want and no file. The
-/// plan refuses it in the same words and counts no search. Under #2736 it planned no search
+/// A Profile change `title_set` refuses, here for a Title with no Want and no file. The
+/// plan refuses it in the same words and counts no search. An older build planned no search
 /// and queued a Task that failed at its run. Asked for, it is answered refused, no Task is
 /// stored and no search starts (BEHAVIORS 8.39).
 #[tokio::test(start_paused = true)]
@@ -580,7 +580,7 @@ async fn the_plan_and_the_queue_refuse_what_title_set_refuses_in_its_words() {
     assert_eq!(lib.jobs_made().await, 0, "asked: no search");
 }
 
-/// #2757: turning Locked off for 3 held films whose 720p files meet no Level of `hd` plans
+/// Turning Locked off for 3 held films whose 720p files meet no Level of `hd` plans
 /// 3 searches and, through the queue, ends with 3, each Task Done once its search ended.
 /// Locking them plans none.
 #[tokio::test(start_paused = true)]
@@ -616,7 +616,7 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
     }
 }
 
-/// #2792: eight `title.search` Tasks under a Tracker's cap of 12 calls an hour, burst 1, the
+/// Eight `title.search` Tasks under a Tracker's cap of 12 calls an hour, burst 1, the
 /// most a call waits for at 5 minutes apart: each Task is done only once its search has, all
 /// 16 calls went, two a Title, and no hour holds more than 12.
 #[tokio::test(start_paused = true)]
@@ -656,7 +656,7 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     }
 }
 
-/// #2792: a held Locked film and a held one a person picked get no `title.search`; a third
+/// A held Locked film and a held one a person picked get no `title.search`; a third
 /// gets one, and asking again while it waits queues no second.
 #[tokio::test(start_paused = true)]
 async fn a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second() {
@@ -684,9 +684,9 @@ async fn a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_n
     assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 2]);
 }
 
-/// #2933: "Tinker Comet"'s new Profile waits on a Tracker held shut.
+/// "Tinker Comet"'s new Profile waits on a Tracker held shut.
 /// The Tasks queued behind it for other Titles that start no search finish meanwhile: a
-/// move, a removal and a lock. A second Profile change that searches runs beside it (#2940),
+/// move, a removal and a lock. A second Profile change that searches runs beside it,
 /// and both end once the Tracker answers.
 #[tokio::test(start_paused = true)]
 async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish() {

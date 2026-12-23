@@ -1,4 +1,4 @@
-//! One relay address: its served config document (delicatematter/bowerbird-relay#14), and
+//! One relay address: its served config document (`/about`), and
 //! what Bowerbird learned of the address since start.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use crate::{Clock, HttpClient, HttpError, RateLimit, lock_or_reset};
 /// refusals by it.
 pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.api_key";
 
-/// Built in for an address that never served a `pace`: the relay's own limit before #14,
+/// Built in for an address that never served a `pace`: the relay's own limit before it served one,
 /// 2 calls a second.
 pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
@@ -57,7 +57,7 @@ impl RelayCall {
 /// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
 const MIN_KEEP: i64 = 60;
 
-/// The relay's config document at `/about`. A relay from before #14 serves `upstreams`
+/// The relay's config document at `/about`. A relay from an older build serves `upstreams`
 /// alone; each missing field is the built-in default.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct RelayConfig {
@@ -538,7 +538,7 @@ mod tests {
         );
     }
 
-    /// #2303: as bowerbird-relay#25 lists them, after each upstream's pass-through paths.
+    /// The relay's own paths, listed after each upstream's pass-through paths.
     #[test]
     fn the_own_paths_are_asked_only_where_the_document_lists_all_of_a_kinds() {
         let rule = |prefix: &str| json!({"prefix": prefix, "query": []});
@@ -570,7 +570,7 @@ mod tests {
         assert!(!unlisted.serves_format(Kind::Film), "no paths at all");
     }
 
-    /// #2296: `relay_about` serves the document's credit and nothing of its rules.
+    /// `relay_about` serves the document's credit and nothing of its rules.
     #[test]
     fn the_document_serializes_as_its_credit_alone() {
         let served = address(json!({"upstreams": [{"name": "tmdb", "attribution": "A",
@@ -612,7 +612,7 @@ mod tests {
         }
     }
 
-    /// #2577: a relay's minimum reads this build's own version; an unstamped one reads as its
+    /// A relay's minimum reads this build's own version; an unstamped one reads as its
     /// `X.Y.0`.
     #[test]
     fn a_relay_minimum_reads_this_builds_version() {

@@ -24,6 +24,6 @@ How they were checked:
 
 What they do not prove:
 
-- That the `rar` tool writes these exact bytes. A header field real RAR writes and `make.py` leaves out would go unnoticed. Examples: extended times, a recovery record, a quick-open locator (#527).
-- That Unpack handles scene-sized volumes (#527).
-- That Unpack handles members over 4 GiB or compressed sets (#1511).
+- That the `rar` tool writes these exact bytes. A header field real RAR writes and `make.py` leaves out would go unnoticed. Examples: extended times, a recovery record, a quick-open locator.
+- That Unpack handles scene-sized volumes.
+- That Unpack handles members over 4 GiB or compressed sets.

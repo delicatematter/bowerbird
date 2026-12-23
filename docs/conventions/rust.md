@@ -72,7 +72,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 | Field added | `#[serde(default)]`, with a value that is true of every record written before it. If there is none, an `Option`, and the code says what `None` means. |
 | Field removed | Delete it. The old key is ignored, and gone at the next write, so a record never has `deny_unknown_fields`. |
 | Enum gains a variant | Nothing to do: an older build never reads a newer store. |
-| Stored word leaves its enum | Make the field `Word<T>`. A word no variant names reads as `Word::Retired` and is served as its raw text. `T`'s schema stays, as new records never hold one ([#2682](https://github.com/delicatematter/bowerbird/issues/2682)). |
+| Stored word leaves its enum | Make the field `Word<T>`. A word no variant names reads as `Word::Retired` and is served as its raw text. `T`'s schema stays, as new records never hold one. |
 | Table | `tables.sql` only adds: an index, or a table whose reader copes with it being empty on an older store. |
 | Anything else: a rename, a new shape, a change to a fixed column or an id's format | Ask on the radio ([AGENTS.md](../../AGENTS.md)) and wait for a yes. |
 

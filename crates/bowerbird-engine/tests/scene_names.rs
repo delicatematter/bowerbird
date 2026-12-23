@@ -1,4 +1,4 @@
-//! #1460, BEHAVIORS.md 5.4: scene videos inside an archive are named group first
+//! BEHAVIORS.md 5.4: scene videos inside an archive are named group first
 //! (`grp-shw.s01e03.1080p`).
 //! From a chosen Release to a placed file, with the real Unpack, HeaderReader and Placer on
 //! a temp folder.

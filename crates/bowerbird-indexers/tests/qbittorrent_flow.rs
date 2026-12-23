@@ -473,7 +473,7 @@ async fn a_torrent_already_held_is_claimed_only_in_the_category() {
 }
 
 /// `Fails.` before 5.2, 409 since, and qBittorrent does not hold it either: qBittorrent's
-/// fault, not the Release's, since a file it cannot read is a 415 (#1115).
+/// fault, not the Release's, since a file it cannot read is a 415.
 #[tokio::test]
 async fn a_torrent_added_nowhere_is_the_clients_error() {
     for answers in [Answers::Text, Answers::Json] {
@@ -646,7 +646,7 @@ async fn a_stuck_download_says_its_trackers_error() {
     );
 }
 
-/// #3255: with no `save_path` set, the client answers the folder qBittorrent would save a new
+/// With no `save_path` set, the client answers the folder qBittorrent would save a new
 /// torrent in, through the path mappings.
 #[tokio::test]
 async fn with_no_save_path_set_qbittorrent_says_its_own() {

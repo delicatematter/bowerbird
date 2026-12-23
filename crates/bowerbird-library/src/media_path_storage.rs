@@ -144,7 +144,7 @@ fn no_media_path(title: &Title, none_at_all: bool) -> Unplaceable {
     })
 }
 
-/// Whether the Library has no Media path: every way a Want is made is refused then (#2496).
+/// Whether the Library has no Media path: every way a Want is made is refused then.
 pub fn no_media_path_at_all(library: Option<&Library>) -> bool {
     library.is_none_or(|library| library.media_paths.is_empty())
 }
@@ -388,7 +388,7 @@ pub struct MediaPathStatus {
     pub storage: Storage,
     /// What placing a file here can do, found by trying each method once with a small file
     /// at startup and after a Config change. Placement does not read it: `effective_methods`
-    /// comes from the saved kind (#2946). Absent until the worker of a running `serve`
+    /// comes from the saved kind. Absent until the worker of a running `serve`
     /// has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<MediaPathProbe>,
@@ -464,7 +464,7 @@ impl Operation for MediaPathList {
         ) = self
             .store
             // A read of every live file: requests sent with it, each signed in on the writer,
-            // never wait for it (#2836).
+            // never wait for it.
             .read(move |connection| {
                 let held = media_file::held_by_media_path(connection, &ids)?;
                 let probes = ids

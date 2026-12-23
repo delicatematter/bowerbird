@@ -1,5 +1,5 @@
 //! Ten episodes of one season. A search you ask for (`want_search`) or a new Profile asks for
-//! the season once (#1645), and what it leaves waits for a Feed (BEHAVIORS.md 3.4).
+//! the season once, and what it leaves waits for a Feed (BEHAVIORS.md 3.4).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

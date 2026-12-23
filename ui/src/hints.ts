@@ -1,4 +1,4 @@
-// Every hint behind a question mark, by id (#2964). A setting's id is its whole key; a Config item's key follows its
+// Every hint behind a question mark, by id. A setting's id is its whole key; a Config item's key follows its
 // kind (`tracker.proxy`) and a list item's its list (`library.media_paths.path`); any other hint has a short dotted
 // name. No entry, no question mark. The page fills in `{name}`. The schema's descriptions stay as agents read them.
 export const HINTS: Record<string, string> = {

@@ -31,6 +31,8 @@ expect new "the toolchain" rust-toolchain.toml
 expect new "the hosted config" deploy/relay/cloudflare.toml
 expect new "the Worker" deploy/relay/worker/index.ts
 expect new "the workflow" .github/workflows/relay.yml
+expect new "the license texts" .github/third-party-notices.sh
+expect new "their list of packages" .github/linked-packages.sh
 expect same "the relay's tests" crates/bowerbird-relay/tests/about.rs
 expect same "the relay's README" crates/bowerbird-relay/README.md
 expect same "an unrelated crate" crates/bowerbird-engine/src/lib.rs

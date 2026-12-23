@@ -82,7 +82,7 @@ impl ListOf {
     }
 
     /// The same Title: a stored one by its id, as a matched Want may carry no ids. A change
-    /// of match shares no id with the old entry, so its list is not the old one's (#1901).
+    /// of match shares no id with the old entry, so its list is not the old one's.
     fn is(&self, other: &ListOf) -> bool {
         self.kind == other.kind
             && match (&self.title_id, &other.title_id) {
@@ -1609,7 +1609,7 @@ impl Engine {
         })
     }
 
-    /// A Tuner search (#2839), asked as `release_list` asks: a film whole, a show by its
+    /// A Tuner search, asked as `release_list` asks: a film whole, a show by its
     /// newest season with an episode out; none when nothing is out. The Trackers whose search
     /// failed.
     pub(crate) async fn tuner_answers(

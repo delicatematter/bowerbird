@@ -31,7 +31,7 @@ const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string
   media_path_defaults: { broken: "No Media path is the default", to: "/settings/storage", fix: "Media paths" },
 };
 
-/** #2208: the client's own state, as its Settings page says it. */
+/** The client's own state, as its Settings page says it. */
 const CLIENT_BANNER: Record<ClientState, string> = {
   off: "The download client is not set up",
   down: "The download client is not answering",
@@ -70,7 +70,7 @@ function useHardErrors(): HardError[] | undefined {
   return info.status === "ready" ? info.value.hard_errors : undefined;
 }
 
-/** The client's banner sentence while it is a Hard error: nothing can be taken (#2999). */
+/** The client's banner sentence while it is a Hard error: nothing can be taken. */
 export function useClientDown(): string | undefined {
   const down = useHardErrors()?.find((error) => error.kind === "download_client");
   return down && hardErrorWords(down);

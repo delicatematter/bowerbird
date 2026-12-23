@@ -1,4 +1,4 @@
-//! #2565: every track a file's headers state, read from made-up files on disk.
+//! Every track a file's headers state, read from made-up files on disk.
 
 use bowerbird_core::plugin::{
     AudioTrack, ContainerReader as _, SubtitleFormat, SubtitleTrack, TRACKS_KEPT, Tracks,
@@ -434,7 +434,7 @@ fn remux() -> Video {
     }
 }
 
-/// #2625: a Blu-ray M2TS: each audio track's channels from its first frame (AC-3, the
+/// A Blu-ray M2TS: each audio track's channels from its first frame (AC-3, the
 /// Blu-ray E-AC-3 of an AC-3 core and a dependent substream, TrueHD with Atmos, DTS:X,
 /// LPCM), a language only where the program map states one, the video's frame rate from
 /// its sequence header's timing, and the PGS subtitle stream.
@@ -475,7 +475,7 @@ async fn a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_
             }),
             audio: vec![
                 audio(Audio::Ac3, Some(6), Some("en")),
-                // #2630: the dependent substream's JOC flag states no Atmos.
+                // The dependent substream's JOC flag states no Atmos.
                 AudioTrack {
                     atmos: Some(false),
                     ..audio(Audio::Eac3, Some(8), None)
@@ -492,7 +492,7 @@ async fn a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_
     );
 }
 
-/// #2625: an H.264 transport stream's frame rate from its VUI, whose tick is a field's.
+/// An H.264 transport stream's frame rate from its VUI, whose tick is a field's.
 #[tokio::test]
 async fn an_h264_transport_stream_reads_its_frame_rate_from_its_sequence_header() {
     use crate::process::sequence_header::build::h264_nal_timed;
@@ -503,7 +503,7 @@ async fn an_h264_transport_stream_reads_its_frame_rate_from_its_sequence_header(
     assert_eq!(read.video.and_then(|video| video.frame_rate), Some(23_976));
 }
 
-/// #2625: in Matroska, whose `A_DTS` names every kind, a DTS track's first frame tells DTS,
+/// In Matroska, whose `A_DTS` names every kind, a DTS track's first frame tells DTS,
 /// DTS-HD MA, DTS-HD HRA and DTS:X apart and states the extension's channels.
 #[tokio::test]
 async fn a_matroska_dts_track_reads_its_kind_from_its_first_frame() {
@@ -536,7 +536,7 @@ async fn a_matroska_dts_track_reads_its_kind_from_its_first_frame() {
     );
 }
 
-/// #2625: a Matroska TrueHD track reads Atmos from its major sync, and an E-AC-3 track from
+/// A Matroska TrueHD track reads Atmos from its major sync, and an E-AC-3 track from
 /// its JOC flag, as MP4 states it in `dec3`.
 #[tokio::test]
 async fn a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame() {
@@ -574,7 +574,7 @@ async fn a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame() {
     );
 }
 
-/// #2630: an E-AC-3 7.1 access unit is read to its end, a 5.1 independent substream and
+/// An E-AC-3 7.1 access unit is read to its end, a 5.1 independent substream and
 /// a dependent one adding Lrs/Rrs. Atmos comes from whichever substream's JOC flag states
 /// it; a unit cut inside its dependent substream states none.
 #[tokio::test]
@@ -616,7 +616,7 @@ async fn an_eac3_seven_one_track_reads_eight_channels_and_atmos_from_either_subs
     );
 }
 
-/// #2625: MP4's first audio sample reads as Matroska's first block: a `dtsh` track's DTS-HD
+/// MP4's first audio sample reads as Matroska's first block: a `dtsh` track's DTS-HD
 /// MA, an `mlpa` track's Atmos.
 #[tokio::test]
 async fn an_mp4_dts_and_truehd_track_read_their_first_sample() {
@@ -648,7 +648,7 @@ async fn an_mp4_dts_and_truehd_track_read_their_first_sample() {
     );
 }
 
-/// #2625: a track's kinds from Matroska's flags, else from the whole word in its name.
+/// A track's kinds from Matroska's flags, else from the whole word in its name.
 #[tokio::test]
 async fn subtitle_and_audio_kinds_come_from_flags_else_from_the_whole_word_in_the_name() {
     let subtitle_named = |name, hearing_impaired| Track {

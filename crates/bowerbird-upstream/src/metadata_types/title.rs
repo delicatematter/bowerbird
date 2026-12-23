@@ -318,7 +318,7 @@ mod tests {
         );
     }
 
-    // #2643: names with the words their name search sends.
+    // Names with the words their name search sends.
     #[test]
     fn a_name_is_sent_as_release_names_spell_it() {
         for (name, words) in [

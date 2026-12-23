@@ -472,7 +472,7 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
                     (RefusalCause::Short, "900MB of 4GB")
                 }
             };
-            // Never added, gone, or complete with its Tracker Unmanaged, so left to seed (#1228).
+            // Never added, gone, or complete with its Tracker Unmanaged, so left to seed.
             assert_eq!(client.removed(), [], "{case}");
             offered.assert_next_tried(&case, cause, reason).await;
             if matches!(fault, Fault::NeverListed | Fault::ListedLateThenGone) {
@@ -483,9 +483,9 @@ async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_t
 }
 
 /// BEHAVIORS.md 7.4: a client that does not answer is shown as a problem, and the chosen Release
-/// waits for it, refused for nothing and with no other taken, until it answers (#1003). A Job
+/// waits for it, refused for nothing and with no other taken, until it answers. A Job
 /// that chose while the client was known to be down fetches the torrent file only once it
-/// answers (#1157).
+/// answers.
 #[tokio::test]
 async fn a_release_waits_out_a_client_that_does_not_answer() {
     for of in BOTH {
@@ -722,9 +722,9 @@ impl Offered {
     }
 }
 
-/// #1878: a Download with no byte for over an hour reads `not_started`, and `stalled` once it
+/// A Download with no byte for over an hour reads `not_started`, and `stalled` once it
 /// got some bytes and stopped again: on its Want, whose Parts count under that word and never
-/// as downloading, and in `download_list`'s `stuck`. #1989: one paused or in error in the
+/// as downloading, and in `download_list`'s `stuck`. One paused or in error in the
 /// client reads that word.
 #[tokio::test]
 async fn a_downloads_want_and_parts_read_its_word_as_download_list_serves_it() {
@@ -760,8 +760,8 @@ async fn a_downloads_want_and_parts_read_its_word_as_download_list_serves_it() {
 }
 
 /// A Download the client stopped on its own error opens the client's Warning, yet holds back no
-/// other Job (#1157), and only its own Want reads Error: the client answers, so another Want
-/// downloading reads Downloading, not Client down (#2047).
+/// other Job, and only its own Want reads Error: the client answers, so another Want
+/// downloading reads Downloading, not Client down.
 #[tokio::test]
 async fn one_download_in_error_leaves_every_other_job_and_want_alone() {
     let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
@@ -802,7 +802,7 @@ async fn one_download_in_error_leaves_every_other_job_and_want_alone() {
     );
 }
 
-/// #2025: the client's why of a Stuck Download, such as its Tracker's error, is served with
+/// The client's why of a Stuck Download, such as its Tracker's error, is served with
 /// its `stuck`. The client is asked once a poll, only while it is shown Stuck; a page read
 /// asks nothing.
 #[tokio::test]
@@ -997,7 +997,7 @@ async fn a_ruled_out_pack_is_replaced_once_singles_cover_every_episode() {
     let mut added = offered.taken();
     added.sort();
     assert_eq!(added, [pack.to_owned(), single(1), single(2), single(3)]);
-    // They judged what the replaced Job found, and say so, not the Feed (#1339).
+    // They judged what the replaced Job found, and say so, not the Feed.
     let searched: Vec<(String, String, bool)> = offered
         .store
         .call(|c| {
@@ -1044,7 +1044,7 @@ impl Offered {
     }
 }
 
-/// #1115: a Download the client stops on its own error (a full disk, a save path it cannot
+/// A Download the client stops on its own error (a full disk, a save path it cannot
 /// write) waits for a person and refuses nothing; once the client runs it again, the
 /// Warning closes.
 #[tokio::test]
@@ -1121,9 +1121,9 @@ fn adds_turned_down() -> OperationError {
     .client_state(ClientState::Error)
 }
 
-/// #1115: a client that will not add is at fault, not the Release: nothing is refused, and one
-/// Warning stays open while it lasts, never closed in between (#1174). The Job asks the client,
-/// and the Indexer for the file, every ten minutes and not every round (#1157). A restart
+/// A client that will not add is at fault, not the Release: nothing is refused, and one
+/// Warning stays open while it lasts, never closed in between. The Job asks the client,
+/// and the Indexer for the file, every ten minutes and not every round. A restart
 /// forgets the turned-down add: it tries once at once, and the ten minutes count from there.
 /// The add that works closes the Warning once.
 #[tokio::test]
@@ -1195,7 +1195,7 @@ async fn a_client_that_turns_down_adds_is_asked_every_ten_minutes_under_one_warn
     }
 }
 
-/// #1174: the Warning closes at the round after its last waiting Job is canceled.
+/// The Warning closes at the round after its last waiting Job is canceled.
 #[tokio::test]
 async fn the_warning_closes_once_no_job_waits_on_the_client() {
     for of in BOTH {
@@ -1246,7 +1246,7 @@ impl Offered {
 }
 
 /// BEHAVIORS.md 5.15: a canceled Download is removed with its files and its Release blocked.
-/// Its Job reads Canceled, naming who canceled (#1879, #1899), and the next search takes
+/// Its Job reads Canceled, naming who canceled, and the next search takes
 /// another Release.
 #[tokio::test]
 async fn a_canceled_download_is_removed_and_its_release_blocked() {
@@ -1291,7 +1291,7 @@ async fn a_canceled_download_is_removed_and_its_release_blocked() {
     }
 }
 
-/// #1867: both Releases vanish and a person forgets their Refusals; their search takes the
+/// Both Releases vanish and a person forgets their Refusals; their search takes the
 /// first again and places it. The failed Job reads them forgotten, not refused.
 #[tokio::test]
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
@@ -1371,7 +1371,7 @@ enum After {
 }
 
 /// A stuck Download is given up on while the client does not answer its removal. Once the client
-/// answers, it is still removed, as no Job holds it (#1681); the hold is stored, so a restart
+/// answers, it is still removed, as no Job holds it; the hold is stored, so a restart
 /// in between changes nothing. One a person removed by hand meanwhile asks for no removal.
 #[tokio::test]
 async fn a_stuck_download_canceled_while_the_client_is_down_is_removed_later() {
@@ -1418,7 +1418,7 @@ async fn a_stuck_download_canceled_while_the_client_is_down_is_removed_later() {
 enum Change {
     /// To another Profile, which takes 720p only.
     Switch,
-    /// The 1080p Level's maximum cut below the running Download (#2777).
+    /// The 1080p Level's maximum cut below the running Download.
     Edit,
 }
 
@@ -1528,7 +1528,7 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
 
 /// With nothing else that fits, the ruled-out Download keeps running and its Title is flagged:
 /// the change searches once, and then a Feed's Release that fits takes its place. A restart
-/// keeps the flag (#1998).
+/// keeps the flag.
 #[tokio::test]
 async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one() {
     for of in BOTH {

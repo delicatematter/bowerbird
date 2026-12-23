@@ -1,5 +1,5 @@
-//! DEBUG is read by an agent chasing a fault: a line per decision, none per idle tick
-//! (#1350). The engine's own budget, one Want from ask to placed, is in its `debug_lines`.
+//! DEBUG is read by an agent chasing a fault: a line per decision, none per idle tick.
+//! The engine's own budget, one Want from ask to placed, is in its `debug_lines`.
 
 use std::time::Duration;
 

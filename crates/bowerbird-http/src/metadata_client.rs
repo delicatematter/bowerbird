@@ -624,7 +624,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #1770: past the cache, a get asks the service and caches what it answers.
+    /// Past the cache, a get asks the service and caches what it answers.
     #[tokio::test]
     async fn a_get_past_the_cache_asks_again_and_caches_the_answer() {
         let hits = Arc::new(AtomicUsize::new(0));
@@ -661,7 +661,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #573: the worker retries a Title when the pause ends, so the error says when.
+    /// The worker retries a Title when the pause ends, so the error says when.
     #[tokio::test]
     async fn a_429_and_the_refusals_after_it_say_how_long_to_wait() {
         let app = Router::new().route(
@@ -780,7 +780,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #2280: the relay's edge caches by the literal URL.
+    /// The relay's edge caches by the literal URL.
     #[tokio::test]
     async fn a_relay_query_goes_out_in_one_order_whatever_the_callers() {
         let queries = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -826,7 +826,7 @@ mod tests {
         crate::InstallId::parse("made-up-install").unwrap()
     }
 
-    /// #2567: the relay counts installs by these two headers; a source asked directly never
+    /// The relay counts installs by these two headers; a source asked directly never
     /// learns the install's id.
     #[tokio::test]
     async fn a_relay_call_names_the_version_and_install_and_a_direct_call_names_no_install() {

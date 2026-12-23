@@ -173,7 +173,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   );
 }
 
-/** "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored (#2682) draws raw. */
+/** "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored draws raw. */
 function wonWords(chosen: Chosen): ReactNode {
   if (chosen.decided_by === "only") return "the only Release that passed";
   const largest = chosen.largest && chosen.decided_by === "size";

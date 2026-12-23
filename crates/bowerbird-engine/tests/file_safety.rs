@@ -1,6 +1,6 @@
 //! The Guard, tried from outside: upgrades, removals and Downloads against real folders
-//! with the real Placer, each set up to tempt a deletion of something not the Part's own
-//! (#279). A file that must survive is checked by its bytes.
+//! with the real Placer, each set up to tempt a deletion of something not the Part's own.
+//! A file that must survive is checked by its bytes.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -278,9 +278,9 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the Download");
 }
 
-/// #1328: an upgrade deletes the old file, and its row keeps the path. A file put back
+/// An upgrade deletes the old file, and its row keeps the path. A file put back
 /// there is new: a scan adopts it under a new id, and it ends a Shadow choice waiting for
-/// the Part. The Job that placed the deleted file still reads Replaced (#1403).
+/// the Part. The Job that placed the deleted file still reads Replaced.
 #[tokio::test]
 async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
     for choice_waits in [false, true] {
@@ -362,7 +362,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
     }
 }
 
-/// #1480: a video put beside a film or an episode that holds a file is not its second copy. A
+/// A video put beside a film or an episode that holds a file is not its second copy. A
 /// scan lists it as an extra video, and the upgrade deletes only the Part's own file.
 #[tokio::test]
 async fn a_video_dropped_beside_a_held_file_survives_its_upgrade() {
@@ -415,9 +415,9 @@ async fn a_video_dropped_beside_a_held_file_survives_its_upgrade() {
 const OWN_E01: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
 const DOUBLE_E01_E02: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01E02.mkv";
 
-/// A new file is recorded only for what holds nothing (#1480): a double episode beside E01's own
+/// A new file is recorded only for what holds nothing: a double episode beside E01's own
 /// file for E02 only, and a film's second new copy in another folder is listed. The scan that
-/// finds E01's own file gone records the double for E01 too (#1569). E01's own file put back is
+/// finds E01's own file gone records the double for E01 too. E01's own file put back is
 /// then listed, so E01 holds one file.
 #[tokio::test]
 async fn a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file() {
@@ -574,7 +574,7 @@ macro_rules! remove {
 
 /// A folder of the Title's that is a symlink to elsewhere, and a row whose path climbs out with
 /// `..`: nothing is written or deleted outside the Media path, by an upgrade or by removing the
-/// Title, which names what it kept (#992).
+/// Title, which names what it kept.
 #[tokio::test]
 async fn nothing_outside_the_media_path_is_written_or_deleted() {
     let lib = lib(|_| Vec::new(), true);
@@ -619,7 +619,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
 
 /// A person linked a film in from another disk. Only a file itself is ever deleted: an upgrade
 /// leaves the link and both rows live, and removing the Title deletes the new file and names
-/// the link as kept (#992).
+/// the link as kept.
 #[tokio::test]
 async fn a_file_symlinked_into_the_media_path_is_never_deleted() {
     let lib = lib(|_| Vec::new(), true);
@@ -706,7 +706,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         );
 
         let removed = remove!(lib, other_title, Apply).unwrap();
-        // Nested Media paths delete nothing either (#992).
+        // Nested Media paths delete nothing either.
         let why = if nested {
             "is inside Media path all"
         } else {
@@ -793,10 +793,10 @@ async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
     }
 }
 
-/// Removing a Title: a plan answers the `change` its apply logs and touches nothing (#2492).
+/// Removing a Title: a plan answers the `change` its apply logs and touches nothing.
 /// `delete_files_of_removed_titles` deletes the Title's media files only: its subtitles,
 /// artwork, an unrecorded video and the folder stay for a person to clear. With it off nothing
-/// is deleted (BEHAVIORS.md 1.7, 8.5). Removed again, nothing changes or is logged (#865).
+/// is deleted (BEHAVIORS.md 1.7, 8.5). Removed again, nothing changes or is logged.
 #[tokio::test]
 async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
     for delete in [false, true] {
@@ -850,7 +850,7 @@ async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
     }
 }
 
-/// #1384: a plan said the files stay; `delete_files_of_removed_titles` was then saved on. The apply
+/// A plan said the files stay; `delete_files_of_removed_titles` was then saved on. The apply
 /// carrying that plan deletes nothing and removes nothing; planned again, it deletes.
 #[tokio::test]
 async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
@@ -890,7 +890,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
 /// The download client saving into a Media path: nothing is placed from it. A canceled Job's
 /// Download is removed with its files only when Bowerbird sees them outside the Library: not
 /// those in a Media path, nor those the client names and Bowerbird cannot see, as with its save
-/// path unmapped (#852).
+/// path unmapped.
 #[tokio::test]
 async fn a_download_inside_the_library_or_out_of_sight_keeps_its_files() {
     let lib = films();
@@ -1054,7 +1054,7 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
 
 /// A Media path a symlink, changed after Config accepted it, now leads into the cache
 /// folder: nothing is placed there. With deleting allowed, removing the Title deletes nothing
-/// there either, says why, and removes the Title (#992).
+/// there either, says why, and removes the Title.
 #[tokio::test]
 async fn nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder() {
     let lib = lib(
@@ -1092,7 +1092,7 @@ async fn nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder() {
 type AbsentCase = (&'static str, fn(&Lib), &'static str);
 
 /// The ways a Media path with a file recorded may be a drive not mounted, as the scan reads
-/// them (#992, #1084, #1112): its folder gone, empty, or a bare mount point holding only
+/// them: its folder gone, empty, or a bare mount point holding only
 /// hidden names and a symlink into what is not mounted.
 fn absent_media_paths() -> [AbsentCase; 3] {
     fn missing(lib: &Lib) {
@@ -1113,9 +1113,9 @@ fn absent_media_paths() -> [AbsentCase; 3] {
     ]
 }
 
-/// #1112: placing into an absent Media path writes nothing, and says the scan's reason. Removing
+/// Placing into an absent Media path writes nothing, and says the scan's reason. Removing
 /// with deleting is refused whole, plan too, with the same reason, and no row changes. Removing
-/// that deletes nothing goes ahead whatever the Media path looks like (#1084).
+/// that deletes nothing goes ahead whatever the Media path looks like.
 #[tokio::test]
 async fn an_absent_media_path_takes_no_file_and_no_removal_that_deletes() {
     for (case, make_absent, why) in absent_media_paths() {
@@ -1158,7 +1158,7 @@ async fn an_absent_media_path_takes_no_file_and_no_removal_that_deletes() {
     }
 }
 
-/// #1112: an empty Media path with nothing recorded is present.
+/// An empty Media path with nothing recorded is present.
 #[tokio::test]
 async fn the_first_film_is_placed_in_an_empty_media_path() {
     let lib = films();
@@ -1172,7 +1172,7 @@ async fn the_first_film_is_placed_in_an_empty_media_path() {
     assert_eq!(lib.film_bytes(NEW_PATH), NEW);
 }
 
-/// #1112: one lost mount stops no other: a Title in `films` is removed while `shows` is
+/// One lost mount stops no other: a Title in `films` is removed while `shows` is
 /// missing and `anime` is empty with nothing recorded.
 #[tokio::test]
 async fn removing_a_title_goes_ahead_beside_an_absent_or_empty_media_path() {
@@ -1271,7 +1271,7 @@ impl Placer for Intruding {
 }
 
 /// An upgrade whose new file takes the old one's name: the old file is replaced by one
-/// rename, so the Part stays `available` throughout. When that rename fails (#991), the Job
+/// rename, so the Part stays `available` throughout. When that rename fails, the Job
 /// fails and the old file is kept as it was, under its row. Either way no placing file is left.
 #[tokio::test]
 async fn an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it() {
@@ -1336,7 +1336,7 @@ impl Placer for Full {
     }
 }
 
-/// #1016: a matched, verified file the Placer could not place reads as the Placer's error,
+/// A matched, verified file the Placer could not place reads as the Placer's error,
 /// never as nothing matched: in the steps and in `last_step`, which Activity and History show.
 #[tokio::test]
 async fn a_placer_failure_reads_as_the_placers_error() {
@@ -1478,7 +1478,7 @@ impl Placer for ScanningAfter {
     }
 }
 
-/// #1275: a scan between a placement's rename and its record leaves the file to the
+/// A scan between a placement's rename and its record leaves the file to the
 /// placement, which records it once, as its own.
 #[tokio::test]
 async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
@@ -1612,7 +1612,7 @@ fn subs_zip() -> Vec<u8> {
 /// A RAR set and a loose file: the volumes stay byte for byte where they seed, the video is
 /// unpacked once and renamed into the Library, and the loose file is copied nowhere. A damaged
 /// subtitle archive beside the set holds no wanted video, so the video is placed all the same
-/// and the Job says in one line what it left alone (#1463).
+/// and the Job says in one line what it left alone.
 #[tokio::test]
 async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouched() {
     use std::os::unix::fs::MetadataExt;
@@ -1669,7 +1669,7 @@ async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouch
 
 /// A damaged last volume: the Release is refused, and neither the Library nor the
 /// Download's folder holds anything it did not before. A loose video beside it changes nothing:
-/// an archive big enough to hold the film may hold a better one (#1463).
+/// an archive big enough to hold the film may hold a better one.
 #[tokio::test]
 async fn a_failed_unpack_refuses_the_release_and_leaves_nothing_behind() {
     for loose in [false, true] {
@@ -1702,7 +1702,7 @@ async fn a_failed_unpack_refuses_the_release_and_leaves_nothing_behind() {
     }
 }
 
-/// #1463: a loose video beside a subtitle archive is placed as if the archive were not
+/// A loose video beside a subtitle archive is placed as if the archive were not
 /// there; nothing is unpacked, so no room is asked and no Unpack folder is made.
 #[tokio::test]
 async fn a_loose_video_beside_a_subtitle_archive_is_placed_as_without_it() {
@@ -1764,7 +1764,7 @@ async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
     assert_eq!(tree(&lib, "downloads"), download);
 }
 
-/// Reads a video's length from its file name, never the temp folder (#1940): each
+/// Reads a video's length from its file name, never the temp folder: each
 /// `(marker, minutes)` whose marker the name holds. Other videos say nothing.
 struct Lengths(Vec<(&'static str, u64)>);
 
@@ -1808,7 +1808,7 @@ async fn a_download_swapped_for_a_link_after_it_was_listed_is_not_placed() {
     assert_eq!(lib.film_bytes(OLD_PATH), OLD, "kept");
 }
 
-/// BEHAVIORS.md 8.9, #995: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, two
+/// BEHAVIORS.md 8.9: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, two
 /// live rows of one Part, and one file's upgrade replaces both. The trailer beside them stays,
 /// and a scan after finds nothing gone.
 #[tokio::test]
@@ -1949,7 +1949,7 @@ async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
     assert_eq!(lib.live().await, [format!("films:{two}")]);
 }
 
-/// #1675, BEHAVIORS.md 8.5: a film's old pieces put back after it took new pieces are
+/// BEHAVIORS.md 8.5: a film's old pieces put back after it took new pieces are
 /// listed `extra_video`, and no upgrade deletes them.
 #[tokio::test]
 async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {

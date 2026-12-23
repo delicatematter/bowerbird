@@ -159,7 +159,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
   const canceling = new Set<string>();
   const upgradeOf = (part: DatedPart) => {
     const job = jobs.get(got.upgrades.find((one) => one.part_id === part.id)?.job_id ?? "");
-    // A Shadow choice shows only on Compare: the Part reads as it would without it (#3079).
+    // A Shadow choice shows only on Compare: the Part reads as it would without it.
     return job?.shadowed_at ? undefined : job;
   };
   return [...parts]

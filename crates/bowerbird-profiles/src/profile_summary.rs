@@ -28,7 +28,7 @@ pub struct LevelSummary {
 
 /// A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
 /// that takes the largest in range has no target). Exact to the byte, not `Size::measured`:
-/// a page halves them back into the Rates as saved (#828).
+/// a page halves them back into the Rates as saved.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
     pub min: Option<Size>,

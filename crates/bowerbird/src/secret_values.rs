@@ -1,4 +1,4 @@
-//! Invariant 6 at load (#934): a value typed where a Secret's name belongs, in settings.yaml
+//! Invariant 6 at load: a value typed where a Secret's name belongs, in settings.yaml
 //! or a Config item file, is never loaded as a name, answered or logged.
 
 use std::path::Path;

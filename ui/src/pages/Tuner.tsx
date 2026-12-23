@@ -1,4 +1,4 @@
-// Settings > Tuner (#2658, #2932): the ranking numbers, the Trackers' numbers and the Profiles on top, as the other
+// Settings > Tuner: the ranking numbers, the Trackers' numbers and the Profiles on top, as the other
 // Settings pages lay out their settings; Fitting below ranks real Titles' Releases under them. Every edit re-ranks
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -106,7 +106,7 @@ type BoardProps = { live: Saved; fields: Field[]; band: Field | undefined; remov
 function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
   const search = loadedSearch.status === "ready" ? loadedSearch.value : undefined;
-  // The edits, with what was saved when they began: another tab's save is then no edit of this page (#3285).
+  // The edits, with what was saved when they began: another tab's save is then no edit of this page.
   const [edited, setEdited] = useState<{ draft: Draft; saved: Saved } | null>(null);
   const { draft, saved } = edited ?? { draft: live.draft, saved: live };
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
@@ -236,7 +236,7 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
       <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} shipped={shipped} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
     </fieldset>
   );
-  // #2952: known before the sections render, so the top box holds only what no field shows.
+  // Known before the sections render, so the top box holds only what no field shows.
   const shown = shownKeys(draft, fields);
   const elsewhere = refusals.filter((refusal) => !shown.has(refusalKey(refusal)));
   return (
@@ -963,7 +963,7 @@ function TitleRow(props: {
     };
     // A Save moves what is saved, not what is tried: `differs` and the old scores follow it.
   }, [asked, atRest, tick, asking]);
-  // Opened the first time: one search ask (#2839), answered at once while the engine searches on (#2845).
+  // Opened the first time: one search ask, answered at once while the engine searches on.
   useEffect(() => {
     if (!open || searched) return;
     setSearched(true);

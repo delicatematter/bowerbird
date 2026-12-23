@@ -1,5 +1,5 @@
-// The one Save on every page, always with Cancel beside it (#1822).
-// Once a save works it says so through the Notice (#1881): `onSave` must answer what it saved, or false.
+// The one Save on every page, always with Cancel beside it.
+// Once a save works it says so through the Notice: `onSave` must answer what it saved, or false.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskedMark, type Asked } from "./button";
 import { useHeld } from "./form-hold";

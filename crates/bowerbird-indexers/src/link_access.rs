@@ -22,7 +22,7 @@ pub(crate) struct LinkAccess(Arc<Mutex<HashMap<IndexerId, Learned>>>);
 struct Learned {
     /// The Config's Access when learned: another key may be another account.
     config: Access,
-    /// Another Adapter may read the site another way (#1819).
+    /// Another Adapter may read the site another way.
     adapter: AdapterId,
     values: Vec<(String, String)>,
 }

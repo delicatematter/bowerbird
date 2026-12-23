@@ -31,7 +31,7 @@ fn body(case: &str) -> String {
         .to_owned()
 }
 
-/// A site answering as a live one did (#1056): the POST redirects to `index.php` and sets
+/// A site answering as a live one did: the POST redirects to `index.php` and sets
 /// `cookies`, made-up values under the real names. What it was asked comes back.
 async fn site(
     cookies: &'static [&'static str],
@@ -155,7 +155,7 @@ async fn a_sign_in_that_sets_no_pass_is_held_and_never_posted_again() {
     assert_eq!(posts, 1);
 }
 
-/// BEHAVIORS.md 4.50 (#1781): a Release from a `_hun` category is in Hungarian; one from the
+/// BEHAVIORS.md 4.50: a Release from a `_hun` category is in Hungarian; one from the
 /// original-audio category carries no language.
 #[tokio::test]
 async fn a_hun_category_carries_hungarian_to_the_release() {
@@ -189,7 +189,7 @@ async fn a_hun_category_carries_hungarian_to_the_release() {
     );
 }
 
-/// #1856: the Search terms are the words the site is asked, read with no request sent.
+/// The Search terms are the words the site is asked, read with no request sent.
 #[tokio::test]
 async fn the_search_terms_are_the_words_sent() {
     let (indexer, _dir) = adapter_indexer("https://form.example/");

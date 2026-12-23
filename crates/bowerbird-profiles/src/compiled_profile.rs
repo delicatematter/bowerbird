@@ -352,8 +352,8 @@ impl CompiledProfile {
     }
 
     /// Whether a better release is still looked for. A file that meets no Level, a cam among
-    /// them, always wants better (#1057). Points never make a file want better: HDR
-    /// and language are points like any other (#2756).
+    /// them, always wants better. Points never make a file want better: HDR
+    /// and language are points like any other.
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
         match self.fit(on_disk, measured) {
             Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
@@ -362,7 +362,7 @@ impl CompiledProfile {
     }
 
     /// The file meets a Level whose band it could be in, and is outside it: its Want is not
-    /// done, only fulfilled (#2142). A Level with no target, or one no size in range is on
+    /// done, only fulfilled. A Level with no target, or one no size in range is on
     /// target for, has nothing to be off.
     pub fn off_target(&self, on_disk: &Quality, measured: Measured) -> bool {
         self.fit(on_disk, measured)
@@ -705,7 +705,7 @@ mod tests {
         FilmParser.parse("Dune.2021.1080p.WEB-DL-A").quality
     }
 
-    /// #2488: each rung of replacing serves its reason, the row that decided, and that row's
+    /// Each rung of replacing serves its reason, the row that decided, and that row's
     /// held and candidate cells. `file_shared`, `picked` and `locked` are Decide's.
     #[test]
     fn each_reason_serves_its_constant_and_the_deciding_fact() {
@@ -1007,7 +1007,7 @@ mod tests {
         );
     }
 
-    /// 20% unless the Profile states its own (#2378); sizes in tenths of a GB/h.
+    /// 20% unless the Profile states its own; sizes in tenths of a GB/h.
     #[test]
     fn on_target_is_within_the_tolerance() {
         let cases: [(_, _, &[u64], &[u64]); 3] = [
@@ -1104,7 +1104,7 @@ mod tests {
         }
     }
 
-    /// #3135: the points of its language are a row of every score, named by the language, for a
+    /// The points of its language are a row of every score, named by the language, for a
     /// held file and a Release alike. A file in a language off the list gets none.
     #[test]
     fn the_language_is_its_own_row_of_every_score() {
@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     /// A file on target takes one in a language with more points, and one off target takes one
-    /// on target (#2142).
+    /// on target.
     #[test]
     fn a_file_in_a_language_with_fewer_points_is_bettered_by_the_most() {
         use bowerbird_core::Language::{Hungarian, Original};
@@ -1204,9 +1204,9 @@ mod tests {
         assert!(!done.better, "{done:?}");
     }
 
-    /// #2142: a done Want's file off target still wants a Release scoring higher by the
+    /// A done Want's file off target still wants a Release scoring higher by the
     /// upgrade threshold at its Level; one on target, or at a Level with no target, wants
-    /// nothing there. A Release that comes takes a file on target by score too (#2756).
+    /// nothing there. A Release that comes takes a file on target by score too.
     #[test]
     fn a_done_wants_file_takes_one_scoring_higher_by_the_minimum_increase() {
         let profile = four_k();
@@ -1236,7 +1236,7 @@ mod tests {
         assert!(!plain.wants_better(&hd(), at(3.0)));
     }
 
-    /// #2642: a held file at `4k-bluray`'s Level 2, on its target and HDR, is still searched
+    /// A held file at `4k-bluray`'s Level 2, on its target and HDR, is still searched
     /// for Level 1, open or done.
     #[test]
     fn a_held_4k_bluray_level_2_file_on_target_still_wants_better() {
@@ -1258,7 +1258,7 @@ mod tests {
         assert!(!profile.wants_better(&disc, film(60)));
     }
 
-    /// #2756: a file on target wants nothing better, but a copy at its Level scoring 100 more
+    /// A file on target wants nothing better, but a copy at its Level scoring 100 more
     /// replaces it, open or done, and one 99 more does not.
     #[test]
     fn a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99() {
@@ -1273,7 +1273,7 @@ mod tests {
         }
     }
 
-    /// #2756: HDR is points like any other. At a Level that prefers it, against a file read
+    /// HDR is points like any other. At a Level that prefers it, against a file read
     /// as without HDR on target, 1000, an HDR10 copy at 21.5 GB/h, 1050, is kept out and one
     /// at 21 GB/h, 1100, replaces it.
     #[test]
@@ -1295,7 +1295,7 @@ mod tests {
         }
     }
 
-    /// #2756: the upgrade threshold is the Title's Kind's: 100 for films, 300 for shows, a
+    /// The upgrade threshold is the Title's Kind's: 100 for films, 300 for shows, a
     /// copy 200 more replaces a film and not an episode.
     #[test]
     fn films_and_shows_each_use_their_own_upgrade_threshold() {
@@ -1406,10 +1406,10 @@ mod tests {
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
         assert!(any.wants_better(&cam, film(2)));
-        assert!(any.takes_largest(0), "the largest on offer (#311)");
+        assert!(any.takes_largest(0), "the largest on offer");
     }
 
-    /// #1005's Profile: 1080p 0.9 to 10 GB/h and 720p 0.7 to 8, neither with a target.
+    /// A Profile of 1080p 0.9 to 10 GB/h and 720p 0.7 to 8, neither with a target.
     fn plain() -> CompiledProfile {
         compiled(json!({ "levels": [
             { "resolution": "1080p", "min": "0.9GB/h", "max": "10GB/h" },
@@ -1467,7 +1467,7 @@ mod tests {
         assert!(!profile.takes_largest(0) && !profile.takes_largest(1));
     }
 
-    /// #2756: at a Level with no target a file in range wants nothing better, and a copy
+    /// At a Level with no target a file in range wants nothing better, and a copy
     /// replaces it by the score and the upgrade threshold alone: larger alone is no better.
     #[test]
     fn without_a_target_the_score_and_the_minimum_increase_decide() {
@@ -1484,11 +1484,11 @@ mod tests {
         };
         assert_eq!(judged(0).reason, ComparisonReason::ScoreShort);
         assert_eq!(judged(100).reason, ComparisonReason::ScoreUp);
-        // #3080: the table shows the minimum it was judged by.
+        // The table shows the minimum it was judged by.
         assert_eq!(judged(100).min_increase, Some(100));
     }
 
-    /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
+    /// 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
     /// to 6 GB/h. A Release scoring higher by the upgrade threshold replaces the file.
     #[test]
     fn outside_the_band_a_release_scoring_higher_by_the_margin_replaces() {
@@ -1538,8 +1538,8 @@ mod tests {
         );
     }
 
-    /// #1664, #2657: at the same Level and language each side's Tracker number adds to its score,
-    /// as `Rank` adds it. A file on target is judged by score too (#2756).
+    /// At the same Level and language each side's Tracker number adds to its score,
+    /// as `Rank` adds it. A file on target is judged by score too.
     #[test]
     fn at_a_level_and_language_a_trackers_number_adds_to_the_score() {
         use bowerbird_core::Language::{Hungarian, Original};
@@ -1606,7 +1606,7 @@ mod tests {
         );
     }
 
-    /// #1057: a file that meets no Level is replaced by one that meets any, by an
+    /// A file that meets no Level is replaced by one that meets any, by an
     /// open Want and a done one alike.
     #[test]
     fn a_file_outside_every_level_is_replaced_by_any_level() {
@@ -1722,7 +1722,7 @@ mod tests {
         })
     }
 
-    /// #2657: `on_target` in full at the target, falling in a straight line to 0 at the min
+    /// `on_target` in full at the target, falling in a straight line to 0 at the min
     /// and at the max. In a Level of 4 to 45 GB/h near 10, 7 and 27.5 each get half.
     #[test]
     fn on_target_is_graded_down_to_the_levels_ends() {
@@ -1744,7 +1744,7 @@ mod tests {
         assert_eq!(scored(&no_target, &uhd(), at(10.0)), Score::default());
     }
 
-    /// #2657: under `4k-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
+    /// Under `4k-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
     /// 1165 (915 + 200 + 50) and ranks first; plain HDR10 at 9.6 GB/h scores 1133 (933 + 200).
     #[test]
     fn dolby_vision_ranks_over_hdr10_by_its_score() {
@@ -1762,7 +1762,7 @@ mod tests {
         assert_eq!(dv.of(Point::DolbyVision), 50);
     }
 
-    /// #2886: `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
+    /// `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
     #[test]
     fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
         let profile = (crate::Profiles::older())
@@ -1781,7 +1781,7 @@ mod tests {
         );
     }
 
-    /// #2657: each number may be negative or positive, and 0 turns its row off.
+    /// Each number may be negative or positive, and 0 turns its row off.
     #[test]
     fn each_number_is_signed_and_zero_turns_its_row_off() {
         let hdr10 = FilmParser.parse("Dune.2021.2160p.WEB-DL.HDR10-A").quality;
@@ -1861,7 +1861,7 @@ mod tests {
         assert_eq!(compared.reason, ComparisonReason::LevelUp, "{compared:?}");
     }
 
-    /// #2657: at a Level that prefers HDR, Dolby Vision scores `hdr` plus `dolby_vision`, 250,
+    /// At a Level that prefers HDR, Dolby Vision scores `hdr` plus `dolby_vision`, 250,
     /// with a base under it or without. A Level that does not prefer HDR scores neither.
     #[test]
     fn dolby_vision_scores_the_same_with_a_base_or_without() {
@@ -1878,7 +1878,7 @@ mod tests {
         assert_eq!(totals(&level(false)), [0, 0, 0]);
     }
 
-    /// #2889: each side of a comparison reads its own Level's target and band, held and
+    /// Each side of a comparison reads its own Level's target and band, held and
     /// Release, as the score measured it.
     fn targets(held: (&str, f64), offered: (&str, f64)) -> [Option<(String, String)>; 2] {
         let profile = (crate::Profiles::older())
@@ -1902,7 +1902,7 @@ mod tests {
         Some((rate.into(), "20%".into()))
     }
 
-    /// #2889: a 1080p file against a 2160p Release under `4k-web`, and both sides at one Level.
+    /// A 1080p file against a 2160p Release under `4k-web`, and both sides at one Level.
     #[test]
     fn each_side_reads_against_its_own_levels_target() {
         for (held, release, read) in [
@@ -1924,7 +1924,7 @@ mod tests {
         }
     }
 
-    /// #2889: an incomplete file meets no Level, so it has no target; the Release
+    /// An incomplete file meets no Level, so it has no target; the Release
     /// keeps its own.
     #[test]
     fn an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own() {

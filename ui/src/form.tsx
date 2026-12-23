@@ -1,4 +1,4 @@
-// The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list (#1218).
+// The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useKeyColumn } from "./key-column";
 import { Confirm } from "./confirm";
@@ -52,7 +52,7 @@ function Buttons(props: FormProps & { saving: Saving; onCancel: () => void; clas
 
 /**
  * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first in place when `dirty`.
- * `head` replaces the plain heading. While `loading` it shows only a Loading line, so it opens once, whole (#2004).
+ * `head` replaces the plain heading. While `loading` it shows only a Loading line, so it opens once, whole.
  */
 export function Dialog(
   props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; loading?: boolean; onClose: () => void },
@@ -163,7 +163,7 @@ export function FormPage(props: FormProps & PageParts) {
   );
 }
 
-/** What refused a Draft's save as a whole. A refused field says so under its input, so no count repeats it (#1886). */
+/** What refused a Draft's save as a whole. A refused field says so under its input, so no count repeats it. */
 export function Refusals() {
   const draft = useDraft();
   return draft.failed ? <ErrorBox error={draft.failed} /> : null;

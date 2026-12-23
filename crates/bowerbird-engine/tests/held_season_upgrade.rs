@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 4.4 (#2184): a show found on disk with its first season, three of its six
+//! BEHAVIORS.md 4.4: a show found on disk with its first season, three of its six
 //! episodes at 1080p, is given a Profile whose best Level is 2160p on its page (2.11). Its
 //! Want covers that season. A 2160p pack of both seasons upgrades the three, though it also
 //! holds season 2: nobody left that one out. Real scan over a temp folder.

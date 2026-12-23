@@ -22,7 +22,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### Save sends what is judged alone first, and settings last
 **Chose:** when a page also holds edits that are not settings (Account's user name and password, a Schedule's row), Save runs in this order:
 
-1. `settings_save` with `plan`, so a refused setting stops the save before anything is written (#3284).
+1. `settings_save` with `plan`, so a refused setting stops the save before anything is written.
 2. The page's own edits, the password before the user name.
 3. One `schedule_set` per edited Schedule.
 4. `settings_save`.
@@ -33,43 +33,43 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### Save and Cancel are one control
 **Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save with Cancel beside it. The bar at the top stays, idle, when nothing changed; the one at the bottom shows only with edits. On Storage they stand on the heading of the first group they save (`inHead`), since its Media paths save at once. A page's Cancel empties the Draft without asking. A dialog's asks once when something is unsaved, since Escape and a click beside it close it too.
 **Over:** a Cancel added page by page.
-**Because:** a page showed Save with no way back (#1822). One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
+**Because:** a page showed Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view.
 
 ### A tool that is not a field stands under Save
 **Chose:** on a `FormPage`, Save follows the fields. A Tracker's Delete goes in the `after` slot, under Save.
 **Over:** a tool between the fields and Save.
-**Because:** Save read as part of the tool above it (#2199).
+**Because:** Save read as part of the tool above it.
 
 ### A list is rows; Add and Edit open the thing's own form
 **Chose:** a list of things (Compare connections, Jellyfin servers, users) is rows with nothing to edit in them. `Add` is at its head and each row's actions at the row's end. Add and Edit open the same form: a `Dialog` for a few fields, a `FormPage` at its own address for a thing with sections. Each form has its own Draft and Save. A confirmed Remove saves at once.
-**Over:** every item as an open form under one page Save (#491, #842); a page per thing, however small.
-**Because:** open forms side by side are hard to scan (#1218). With a save per form, a half-edited second item never goes along with the first.
+**Over:** every item as an open form under one page Save; a page per thing, however small.
+**Because:** open forms side by side are hard to scan. With a save per form, a half-edited second item never goes along with the first.
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`.
 
 ## Fields
 
 ### A key reads whole; its group and its choices read in words
-**Chose:** each input is labeled with its whole key (#1805), under its group named in words ("Rate limit", `groupWords`). A choice's value reads in words too, `tvdb` as "TheTVDB" (`choiceWords`), and the stored value stays as it is. A name the schema gives a choice wins (`Field.choice_names`), so a language has one name everywhere (#2078).
+**Chose:** each input is labeled with its whole key, under its group named in words ("Rate limit", `groupWords`). A choice's value reads in words too, `tvdb` as "TheTVDB" (`choiceWords`), and the stored value stays as it is. A name the schema gives a choice wins (`Field.choice_names`), so a language has one name everywhere.
 **Over:** a key split from its group; a key in words.
-**Because:** a key is what YAML, an agent and a person all look for, so it stays whole. A stored choice is often only a code (#842, #872).
+**Because:** a key is what YAML, an agent and a person all look for, so it stays whole. A stored choice is often only a code.
 
 ### Keys come in the order a person fills them in
-**Chose:** every type with two or more keys names its order in `x-order` (#2317). `crates/bowerbird/src/form_order.rs` fails on a type without it.
+**Chose:** every type with two or more keys names its order in `x-order`. `crates/bowerbird/src/form_order.rs` fails on a type without it.
 **Over:** serde_json's `preserve_order`.
 **Because:** that feature would change the order of every map Bowerbird writes.
 
 ### A key says where its value comes from only in its `?`
-**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Pinned: <reason>`, `Restarts: <reason>` (`StateMarks`, `originMark`, #3031). A value from the environment or a flag pins its key. A default says nothing. An edited value no longer says File.
-**Over:** a caption beside the input; a word beside the key; a `?` for each fact (#2699).
-**Because:** a caption wrapped under the input and moved it (#2008). The reason for a restart comes from `settings_get`, so a person and an agent read the same words (#1302).
+**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Pinned: <reason>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key. A default says nothing. An edited value no longer says File.
+**Over:** a caption beside the input; a word beside the key; a `?` for each fact.
+**Because:** a caption wrapped under the input and moved it. The reason for a restart comes from `settings_get`, so a person and an agent read the same words.
 
 ### An input shows the value in force
 **Chose:** a Field serves its `default` wherever Rust has one, and the input shows it as any value. Emptied, the input returns to it once left, and stores nothing. A new item holds only its required keys.
 **Over:** a default in placeholder gray; a new item written with every default.
-**Because:** placeholder gray also marks an example and a disabled field (#2008). A default written into an item stops following the default when that changes.
+**Because:** placeholder gray also marks an example and a disabled field. A default written into an item stops following the default when that changes.
 
 ### An empty input shows an example
-**Chose:** every typed Field serves an `example`, and its empty input shows it (#1805). A Span, Rate, Percent or Frequency has its shape's own. A text or a number has its key's `#[schemars(example = …)]`, which agents read too. `every_typed_key_has_an_example` fails on a key without one.
+**Chose:** every typed Field serves an `example`, and its empty input shows it. A Span, Rate, Percent or Frequency has its shape's own. A text or a number has its key's `#[schemars(example = …)]`, which agents read too. `every_typed_key_has_an_example` fails on a key without one.
 **Over:** `unset` as the placeholder; a line of help under the field.
 **Because:** a blank field says nothing about the form it takes.
 
@@ -79,50 +79,50 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Because:** a key with a default or a pin has its value already.
 
 ### A Secret is one masked field
-**Chose:** the one Secret field ([design-language.md](../design-language.md)). A typed value replaces the stored one. Saving the dots untouched keeps it. Emptying the field removes it where the key may be empty (#2975). Stored Secrets are listed only under Advanced (`ui/src/pages/Secrets.tsx`). A password typed to sign in or to change it is a plain password input.
+**Chose:** the one Secret field ([design-language.md](../design-language.md)). A typed value replaces the stored one. Saving the dots untouched keeps it. Emptying the field removes it where the key may be empty. Stored Secrets are listed only under Advanced (`ui/src/pages/Secrets.tsx`). A password typed to sign in or to change it is a plain password input.
 **Over:** Set, Replace and Remove as separate controls; a mask as long as the value.
-**Because:** `secret_list` serves only if a Secret is set, which a mask of fixed length needs and no more. The mask's length tells nothing (#1822, #2934).
+**Because:** `secret_list` serves only if a Secret is set, which a mask of fixed length needs and no more. The mask's length tells nothing.
 
 ### Each group's keys set its own column
-**Chose:** the key column is as wide as the group's widest key and its marks, measured by `useKeyColumn`. On a phone the key stands above its control. A key breaks only after a `.` (`FieldKey`), with its marks on its last line. A select is at most 16rem wide and cuts a long option (#2453).
+**Chose:** the key column is as wide as the group's widest key and its marks, measured by `useKeyColumn`. On a phone the key stands above its control. A key breaks only after a `.` (`FieldKey`), with its marks on its last line. A select is at most 16rem wide and cuts a long option.
 **Over:** one fixed column, or one for all pages; a break at `_`.
-**Because:** a key that wrapped in a fixed column read as two keys (#2617). One column for every page left short keys far from their values. A break at `_` cuts a name in two (#2007).
+**Because:** a key that wrapped in a fixed column read as two keys. One column for every page left short keys far from their values. A break at `_` cuts a name in two.
 
 ### An unset group opens on Edit and drafts nothing
 **Chose:** an unset group's Edit opens its keys, and nothing is drafted until one is typed in. Its Remove follows its keys.
 **Over:** drafting the group as it opens; Remove in Edit's place.
-**Because:** a second click where Edit was would remove the group (#2200).
+**Because:** a second click where Edit was would remove the group.
 
 ### A typed name is made valid as it is typed
 **Chose:** every field for a new name passes the text through `typedName`, so only a taken name is refused.
 **Over:** changing half of it and refusing the rest.
-**Because:** a person saw their name edited and then still refused (#1911). A dropped bracket loses nothing.
+**Because:** a person saw their name edited and then still refused. A dropped bracket loses nothing.
 
 ### A list of choices adds by a typed pick
 **Chose:** a list of choices (`engine.languages`) adds through a box that offers what is not in the list, narrowed as you type. Nothing is added until one is picked. A list of groups with one choice that must be given adds the same way, its other fields at their defaults.
 **Over:** Add appending a row set to the first choice.
-**Because:** the first choice is a guess, often one already in the list (#2029).
+**Because:** the first choice is a guess, often one already in the list.
 **Revisit if:** the order of a choice list matters.
 
 ## Refusals
 
 ### A refused value is one `FieldError`, under its input
-**Chose:** `FieldError` draws every refused value, on pages, in dialogs, on sign-in and in a typed filter. It stands under its input and moves no column or chip. A list row's refusal stands on its row (#1474); a list drawn as raw JSON lists each refusal below the input with its key (#1602). Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
+**Chose:** `FieldError` draws every refused value, on pages, in dialogs, on sign-in and in a typed filter. It stands under its input and moves no column or chip. A list row's refusal stands on its row; a list drawn as raw JSON lists each refusal below the input with its key. Every form with a required input sets `noValidate`. No count of refusals stands beside Save.
 **Over:** a place per form; the browser's bubbles; "N not saved".
-**Because:** one refusal read three ways across forms (#1886). `settings_save` names the row or its key (`levels.0`), so the page can put it there.
+**Because:** one refusal read three ways across forms. `settings_save` names the row or its key (`levels.0`), so the page can put it there.
 
 ### A refusal the page can know holds Save at once
 **Chose:** the page judges what it can (`ui/src/refusals.ts`). Such a refusal turns Save off at once. It is drawn when the field is left, when a save is tried, or 700 ms after typing stops on a wrong value. An empty required field waits to be left. A refusal only the server knows holds Save until its value is edited. Each form is a `FormHold` (`ui/src/form-hold.tsx`). Sign in stays pressable, since a password manager's fill may reach the page only at the press.
 **Over:** a refusal at the first letter; one only after Save.
-**Because:** a value half typed is not wrong yet (#2200, #2433), and a form should not open full of refusals.
+**Because:** a value half typed is not wrong yet, and a form should not open full of refusals.
 
 ### A refused value says what its Field takes
-**Chose:** one wording from the Field, served as its `expects`: "a whole number, at least 0". The page and `settings_save` both use it, and a bound is part of it. It never says "must"; `a_refusal_says_what_its_field_takes` holds that (#2102). `settings_save` checks every value against its Field before the Rust type parses it. A number field is a text input, so "abc" stays as typed.
+**Chose:** one wording from the Field, served as its `expects`: "a whole number, at least 0". The page and `settings_save` both use it, and a bound is part of it. It never says "must"; `a_refusal_says_what_its_field_takes` holds that. `settings_save` checks every value against its Field before the Rust type parses it. A number field is a text input, so "abc" stays as typed.
 **Over:** serde's message ("invalid type: string, expected u32"); checks only in the browser.
-**Because:** a Rust type's name tells a person nothing, and an agent should get the words a person sees (#491).
+**Because:** a Rust type's name tells a person nothing, and an agent should get the words a person sees.
 
 ### A refusal of an unchanged value goes at any edit of its item
-**Chose:** after a refused save, a refusal of a value the person changed stays until that value changes. A refusal of a value they did not change goes at the next edit of its item (#1861).
+**Chose:** after a refused save, a refusal of a value the person changed stays until that value changes. A refusal of a value they did not change goes at the next edit of its item.
 **Over:** each refusal waiting for its own value; all going at any edit.
 **Because:** an unchanged value passed before, so its refusal is about how it fits an edit. A Media path that another now lies inside is one. The cost: a refusal that is still true hides until the next save names it again.
 **Revisit if:** `settings_save` names the value a refusal relates to.
@@ -130,7 +130,7 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### A Config item left out is one `ItemTrouble`
 **Chose:** a Config item the running process leaves out reads Invalid, or Not valid YAML, through `ItemTrouble` (`ui/src/common.tsx`), with its refusals behind a `?`. With a State column it is the state, alone. Elsewhere it follows the name, and brings its own space.
 **Over:** each row drawing the word.
-**Because:** four rows each drew it against the word before it, so two words read as one (#2117).
+**Because:** four rows each drew it against the word before it, so two words read as one.
 
 ## Where things are
 
@@ -141,9 +141,9 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 **Revisit if:** a key's page needs more than its prefix says.
 
 ### A subpage has one heading, its name in the side list
-**Chose:** every heading under it names what it holds, never "Settings", and no two share a name (#2944).
+**Chose:** every heading under it names what it holds, never "Settings", and no two share a name.
 **Over:** a "Settings" heading above a subpage's keys.
-**Because:** inside Settings, the word said nothing (#2201).
+**Because:** inside Settings, the word said nothing.
 
 ## Media paths
 
@@ -152,11 +152,11 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 
 - A column lists the Media paths with a rule for its Kind as cards, in Config's order, and ends in that Kind's Default.
 - ↑ and ↓ move a card past its neighbor in the column (`movedPast`). Change on a Default picks another. Both save at once.
-- A Media path with no rule that is no Default sits in a tray under the board. Dragged onto a column, it opens its editor with one rule of that Kind (#2946). Edit does the same from the keyboard.
-- A control on a Media path's second card names its column, so no two share a name (#1890).
+- A Media path with no rule that is no Default sits in a tray under the board. Dragged onto a column, it opens its editor with one rule of that Kind. Edit does the same from the keyboard.
+- A control on a Media path's second card names its column, so no two share a name.
 
 **Over:** one ordered table with the Defaults as selects; sentences.
-**Because:** where a film goes reads down one column, and a third Kind is one more entry. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order ([placement.md](placement.md)). Arrows work by keyboard and on a phone (#956).
+**Because:** where a film goes reads down one column, and a third Kind is one more entry. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order ([placement.md](placement.md)). Arrows work by keyboard and on a phone.
 **Revisit if:** a column gets longer than a screen.
 
 ### A new Media path goes last
@@ -167,16 +167,16 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ## Schedules
 
 ### A Schedule edits in its row
-**Chose:** each row has an `On` tick and an `Every` field, under the Schedule's raw name in code. A Schedule that follows another shows its state as text. An edit joins the page's Draft, and Escape puts the row back. A time that is wrong or outside the bounds is refused in the row (`everyError`, #1807).
+**Chose:** each row has an `On` tick and an `Every` field, under the Schedule's raw name in code. A Schedule that follows another shows its state as text. An edit joins the page's Draft, and Escape puts the row back. A time that is wrong or outside the bounds is refused in the row (`everyError`).
 **Over:** an Edit dialog or a Save per row.
 **Because:** a Schedule has only two values, so a dialog would be a longer way to them. One Draft keeps one Save for the page.
 
 ## Trackers and Adapters
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows, and the `On` tick in a row saves at once (#1523). A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone (#3083).
+**Chose:** Settings > Trackers is rows, and the `On` tick in a row saves at once. A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone.
 **Over:** a page drawn from the Field list in order; a dialog.
-**Because:** a Tracker has many settings (#1217). Named sections keep the sign-in, the Rate limit and seeding apart as more arrive.
+**Because:** a Tracker has many settings. Named sections keep the sign-in, the Rate limit and seeding apart as more arrive.
 **Revisit if:** one section grows longer than all the others together.
 
 ### Any number of Trackers may use one Adapter
@@ -193,10 +193,10 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### A seeding condition is turned on with a Switch
 **Chose:** `seeding.ratio` and `seeding.seed_time` each have a Switch before their value. `seeding.remove_when` shows only when both are on.
 **Over:** a checkbox per condition.
-**Because:** every on or off outside a table row is a Switch (#959), and it reads the same as `seeding.enabled` above it.
+**Because:** every on or off outside a table row is a Switch, and it reads the same as `seeding.enabled` above it.
 
 ### Adapters are one table under the Trackers
-**Chose:** every Adapter has a row under the Adapters heading of Settings > Trackers (#1820, #2659). `/settings/adapters` goes to `/settings/trackers#adapters`; one Adapter's page is `/settings/adapters/<id>`. The bin works only on an Adapter no Tracker uses. Add lists the shipped Adapters that are missing. A file the load refused has a row of its own.
+**Chose:** every Adapter has a row under the Adapters heading of Settings > Trackers. `/settings/adapters` goes to `/settings/trackers#adapters`; one Adapter's page is `/settings/adapters/<id>`. The bin works only on an Adapter no Tracker uses. Add lists the shipped Adapters that are missing. A file the load refused has a row of its own.
 **Over:** a subpage for Adapters.
 **Because:** Trackers pick from them, so they belong together. A refused file runs as no Adapter, so `adapter_list` alone would hide it, and nobody could remove it.
 **Revisit if:** the list outgrows the page.
@@ -206,13 +206,13 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### A Test answers for the values in view
 **Chose:** the download client's Test never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables Test. In setup's client step, Test saves the step's edit first and stays on the step.
 **Over:** one rule for both; a test of unsaved values, which needs an operation that takes an address.
-**Because:** "Not set up" beside a typed address read as an answer about that address (#2427). In setup Next is the only Save, so a disabled Test could never run.
+**Because:** "Not set up" beside a typed address read as an answer about that address. In setup Next is the only Save, so a disabled Test could never run.
 **Revisit if:** an operation tests unsaved client settings.
 
 ### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test` (#2227, #2769). `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save.
+**Chose:** Settings > Connections has one row per stored Sonarr or Radarr and calls `compare_test` as it opens. Add and Edit open one dialog for the address and the key together. Jellyfin and Plex rows do the same with `jellyfin_test` and `plex_test`. `ui/src/reach.tsx` holds the test for all of them, and runs it again after each save.
 **Over:** the section's Fields under the page's Save; a test only on a click; the state from `sink_list`'s last send, which says nothing until a file is placed.
-**Because:** an address and its key only work together, so apart they read as broken (#1806). The test only reads, one status call to each program, so showing the state unasked costs little.
+**Because:** an address and its key only work together, so apart they read as broken. The test only reads, one status call to each program, so showing the state unasked costs little.
 **Revisit if:** Compare holds more than one Sonarr or Radarr.
 
 ## The Tuner
@@ -220,24 +220,24 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### The Tuner ranks through the engine, from stored searches
 **Chose:** each Title in Fitting calls `release_rank` with the whole draft, 400 ms after an edit settles. The engine reads the Title's last search and ranks it twice, under the draft and under what is saved. The page lists the ten best (`topRows`). When no search is kept, the engine reads the `Judged` steps of the Title's Job.
 **Over:** ranking in the page; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw answers.
-**Because:** a ranking in the page would be a second copy of Decide's rules. Opening the Tuner must cost no call to a Tracker. The cost: a step stored before #2658 has no whole size, so its Releases rank as size unknown until the Title is searched again.
+**Because:** a ranking in the page would be a second copy of Decide's rules. Opening the Tuner must cost no call to a Tracker. The cost: a step stored by an older build has no whole size, so its Releases rank as size unknown until the Title is searched again.
 **Revisit if:** a rule reads a fact of a Release that no step keeps.
 
 ### The Tuner names its settings by key
 **Chose:** every row in Scoring, Languages and General shows its whole key, as every Settings row does. A score's parts use the same keys.
-**Over:** words for the points (#2800).
+**Over:** words for the points.
 **Because:** with words in one place and keys in another, a person cannot match a score to the setting that made it.
 **Revisit if:** the keys no longer fit.
 
 ### A Profile's Levels are a table of values
 **Chose:** Levels are edited in the Tuner as number fields, one row per Level. Everywhere else `ProfileLevels` (`ui/src/profile-levels.tsx`) shows them: `Level | Smallest | Target | Largest`, the values in force, with None for a missing end. A film shows sizes for its running time, a show rates per hour. A Title's page says only the first Level beside its select (`levelBrief`), since its size bar shows the rest.
-**Over:** a bar per Level on a shared scale (#1851, #2456); sliders.
-**Because:** bars and sliders are hard to set to an exact value (#3079).
+**Over:** a bar per Level on a shared scale; sliders.
+**Because:** bars and sliders are hard to set to an exact value.
 
 ### The Tuner's Levels take a second line in a narrow box
 **Chose:** in a box under 1160 px, Prefer HDR, Range and the two sizes move to a second line, each with its name.
 **Over:** scrolling inside the box; narrower columns.
-**Because:** the side list and the key column take room even on a wide screen, and the number fields need the rest (#2305).
+**Because:** the side list and the key column take room even on a wide screen, and the number fields need the rest.
 
 ### The New Want Profile is on the user's row
 **Chose:** `new_want_profile_set` writes a column of `user`, and `want_add` reads it. The server resolves a deleted Profile to `Profiles::default_profile`. `profile_list` names it, which every Profile picker already loads.

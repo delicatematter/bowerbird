@@ -1,5 +1,5 @@
 //! An outside call made right after a start: at a host's start the network, or the source
-//! itself, comes up a moment after Bowerbird (#1737).
+//! itself, comes up a moment after Bowerbird.
 
 use std::future::Future;
 use std::time::Duration;

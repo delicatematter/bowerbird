@@ -458,8 +458,8 @@ impl WantAdd {
             None => None,
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
-        // better are searched at once (#1365), as a new Profile's are. So are those of a
-        // canceled one that what it holds makes done at once (#2437), as for a held film given
+        // better are searched at once, as a new Profile's are. So are those of a
+        // canceled one that what it holds makes done at once, as for a held film given
         // a Profile (BEHAVIORS 2.11); its missing Parts are `asked` and searched anyway. A season
         // turned on searches that season alone.
         let search_held =
@@ -1225,8 +1225,8 @@ pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), 
 }
 
 /// [`check_profile`] inside the store call that puts the Profile on a Title. A save removes a
-/// Profile in its own store call, refusing one a Title has (#2219), so no save can slip in
-/// between this and the write (#2293). `conflict`: the Profile was there when the call began.
+/// Profile in its own store call, refusing one a Title has, so no save can slip in
+/// between this and the write. `conflict`: the Profile was there when the call began.
 pub fn recheck_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), StoreError> {
     check_profile(profiles, profile_id).map_err(|error| StoreError::Conflict(error.message))
 }
@@ -1365,7 +1365,7 @@ mod tests {
         assert_eq!(&got, heat_warning);
     }
 
-    /// #2293: a save that removes a Profile after want_add's check and before its write
+    /// A save that removes a Profile after want_add's check and before its write
     /// leaves no Title on it. The save is held on the store's connection, as a real one runs.
     #[tokio::test]
     async fn want_add_lands_on_no_profile_removed_after_its_check() {

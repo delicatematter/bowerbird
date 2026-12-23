@@ -1273,7 +1273,7 @@ fn episodes(first: &Key, last: &Key) -> Option<String> {
 }
 
 /// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's
-/// comparisons: the kind and the comparison are one judging (#2609).
+/// comparisons: the kind and the comparison are one judging.
 pub(crate) fn replacing(
     was_on_disk: &mut WasOnDisk<'_>,
     part: &Part,
@@ -1321,7 +1321,7 @@ pub(crate) fn chosen_steps(
     let mut chosen = HashMap::new();
     while let Some(row) = rows.next()? {
         let name: String = row.get(1)?;
-        // A step from before #2488 has none.
+        // A step from an older build has none.
         let compared = match row.get::<_, Option<String>>(2)? {
             Some(json) => {
                 let id: String = row.get(4)?;

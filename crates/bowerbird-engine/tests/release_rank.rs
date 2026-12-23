@@ -1,4 +1,4 @@
-//! #2658: `release_rank` ranks a Title's last stored search with Decide's own code, under
+//! `release_rank` ranks a Title's last stored search with Decide's own code, under
 //! numbers and Profiles tried, and asks no Tracker. What it ranks under a tried number is what
 //! it ranks once that number is saved.
 #![allow(
@@ -226,7 +226,7 @@ fn as_saved() -> [(String, bool, Value); 2] {
     ]
 }
 
-/// #2839: a Job's search counts as the Title's search, so a card's ask searches no more.
+/// A Job's search counts as the Title's search, so a card's ask searches no more.
 #[tokio::test]
 async fn a_tried_number_or_profile_ranks_as_it_does_once_saved() {
     let h = Harness::new().await;
@@ -275,7 +275,7 @@ async fn a_tried_number_or_profile_ranks_as_it_does_once_saved() {
     assert_eq!(h.tracker.searches(), searches, "no Tracker is asked");
 }
 
-/// #2986: two Trackers list the same name. A Tracker number that moves the pick to the other
+/// Two Trackers list the same name. A Tracker number that moves the pick to the other
 /// Tracker's copy changes the pick though its name stays.
 #[tokio::test]
 async fn a_pick_moved_to_the_same_name_on_another_tracker_differs() {
@@ -306,7 +306,7 @@ async fn a_pick_moved_to_the_same_name_on_another_tracker_differs() {
     assert_eq!(kept["differs"], false);
 }
 
-/// #2756: with a web file held at 3.4 GB/h, 700, the capture, 800, replaces it under a
+/// With a web file held at 3.4 GB/h, 700, the capture, 800, replaces it under a
 /// tried upgrade threshold of 100 for films and not under 101, whatever the shows' number,
 /// before anything is saved. Saved, the number ranks as tried.
 #[tokio::test]
@@ -342,7 +342,7 @@ async fn a_tried_upgrade_threshold_decides_which_rows_replace_the_held_file() {
     assert_eq!(saved["saved_best"], Value::Null, "saved");
 }
 
-/// #2839, #2845: a card's ask for a Title never searched searches every Tracker once, starts no
+/// A card's ask for a Title never searched searches every Tracker once, starts no
 /// Job, changes no Want, and ranks what it found. The search is kept for 12 hours.
 #[tokio::test(start_paused = true)]
 async fn a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours() {
@@ -380,7 +380,7 @@ async fn a_card_searches_a_title_never_searched_once_and_its_search_stands_12_ho
     assert_eq!(h.tracker.searches(), 2, "13 hours old is searched again");
 }
 
-/// #2839, #2845: the Tuner shown twice at once asks twice for a Title: one search. Both asks
+/// The Tuner shown twice at once asks twice for a Title: one search. Both asks
 /// answer, and end, while the Tracker still waits; the search goes on and its answers are kept.
 #[tokio::test]
 async fn asks_answer_before_their_one_search_ends_and_it_outlives_them() {
@@ -410,7 +410,7 @@ async fn asks_answer_before_their_one_search_ends_and_it_outlives_them() {
     assert_eq!(h.tracker.searches(), 1, "ended");
 }
 
-/// #2839, #2845: a search a Tracker failed is reported on its Title's answer, by Tracker, and
+/// A search a Tracker failed is reported on its Title's answer, by Tracker, and
 /// is not kept: the next ask searches again.
 #[tokio::test]
 async fn a_failed_search_is_not_kept() {
@@ -431,7 +431,7 @@ async fn a_failed_search_is_not_kept() {
     assert_eq!(answer["search_failed"], Value::Null);
 }
 
-/// #2844: judged steps as an older build stored them: `size`, per Part, and `parts`, no `bytes`.
+/// Judged steps as an older build stored them: `size`, per Part, and `parts`, no `bytes`.
 #[tokio::test]
 async fn a_search_stored_before_bytes_ranks_with_its_whole_size() {
     let h = Harness::new().await;
@@ -466,10 +466,10 @@ async fn a_search_stored_before_bytes_ranks_with_its_whole_size() {
     }
 }
 
-/// #2932: every row is scored, a refused one too; a row says its whole size, whether the
+/// Every row is scored, a refused one too; a row says its whole size, whether the
 /// held file came from it, and why it is out as a constant. A row only no better than the
 /// held file stays above the refused ones. A file a scan found names no Release, so it is a
-/// row of its own in the same order (#3053).
+/// row of its own in the same order.
 #[tokio::test]
 async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() {
     let h = Harness::new().await;
@@ -530,10 +530,10 @@ async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() 
         "its Release named"
     );
     let job = h.world.job_output(&h.engine, &job).await;
-    assert_eq!(job["held"], json!([WEB]), "job_get (#3033)");
+    assert_eq!(job["held"], json!([WEB]), "job_get");
 }
 
-/// #3033: a row serves its seeders and the Rule that rules it out, so a list shows the number
+/// A row serves its seeders and the Rule that rules it out, so a list shows the number
 /// behind `Few seeders`.
 #[tokio::test]
 async fn a_row_serves_its_seeders_and_its_ruling_rule() {

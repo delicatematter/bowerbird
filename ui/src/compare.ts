@@ -36,7 +36,7 @@ export const COMPARE_PATH = "/compare";
 
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 
-/** The page's only filter (#3080). The rows go as far back as compare_list's default, a week. */
+/** The page's only filter. The rows go as far back as compare_list's default, a week. */
 export type CompareFilter = { outcome: CompareOutcome | null };
 
 export function filterOf(query: URLSearchParams): CompareFilter {

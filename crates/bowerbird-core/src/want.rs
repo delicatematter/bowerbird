@@ -258,7 +258,7 @@ pub struct CollectedRelease {
     pub level: u32,
     pub on_target: bool,
     /// Size per Part.
-    // #437: required once the engine's `collected_release.quality` is NOT NULL.
+    // Required once the engine's `collected_release.quality` is NOT NULL.
     pub quality: Option<Quality>,
     /// Its size against the running time of the Parts it holds.
     pub rate: Option<Rate>,
@@ -405,7 +405,7 @@ pub enum Announced {
     /// Since then: `future` decides, unless a chosen season names it.
     Later,
     /// In the first listing of a show that listed nothing by then: either decides. Its first
-    /// episodes are what "all" asked for, not a back catalog `future` guards (#1775).
+    /// episodes are what "all" asked for, not a back catalog `future` guards.
     First,
 }
 
@@ -726,7 +726,7 @@ pub struct WantProgress {
     #[serde(default)]
     pub wants_better: u32,
     /// Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
-    /// it from Done (#2142).
+    /// it from Done.
     #[serde(default)]
     pub off_target: u32,
     /// Of its held files that want better, the first reason in [`WantsBetterReason`]'s order.
@@ -754,7 +754,7 @@ pub enum Judged {
     #[default]
     GoodEnough,
     WantsBetter(WantsBetterReason),
-    /// Held for a done Want, at a Level whose target it misses: still searched for (#2142).
+    /// Held for a done Want, at a Level whose target it misses: still searched for.
     OffTarget(WantsBetterReason),
 }
 
@@ -781,7 +781,7 @@ pub struct PartActivity {
     pub stuck: Option<StuckKind>,
     /// Downloading and not queued: its Download's state in the client. Stuck wins over it.
     pub client: Option<DownloadState>,
-    /// Its Job holds a Shadow choice: it reads `missing`, as with no choice (#3079).
+    /// Its Job holds a Shadow choice: it reads `missing`, as with no choice.
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
     pub judged: Judged,
@@ -810,11 +810,11 @@ pub struct RunningJob {
 impl PartActivity {
     pub fn new(state: PartState, job: RunningJob) -> Self {
         // A scan that finds an upgrade's held file incomplete leaves the Part `missing` while
-        // its Job still runs (#2361). `taken` is safe here for a `missing` one: it holds only
+        // its Job still runs. `taken` is safe here for a `missing` one: it holds only
         // while the Job has no client download id, so a sent upgrade never reads Queued. Once
         // sent, the writers (`want::set_part_state`, `set_download`) keep Download progress on
-        // it only while that Job holds the Download, so progress alone means downloading
-        // (#2373). Here, not at each call site, since every reader of the activity needs it.
+        // it only while that Job holds the Download, so progress alone means downloading.
+        // Here, not at each call site, since every reader of the activity needs it.
         let may_choose = matches!(state, PartState::Searching | PartState::Missing);
         let shadowed = may_choose && job.shadowed;
         let state = match (state, job.client) {
@@ -919,7 +919,7 @@ pub struct WantFacts {
     /// No Media path takes its Title.
     pub no_place: bool,
     /// Its held files' running upgrades past Decide, counted as Parts. Their Parts stay
-    /// available, so the Want stays done, and the headline still shows their word (#1057).
+    /// available, so the Want stays done, and the headline still shows their word.
     pub upgrades: WantProgress,
 }
 
@@ -952,7 +952,7 @@ text_enum! {
         // A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
         Searching = "searching",
-        // A stored record's `shadowed` is a Shadow choice (#3079), its `stopped` a canceled
+        // A stored record's `shadowed` is a Shadow choice, its `stopped` a canceled
         // Download: both read as their Part does.
         Missing = "missing" (was "shadowed", "stopped", "needs_help"),
         // Everything out is held, and a Part is not out yet or the show lists none.
@@ -1005,7 +1005,7 @@ impl WantState {
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
-            // A show listing no episode has nothing out yet, ended or not (#1770).
+            // A show listing no episode has nothing out yet, ended or not.
             (p.unreleased > 0 || f.lists_none, Self::Unreleased),
             (!f.closed, Self::MayReturn),
             (p.off_target > 0, Self::OffTarget),
@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!(WantState::of(&facts, &progress), WantState::Stalled);
     }
 
-    /// #1989: a paused or failed Download's Parts count under its word, never as downloading.
+    /// A paused or failed Download's Parts count under its word, never as downloading.
     #[test]
     fn a_paused_or_failed_download_counts_under_its_word_not_downloading() {
         let in_client = |state| {
@@ -1201,7 +1201,7 @@ mod tests {
         );
     }
 
-    /// #2791: a show whose files want better for several reasons reads the first, Level
+    /// A show whose files want better for several reasons reads the first, Level
     /// before target.
     #[test]
     fn a_want_reads_the_first_reason_among_its_held_files() {
@@ -1246,7 +1246,7 @@ mod tests {
         assert!(!progress.done(true));
     }
 
-    /// #3079: a Part whose Job holds a Shadow choice counts missing, never queued, and a stored
+    /// A Part whose Job holds a Shadow choice counts missing, never queued, and a stored
     /// `shadowed` reads Missing.
     #[test]
     fn a_shadow_choice_reads_as_its_part_would_without_it() {
@@ -1357,7 +1357,7 @@ mod tests {
             set(&mut upgrades);
             upgrades
         };
-        // #2048: an upgrade reads its Download's own word, as a Part does.
+        // An upgrade reads its Download's own word, as a Part does.
         for (upgrades, word, waits_on_client) in [
             (counted(|u| u.queued = 1), WantState::Queued, true),
             (counted(|u| u.downloading = 1), WantState::Downloading, true),
@@ -1649,13 +1649,13 @@ mod tests {
         assert_eq!(
             reads(&future, RUNNING, &[]),
             WantState::Unreleased,
-            "none listed yet (#1770)"
+            "none listed yet"
         );
         let next = [ep(2, 1, Unreleased).later()];
         assert_eq!(reads(&future, RUNNING, &next), WantState::Unreleased);
     }
 
-    /// #1770: a show whose source lists no episode yet never reads Available.
+    /// A show whose source lists no episode yet never reads Available.
     #[test]
     fn a_show_listing_no_episode_reads_unreleased() {
         for scope in [whole_show(true), whole_show(false), chosen(&[1], true)] {

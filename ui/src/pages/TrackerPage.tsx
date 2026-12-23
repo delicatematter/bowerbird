@@ -1,4 +1,4 @@
-// A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
+// A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new`.
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useLoad, useMediaPaths } from "../common";
@@ -198,7 +198,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
 }
 
-/** Set in the Tuner alone (#3083). */
+/** Set in the Tuner alone. */
 const IN_TUNER = ["film_points", "show_points"];
 
 const sectionFields = (fields: Field[], section: Section) =>
@@ -273,7 +273,7 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (id: stri
 
 /**
  * `adapter` as a pick of every Adapter, a used one too, on its own row as every other fact on the page sits on its
- * key's row (#1810), and a value the picked Adapter does not ask for with a bin.
+ * key's row, and a value the picked Adapter does not ask for with a bin.
  */
 const trackerInputs =
   (adapters: ListedAdapter[], picked: ListedAdapter | undefined): Access["input"] =>
@@ -319,7 +319,7 @@ function Unread(props: InputProps) {
 const SEARCH_FOR = "search_for";
 const ONLY_TAGS = "Only for following tags";
 
-/** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
+/** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves. */
 const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
 
 /** Its Switches; the rule rows where the saved rules say more than the Switches can. */

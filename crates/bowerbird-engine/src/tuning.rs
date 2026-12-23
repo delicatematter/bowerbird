@@ -1,4 +1,4 @@
-//! What a save of the Tuner's numbers, languages or Profiles can change (#2792): the Titles
+//! What a save of the Tuner's numbers, languages or Profiles can change: the Titles
 //! it judges anew, read from the store before it is written. The save searches for none: it
 //! offers to (library_search.rs). No Tracker is asked, so what would be replaced is an estimate
 //! from each Title's last search.

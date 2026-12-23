@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { movedPast, put, ruleOf, hasTag, tagSuggestions, tagsOf, tagsText } from "../src/placement-rules.ts";
 
-// #2518: a card moves past its neighbor in its column; Media paths of other columns between them stay put.
+// A card moves past its neighbor in its column; Media paths of other columns between them stay put.
 test("a Media path moved past another lands just before or just after it", () => {
   const order = ["standup", "series", "movies", "kids"];
   assert.deepEqual(movedPast(order, "movies", "standup", -1), ["movies", "standup", "series", "kids"]);

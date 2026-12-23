@@ -61,7 +61,7 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Because:** none reads a file, the network, the clock or a Secret. `access` returns a marker, and the time zones are compiled in. So sharing costs nothing, and `adapter_check` runs an Adapter just as production does.
 **Revisit if:** a host function needs state or I/O. It then belongs to one caller, not to the shared Engine.
 
-### A site's local time is read in its own zone ([#496](https://github.com/delicatematter/bowerbird/issues/496))
+### A site's local time is read in its own zone
 **Chose:** `date(text, format, zone)` reads a time with no offset in an IANA zone. The zones come from the database jiff bundles (`tzdb-bundle-always`).
 **Over:** a fixed offset in the Adapter; the host's zoneinfo.
 **Because:** some sites write local time, and where the clocks change a fixed offset is wrong half the year. The image is built from scratch and has no zoneinfo. A database read at run time would also make an Adapter's output depend on the host. The cost is a few hundred KiB, and zone rules only as new as the jiff-tzdb release.

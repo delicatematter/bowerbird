@@ -317,7 +317,7 @@ impl Shared {
         Ok((sources, profile_id, started))
     }
 
-    /// An import makes Wants, so it is refused while the Library has no Media path (#2496).
+    /// An import makes Wants, so it is refused while the Library has no Media path.
     fn refuse_with_no_media_path(&self) -> Result<(), OperationError> {
         if media_path_storage::no_media_path_at_all(self.library_config.library().as_ref()) {
             return Err(OperationError::new(

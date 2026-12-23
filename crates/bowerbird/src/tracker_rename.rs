@@ -1,6 +1,6 @@
-//! #1217 renamed the Config kind `indexer` to `tracker`, its Secrets to `tracker.<id>.…` and the
-//! settings section `indexers` to `trackers`, moved `indexer_script` items to the Adapters'
-//! folder, and moved the `downloads` seeding settings onto each Tracker. A start rewrites an older state before Secrets, settings and Config open it.
+//! An older build had other names. This renames the Config kind `indexer` to `tracker`, its Secrets to `tracker.<id>.…` and the
+//! settings section `indexers` to `trackers`, moves `indexer_script` items to the Adapters'
+//! folder, and moves the `downloads` seeding settings onto each Tracker. A start rewrites an older state before Secrets, settings and Config open it.
 //! Each step is safe to run again, so the next start finishes a crashed one.
 
 use std::fs;

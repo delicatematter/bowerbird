@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 3.10 and 4.10 (#1660): a Job chooses only a Release whose Tracker is on and
+//! BEHAVIORS.md 3.10 and 4.10: a Job chooses only a Release whose Tracker is on and
 //! used for the Title at the moment it chooses, whichever way the Release reached it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 

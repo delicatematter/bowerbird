@@ -1,4 +1,4 @@
-//! A Plex server: its Test and, for `watch_sync`, its watch history (#2769). Calls as in
+//! A Plex server: its Test and, for `watch_sync`, its watch history. Calls as in
 //! Plex's server API documentation (developer.plex.tv/pms): the token in `X-Plex-Token`,
 //! JSON by `Accept`; `GET /` for the Test; `GET /library/sections`, each film and show
 //! section's items paged, and `GET /library/metadata/<ids>` for the shows of played

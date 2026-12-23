@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
 use tokio::time::Instant;
 
-/// #1701: a read that fails is a Warning naming the source and the cause, not only a log line.
+/// A read that fails is a Warning naming the source and the cause, not only a log line.
 #[tokio::test(start_paused = true)]
 async fn a_failed_read_at_start_is_a_warning_and_the_poller_reads_every_poll_after() {
     hold_clock();
@@ -59,7 +59,7 @@ async fn a_failed_read_at_start_is_a_warning_and_the_poller_reads_every_poll_aft
     );
 }
 
-/// #1737: at a host's start the network comes up a moment after Bowerbird.
+/// At a host's start the network comes up a moment after Bowerbird.
 #[tokio::test(start_paused = true)]
 async fn a_source_that_answers_a_moment_after_a_start_raises_no_warning() {
     hold_clock();

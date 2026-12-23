@@ -1,4 +1,4 @@
-// A Tracker's `seeding` as its page edits it (#1230). No runtime imports, so `node --test` runs its test.
+// A Tracker's `seeding` as its page edits it. No runtime imports, so `node --test` runs its test.
 
 export type Condition = "ratio" | "seed_time";
 
@@ -30,5 +30,5 @@ export function withChecked(seeding: unknown, condition: Condition, on: boolean)
 /** As settings_save says it. */
 export const NEEDS_CONDITION = "needs a ratio or a seed_time";
 
-/** Managed with no condition set: the save refuses it (#1217). */
+/** Managed with no condition set: the save refuses it. */
 export const needsCondition = (seeding: unknown) => enabled(seeding) && !CONDITIONS.some((c) => rule(seeding)[c] != null);

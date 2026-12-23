@@ -1,4 +1,4 @@
-//! No Media path holds the download client's save path or lies inside it (#2206): a save
+//! No Media path holds the download client's save path or lies inside it: a save
 //! that would make one is refused, and one a hand-edited file or the disk brings raises a
 //! `save_path_overlap` Warning. With no save path set, qBittorrent says its own. Both ask `bowerbird_library::save_path_overlaps`.
 
@@ -379,7 +379,7 @@ mod tests {
             .collect()
     }
 
-    /// #2206: a Media path that holds the save path, or lies inside it, is refused under its
+    /// A Media path that holds the save path, or lies inside it, is refused under its
     /// path, naming the save path but never the path typed; one apart saves. The save path
     /// need not exist yet.
     #[tokio::test]
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(checked.get("overlaps"), None, "{checked}");
     }
 
-    /// #2206: a save path inside a Media path, once `path_mappings` makes it Bowerbird's, is
+    /// A save path inside a Media path, once `path_mappings` makes it Bowerbird's, is
     /// refused under `qbittorrent.save_path`; one apart saves.
     #[tokio::test]
     async fn a_save_path_inside_a_media_path_is_refused_under_its_key() {
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(answer["errors"], json!([]), "{answer}");
     }
 
-    /// #2435: a refusal says what is wrong and names the folder in the way, unless
+    /// A refusal says what is wrong and names the folder in the way, unless
     /// that folder was typed in the same save.
     #[tokio::test]
     async fn a_refused_folder_says_what_it_takes_and_names_the_folder_in_the_way() {
@@ -557,7 +557,7 @@ mod tests {
         );
     }
 
-    /// #2206: files written by hand with the save path inside a Media path start, with one
+    /// Files written by hand with the save path inside a Media path start, with one
     /// Warning naming both; a second start raises no second, and a save that moves the save
     /// folder out closes it.
     #[tokio::test]
@@ -660,7 +660,7 @@ mod tests {
         })
     }
 
-    /// #3255: with `save_path` empty qBittorrent says where it saves, both when the client is
+    /// With `save_path` empty qBittorrent says where it saves, both when the client is
     /// set and when a Media path is added after it.
     #[tokio::test]
     async fn with_no_save_path_set_qbittorrents_own_folder_is_held_apart() {
@@ -705,7 +705,7 @@ mod tests {
         );
     }
 
-    /// #3255: a qBittorrent that does not answer refuses nothing, and is never passed over in
+    /// A qBittorrent that does not answer refuses nothing, and is never passed over in
     /// silence.
     #[tokio::test]
     async fn a_qbittorrent_that_does_not_answer_is_told() {
@@ -755,7 +755,7 @@ mod tests {
         }
     }
 
-    /// #3255: an overlap already there raises the Warning, and does not hold up a save of the
+    /// An overlap already there raises the Warning, and does not hold up a save of the
     /// client's other settings.
     #[tokio::test]
     async fn an_overlap_qbittorrent_picked_warns_and_leaves_other_saves_alone() {

@@ -1,4 +1,4 @@
-//! Season packs against single episodes (#325): a full season wins, but never for one
+//! Season packs against single episodes: a full season wins, but never for one
 //! missing episode. Each case is a scripted run of Releases through the Feed, and through
 //! search where that differs, on a clock the tests move.
 #![allow(
@@ -97,7 +97,7 @@ const SINGLES: &[&str] = &[
 async fn a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest() {
     let scripts = [
         Script {
-            case: "#325's example: one is missing when the pack appears",
+            case: "one is missing when the pack appears",
             episodes: 5,
             steps: &[
                 Feed("S10E01.1080p"),
@@ -299,7 +299,7 @@ async fn a_pack_waits_for_every_episode_to_be_out_and_is_never_taken_over_one_le
     }
 }
 
-/// Singles win over a pack of a lower Level whatever the score (#2657), and over one holding
+/// Singles win over a pack of a lower Level whatever the score, and over one holding
 /// an episode left out. Their Jobs start in no fixed order.
 #[tokio::test]
 async fn singles_of_a_higher_level_beat_a_pack_of_a_lower() {
@@ -369,7 +369,7 @@ const HELD_720P: &[Step] = &[
 const TAKEN_720P: &[&str] = &["S10E01.720p", "S10E02.720p", "S10E03.720p"];
 
 /// Every episode held a Level below the pack: however better is asked for, one Job searches
-/// once for the season (#1645), and the pack is downloaded once and replaces each file.
+/// once for the season, and the pack is downloaded once and replaces each file.
 #[tokio::test]
 async fn a_search_for_better_takes_the_pack_once() {
     for (case, steps, held, before, pack, files) in [
@@ -506,10 +506,10 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
     }
 }
 
-/// #1669: a 720p episode, a 1080p episode, then a 720p pack, each from a Feed while the
+/// A 720p episode, a 1080p episode, then a 720p pack, each from a Feed while the
 /// Jobs collect. The first Job chooses the pack and takes episode 2 from the Job still
 /// waiting on the 1080p single. Once the pack is placed, that single betters episode 2, even
-/// when 21 packs filled the first Job's alternatives (#1724).
+/// when 21 packs filled the first Job's alternatives.
 #[tokio::test]
 async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
     for packs in [1, 21] {

@@ -242,7 +242,7 @@ async fn the_api_key_reaches_the_site_and_nothing_else() {
         "{}",
         texts[0].1
     );
-    // Held as `...AABB...`; qBittorrent reports lowercase (#507).
+    // Held as `...AABB...`; qBittorrent reports lowercase.
     assert!(
         texts[0]
             .1

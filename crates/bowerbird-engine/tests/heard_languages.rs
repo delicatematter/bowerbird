@@ -1,4 +1,4 @@
-//! #2566: a downloaded video is judged by the languages its audio tracks state, not by its
+//! A downloaded video is judged by the languages its audio tracks state, not by its
 //! Release's name. When every track states one and none is taken, the Release is refused
 //! as `wrong_language` and the next is taken. Videos are Matroska heads built by
 //! `bowerbird_files::process::testing`, read from disk by `HeaderReader`.

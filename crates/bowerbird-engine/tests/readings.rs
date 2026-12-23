@@ -1,6 +1,6 @@
-//! BEHAVIORS.md 4.13 and 4.16 to 4.23, a Release's numbers read in every Episode order
-//! (#1733): the aired reading stands unless evidence rules it out. 4.15 and 4.31 to 4.49, a
-//! season pack's file list (#1734). Made-up shows from #1518's design.
+//! BEHAVIORS.md 4.13 and 4.16 to 4.23, a Release's numbers read in every Episode order:
+//! the aired reading stands unless evidence rules it out. 4.15 and 4.31 to 4.49, a
+//! season pack's file list. The shows are made up.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -671,8 +671,7 @@ const PARCEL_S06: &str = "Parcel.Planet.S06.720p.WEB-DL-GRP";
 const PARCEL_UNSURE: &str = "unsure: S06E01 to S06E06 or alternate S06E01 to alternate S06E06";
 
 /// Singles numbered as aired S1, by what points at an episode: their date, or their number
-/// alone. `release_explain` given the Title reads a name by its `published_at` as Decide does
-/// (#2544).
+/// alone. `release_explain` given the Title reads a name by its `published_at` as Decide does.
 #[tokio::test]
 async fn a_single_is_the_episode_its_date_or_its_number_alone_points_at() {
     let mut lib = Lib::new(estate_kings(), Vec::new(), Vec::new()).await;
@@ -896,7 +895,7 @@ async fn a_season_is_asked_by_each_season_another_order_gives_it() {
             seasons([1]).into(),
             &["S01", "S02"],
         ),
-        // #2763: asked as its season, then by each other order's number. `dvd` keeps the year
+        // Asked as its season, then by each other order's number. `dvd` keeps the year
         // season, so it adds no `S1933E02`.
         (
             "an episode of a season numbered by year",
@@ -1275,7 +1274,7 @@ async fn a_pack_that_fits_two_other_orders_is_unsure_until_a_pick() {
 
 /// 6 files, a whole `alternate` S6 of cut films, and only part of an aired S6 of 10 that
 /// finished airing: Unsure, nothing added. S6E8 undated between aired ones is out by 6.10,
-/// so its season is finished too (#1842).
+/// so its season is finished too.
 #[tokio::test]
 async fn a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure() {
     let mut undated = parcel_planet(false);
@@ -1310,8 +1309,8 @@ async fn a_half_pack_of_a_season_still_airing_is_taken_as_today() {
 }
 
 /// The same pack is added while aired S6 may still be airing, and the show ends during the
-/// Download. A torrent file's reading at Fetch stands at completion, and the pack is placed
-/// (#1749). A magnet's list is first known at completion, read with the season closed: Unsure,
+/// Download. A torrent file's reading at Fetch stands at completion, and the pack is placed.
+/// A magnet's list is first known at completion, read with the season closed: Unsure,
 /// and nothing is placed.
 #[tokio::test]
 async fn a_pack_is_read_with_its_season_as_it_is_when_its_files_are_first_known() {

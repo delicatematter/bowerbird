@@ -194,6 +194,7 @@ jobs:
                 -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
                 -l org.opencontainers.image.revision="$GITHUB_SHA" \
                 -l org.opencontainers.image.version="$VERSION" \
+                -l org.opencontainers.image.licenses=MIT \
                 "$@" >&2
             done
             crane index append -m "$build:amd64" -m "$build:arm64" -t "$build:final" >&2

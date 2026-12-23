@@ -1,5 +1,5 @@
 //! A tool's input schema as `tools/list` carries it: an agent pays for every byte in each
-//! session, so what it can read elsewhere, or what says nothing, goes (#1367). A call is
+//! session, so what it can read elsewhere, or what says nothing, goes. A call is
 //! still checked against the full type, and `GET /api/v1/operations/<name>` serves the
 //! schema whole.
 
@@ -36,7 +36,7 @@ fn drop_null_defaults(schema: &mut Map<String, Value>) {
     }
 }
 
-/// Drops every `"additionalProperties": false` (#1265): a call with an unknown key is still
+/// Drops every `"additionalProperties": false`: a call with an unknown key is still
 /// refused, naming it.
 fn allow_unknown_keys(schema: &mut Map<String, Value>) {
     if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
@@ -167,7 +167,7 @@ fn expand(value: &mut Value, single: &Map<String, Value>, pointers: &ConfigPoint
 }
 
 /// `into` keeps its own keys and takes the rest. Where both describe it, the use's
-/// description stands alone (#2146): it says what the field is to this operation, and the
+/// description stands alone: it says what the field is to this operation, and the
 /// type's is in the full schema. A pointer to `config_schema` is joined to it; its text
 /// ("config_schema describes kind `x`.") is known by value, as no type's doc reads so.
 fn merge(into: &mut Map<String, Value>, from: Map<String, Value>, pointers: &ConfigPointers) {

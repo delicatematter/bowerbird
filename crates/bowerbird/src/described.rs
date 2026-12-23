@@ -133,7 +133,7 @@ async fn every_key_the_settings_form_shows_is_described() {
 }
 
 /// Each field in `fields` and under it, list items included, that a person types into and
-/// that has no `example` for its empty input. A number shows none (#3083).
+/// that has no `example` for its empty input. A number shows none.
 fn without_example(whose: &str, fields: &[Value], out: &mut Vec<String>) {
     const TYPED: [&str; 5] = ["text", "span", "rate", "percent", "frequency"];
     for field in fields {
@@ -157,7 +157,7 @@ fn without_example(whose: &str, fields: &[Value], out: &mut Vec<String>) {
     }
 }
 
-/// #1805: every typed field shows its form before anything is typed.
+/// Every typed field shows its form before anything is typed.
 #[tokio::test]
 async fn every_typed_key_has_an_example() {
     use bowerbird_core::{CallContext, Caller};
@@ -178,7 +178,7 @@ async fn every_typed_key_has_an_example() {
         &mut missing,
     );
     for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
-        // No page edits an Adapter: agents write them (#917).
+        // No page edits an Adapter: agents write them.
         if kind != "adapter" {
             without_example(
                 kind,

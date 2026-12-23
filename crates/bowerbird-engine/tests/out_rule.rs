@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 6.6: one rule says whether a Part is out (#1577). `title_lookup`,
+//! BEHAVIORS.md 6.6: one rule says whether a Part is out. `title_lookup`,
 //! `release_list` and `title_get` answer the same for a stored Part, an undated one, one
 //! airing today and a special.
 #![allow(

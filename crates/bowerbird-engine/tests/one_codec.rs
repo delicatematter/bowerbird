@@ -1,4 +1,4 @@
-//! #2585: a Release's name and a file's headers state a codec in one enum.
+//! A Release's name and a file's headers state a codec in one enum.
 
 use bowerbird_core::plugin::{ContainerReader as _, Parser as _};
 use bowerbird_core::{Audio, Codec};

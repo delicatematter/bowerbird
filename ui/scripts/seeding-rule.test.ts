@@ -1,5 +1,5 @@
 // pnpm check
-// A Tracker page's Seeding section, as it edits the Tracker in the Draft (#1230).
+// A Tracker page's Seeding section, as it edits the Tracker in the Draft.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checked, needsCondition, withChecked, withEnabled } from "../src/seeding-rule.ts";

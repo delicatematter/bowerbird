@@ -1,4 +1,4 @@
-//! #1214: a video is too short only with no doubt in it: its container says more bytes
+//! A video is too short only with no doubt in it: its container says more bytes
 //! should be there, or a film runs under half of what the Metadata source lists. An empty one out
 //! of an unpack is a failed unpack. A refused one raises a `file_incomplete` Warning, and so
 //! does one a scan finds in the Library, where a Part a Want covers is searched again.
@@ -299,7 +299,7 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
     }
 }
 
-/// #1783: a show of shorts listed at 15 minutes an episode, S01E01's file `video` scanned.
+/// A show of shorts listed at 15 minutes an episode, S01E01's file `video` scanned.
 /// With `warned_before`, a `file_incomplete` is open for it first. Returns the open ones'
 /// reasons and the Part's state.
 async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>, PartState) {
@@ -421,7 +421,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
         1,
         "scanned again: raised once"
     );
-    // #1883: its row shows the Want that searches for a whole file.
+    // Its row shows the Want that searches for a whole file.
     let listed = rig.call("warning_list", json!({})).await;
     let served = (listed["items"].as_array().unwrap().iter())
         .find(|warning| warning["kind"] == "file_incomplete")
@@ -444,7 +444,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
     assert_eq!(part_state, PartState::Available, "placed");
 }
 
-/// #1865: a library film whose file will not parse is not whole. A scan raises one
+/// A library film whose file will not parse is not whole. A scan raises one
 /// `file_incomplete` for it, and `title_get` serves its `unchecked` as `unreadable`. With no
 /// Want that is all; a Part a Want covers is wanted again. A read that works closes the
 /// Warning and holds the Part again.
@@ -546,7 +546,7 @@ impl ContainerReader for Unopened {
     }
 }
 
-/// #2394: a wanted film whose held file will not open at two scans in a row warns
+/// A wanted film whose held file will not open at two scans in a row warns
 /// `cannot open`, but still holds its Part. A permission or mount change is no broken file:
 /// nothing is searched and nothing replaces it.
 #[tokio::test(start_paused = true)]
@@ -576,9 +576,8 @@ async fn a_held_file_that_will_not_open_warns_and_starts_no_search() {
     assert!(held.exists());
 }
 
-/// #2361, BEHAVIORS 5.10: in Shadow, a done film's upgrade takes a Release, and a later scan
-/// finds its held file incomplete. The Want reads Missing everywhere, as with no Shadow choice
-/// (#3079).
+/// BEHAVIORS.md 5.10: in Shadow, a done film's upgrade takes a Release, and a later scan
+/// finds its held file incomplete. The Want reads Missing everywhere, as with no Shadow choice.
 #[tokio::test(start_paused = true)]
 async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took_a_release_in_shadow()
  {
@@ -618,14 +617,14 @@ async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took
     );
 }
 
-/// #2373, BEHAVIORS 5.32: a done film's upgrade downloads, and a scan finds its held file
+/// BEHAVIORS.md 5.32: a done film's upgrade downloads, and a scan finds its held file
 /// incomplete. The Want and its Part read the Download's word, not Missing, everywhere.
 #[tokio::test(start_paused = true)]
 async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_download_word() {
     let found = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
     let (rig, want, part_id) = arrow_lake(Mode::Active, uhd_over_hd(), found).await;
     // `want_get`'s word and Part state, `want_list`'s word, and its `by_state`. Every state
-    // asked for: a done Want is not open, so the default leaves it out (#2469).
+    // asked for: a done Want is not open, so the default leaves it out.
     let every: Vec<&str> = (WantState::ALL.iter())
         .map(|state| state.as_str())
         .collect();
@@ -682,7 +681,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
     );
 }
 
-/// #2814: in Shadow, a film whose held 1080p file runs 20 of 120 minutes takes a Release at
+/// In Shadow, a film whose held 1080p file runs 20 of 120 minutes takes a Release at
 /// the same Level, as before. Its judged step and `release_explain` hold that file against
 /// the Release as `held_incomplete`, marked Incomplete, with its Level.
 #[tokio::test(start_paused = true)]

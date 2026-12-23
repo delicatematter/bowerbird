@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use crate::folders::{self, Folders};
 
-/// The one setting with a flag (#1348).
+/// The one setting with a flag.
 pub(crate) const LOG_LEVEL: &str = "log-level";
 const LOG_LEVEL_HELP: &str =
     "debug, info, warn, error or fatal; wins over BOWERBIRD_SERVER__LOG_LEVEL and settings.yaml";

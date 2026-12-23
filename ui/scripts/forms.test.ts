@@ -1,5 +1,5 @@
 // pnpm check
-// #1218: a Media path saved from its dialog lands in the Library's list.
+// A Media path saved from its dialog lands in the Library's list.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { put } from "../src/placement-rules.ts";

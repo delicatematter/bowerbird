@@ -36,7 +36,7 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 **Because:** there is then no second HTTP and TLS client.
 **Revisit if:** it drops the `HttpClient` trait.
 
-### Tests use a stand-in, and no start input names another server ([#2859](https://github.com/delicatematter/bowerbird/issues/2859))
+### Tests use a stand-in, and no start input names another server
 **Chose:** tests run against a stand-in for Let's Encrypt in the code. No flag or setting names another ACME directory or a root to trust.
 **Over:** a start input that points at Pebble or Let's Encrypt's staging server.
 **Because:** everyone who runs Bowerbird would see that input. One check by hand against Pebble found two faults, and both are now tests on the stand-in.

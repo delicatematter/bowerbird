@@ -535,7 +535,7 @@ pub(crate) mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let mut stream = response.into_body().into_data_stream();
         // The answer comes before the stream listens for Nudges; its first message, `reload`,
-        // comes after (#2862).
+        // comes after.
         use futures::StreamExt as _;
         let first = stream.next().await.unwrap().unwrap();
         let first = String::from_utf8_lossy(&first);
@@ -563,7 +563,7 @@ pub(crate) mod tests {
             .unwrap()
     }
 
-    /// An open stream re-checks its credential every 10 s tick, as a request would (#497).
+    /// An open stream re-checks its credential every 10 s tick, as a request would.
     #[tokio::test]
     async fn a_live_stream_ends_within_a_tick_of_its_credential() {
         // The 10 s tick, and a second for its check.
@@ -623,7 +623,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// #867: a page posted to answers what to call instead, and MCP without a Token names
+    /// A page posted to answers what to call instead, and MCP without a Token names
     /// MCP login and REST with a Session.
     #[tokio::test]
     async fn a_page_or_mcp_refusal_names_the_next_call() {
@@ -649,7 +649,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// #2445: a page address loads the app whatever a name in it holds; only a missing
+    /// A page address loads the app whatever a name in it holds; only a missing
     /// file under `assets/` or a path the server owns answers 404.
     #[tokio::test]
     async fn a_page_address_loads_whatever_its_name_holds() {
@@ -671,7 +671,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// #863: a save that refused a value is an MCP error result, and a method other than
+    /// A save that refused a value is an MCP error result, and a method other than
     /// POST or GET on an operation says operations take POST.
     #[tokio::test]
     async fn a_refused_save_is_an_mcp_error_and_another_method_says_post() {
@@ -758,7 +758,7 @@ pub(crate) mod tests {
         );
 
         // The served revision has no `initialize`: the refusal says so rather than calling
-        // the version unsupported (#859).
+        // the version unsupported.
         let mut initialize = initialize;
         initialize["params"]["protocolVersion"] = json!(served);
         let (_, body) = send(&router, mcp(&token, initialize, &[])).await;
@@ -773,12 +773,12 @@ pub(crate) mod tests {
     }
 
     /// An agent loads `tools/list` before anything else, so it stays small: names,
-    /// descriptions and input schemas, no output schemas (#859). An answer is its JSON
+    /// descriptions and input schemas, no output schemas. An answer is its JSON
     /// once, as text, not again as `structuredContent`.
     #[tokio::test]
     async fn mcp_lists_tools_within_a_budget_and_answers_once() {
         const BUDGET: usize = 100_000;
-        // #2146: a description says what the tool does and what tells it from its
+        // A description says what the tool does and what tells it from its
         // neighbors; an answer's fields are described in its output schema.
         const DESCRIPTION_BUDGET: usize = 1_300;
         let dir = tempfile::tempdir().unwrap();
@@ -805,10 +805,10 @@ pub(crate) mod tests {
             long.is_empty(),
             "descriptions over {DESCRIPTION_BUDGET} bytes: {long:?}"
         );
-        // #1265: the list leaves out `additionalProperties: false`; a call still refuses
+        // The list leaves out `additionalProperties: false`; a call still refuses
         // an unknown key by name.
         assert!(!list.to_string().contains("additionalProperties\":false"));
-        // #1367: an embedded Config item points to config_schema.
+        // An embedded Config item points to config_schema.
         let indexer_test = tools
             .iter()
             .find(|tool| tool.get("name") == Some(&json!("indexer_test")));
@@ -911,7 +911,7 @@ pub(crate) mod tests {
         .is_ok()
     }
 
-    /// #1880: Make default nudges every open page to read the new Default.
+    /// Make default nudges every open page to read the new Default.
     #[tokio::test]
     async fn make_default_nudges_open_pages() {
         let dir = tempfile::tempdir().unwrap();
@@ -964,7 +964,7 @@ pub(crate) mod tests {
         seen
     }
 
-    /// #1310: a save that needs a restart answers when it begins, every open page counts
+    /// A save that needs a restart answers when it begins, every open page counts
     /// it down a second at a time, and a save during the hold does not move it.
     #[tokio::test]
     async fn a_restart_waits_three_seconds_counting_down_on_the_live_stream() {
@@ -1168,7 +1168,7 @@ pub(crate) mod tests {
         ])
     }
 
-    /// #1428, statement 9.4: an agent with a Token changes every Config kind `config_schema`
+    /// BEHAVIORS.md 9.4: an agent with a Token changes every Config kind `config_schema`
     /// names over MCP alone: adds an item, edits it, and removes it, except the Library,
     /// whose removal is refused (statement 9.18). The kind's commonest
     /// mistake is refused by its field, never echoing the value, and changes nothing.

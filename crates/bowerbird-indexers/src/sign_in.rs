@@ -1,4 +1,4 @@
-//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone (#2662),
+//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone,
 //! and its day's sign-ins and Sign-in hold, stored.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -16,8 +16,8 @@ use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, HoldWhy, SignInHold, SignInHoldRecord};
 
-/// Form sign-ins an Indexer may make in a UTC day, besides the one after each start
-/// (#2717). Each is a few Site requests counted against the daily quota, and sites lock
+/// Form sign-ins an Indexer may make in a UTC day, besides the one after each start.
+/// Each is a few Site requests counted against the daily quota, and sites lock
 /// accounts that sign in too often.
 pub const SIGN_INS_PER_DAY: u32 = 3;
 
@@ -129,7 +129,7 @@ impl SiteSessions {
     /// Makes `session` the one for `access`. On its first use since start, or once the
     /// Access changed, it starts with no cookies and with the stored hold and day's sign-ins
     /// made with this Access; either made with another is deleted. Once the Tracker switched
-    /// Adapter, its cookies end, and its hold and day's sign-ins stay (#1819).
+    /// Adapter, its cookies end, and its hold and day's sign-ins stay.
     pub(crate) async fn settle(
         &self,
         indexer_id: &IndexerId,
@@ -203,7 +203,7 @@ impl SiteSessions {
     }
 
     /// Counts a sign-in against `day` (days since the epoch, UTC), or `None` when the
-    /// day's are spent. The first since start is free, unless the day's are spent (#2717).
+    /// day's are spent. The first since start is free, unless the day's are spent.
     /// Stored before the site is asked, so a restart cannot grant more: one that cannot be
     /// stored fails, and stays spent in memory.
     pub(crate) async fn count_sign_in(
@@ -639,7 +639,7 @@ mod tests {
         assert!(session.cookies.is_empty(), "the row was deleted");
     }
 
-    /// #2717: else a start whose first sign-in never left loses its free one.
+    /// Else a start whose first sign-in never left loses its free one.
     #[tokio::test]
     async fn a_starts_sign_in_that_never_reached_the_site_is_given_back() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,4 +1,4 @@
-//! #1720: shows come from TheTVDB with `tvdb.api_key`, with their episode ids and other
+//! Shows come from TheTVDB with `tvdb.api_key`, with their episode ids and other
 //! orders. Neither key nor token reaches a log or an answer.
 
 use bowerbird_core::{CallContext, Caller};
@@ -127,8 +127,8 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         .unwrap_or_else(|| panic!("no Warning: {warnings}"));
     assert_eq!(unavailable["metadata_source"], "tvdb", "{unavailable}");
 
-    // #1723: shows go to TMDB, so TheTVDB never answers to close it. Remove writes null: a
-    // reset would take the Secret set under the key again (#1852).
+    // Shows go to TMDB, so TheTVDB never answers to close it. Remove writes null: a
+    // reset would take the Secret set under the key again.
     let moved = json!({"values": {"tvdb.api_key": null, "metadata.shows": "tmdb"}});
     let cleared = ok(&app, "settings_save", moved).await;
     assert_eq!(cleared["errors"], json!([]), "{cleared}");

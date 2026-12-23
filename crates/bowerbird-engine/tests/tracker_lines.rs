@@ -1,4 +1,4 @@
-//! Searches wait per Tracker (#2940): a paced Tracker holds only its own line, and the
+//! Searches wait per Tracker: a paced Tracker holds only its own line, and the
 //! worker's round goes on while a search waits there. The paused tokio clock is the real
 //! limiter's clock.
 #![allow(
@@ -183,7 +183,7 @@ fn work(engine: &Engine, seconds: u64) -> JoinHandle<()> {
     })
 }
 
-/// #2940: four season searches of "Tinker Comet" wait on a Tracker
+/// Four season searches of "Tinker Comet" wait on a Tracker
 /// paced at one search a minute, and "Birch Lane" is queued behind them. Its searches at the
 /// two unpaced Trackers answer at once. Its one search at the paced Tracker goes after at
 /// most the Tinker Comet search holding the turn, not after all four, and it is chosen as
@@ -212,7 +212,7 @@ async fn tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice() 
     assert_eq!(lib.paced.calls_for("Tinker Comet"), 4);
 }
 
-/// #2940: every search of 10 Tinker Comet seasons and 3 films, all asked at once, goes to
+/// Every search of 10 Tinker Comet seasons and 3 films, all asked at once, goes to
 /// the paced Tracker one a minute: never two within a minute, and none refused for a queue
 /// past the limiter's bound.
 #[tokio::test(start_paused = true)]
@@ -240,7 +240,7 @@ async fn the_paced_tracker_gets_one_search_a_minute_across_all_jobs() {
     }
 }
 
-/// #2940: while Tinker Comet's second season waits its minute at the paced Tracker, a
+/// While Tinker Comet's second season waits its minute at the paced Tracker, a
 /// Feed poll brings Birch Lane, and the round chooses it at once.
 #[tokio::test(start_paused = true)]
 async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {

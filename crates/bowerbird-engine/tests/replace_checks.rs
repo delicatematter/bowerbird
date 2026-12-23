@@ -1,8 +1,8 @@
-//! #2915: a downloaded file is checked for length and audio before it is placed. A
+//! A downloaded file is checked for length and audio before it is placed. A
 //! 95-minute film can pass by its name for a held 60-minute special and replace it.
 //! `matching.refuse_replacement_of_other_length` refuses a file far from both the held file and
 //! the listed time; a video with no audio or only commentary is always refused. A refused Release
-//! leaves the held file as it was, and the next Release is taken. #2917: each `matching` switch
+//! leaves the held file as it was, and the next Release is taken. Each `matching` switch
 //! saved off turns its check off. Videos are Matroska heads read by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
@@ -271,7 +271,7 @@ impl Library {
 
 /// The 60-minute special is held, and a 95-minute film comes under its name. Refused by the
 /// held file alone when no time is listed; the held file is untouched; the next Release is
-/// taken and placed. #2923: the Refusal shows the held 720p file beside the new one, the
+/// taken and placed. The Refusal shows the held 720p file beside the new one, the
 /// running time deciding.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_replaced_by_a_95_minute_film_is_refused_and_the_next_tried() {
@@ -364,7 +364,7 @@ async fn a_picked_file_of_another_length_or_with_only_commentary_is_placed() {
     }
 }
 
-/// The audio check runs on a first download too. #2923: with nothing held, the Refusal has no
+/// The audio check runs on a first download too. With nothing held, the Refusal has no
 /// held side; its audio decided.
 #[tokio::test(start_paused = true)]
 async fn a_file_with_no_audio_but_commentary_is_refused() {
@@ -390,7 +390,7 @@ async fn a_file_with_no_audio_but_commentary_is_refused() {
     }
 }
 
-/// #2917: what each switch refuses while on is placed with it off: the 95-minute film, one
+/// What each switch refuses while on is placed with it off: the 95-minute film, one
 /// of 25 minutes, under half the 60 listed, and a lone video marked cd1 running 30 of them.
 #[tokio::test(start_paused = true)]
 async fn what_a_switch_refuses_is_placed_with_it_off() {
@@ -442,7 +442,7 @@ async fn what_a_switch_refuses_is_placed_with_it_off() {
     }
 }
 
-/// #2923: the English film heard only in Hungarian is refused for its language, the audio
+/// The English film heard only in Hungarian is refused for its language, the audio
 /// row deciding.
 #[tokio::test(start_paused = true)]
 async fn a_film_in_another_language_is_decided_by_its_audio() {

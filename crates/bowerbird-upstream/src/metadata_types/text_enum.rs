@@ -22,7 +22,7 @@ fn hint(instead: Option<&str>, words: &[&str]) -> String {
 }
 
 /// A stored word of `T`: one this build knows, or a retired one an older build wrote, kept
-/// as its raw text (#2682). For a word that leaves `T` while rows still hold it; never an
+/// as its raw text. For a word that leaves `T` while rows still hold it; never an
 /// input. Its schema is `T`'s: new records never hold a retired word.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Word<T> {

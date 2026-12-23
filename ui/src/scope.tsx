@@ -19,7 +19,7 @@ export function episodesOf(parts: Pick<Part, "season" | "number">[], held: PartN
 
 type Season = { season: number; episodes: number; held: number };
 
-/** Nothing offers new episodes of an ended show (#1906). A saved `future` stays: a show that returns takes them (BEHAVIORS 1.6). */
+/** Nothing offers new episodes of an ended show. A saved `future` stays: a show that returns takes them (BEHAVIORS 1.6). */
 export const offersNewEpisodes = (status: ShowStatus | null | undefined) => status !== "ended";
 
 /** Newest first, as the Title page lists them. */

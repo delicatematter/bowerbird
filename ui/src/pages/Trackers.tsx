@@ -1,4 +1,4 @@
-// Settings > Trackers: rows only (#1218). A Tracker is added and edited on its own page (TrackerPage.tsx), and
+// Settings > Trackers: rows only. A Tracker is added and edited on its own page (TrackerPage.tsx), and
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
 import { Th } from "../columns";
 import type { ReactNode } from "react";
@@ -120,7 +120,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; na
   const adapterId = at(file.item, "adapter");
   const feedOn = at(file.item, "check_new_releases") !== false;
   const trouble = itemTroubleWord(file) !== null;
-  // Not running, its switch is faded: on in its file, but nothing to call (#2192).
+  // Not running, its switch is faded: on in its file, but nothing to call.
   const runs = listed !== undefined && !trouble;
   return (
     <TableRow rowStyle="plain" data-item={`tracker/${file.id}`}>

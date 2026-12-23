@@ -118,7 +118,7 @@ export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string
 }
 
 /**
- * Search now for what is missing, where the Want's state offers it, and for a better copy of a held file (#640). Without a Tracker it stays, off: the state says why.
+ * Search now for what is missing, where the Want's state offers it, and for a better copy of a held file. Without a Tracker it stays, off: the state says why.
  */
 export function SearchNow(props: { title: Title; want: Want | null; parts: DatedPart[]; planned: Part["id"][]; refused: boolean }) {
   const { title, want, parts, planned, refused } = props;

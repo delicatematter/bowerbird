@@ -1,4 +1,4 @@
-// A panel opened by a button gives focus back to it on close, as `Modal` does for a dialog (#2322).
+// A panel opened by a button gives focus back to it on close, as `Modal` does for a dialog.
 import { useEffect, useRef, useState } from "react";
 
 const nameOf = (element: Element) => element.getAttribute("aria-label") ?? element.textContent;

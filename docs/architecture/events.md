@@ -27,7 +27,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 
 - Every stream starts with a `reload`, which tells the browser to read its pages again.
 - A cursor more than 200 Events behind, or one the log does not hold, starts at the newest Event.
-- Nudges (progress, a Job moving, a Feed read) use a second channel on the bus that may drop some. A stream that may have lost one, by a lag or a full queue, sends `reload` (#2864).
+- Nudges (progress, a Job moving, a Feed read) use a second channel on the bus that may drop some. A stream that may have lost one, by a lag or a full queue, sends `reload`.
 - At most 64 streams, with 32 messages queued each.
 
 **Over:** sending bus messages straight to the browser; logging progress as Events.
@@ -35,7 +35,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Revisit if:** something must react to progress after a restart, or Nudges need an order.
 
 ### A Live stream re-checks its credential every 10 s
-**Chose:** every 10 s a stream runs its Session or Token through `Auth::verify`, the check every request passes, and ends when it fails. The browser's reconnect then gets 401 and the tab goes to Sign-in (#497).
+**Chose:** every 10 s a stream runs its Session or Token through `Auth::verify`, the check every request passes, and ends when it fails. The browser's reconnect then gets 401 and the tab goes to Sign-in.
 **Over:** a check before each Event; closing a User's streams from sign-out, a new password, `user_remove` and `token_remove`.
 **Because:** it is one store read per stream every 10 s. With one check for everything, a new way to end a credential cannot miss the stream. The cost: Events from the last 10 s or less still reach it.
 **Revisit if:** that window matters.
@@ -43,7 +43,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 ### An Event that does not decode is skipped
 **Chose:** a row this build cannot decode is skipped, with an error in the program's log each time. `event_list`, the Live stream and Sinks never see it. `event_list`'s `total` and offsets still count it, and the `kept_state` test fails when `total` is more than it read.
 **Over:** failing the read; serving the row as an `unreadable` Event every reader must handle.
-**Because:** one bad row once failed every `event_list` page and stopped every Sink at that row for good (#711). Skipping limits the damage of a mistake; it does not allow one. An Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event ([rust.md](../conventions/rust.md#stored-records)).
+**Because:** one bad row once failed every `event_list` page and stopped every Sink at that row for good. Skipping limits the damage of a mistake; it does not allow one. An Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event ([rust.md](../conventions/rust.md#stored-records)).
 
 ## Sinks
 
@@ -106,7 +106,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 **Because:** the person asked for both, so the log stays true for agents, and the page shows one line for one click. Matching inside `want_add` would make the add wait for the metadata source.
 
 ### A Config change names its fields, with each value before and after
-**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`, #2196), worked out at the save. `settings_saved` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.
+**Chose:** each `ConfigChange` lists the dotted fields an update changed (`changed`) and each one's value before and after (`values`), worked out at the save. `settings_saved` does the same with `keys` and `values`. A create or delete lists none. A Secret field has null for both values.
 **Over:** the new item alone, for a reader to compare with the one before.
 **Because:** a line in Activity can say what changed without a second read. A Secret is stored apart and an item holds only its name, so no Event can show its value.
 

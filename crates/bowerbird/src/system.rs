@@ -140,7 +140,7 @@ pub struct InstallRotateOutput {
     pub install_id: String,
 }
 
-/// #2661: a new random Install ID.
+/// A new random Install ID.
 pub struct InstallRotate {
     install: bowerbird_http::InstallId,
     state: std::path::PathBuf,
@@ -294,7 +294,7 @@ fn switched_on(item: &Item) -> bool {
     on.and_then(serde_json::Value::as_bool) != Some(false)
 }
 
-/// Read off Config alone: placement goes on as before the defaults (#2127), so no Warning
+/// Read off Config alone: placement goes on as before the defaults, so no Warning
 /// stands behind it.
 fn defaults_missing(library: &Library) -> Option<HardError> {
     let missing = library.missing_defaults();
@@ -310,7 +310,7 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
 }
 
 /// Every kind [`hard_errors`] reads: a Library's thousands of open `file_incomplete` made
-/// reading all of them slow (#2545).
+/// reading all of them slow.
 const HARD_ERROR_KINDS: [WarningKind; 5] = [
     WarningKind::ClientUnavailable,
     WarningKind::ReadOnly,
@@ -550,7 +550,7 @@ mod tests {
         );
     }
 
-    /// #2208: the Library's banner reads the client's state as Downloads does.
+    /// The Library's banner reads the client's state as Downloads does.
     #[test]
     fn the_client_hard_error_carries_its_warnings_client_state() {
         let open = [Warning {

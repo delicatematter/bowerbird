@@ -135,7 +135,7 @@ static THREE_D_BARE: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(?:SBS|OU)\b")
 /// `UPSCALED`, `UPSCALE`, `AI.Upscaled` and `AI-Enhanced`. A bare `Enhanced` names an edition.
 static UPSCALED: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)\bupscaled?\b|\bai[-. ]enhanced\b"));
-/// A bare `Ai` or `AI`, as KC names an upscale: `BluRay 2160p Ai MULTi` (#2935).
+/// A bare `Ai` or `AI`, as KC names an upscale: `BluRay 2160p Ai MULTi`.
 static BARE_AI: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(?:Ai|AI)\b"));
 
 /// `v2` right after a number, as fansubs mark an episode, or alone in a bracket.
@@ -165,7 +165,7 @@ static DOLBY_VISION: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)\b(?:dv|dovi|dolby[-. ]?vision)\b"));
 
 /// HDR10+ wins wherever the name states it: a name stating HDR10 and HDR10+ holds HDR10+
-/// (BEHAVIORS 2.1, #2886).
+/// (BEHAVIORS 2.1).
 static HDR10_PLUS: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)\bhdr10(?:\+|[-. ]?plus|p\b)"));
 
 /// The other HDR bases; the first named wins.
@@ -216,7 +216,7 @@ pub(crate) fn quality(name: &Blanked) -> Quality {
 }
 
 /// What the name states wins. A 2160p disc Release silent on HDR holds HDR10, the format's
-/// base (BEHAVIORS 2.1, #2562).
+/// base (BEHAVIORS 2.1).
 fn hdr(name: &str, picture: &Quality) -> (Option<Hdr>, Option<HdrFrom>) {
     if let Some(stated) = Hdr::of(DOLBY_VISION.is_match(name), hdr_base(name)) {
         return (Some(stated), Some(HdrFrom::Name));
@@ -488,7 +488,7 @@ pub(crate) fn three_d(tags: &Blanked, film: bool) -> bool {
 }
 
 /// Reads only the tags, so a title holding the word is not upscaled. An upscale reads no
-/// HDR from its source alone: only its name's (BEHAVIORS 2.1, #2935).
+/// HDR from its source alone: only its name's (BEHAVIORS 2.1).
 pub(crate) fn mark_upscaled(quality: &mut Quality, tags: &Blanked) {
     let tags = tags.as_str().replace('_', " ");
     quality.upscaled = UPSCALED.is_match(&tags) || bare_ai(&tags);
@@ -632,7 +632,7 @@ mod tests {
         }
     }
 
-    /// #2650: the spellings real names use, read after the title and never from the group.
+    /// The spellings real names use, read after the title and never from the group.
     #[test]
     fn upscaled_in_the_spellings_names_use_and_never_from_the_title() {
         let films = [
@@ -666,7 +666,7 @@ mod tests {
         }
     }
 
-    /// #2935: KC marks an upscale with a bare `Ai` after the resolution.
+    /// KC marks an upscale with a bare `Ai` after the resolution.
     #[test]
     fn american_history_x_and_armageddon_by_kc_read_as_upscaled_from_a_bare_ai() {
         for name in [
@@ -681,7 +681,7 @@ mod tests {
         assert!(!ShowParser.parse(show).quality.upscaled, "{show}");
     }
 
-    /// #2935: a Title's own words are never the tag.
+    /// A Title's own words are never the tag.
     #[test]
     fn a_i_artificial_intelligence_and_ai_love_you_are_not_upscaled() {
         for name in [

@@ -6,7 +6,7 @@ text_enum! {
     pub enum RefusalCause ("refusal cause") {
         /// The download client would not add it.
         NotAdded = "not_added",
-        /// The client reported the Download failed. Only stored Refusals say it (#1115).
+        /// The client reported the Download failed. Only stored Refusals say it.
         Failed = "failed",
         /// Some bytes, then less than `downloads.least_daily_progress` a day for
         /// `downloads.stuck_after`. A pick may still take it.
@@ -21,21 +21,21 @@ text_enum! {
         /// Level of the Profile, no better than the held file, or numbered pieces not
         /// certainly one film.
         Verify = "verify",
-        /// Its video runs too short for a film or an episode (#2923).
+        /// Its video runs too short for a film or an episode.
         Sample = "sample",
-        /// Its video measures a lower Level than its Release claimed (#2923).
+        /// Its video measures a lower Level than its Release claimed.
         BelowClaim = "below_claim",
         /// No video in it matched the Part, the episode came in numbered pieces, or only
         /// one disc of the film or episode came.
         NoVideo = "no_video",
         /// Its video's name says another episode or show.
         WrongVideo = "wrong_video",
-        /// Every audio track of its video states a language, and none is taken (#2566).
+        /// Every audio track of its video states a language, and none is taken.
         WrongLanguage = "wrong_language",
         /// Its video runs far from the held file it would replace and from the listed
-        /// time: another work (#2915).
+        /// time: another work.
         OtherLength = "other_length",
-        /// Its video has no audio track, or only commentary (#2915).
+        /// Its video has no audio track, or only commentary.
         NoAudio = "no_audio",
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `storage.allow_unchecked_files` is off.
@@ -45,7 +45,7 @@ text_enum! {
         /// No byte in `downloads.stuck_after`. A pick may still take it.
         NotStarted = "not_started",
         /// A Job of another Title placed from its Download: one Download is placed as one
-        /// Title (#1459).
+        /// Title.
         OtherTitle = "other_title",
         /// A person canceled its Download. A pick may still take it.
         Canceled = "canceled",

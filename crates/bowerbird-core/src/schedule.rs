@@ -59,7 +59,7 @@ pub fn next_after(when: Span, after: i64) -> i64 {
     after.saturating_add(when.as_i64())
 }
 
-/// A stored `when`: a Span, or `{"every": 6, "unit": "hours"}` as builds before #1212 wrote it.
+/// A stored `when`: a Span, or `{"every": 6, "unit": "hours"}` as older builds wrote it.
 pub fn read_when<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Span, D::Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "snake_case")]

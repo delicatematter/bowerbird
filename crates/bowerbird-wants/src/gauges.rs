@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(oldest, f64::from(12 * 86_400), "{rendered}");
     }
 
-    /// #2867: the gauges count Warnings as the badge does, without dismissed ones.
+    /// The gauges count Warnings as the badge does, without dismissed ones.
     #[tokio::test]
     async fn dismissed_warnings_are_not_counted() {
         let dir = tempfile::tempdir().unwrap();
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(value(&rendered, series), Some(2.0), "{rendered}");
     }
 
-    /// #742: a fulfilled Want is timed from when it was added.
+    /// A fulfilled Want is timed from when it was added.
     #[tokio::test]
     async fn a_fulfilled_want_records_its_wait() {
         let dir = tempfile::tempdir().unwrap();

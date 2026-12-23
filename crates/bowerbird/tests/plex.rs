@@ -1,4 +1,4 @@
-//! #2769: `plex_test` against a stand-in Plex.
+//! `plex_test` against a stand-in Plex.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;

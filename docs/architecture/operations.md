@@ -36,7 +36,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ### The binary only serves
 **Chose:** `bowerbird` starts the server. Its flags are the four folders, `--log-level`, `--help` and `--version`; every other setting comes from `settings.yaml` or the environment. The one other command is `bowerbird secret set|rm|ls`, for Secrets on the host ([secrets.md](secrets.md)). Agents call REST or MCP with a Token.
 **Over:** a CLI generated from the operation list, run in-process or against a server; MCP over stdio.
-**Because:** agents call the API themselves (#520), and a second process that opens the store needs locks and checks between processes (#530). The cost: a forgotten password cannot be reset from the host. With one account and no other way in, the store is wiped.
+**Because:** agents call the API themselves, and a second process that opens the store needs locks and checks between processes. The cost: a forgotten password cannot be reset from the host. With one account and no other way in, the store is wiped.
 **Revisit if:** people need a way back in from the host.
 
 ## Schemas
@@ -79,18 +79,18 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 - It has no output schemas, and neither has `GET /api/v1/operations`. `GET /api/v1/operations/<name>` serves one operation whole, and the MCP server's instructions say so.
 - Every schema drops `$schema`, numeric `format` widths and `"default": null`.
-- The list's input schemas also drop `"additionalProperties": false` (#1265) and a default object of nulls only. A call with an unknown key is still refused by name.
-- In them, an embedded Config item is a pointer to `config_schema`, and a definition used once is written where it is used (#1367).
+- The list's input schemas also drop `"additionalProperties": false` and a default object of nulls only. A call with an unknown key is still refused by name.
+- In them, an embedded Config item is a pointer to `config_schema`, and a definition used once is written where it is used.
 - An optional `anyOf: [T, null]` is written as `T`, since serde reads null as absent.
 - A field's own description stands in for its type's, unless the type is such a pointer.
 - A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
 
-**Over:** output schemas in the list, which made up 425 of 514 KB (#859); a budget over 100 KB; the answer twice, as text and as `structuredContent`, which the specification suggests when a tool declares an output schema.
+**Over:** output schemas in the list, which made up 425 of 514 KB; a budget over 100 KB; the answer twice, as text and as `structuredContent`, which the specification suggests when a tool declares an output schema.
 **Because:** an agent pays for `tools/list` in every session, and for each answer in its context. Clients give the model the text. `structuredContent` is for code that checks an output schema, and no tool declares one.
 **Revisit if:** a client that matters reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.
 
 ### A tool's description picks the tool; its schemas describe the fields
-**Chose:** `tools/list` stays under 100 KB and each description under 1,300 bytes (#2146).
+**Chose:** `tools/list` stays under 100 KB and each description under 1,300 bytes.
 
 - A description says what the tool does, what tells it from its neighbors, and what it refuses.
 - An answer's fields are described in the output schema, and an input's on the field.
@@ -126,7 +126,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ### One Page for every list; the event log also pages by Event id
 **Chose:** every list operation takes `offset` and `limit` (`bowerbird_core::Page`: 1 to 500, default 100) and answers `items`, `total` and `next_offset`.
 
-- `event_list` also takes `before` and `after`, an Event id each (#778), and `oldest_first` (#915).
+- `event_list` also takes `before` and `after`, an Event id each, and `oldest_first`.
 - A read that answers a list without a Page is named with its reason in `crates/bowerbird/src/lists.rs`, or a test fails.
 
 **Over:** each crate's own `limit` and list field; offset alone for the log.
@@ -136,7 +136,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** Activity's ended Jobs skip or repeat often enough to notice.
 
 ### Events leave by `event_list`, not pushed
-**Chose:** a reader of every Event follows `event_list` and keeps its own cursor, as the operation's description says (#915).
+**Chose:** a reader of every Event follows `event_list` and keeps its own cursor, as the operation's description says.
 **Over:** a Sink that POSTs each Event to a receiver, signed, with retries.
 **Because:** a reader that pulls needs no receiver, signing, retries or delivery state in Bowerbird. An agent reads the log the same way.
 
@@ -145,29 +145,29 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ### A write answers what it did
 **Chose:** a write answers the record and what followed from the call. `title_set`, `want_set` and `warning_answer` give the Event's `change` words, the Jobs started, or `not_searched`, the reason nothing was searched. A `file_gone` answer also gives the Want it made and the search it started.
 **Over:** the bare record, with the outcome only in the event log.
-**Because:** an agent had to read `event_list` to learn what its own call did (#783). Using the Event's words keeps one text for the page and the agent.
+**Because:** an agent had to read `event_list` to learn what its own call did. Using the Event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome is more than its Event says.
 
 ### A repeat changes nothing and says so
-**Chose:** a write given what is already so writes nothing, logs no Event and answers `change` null. Otherwise `change` says what it did. `EXEMPT` in `repeats.rs` lists every write without a `change`, and why (#899). A repeated `want_add` changes only the fields it names that differ; a field left out keeps its value.
+**Chose:** a write given what is already so writes nothing, logs no Event and answers `change` null. Otherwise `change` says what it did. `EXEMPT` in `repeats.rs` lists every write without a `change`, and why. A repeated `want_add` changes only the fields it names that differ; a field left out keeps its value.
 **Over:** applying the call's defaults over what a person set since; logging every call; a `changed` flag, which says less than the words.
-**Because:** an agent repeats a call when it is unsure the first went through, and a repeat once reset a Profile that way (#860). The log is what changed, and a repeat changed nothing (#865).
+**Because:** an agent repeats a call when it is unsure the first went through, and a repeat once reset a Profile that way. The log is what changed, and a repeat changed nothing.
 **Revisit if:** a repeat must redo something, such as retrying a match: give that its own operation.
 
 ### A search that would search nothing says why
 **Chose:** `want_search` on a Title it cannot search starts nothing and answers `not_searched`, the reason word (`no_tracker`, `read_only`, `no_place`). It does so for a plan too. Each Want as served carries the same word from the same rule (`NotSearched::of`), and the pages read it.
-**Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state (#766, #861).
+**Over:** a 409; a Job started only to fail; a page that works it out from `tracker_list` or the Media path's state.
 **Because:** an agent that asked why nothing downloads had to piece it together from four other operations. A search that cannot run is a state with a name, not a failure.
 **Revisit if:** an answer must say which Parts it would search once the reason clears.
 
 ### `want_add` answers before the match
-**Chose:** `want_add` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts (`want_matched`): at once for a Title given with an id, else one Want a minute. `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick (#883).
+**Chose:** `want_add` stores the Want and answers with the Title as given. The worker's match then fills the year, ids and Parts (`want_matched`): at once for a Title given with an id, else one Want a minute. `match_at` on a pending Want says when its turn is due at the earliest. It can be later: show refreshes share the match pacer, and the worker acts on its next tick.
 **Over:** looking the Title up inside `want_add` when the caller gives an id.
 **Because:** the wants crate does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `want_add` with `want_match` when they have an id.
 **Revisit if:** agents keep reading the first answer as final.
 
 ### `want_match` answers a Want matched meanwhile
-**Chose:** `want_match` on a Want already matched to the Title its ids name answers that Want, with `change` null. Ids that name another Title are a conflict (#1871).
+**Chose:** `want_match` on a Want already matched to the Title its ids name answers that Want, with `change` null. Ids that name another Title are a conflict.
 **Over:** a conflict for every matched Want; the page skipping `want_match` while the worker is due.
 **Because:** `want_add` wakes the worker, which usually matches before the page's `want_match` arrives. A conflict left the page saying Not matched beside a Matched Event, and the page cannot tell from its clock whether the worker took the Want.
 **Revisit if:** the worker stops waking on `want_added`.

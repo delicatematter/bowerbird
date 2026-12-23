@@ -1,4 +1,4 @@
-// A Settings key never wraps, so a group's key column is its widest key and marks (#2617).
+// A Settings key never wraps, so a group's key column is its widest key and marks.
 import { useEffect, type RefObject } from "react";
 
 /** Sets `--key-col` on `root` to the widest `.field-key` under it, for `.field`'s first column. */

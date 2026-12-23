@@ -1,4 +1,4 @@
-// Every list of Releases to choose from (#3033): held, recommended and ruled out read by the row's look, no column.
+// Every list of Releases to choose from: held, recommended and ruled out read by the row's look, no column.
 import { Fragment, type ReactNode } from "react";
 import { ReleaseName } from "./common";
 import { TableRow } from "./table-row";

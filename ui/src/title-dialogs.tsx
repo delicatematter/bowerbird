@@ -23,7 +23,7 @@ export function useRoots(): Map<string, string> {
   return new Map(loaded.status === "ready" ? loaded.value.media_paths.map((one) => [one.media_path_id, one.path] as const) : []);
 }
 
-/** `title_move`'s plan for the Media path picked. Nothing is picked until the person picks (#2194). */
+/** `title_move`'s plan for the Media path picked. Nothing is picked until the person picks. */
 export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & { title: Title; onChoose: (plan: TitleMoveOutput) => void }) {
   const [plan, setPlan] = useState<TitleMoveOutput>();
   const [chosen, setChosen] = useState<string>();

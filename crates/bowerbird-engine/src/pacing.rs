@@ -115,7 +115,7 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
 pub(crate) const TO_COME_REST: i64 = 7 * DAY;
 
 /// The least time between two `title_refresh` lookups of a film not out yet: a digital
-/// date can appear any day (#2500). A whole day, not nothing, so a run started by hand the
+/// date can appear any day. A whole day, not nothing, so a run started by hand the
 /// day of a lookup does not look it up again. A daily run started just before the day is
 /// up still catches it: the run's rounds pick it up minutes later, so not 23 hours.
 pub(crate) const FILM_TO_COME_REST: i64 = DAY;
@@ -124,7 +124,7 @@ pub(crate) const FILM_TO_COME_REST: i64 = DAY;
 const AIRING_SOON_DAYS: i64 = 7;
 
 /// The least time between two `title_refresh` lookups of `title` and its stored `parts`,
-/// by release date (#2245). `None` once the Title is out: only its age refreshes it
+/// by release date. `None` once the Title is out: only its age refreshes it
 /// ([`AgedRefresh`]). A show with an episode airing within [`AIRING_SOON_DAYS`] rests nothing.
 /// A film not out rests [`FILM_TO_COME_REST`].
 pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i64> {
@@ -168,7 +168,7 @@ const AGE_BACKOFF: Backoff = Backoff {
     max: 7 * DAY,
 };
 
-/// Refreshes by age (#2140): one Title at a time, [`AGE_SPREAD`] over the count of filled
+/// Refreshes by age: one Title at a time, [`AGE_SPREAD`] over the count of filled
 /// Titles apart, oldest first. 1,000 Titles is at most one each 43 minutes, 33 a day. Kept in memory: a restart owes no wait, so its first refresh is at once.
 #[derive(Debug, Default)]
 pub(crate) struct AgedRefresh {

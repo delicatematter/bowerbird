@@ -395,7 +395,7 @@ impl Settings {
                     .unwrap_or_else(|_| Value::String(item.raw.clone()))
             };
             // The environment sets no Secret field, also inside a group it sets whole: a
-            // Secret is filled on the page and sealed (#2700).
+            // Secret is filled on the page and sealed.
             let value = if matches!(item.origin, Origin::Environment(_)) {
                 let mut lone = json!({});
                 set(&mut lone, path, value);

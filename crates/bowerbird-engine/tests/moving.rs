@@ -1,4 +1,4 @@
-//! Move to (#2128), through `title_move` against real folders: a rename on one filesystem,
+//! Move to, through `title_move` against real folders: a rename on one filesystem,
 //! a checked copy to another (a Placer that answers "another filesystem" stands in for one),
 //! and every refusal. A file that must survive is checked by its bytes.
 #![allow(
@@ -366,7 +366,7 @@ impl Lib {
 
 /// A plan writes nothing, on disk or in the store. A move to another filesystem: each file
 /// copied, checked, then the old files deleted through the Guard and the emptied folder removed;
-/// a Download's hard-linked file stays where it is. #2466: a move is no arrival, nor is another
+/// a Download's hard-linked file stays where it is. A move is no arrival, nor is another
 /// file found at the Title's own path, which a scan records under a new id: Recently added keeps
 /// the Title's place.
 #[tokio::test]
@@ -659,7 +659,7 @@ async fn kinds_lib() -> Lib {
     held(world, Arc::new(FilePlacer)).await
 }
 
-/// #2155: a Media path that takes only shows, by a rule or as their default, refuses a film in
+/// A Media path that takes only shows, by a rule or as their default, refuses a film in
 /// the plan and the move; one with a rule for each Kind takes it.
 #[tokio::test]
 async fn a_media_path_for_shows_only_refuses_a_film_and_one_for_both_kinds_takes_it() {

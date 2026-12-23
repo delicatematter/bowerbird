@@ -1,4 +1,4 @@
-//! Bulk work as Tasks (#2690): `library_scan` queues a `media_path.scan` Task per Media path,
+//! Bulk work as Tasks: `library_scan` queues a `media_path.scan` Task per Media path,
 //! and every other kind runs before a bulk one.
 #![allow(
     clippy::unwrap_used,
@@ -31,7 +31,7 @@ fn row(kind: &str, name: &str, state: &str) -> (String, String, String) {
     (kind.into(), name.into(), state.into())
 }
 
-/// #1537, #2690: `library_scan` queues a `media_path.scan` Task per Media path, named by it,
+/// `library_scan` queues a `media_path.scan` Task per Media path, named by it,
 /// and answers before either runs. A second call while they wait queues nothing and is
 /// refused. What each scan found is listed once its Task ends.
 #[tokio::test]

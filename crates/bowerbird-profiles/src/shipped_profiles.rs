@@ -168,7 +168,7 @@ fn parsed(yaml: &str) -> Profile {
 mod tests {
     use super::*;
 
-    /// Each Profile's Levels as builds before #1213 wrote them, under the ids of that
+    /// Each Profile's Levels as older builds wrote them, under the ids of that
     /// time (`4k-preferred` is now `4k-web`), and one person's own.
     /// One added later has no such form, so needs no entry.
     const BEFORE: &[(&str, &str)] = &[
@@ -210,8 +210,8 @@ levels:
         ),
     ];
 
-    /// #1213: a saved Profile from before reads as the numbers it stated, one under a shipped name
-    /// too. One that states no tolerance reads the default (#2378).
+    /// A saved Profile from before reads as the numbers it stated, one under a shipped name
+    /// too. One that states no tolerance reads the default.
     #[test]
     fn a_profile_saved_before_judges_as_it_did() {
         use bowerbird_core::Rate;

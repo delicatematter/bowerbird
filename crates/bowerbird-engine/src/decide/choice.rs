@@ -245,7 +245,7 @@ fn two_levels() -> Value {
     json!([{ "resolution": "2160p" }, { "resolution": "1080p", "target": "4GB/h" }])
 }
 
-/// BEHAVIORS.md 4.3 (#2214, #2657): a broadcast capture scores 300 less, and nothing is
+/// BEHAVIORS.md 4.3: a broadcast capture scores 300 less, and nothing is
 /// refused for its source.
 #[test]
 fn a_capture_scores_300_less_and_is_taken_when_it_is_best_or_alone() {
@@ -273,7 +273,7 @@ fn a_capture_scores_300_less_and_is_taken_when_it_is_best_or_alone() {
     let expected = Some((unknown, DecidedBy::Score));
     assert_eq!(sourceless.taken(), expected, "no source read is no capture");
 
-    // On target or not (#2756).
+    // On target or not.
     let held = film(hd()).holding(gb(capture, 10)).of(vec![gb(web, 10)]);
     assert_eq!(held.upgrade(web), (true, ComparisonReason::ScoreUp.into()));
 }
@@ -285,7 +285,7 @@ const DV_BASE: &str = "Glass.Orchard.2019.2160p.WEB-DL.DV.HDR10.x265-B";
 const HDR10: &str = "Glass.Orchard.2019.2160p.WEB-DL.HDR10.x265-C";
 const SDR: &str = "Glass.Orchard.2019.2160p.WEB-DL.x265-D";
 
-/// BEHAVIORS.md 2.3 and 4.3 (#2252): a Level that prefers HDR gives it points, Dolby Vision
+/// BEHAVIORS.md 2.3 and 4.3: a Level that prefers HDR gives it points, Dolby Vision
 /// more, its base nothing. On target is 18 GB.
 #[test]
 fn hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing() {
@@ -315,7 +315,7 @@ fn hdr_scores_where_the_level_prefers_it_and_its_base_scores_nothing() {
     assert!(preferring.takes(gb(SDR, 30)), "preferred, not required");
 }
 
-/// BEHAVIORS.md 2.3 (#2252, #2756): a held file is replaced for HDR by its score alone.
+/// BEHAVIORS.md 2.3: a held file is replaced for HDR by its score alone.
 #[test]
 fn a_held_file_is_replaced_for_hdr_by_the_score_alone() {
     for ((held, held_gb), (offered, size), replaced) in [
@@ -339,7 +339,7 @@ fn a_held_file_is_replaced_for_hdr_by_the_score_alone() {
     }
 }
 
-/// #2562: a 2160p disc naming no HDR is HDR10 by its source, so it is no `hdr_loss` against
+/// A 2160p disc naming no HDR is HDR10 by its source, so it is no `hdr_loss` against
 /// Dolby Vision: the score decides.
 #[test]
 fn a_2160p_disc_silent_on_hdr_is_no_hdr_loss() {
@@ -369,7 +369,7 @@ fn hot_tub() -> Ask {
     }
 }
 
-/// BEHAVIORS.md 4.3 (#2657, #2935): an upscaled Release keeps its Level and scores 1000 less;
+/// BEHAVIORS.md 4.3: an upscaled Release keeps its Level and scores 1000 less;
 /// KC's bare `Ai` is an upscale with no HDR.
 #[test]
 fn an_upscaled_release_loses_to_any_other_4k_and_beats_1080p() {
@@ -419,7 +419,7 @@ fn an_upscaled_release_loses_to_any_other_4k_and_beats_1080p() {
     }
 }
 
-/// BEHAVIORS.md 4.5 (#2657): a Tracker's points weigh against the rest of the score and never
+/// BEHAVIORS.md 4.5: a Tracker's points weigh against the rest of the score and never
 /// against a Level.
 #[test]
 fn a_trackers_points_outweigh_a_source_hdr_and_size_and_never_a_level() {
@@ -457,7 +457,7 @@ fn a_trackers_points_outweigh_a_source_hdr_and_size_and_never_a_level() {
     }
 }
 
-/// #1664: an upgrade counts each side's Tracker as a first choice does.
+/// An upgrade counts each side's Tracker as a first choice does.
 #[test]
 fn a_held_file_keeps_its_trackers_points() {
     let a = "Glass.Orchard.2019.1080p.WEB-DL.x264-A";
@@ -487,7 +487,7 @@ const HUN: &str = "Glass.Orchard.2019.1080p.WEB-DL.HUN-GRP";
 const HUN_ENG: &str = "Glass.Orchard.2019.1080p.WEB-DL.HUN.ENG-GRP";
 
 /// Under `engine.languages` left at `original`, a Release is refused unless it holds one of
-/// the Title's own languages: BEHAVIORS.md 4.12 (#1449, #1516, #2049, #2761).
+/// the Title's own languages: BEHAVIORS.md 4.12.
 #[test]
 fn by_default_only_a_release_in_the_titles_own_language_is_taken() {
     let ita = "Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP";
@@ -511,7 +511,7 @@ fn by_default_only_a_release_in_the_titles_own_language_is_taken() {
             HUN_ENG,
             Some("Hungarian, English audio, not in languages"),
         ),
-        // `MULTi` beside a language is that language (#1137), alone it is the original.
+        // `MULTi` beside a language is that language, alone it is the original.
         (&[], "Glass.Orchard.2019.MULTi.1080p.BluRay-FLO", None),
         (
             &[],
@@ -528,7 +528,7 @@ fn by_default_only_a_release_in_the_titles_own_language_is_taken() {
             "Glass.Orchard.2019.FRENCH.Multi-Subs.1080p.WEB-DL-SUB",
             Some("French audio, not in languages"),
         ),
-        // The Title's own, named by either source's code (#1661).
+        // The Title's own, named by either source's code.
         (
             &["korean"],
             "Glass.Orchard.2019.KOREAN.1080p.BluRay.x264-GRP",
@@ -559,7 +559,7 @@ fn by_default_only_a_release_in_the_titles_own_language_is_taken() {
             "Glass.Orchard.2019.1080p.WEB-DL.NORWEGIAN-GRP",
             None,
         ),
-        // A language beside a subtitle word is not the audio (#1663).
+        // A language beside a subtitle word is not the audio.
         (&["korean"], "Glass.Orchard.2019.1080p.WEB-DL.KOR-GRP", None),
         (
             &["korean"],
@@ -586,7 +586,7 @@ fn by_default_only_a_release_in_the_titles_own_language_is_taken() {
     }
 }
 
-/// #1662: an episode's own title is not its audio, offered or held.
+/// An episode's own title is not its audio, offered or held.
 #[test]
 fn an_episode_title_naming_a_language_is_the_original() {
     let named = "Glass.Orchard.S01E01.The.French.Lesson.1080p.WEB-DL-GRP";
@@ -629,7 +629,7 @@ fn listed_languages_rank_by_their_points_inside_a_level() {
     }
 }
 
-/// BEHAVIORS.md 4.50 (#1781, #1795).
+/// BEHAVIORS.md 4.50.
 #[test]
 fn a_category_language_counts_beside_the_name() {
     let english = "Glass.Orchard.2019.1080p.WEB-DL.ENG-DUB";
@@ -653,7 +653,7 @@ fn a_category_language_counts_beside_the_name() {
     }
 }
 
-/// BEHAVIORS.md 2.3, 2.9 (#1565, #2049, #2135): a file is replaced for its language by points
+/// BEHAVIORS.md 2.3, 2.9: a file is replaced for its language by points
 /// alone, inside its Level; one beside the original is in the original.
 #[test]
 fn a_held_file_is_replaced_for_its_language_by_points_inside_its_level() {
@@ -708,7 +708,7 @@ fn no_seeders_is_refused_and_unknown_seeders_pass() {
 }
 
 /// A Release naming another year is a remake; some Indexers strip the year. Its title reads
-/// before its Level (#2021).
+/// before its Level.
 #[test]
 fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
     let yearless = "Glass.Orchard.1080p.BluRay-BARE";
@@ -723,7 +723,7 @@ fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
     }
 }
 
-/// BEHAVIORS.md 4.53 (#2358, #2616): the extras word counts only after the title and year,
+/// BEHAVIORS.md 4.53: the extras word counts only after the title and year,
 /// and an episode number makes it an episode.
 #[test]
 fn extras_are_refused_and_a_title_with_an_extras_word_is_not() {
@@ -805,7 +805,7 @@ fn the_release_nearest_the_target_or_else_the_largest_in_range_is_taken() {
     }
 }
 
-/// choosing.md's held rows (#2106, #2657, #2756): sizes in tenths of a GB/h.
+/// choosing.md's held rows: sizes in tenths of a GB/h.
 #[test]
 fn a_file_is_replaced_by_a_score_higher_by_the_threshold() {
     let band = |target: bool| {

@@ -1,4 +1,4 @@
-//! #3044, BEHAVIORS.md 4.5: a pack of several seasons counts once across a show's separate
+//! BEHAVIORS.md 4.5: a pack of several seasons counts once across a show's separate
 //! season searches. Each wanted season is its own Job; a pack one Job takes brings the
 //! episodes of the others that have not chosen, and those take no second Release.
 #![allow(clippy::unwrap_used, reason = "tests")]

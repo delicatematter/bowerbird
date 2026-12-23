@@ -555,7 +555,7 @@ function Undoable({ label, path, work }: { label: string; path: string; work: ()
   );
 }
 
-/** A video beside a film's or episode's file: both files, and Keep this queues the one kept as a Task (#3078). */
+/** A video beside a film's or episode's file: both files, and Keep this queues the one kept as a Task. */
 function Copies({ files }: { files: NonNullable<MediaPathUnmatched["files"]> }) {
   const [kept, setKept] = useState<FileAt>();
   const keep = useAction();

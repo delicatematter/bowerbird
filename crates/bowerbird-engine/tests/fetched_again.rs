@@ -1,4 +1,4 @@
-//! #2251: a held file that never finished, on a Title nobody wants and an Import set never to
+//! A held file that never finished, on a Title nobody wants and an Import set never to
 //! upgrade, is fetched again when a person answers its `file_incomplete` with `want`. Real
 //! scans, real Matroska headers and the real Placer over a temp folder.
 #![allow(
@@ -394,7 +394,7 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
     assert_eq!(second_state, PartState::Available, "{parts:?}");
 }
 
-/// #2273: a canceled Want leaves its broken file's Warning open, offering `want` again at
+/// A canceled Want leaves its broken file's Warning open, offering `want` again at
 /// once. It closes when the file is wanted again and placed, or at the next scan once the
 /// file is gone or reads whole.
 #[tokio::test(start_paused = true)]
@@ -427,7 +427,7 @@ async fn a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_w
     }
 }
 
-/// #2619: a broken file on a Title no metadata source matched offers no `want`: with no id
+/// A broken file on a Title no metadata source matched offers no `want`: with no id
 /// there is nothing to search for, and `warning_answer` refuses it.
 #[tokio::test]
 async fn a_broken_file_on_a_title_with_no_match_offers_no_want_it_again() {

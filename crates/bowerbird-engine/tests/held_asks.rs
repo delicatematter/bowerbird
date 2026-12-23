@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1.4 (#1898): asking for one season of a show a scan found takes that one
+//! BEHAVIORS.md 1.4: asking for one season of a show a scan found takes that one
 //! season. The held ones are not counted, judged or searched, the Title's Locked
 //! stays, and its Profile changes only when the ask names another. Real scan over a temp
 //! folder.
@@ -206,8 +206,8 @@ fn held(fourth: &str) -> (Vec<(u64, String)>, Value, Value) {
     (states, json!(3), json!(3))
 }
 
-/// The first search asked for episode 4, then its season when nothing was found (#2784).
-/// Later ones ask the season again only once it was not asked lately (#2787).
+/// The first search asked for episode 4, then its season when nothing was found.
+/// Later ones ask the season again only once it was not asked lately.
 fn only_episode_4(queries: &[SearchQuery]) {
     let asked: Vec<_> = (queries.iter()).map(|q| (q.season, q.number)).collect();
     let (episode, season) = ((Some(2), Some(4)), (Some(2), None));
@@ -220,9 +220,9 @@ fn only_episode_4(queries: &[SearchQuery]) {
 
 /// Asking one season of a held show takes that season alone: the held ones are not counted,
 /// judged or searched, and stay in the Library, on `title_get`, in their season's count and on
-/// the `title_list` row, once asked, matched, scanned and canceled (#2014). A canceled one
-/// serves no `want_state`, though its Want reads canceled (#1903). The cancel leaves the held
-/// episodes `available`, and asking again still takes that season alone (#1921).
+/// the `title_list` row, once asked, matched, scanned and canceled. A canceled one
+/// serves no `want_state`, though its Want reads canceled. The cancel leaves the held
+/// episodes `available`, and asking again still takes that season alone.
 #[tokio::test(start_paused = true)]
 async fn asking_one_season_of_a_held_show_takes_that_season_alone() {
     let (h, title_id) = Harness::new().await;
@@ -334,7 +334,7 @@ async fn an_ask_changes_the_profile_only_when_it_names_another_and_keeps_locked(
     }
 }
 
-/// #2014: an Import whose source holds season 1 but monitors only season 2 asks for
+/// An Import whose source holds season 1 but monitors only season 2 asks for
 /// season 2 alone, and the held three still read in the Library. The Import searches nothing; the
 /// missing episode is searched for once asked.
 #[tokio::test(start_paused = true)]

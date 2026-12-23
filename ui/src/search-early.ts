@@ -1,5 +1,5 @@
 // The header's search bar stands only once the session has loaded. A `/` and the letters after it that come sooner
-// wait here and go in the box when it is drawn (#2617).
+// wait here and go in the box when it is drawn.
 
 /** How long after `/` a key still belongs to the search. */
 const WINDOW_MS = 3000;

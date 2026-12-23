@@ -41,7 +41,7 @@ pub struct ParsedRelease {
     /// The words between a show's numbering and its tags, read as the episode's name.
     #[serde(default)]
     pub episode_name: Option<String>,
-    /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358).
+    /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part.
     #[serde(default)]
     pub extras: bool,
 }
@@ -98,7 +98,7 @@ pub struct Quality {
     /// Full 3D, side-by-side or over-under.
     #[serde(default)]
     pub three_d: bool,
-    /// Its name says upscaled, as `UPSCALED` (#2650).
+    /// Its name says upscaled, as `UPSCALED`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub upscaled: bool,
     /// Named with an `i` height, as `1080i`. No Level reads it.
@@ -118,7 +118,7 @@ impl Quality {
 
     /// As a file holds it: a file's HDR is measured or stated (BEHAVIORS 8.1), never read
     /// from its Release's source. A disc image's headers are never read, so there its
-    /// name's source reading stands, as for its Release (#2583).
+    /// name's source reading stands, as for its Release.
     #[must_use]
     pub fn as_file(self, unchecked: Option<Unchecked>) -> Self {
         if unchecked == Some(Unchecked::Disc) {
@@ -197,7 +197,7 @@ impl Default for Revision {
 }
 
 text_enum! {
-    /// A video codec, as a Release's name or a file's headers state it (#2585).
+    /// A video codec, as a Release's name or a file's headers state it.
     pub enum Codec ("codec") {
         /// MPEG-4 Part 2 by its encoder: a name's `XviD`, a FourCC's `XVID`.
         Xvid = "xvid",
@@ -255,7 +255,7 @@ impl Hdr {
 
 text_enum! {
     /// Where a Release's HDR is read from: what its name states, or its 2160p disc source,
-    /// whose base is HDR10 (#2562).
+    /// whose base is HDR10.
     pub enum HdrFrom ("hdr_from") {
         Name = "name",
         Source = "source",
@@ -263,7 +263,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
+    /// An audio format, as a Release's name or a file's headers state it. Atmos rides
     /// on TrueHD or E-AC-3 and is not told apart.
     pub enum Audio ("audio") {
         Aac = "aac",
@@ -309,7 +309,7 @@ impl ReleaseLanguage {
     /// Tracker that marks `added_dub`. Empty when nothing states one.
     ///
     /// A name's `original` counts only alone: `MULTi` or `DUAL` beside a named language proves
-    /// no original, so `MULTi.VFF` is French (#1137).
+    /// no original, so `MULTi.VFF` is French.
     pub fn of(
         named: &[Language],
         category: Option<Language>,
@@ -398,8 +398,8 @@ mod tests {
         );
     }
 
-    /// #2585: the row is the kept-state fixture's, written by 4ae39ba5; the spellings are
-    /// every codec and audio main stored before #2585.
+    /// The row is the kept-state fixture's, written by 4ae39ba5; the spellings are
+    /// every codec and audio main stored by an older build.
     #[test]
     fn a_stored_quality_from_before_reads() {
         let row = r#"{"source":"web_dl","resolution":"2160p","modifier":null,"codec":"h265","hdr":"hdr10","audio":"eac3","size":18000000000}"#;

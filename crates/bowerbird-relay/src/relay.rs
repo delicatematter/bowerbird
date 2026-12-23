@@ -314,7 +314,7 @@ impl Handler {
         if parts.uri.path() == "/about" {
             let mut response = json(StatusCode::OK, self.about.clone());
             // No edge copy: each install's fetch reaches the hosted relay's Worker, which counts
-            // installs by it (#2567).
+            // installs by it.
             (response.headers_mut()).insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             return response;
         }

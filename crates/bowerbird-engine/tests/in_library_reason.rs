@@ -1,4 +1,4 @@
-//! #2791: a Want holding its file reads In Library; why it still wants better is one reason
+//! A Want holding its file reads In Library; why it still wants better is one reason
 //! constant, and the Library's Wants better lists exactly the Wants that show one.
 #![allow(
     clippy::unwrap_used,
@@ -86,7 +86,7 @@ async fn reads(quality: &str, gb: u64, mark: &str) -> (Value, Value, bool) {
 #[tokio::test(start_paused = true)]
 async fn the_wants_page_and_wants_better_agree_for_each_cause() {
     for (quality, gb, mark, state, reason) in [
-        // The case of #2791: 32 GB/h against a target of 10. The page words the state In Library.
+        // 32 GB/h against a target of 10. The page words the state In Library.
         (
             "2160p.WEB-DL.ENG",
             64,

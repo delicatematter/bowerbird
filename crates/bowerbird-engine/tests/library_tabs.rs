@@ -46,10 +46,10 @@ struct Made {
 
 /// Under its files' Media path, else its pick, else the first with a rule it matches; one picked
 /// for a Media path no longer in Config goes by rule. One whose files are in such a Media path is
-/// under none (#2604).
+/// under none.
 #[tokio::test]
 async fn a_title_is_under_the_media_path_it_belongs_to() {
-    // #952's example: four Media paths, plus a catch-all for films.
+    // Four Media paths, plus a catch-all for films.
     let rig = over(json!([
         {"id": "comedy-horror", "path": "/comedy-horror",
             "placement": [{"kind": "film", "tags": ["comedy", "horror"]}]},
@@ -418,7 +418,7 @@ async fn a_name_filter_reads_past_punctuation_and_case() {
     }
 }
 
-/// #2644: `title_list` serves each Title's rating, and a lowest rating lists only the Titles
+/// `title_list` serves each Title's rating, and a lowest rating lists only the Titles
 /// at or above it; one with no rating is left out.
 #[tokio::test]
 async fn a_lowest_rating_lists_only_titles_at_or_above_it() {
@@ -516,7 +516,7 @@ fn episodes(
         .collect()
 }
 
-/// #2022, statement 1.11: Complete is the card's count, every Part out held: a show's every
+/// BEHAVIORS.md 1.11: Complete is the card's count, every Part out held: a show's every
 /// episode out, wanted or not. A show nobody asked more of, holding 7 of 20 aired episodes, is
 /// Incomplete, though its unheld episodes are `skipped`.
 #[tokio::test]
@@ -526,7 +526,7 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
         {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
     ]));
     let shows: [(&str, Vec<Episode>); 4] = [
-        // Held by a scan with no Want: 4 `available`, 3 held under a `skipped` state (#2014).
+        // Held by a scan with no Want: 4 `available`, 3 held under a `skipped` state.
         (
             "Kestrel Bay",
             [
@@ -638,7 +638,7 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
     );
 }
 
-/// #2658: `released` sorts newest first by the day a Title first came out, a show by its first
+/// `released` sorts newest first by the day a Title first came out, a show by its first
 /// episode however new its latest, a special aside; a Title with no date last.
 #[tokio::test]
 async fn released_sorts_by_the_first_day_out() {

@@ -1,6 +1,6 @@
 //! A Title no Media path's placement rules take: refused when added, never searched or placed,
-//! and one `no_media_path` Warning for films and one for shows until a rule takes them (#955).
-//! With both defaults set, it goes to its Kind's default instead (#2127).
+//! and one `no_media_path` Warning for films and one for shows until a rule takes them.
+//! With both defaults set, it goes to its Kind's default instead.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -59,7 +59,7 @@ async fn warned(world: &World) -> usize {
     world.open_warnings(WarningKind::NoMediaPath).await.len()
 }
 
-/// With no Library, then a Library of no Media path, want_add is refused (#2496). With one whose
+/// With no Library, then a Library of no Media path, want_add is refused. With one whose
 /// rules take only shows, a show is added, and a film only when the Media path is picked.
 #[tokio::test(start_paused = true)]
 async fn want_add_is_refused_while_no_media_path_takes_the_title() {
@@ -100,7 +100,7 @@ async fn want_add_is_refused_while_no_media_path_takes_the_title() {
 }
 
 /// Two films whose rule is removed: nothing is searched and one Warning names both, until the
-/// rule is back. #1653: a page shows `not_searched` as the Want state, so it names no place,
+/// rule is back. A page shows `not_searched` as the Want state, so it names no place,
 /// never read-only.
 #[tokio::test(start_paused = true)]
 async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_rule_is_back() {
@@ -214,7 +214,7 @@ async fn a_finished_download_no_media_path_takes_reads_no_place_and_can_be_cance
     assert_eq!(rig.client.removed(), [ClientDownloadId::new("fake-1")]);
 }
 
-/// #2127: Media paths with their rules, and the two defaults. Each folder is made under the
+/// Media paths with their rules, and the two defaults. Each folder is made under the
 /// World's temp folder.
 fn defaulting(
     world: &World,
@@ -334,7 +334,7 @@ async fn once_both_defaults_are_set_a_film_no_rule_takes_is_searched_and_its_war
 }
 
 /// Unfinished Onboarding (no Media path, not skipped) has not reached the Media paths: a matched
-/// Want raises no `no_media_path` until a Media path ends it (#2213).
+/// Want raises no `no_media_path` until a Media path ends it.
 #[tokio::test(start_paused = true)]
 async fn no_media_path_waits_for_onboarding_to_end() {
     let (rig, _, config) = rig_taking(&[Kind::Show]);
@@ -349,7 +349,7 @@ async fn no_media_path_waits_for_onboarding_to_end() {
     assert_eq!(warned(&rig).await, 1, "ended");
 }
 
-/// #2520: By rules' Media paths for films, each asking for one Tag, then the default `films`.
+/// By rules' Media paths for films, each asking for one Tag, then the default `films`.
 fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
     let asking = |tag: &str| PlacementRule {
         kind: Kind::Film,
@@ -406,7 +406,7 @@ fn steps(by_rules: &Value) -> Vec<(String, String, Value)> {
         .collect()
 }
 
-/// #2520: a stand-up film is taken by the first card of the films column, and nothing below it
+/// A stand-up film is taken by the first card of the films column, and nothing below it
 /// is tried; a film with none of the Tags asked for misses every card, and the default takes it.
 /// Where the files are is set aside: that is where it already is.
 #[tokio::test(start_paused = true)]

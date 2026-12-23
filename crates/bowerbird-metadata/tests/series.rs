@@ -170,7 +170,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(part(&season_2["parts"], 2, 3)["state"], "available");
 }
 
-/// #864: `want_get` serves the Parts in the Want's Scope; `skipped: true` serves the rest.
+/// `want_get` serves the Parts in the Want's Scope; `skipped: true` serves the rest.
 #[tokio::test]
 async fn want_get_serves_the_parts_in_its_scope() {
     let dir = tempfile::tempdir().unwrap();
@@ -223,7 +223,7 @@ fn registry(
         &bowerbird_profiles::Profiles::shipped(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_wants::want::Served {
-            // These tests place nothing, and want_add needs a Media path (#2496).
+            // These tests place nothing, and want_add needs a Media path.
             unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),

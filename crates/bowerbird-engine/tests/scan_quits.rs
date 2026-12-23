@@ -1,4 +1,4 @@
-//! #2690: a `media_path.scan` Task quits by what its own scan reads.
+//! A `media_path.scan` Task quits by what its own scan reads.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

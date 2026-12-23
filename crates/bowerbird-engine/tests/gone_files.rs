@@ -1,6 +1,6 @@
-//! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
+//! What a scan finds on disk is fetched only through a Want. A file a person deleted
 //! fetches nothing until its `file_gone` is answered, whatever the Title's Want, which reads
-//! Missing meanwhile (BEHAVIORS.md 8.4, #1223);
+//! Missing meanwhile (BEHAVIORS.md 8.4);
 //! a Title with no Want, or one set Locked, is never searched and takes nothing
 //! from a Feed (BEHAVIORS.md 8.8). Real scans and the real Placer over a temp folder.
 #![allow(
@@ -605,7 +605,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
     assert_eq!(h.indexer.searches(), 1, "wanted again");
 }
 
-/// #2629: a Title no metadata source matched has no id to search by, so its `file_gone`
+/// A Title no metadata source matched has no id to search by, so its `file_gone`
 /// offers Remove only and refuses `want`.
 #[tokio::test(start_paused = true)]
 async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
@@ -637,8 +637,7 @@ async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
 /// An open Want, a running show with both episodes held: the episode whose file a person deleted is
 /// neither searched by the worker nor taken from a Feed until `want` answers its
 /// `file_gone`, and the Want reads Missing meanwhile. The `file_gone` carries no `want_id`, yet
-/// `warning_list` by `want_id` lists it: a Want's Warnings are every open one about its Title
-/// (#2081).
+/// `warning_list` by `want_id` lists it: a Want's Warnings are every open one about its Title.
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
@@ -713,7 +712,7 @@ async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
     assert!(shown.contains(&id), "the dismissed one shows again");
 }
 
-/// #1222: a scan refused `too_many_gone` marks each missing file not found, counted beside
+/// A scan refused `too_many_gone` marks each missing file not found, counted beside
 /// its film or show, and nothing else moves: Parts, Wants, Warnings and searches. The next
 /// scan not refused clears every mark, whether the file is back, moved or gone.
 #[tokio::test(start_paused = true)]

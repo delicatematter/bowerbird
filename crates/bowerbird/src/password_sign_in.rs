@@ -1,4 +1,4 @@
-//! Password sign-in off once OIDC works (#2694): only a Session OIDC made may turn it off
+//! Password sign-in off once OIDC works: only a Session OIDC made may turn it off
 //! by a save, which proves OIDC signs that person in; likewise only a password Session turns
 //! OIDC off. The settings file and the environment set either way: the way back in when the
 //! provider is gone. While both sign in, one `password_sign_in` Warning suggests turning the
@@ -30,7 +30,7 @@ fn has_public_url(values: &Map<String, Value>) -> bool {
     (values.get(ServerSettings::KEY)).is_some_and(|server| server["public_url"].is_string())
 }
 
-/// Who may sign in, and where they do, is a person's call (#856): an agent could otherwise let
+/// Who may sign in, and where they do, is a person's call: an agent could otherwise let
 /// itself or someone else in.
 const TOKEN_CHANGES: &str =
     "a Token cannot change who signs in or where: a person does, in the web UI";
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    /// #2694: only a Session made by OIDC turns password sign-in off; a password Session
+    /// Only a Session made by OIDC turns password sign-in off; a password Session
     /// and a Token are refused. Off, no password signs in or is set, and the Sessions there
     /// stay; on again, the stored password signs in again.
     #[tokio::test]
@@ -320,7 +320,7 @@ mod tests {
         );
     }
 
-    /// #2694: off needs OIDC on, from a save and from the settings file; turning OIDC off
+    /// Off needs OIDC on, from a save and from the settings file; turning OIDC off
     /// while it is off is refused. The file sets it off without a Session.
     #[tokio::test]
     async fn password_sign_in_is_off_only_while_oidc_is_on() {
@@ -370,8 +370,8 @@ mod tests {
         answer["values"]["auth"]["oidc"].clone()
     }
 
-    /// #2694, the other way round: only a Session made with a password turns OIDC off. Off
-    /// keeps the provider's settings, so on again needs no retyping (#2944).
+    /// The other way round: only a Session made with a password turns OIDC off. Off
+    /// keeps the provider's settings, so on again needs no retyping.
     #[tokio::test]
     async fn only_a_session_made_with_a_password_turns_oidc_off() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(on["client_id"], json!("c"), "{on}");
     }
 
-    /// #2944: what an older build stored locks nobody out: its OIDC block, with no `enabled`,
+    /// What an older build stored locks nobody out: its OIDC block, with no `enabled`,
     /// reads as on, and a password signs in.
     #[tokio::test]
     async fn an_older_store_starts_with_oidc_on_and_password_sign_in_on() {
@@ -424,7 +424,7 @@ mod tests {
             .collect()
     }
 
-    /// #2694: one Warning while OIDC runs and a password signs in. Dismissed, it stays so;
+    /// One Warning while OIDC runs and a password signs in. Dismissed, it stays so;
     /// password sign-in off closes it.
     #[tokio::test]
     async fn one_warning_suggests_turning_the_password_off() {
@@ -527,7 +527,7 @@ mod tests {
             .collect()
     }
 
-    /// As #856 for users: a Token names neither who vouches for them nor whom they may be. A
+    /// As for users: a Token names neither who vouches for them nor whom they may be. A
     /// person signed in does.
     #[tokio::test]
     async fn a_token_does_not_change_who_signs_in() {

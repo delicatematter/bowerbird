@@ -1,4 +1,4 @@
-//! #2544: `release_explain` given a Title serves what Decide makes of a Release, as the Job's
+//! `release_explain` given a Title serves what Decide makes of a Release, as the Job's
 //! step and the pick list do: Decide's refusals on top of the comparison, the Title's stored
 //! running time and the held file's Tracker.
 #![allow(
@@ -137,7 +137,7 @@ async fn a_held_films_facts_read_the_same_in_every_reader() {
                 let held = &served["held"];
                 assert_eq!(held["tracker"], "tracker", "{case}");
                 let preferred = &held["preferred"];
-                assert_eq!(preferred, &Value::Null, "written by no reader since #2657");
+                assert_eq!(preferred, &Value::Null, "no reader writes it");
             }
             _ => {}
         }

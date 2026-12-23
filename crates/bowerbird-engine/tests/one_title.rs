@@ -1,5 +1,5 @@
 //! Creating a Title never duplicates an external id, even when the calls that would make
-//! them run at once (#570); for a refresh see `held_ids.rs`. Each finds its Title and inserts one
+//! them run at once; for a refresh see `held_ids.rs`. Each finds its Title and inserts one
 //! in a single call on the store's one connection, so no other call runs between the find and
 //! the insert.
 #![allow(clippy::unwrap_used, reason = "tests")]

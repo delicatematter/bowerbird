@@ -1,4 +1,4 @@
-// The limits every frontend test process runs under (#2101): `run.ts` applies them, `watchdog.ts` holds
+// The limits every frontend test process runs under: `run.ts` applies them, `watchdog.ts` holds
 // the resident cap and the grace past the timeout.
 
 /** Set well above what a logic test needs. */

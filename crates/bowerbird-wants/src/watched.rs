@@ -1,4 +1,4 @@
-//! Watch data (#2759): per Title, when a player last played it and how many of its held
+//! Watch data: per Title, when a player last played it and how many of its held
 //! Parts were played. Each `watch_sync` pass replaces the table whole, so a play a person
 //! took back in the player goes too.
 

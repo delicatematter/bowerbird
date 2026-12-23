@@ -233,7 +233,7 @@ pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
 }
 
 /// [`replace`] for a film's pieces: each `(cleared, with)` once every cleared file is
-/// checked still there, so a changed or missing one renames nothing (#1675). A missing one
+/// checked still there, so a changed or missing one renames nothing. A missing one
 /// is an `AlreadyExists` error too: a set with a piece gone is not the set checked.
 pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
     for (cleared, _) in pieces {
@@ -266,7 +266,7 @@ pub fn path_of(
 }
 
 /// Renames the file `from` to `path` in the Media path, in one rename that never replaces
-/// anything there (#2685). `from` is a file [`path_of`] gave, or a move's copy of one. Where
+/// anything there. `from` is a file [`path_of`] gave, or a move's copy of one. Where
 /// the filesystem has no rename that refuses to replace, nothing is renamed.
 pub fn move_file(
     guard: &Guard,

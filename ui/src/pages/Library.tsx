@@ -55,7 +55,7 @@ type Listed = { rows: ListedTitle[]; mediaPaths: MediaPathId[] };
  */
 async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): Promise<Listed> {
   const rows = new Map<TitleId, ListedTitle>();
-  // Tabs are counted from the rows, so the first page skips placing every Title (#2842).
+  // Tabs are counted from the rows, so the first page skips placing every Title.
   const read = (offset: number, limit: number) => call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset, counts: false });
   const keep = (page: TitleListOutput) => {
     for (const row of page.items) if (!rows.has(row.title.id)) rows.set(row.title.id, row);
@@ -66,7 +66,7 @@ async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): 
   for (let offset = 0; page.next_offset != null && page.next_offset > offset; ) {
     arrived([...rows.values()]);
     offset = page.next_offset;
-    // The rest at once, in as few even pages as the limit allows, so the server reads them side by side (#2836).
+    // The rest at once, in as few even pages as the limit allows, so the server reads them side by side.
     // The last takes all it may, as a lone page did, so a Title added meanwhile still comes.
     const count = Math.max(1, Math.ceil((page.total - offset) / MAX_PAGE));
     const limit = Math.ceil((page.total - offset) / count);
@@ -92,9 +92,9 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
-  // Never watched and Last watched exist only in Organize while a Jellyfin or Plex syncs (#2759).
+  // Never watched and Last watched exist only in Organize while a Jellyfin or Plex syncs.
   const watching = useWatchSync() && filters.organize;
-  // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
+  // A Media path's tab narrows the list but is no filter: an empty one reads Empty.
   const chipped = chipsOf(filters, watching).length > 0;
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
@@ -173,7 +173,7 @@ export function Library() {
   // while the Profiles load, or after its Config item goes.
   const profiles = new Set(choices.status === "ready" ? choices.value.profiles.map((profile) => profile.id) : []);
   if (filters.profile) profiles.add(filters.profile);
-  // With no Title at all there is nothing to filter or sort (#2204).
+  // With no Title at all there is nothing to filter or sort.
   const none = total === 0 && !chipped;
   const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title");
   // A sort only Organize or watch data has reads as the default without it.

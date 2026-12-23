@@ -3,7 +3,7 @@ import { useKeyColumn } from "./key-column";
 
 const drawn = (node: ReactNode) => node != null && node !== false && node !== "";
 
-/** Every page's head, one layout (#2007): heading, one summary value, actions at the line's end, tabs below. */
+/** Every page's head, one layout: heading, one summary value, actions at the line's end, tabs below. */
 export function PageHead(props: { title: ReactNode; summary?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
   return (
     <>

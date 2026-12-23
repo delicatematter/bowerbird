@@ -1,4 +1,4 @@
-//! #1770: a Feed Release for a wanted show's season or episode its Title does not list looks
+//! A Feed Release for a wanted show's season or episode its Title does not list looks
 //! the Title up again, at most once an hour, and is judged against the fresh list.
 #![allow(
     clippy::unwrap_used,

@@ -1,5 +1,5 @@
 //! Every page serves a Want's one word, worked out with what only a read for a page knows:
-//! the Indexers, the Media paths and the held files (#1064, #1198).
+//! the Indexers, the Media paths and the held files.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -138,11 +138,7 @@ async fn want_list_hides_done_and_canceled_unless_named() {
     assert_eq!(answer["total"], counted, "{answer}");
     let mut all = open.to_vec();
     all.extend([("Tollmere", "available"), ("Ostrava Nine", "canceled")]);
-    assert_eq!(
-        listed(&registry, every).await,
-        owned(&all),
-        "the order of #1057"
-    );
+    assert_eq!(listed(&registry, every).await, owned(&all), "the order");
     let only = json!({"states": ["available"]});
     assert_eq!(
         listed(&registry, only).await,
@@ -193,7 +189,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
     assert_eq!(
         state().await,
         "no_tracker",
-        "a file meeting no Level is searched for (#1057)"
+        "a file meeting no Level is searched for"
     );
 }
 
@@ -359,7 +355,7 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
     ]
 }
 
-/// #1902: a canceled Want's search result offers the Scope its page's Ask again asks for.
+/// A canceled Want's search result offers the Scope its page's Ask again asks for.
 #[tokio::test]
 async fn a_canceled_wants_search_result_offers_its_ask_again() {
     let world = World::new();
@@ -378,8 +374,7 @@ async fn a_canceled_wants_search_result_offers_its_ask_again() {
     assert_eq!(known["ask_again"], got["want"]["ask_again"], "{found}");
 }
 
-/// The Title, Warning and want_add answers read the same word as want_list and want_get
-/// (#1198, #1215).
+/// The Title, Warning and want_add answers read the same word as want_list and want_get.
 #[tokio::test]
 async fn every_operation_serving_a_want_gives_it_the_same_word() {
     let mut world = World::with_media_paths(|dir| {

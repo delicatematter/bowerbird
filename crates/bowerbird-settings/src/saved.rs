@@ -408,7 +408,7 @@ fn mark(field: &mut Field, pinned: &BTreeMap<String, String>, restarts: &BTreeMa
             field.restarts = inside(restarts);
         }
     }
-    // Not even inside a pinned group: the page fills every Secret (#2700).
+    // Not even inside a pinned group: the page fills every Secret.
     if field.shape == Shape::Secret {
         field.pinned = None;
     }
@@ -745,7 +745,6 @@ mod tests {
         errors.into_iter().map(|error| error.field).collect()
     }
 
-    /// #2196.
     #[test]
     fn a_save_tells_each_keys_value_before_and_after() {
         let (_dir, saved) = started(FILE);
@@ -859,8 +858,8 @@ mod tests {
         assert_eq!(live.get().url, "http://file", "nothing of it is published");
     }
 
-    /// Reset on a key the file set wrote null over it once, and turned the download client off
-    /// (#747): a reset removes the key, and only it.
+    /// Reset on a key the file set wrote null over it once, and turned the download client off:
+    /// a reset removes the key, and only it.
     #[test]
     fn a_reset_removes_the_key_from_the_file() {
         let (dir, saved) = started(FILE);
@@ -976,7 +975,7 @@ mod tests {
         assert_eq!(view.values["radarr"]["limit"]["daily"], 1000);
     }
 
-    /// The Settings page saves each changed key alone (#1375).
+    /// The Settings page saves each changed key alone.
     #[test]
     fn one_key_of_a_group_without_a_default_starts_from_its_value_in_force() {
         let (dir, saved) = started("");
@@ -1056,7 +1055,7 @@ mod tests {
         (dir, SavedSettings::new(settings.finish().unwrap()), live)
     }
 
-    /// #2700: the environment sets no Secret field, one by one or inside a group it sets
+    /// The environment sets no Secret field, one by one or inside a group it sets
     /// whole. Each is left out, by its key, the start goes on, a required one names
     /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
     #[test]

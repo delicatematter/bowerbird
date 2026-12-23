@@ -59,7 +59,7 @@ impl McpServer {
     }
 }
 
-/// No output schema: it was four fifths of `tools/list` (#859), and the answer's JSON
+/// No output schema: it was four fifths of `tools/list`, and the answer's JSON
 /// names its own fields. `GET /api/v1/operations/<name>` serves it.
 fn tool(spec: &OperationSpec, pointers: &ConfigPointers) -> Tool {
     let mut input = (*spec.input_schema).clone();

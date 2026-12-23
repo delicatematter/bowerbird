@@ -114,7 +114,7 @@ async fn many_running_downloads_are_read_in_one_request_per_tick() {
     assert_eq!(reported_at(&rig, &titles[1]).await, first);
 }
 
-/// #1905: from a Want's cancel until the round that removes its Download, every page serves
+/// From a Want's cancel until the round that removes its Download, every page serves
 /// the Download as stopping, not gone.
 #[tokio::test]
 async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
@@ -151,7 +151,7 @@ async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
     assert_eq!(got["downloads"], json!([]), "gone with the Download");
 }
 
-/// #1954: two Jobs share one Download, each for its own episode. The newer one's episode
+/// Two Jobs share one Download, each for its own episode. The newer one's episode
 /// leaves the Scope: that Job stops, the Download stays for the other, and every page
 /// serves it running, Cancel acting on the Job that goes on.
 #[tokio::test]
@@ -445,7 +445,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     reading.abort();
 }
 
-/// #2429, #2438, BEHAVIORS 5.32: from the Take on, `want_get`, `want_list` and
+/// BEHAVIORS.md 5.32: from the Take on, `want_get`, `want_list` and
 /// `download_list` read one word for the Download at each state the client walks through,
 /// before the round's next check: the Live read and `download_list` store the state they read.
 #[tokio::test]
@@ -547,7 +547,7 @@ fn sample(rendered: &str, series: &str) -> Option<f64> {
         .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse().ok())
 }
 
-/// #745: each round's list of the category feeds every transfer name: the counter on the
+/// Each round's list of the category feeds every transfer name: the counter on the
 /// recorder the round runs under, the gauges into each scrape's.
 #[tokio::test]
 async fn a_scrape_shows_what_the_category_moved() {

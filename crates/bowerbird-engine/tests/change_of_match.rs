@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 8.14, #1901: after a change of match, what the Want shows of its searches
+//! BEHAVIORS.md 8.14: after a change of match, what the Want shows of its searches
 //! and what Pick Release lists are the new entry's, and the new entry is searched at once.
 #![allow(
     clippy::unwrap_used,
@@ -193,7 +193,7 @@ async fn a_change_of_match_wakes_the_worker() {
     let (_, title_id) = h.add_wrong().await;
     h.engine.start();
     // One list before the first round, one at its end, after it matched the Want. Waiting on
-    // less, such as the match-attempt sweep, lets title_refresh meet an unmatched Want (#2082).
+    // less, such as the match-attempt sweep, lets title_refresh meet an unmatched Want.
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut every = tokio::time::interval(Duration::from_millis(20));
         while h.client.list_calls() < 2 {

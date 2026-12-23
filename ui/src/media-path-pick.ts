@@ -9,7 +9,7 @@ type MediaPathPick = {
   fixed: boolean;
 };
 
-/** title_lookup's offers; want_add refuses a read-only Media path (#773), so the first writable one is preselected. */
+/** title_lookup's offers; want_add refuses a read-only Media path, so the first writable one is preselected. */
 export function mediaPathPick(offers: MediaPathOffer[], choice: MediaPathChoice): MediaPathPick {
   return {
     offers,

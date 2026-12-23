@@ -4,8 +4,9 @@
 #   release.sh id                         the Relay build: a hash of what the relay is made of
 #   release.sh published                  the hosted image's digest if this build is on GHCR, else nothing
 #   release.sh main                       points GHCR's :main at this build, already published
-#   release.sh publish <dir>              assembles both images from <dir>/bowerbird-relay and
-#                                         <dir>/ca-certificates.crt and pushes them; prints the digest
+#   release.sh publish <dir>              assembles both images from <dir>'s bowerbird-relay,
+#                                         THIRD-PARTY-NOTICES and ca-certificates.crt and pushes
+#                                         them; prints the digest
 #   release.sh deploy <digest> [flags]    wrangler deploy, unless the relay already serves this build
 #   release.sh laptop [flags]             the binary from the Dockerfile, then publish and deploy
 #
@@ -31,8 +32,8 @@ fail() { echo "release.sh: $*" >&2; exit 1; }
 
 # The one rule for "changed": every tracked file of the workspace crates the relay links (not its
 # dev-dependencies) but their integration tests and docs, the workspace manifest and lock file,
-# the toolchain, deploy/relay/ (images, Worker, this script) and the workflow. `cargo metadata
-# --no-deps` reads manifests only, so this needs no network.
+# the toolchain, deploy/relay/ (images, Worker, this script), the license scripts and the
+# workflow. `cargo metadata --no-deps` reads manifests only, so this needs no network.
 build_id() {
   local crates
   crates=$(cd "$root" && cargo metadata --no-deps --format-version 1 | jq -r --arg root "$root/" '
@@ -45,7 +46,8 @@ build_id() {
   [ -n "$crates" ] || fail "cargo metadata named no crate"
   # shellcheck disable=SC2086 # one path per line, none with spaces
   (cd "$root" && git ls-files -z -- $crates Cargo.toml Cargo.lock rust-toolchain.toml deploy/relay \
-      .github/workflows/relay.yml ':(exclude,glob)crates/*/tests/**' ':(exclude,glob)**/*.md' \
+      .github/linked-packages.sh .github/third-party-notices.sh .github/workflows/relay.yml \
+      ':(exclude,glob)crates/*/tests/**' ':(exclude,glob)**/*.md' \
       | xargs -0 sha256sum | sha256sum | cut -c1-16)
 }
 
@@ -108,10 +110,12 @@ layer() {
 publish() {
   local dir=$1 id rootfs build
   id=$(build_id)
-  [ -x "$dir/bowerbird-relay" ] && [ -f "$dir/ca-certificates.crt" ] || fail "$dir lacks bowerbird-relay or ca-certificates.crt"
+  [ -x "$dir/bowerbird-relay" ] && [ -s "$dir/THIRD-PARTY-NOTICES" ] && [ -f "$dir/ca-certificates.crt" ] \
+    || fail "$dir lacks bowerbird-relay, THIRD-PARTY-NOTICES or ca-certificates.crt"
   rootfs="$work/root"
   mkdir -p "$rootfs/etc/ssl/certs" "$rootfs/config" "$rootfs/cache" "$rootfs/secrets"
   install -m 0755 "$dir/bowerbird-relay" "$rootfs/bowerbird-relay"
+  install -m 0644 "$dir/THIRD-PARTY-NOTICES" "$rootfs/THIRD-PARTY-NOTICES"
   # rustls reads the system's roots; an empty image has none.
   install -m 0644 "$dir/ca-certificates.crt" "$rootfs/etc/ssl/certs/ca-certificates.crt"
   install -m 0644 "$here/cloudflare.toml" "$rootfs/config/relay.toml"
@@ -124,7 +128,7 @@ publish() {
   build="$LOCAL/relay"
 
   # Self-hosting: FROM scratch, config and keys mounted (compose.yaml).
-  layer "$work/server.tar" 0 bowerbird-relay etc
+  layer "$work/server.tar" 0 bowerbird-relay THIRD-PARTY-NOTICES etc
   layer "$work/server.tar" 65534 cache
   crane append --oci-empty-base -f "$work/server.tar" -t "$build:server-layer" >&2
   crane mutate "$build:server-layer" -t "$build:server" \
@@ -135,7 +139,7 @@ publish() {
     -l org.opencontainers.image.licenses=MIT >&2
 
   # Cloudflare: FROM scratch too, with its config; `hosted` turns the keys it is handed into files.
-  layer "$work/cloudflare.tar" 0 bowerbird-relay etc config
+  layer "$work/cloudflare.tar" 0 bowerbird-relay THIRD-PARTY-NOTICES etc config
   layer "$work/cloudflare.tar" 65534 cache secrets
   crane append --oci-empty-base -f "$work/cloudflare.tar" -t "$build:cloudflare-layer" >&2
   crane mutate "$build:cloudflare-layer" -t "$build:cloudflare" \

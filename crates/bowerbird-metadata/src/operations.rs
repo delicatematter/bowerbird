@@ -170,7 +170,7 @@ pub(crate) fn with_states(
 /// Local answers are a short list under the search field.
 const LOCAL_LIMIT: usize = 8;
 
-/// The results a `running` search looks up, in the order served (#2339).
+/// The results a `running` search looks up, in the order served.
 const RUNNING_LIMIT: usize = 8;
 
 pub struct TitleSearch {
@@ -799,7 +799,7 @@ impl Operation for TitleRefresh {
 }
 
 impl TitleRefresh {
-    /// A Task per show: one lookup per show outlasts an MCP call (#1537).
+    /// A Task per show: one lookup per show outlasts an MCP call.
     async fn refresh_every_show(&self, by: String) -> Result<TitleRefreshOutput, OperationError> {
         let shows = self.store.call(|c| want::refreshed_shows(c)).await?;
         let ids = shows.into_iter().map(|show| show.id).collect();
@@ -954,7 +954,7 @@ fn suggest(found: &[TitleMetadata]) -> String {
     }
 }
 
-/// What `title_refresh` runs for one matched Title; its lookup goes past the File cache (#1776).
+/// What `title_refresh` runs for one matched Title; its lookup goes past the File cache.
 pub async fn refresh(
     source: &dyn MetadataSource,
     store: &Store,

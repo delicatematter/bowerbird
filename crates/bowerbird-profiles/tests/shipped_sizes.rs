@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 2.7 (#2105): the shipped Profiles' size ranges, judged through `profile_check`
+//! BEHAVIORS.md 2.7: the shipped Profiles' size ranges, judged through `profile_check`
 //! and `release_explain` as a person or an agent asks them.
 #![allow(
     clippy::unwrap_used,
@@ -160,7 +160,7 @@ async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
     );
 }
 
-/// #2642: `4k-bluray`'s three Levels, two of them 2160p.
+/// `4k-bluray`'s three Levels, two of them 2160p.
 fn bluray() -> Registry {
     registry(json!({}))
 }
@@ -220,7 +220,7 @@ async fn a_4k_bluray_level_1_release_replaces_a_held_level_2_file() {
 }
 
 /// A Level 2 file on its target is kept against a Level 2 copy further from it: by score,
-/// 375 against 1000 (#2756).
+/// 375 against 1000.
 #[tokio::test]
 async fn a_4k_bluray_level_2_file_on_target_is_kept_against_a_level_2_copy_scoring_less() {
     let held = (UHD_WEB, 20 * GB);

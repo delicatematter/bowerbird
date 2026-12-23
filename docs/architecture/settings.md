@@ -21,7 +21,7 @@ A start merges the sources and builds each crate's section from them. A save doe
 ### One settings file, which Bowerbird rewrites
 **Chose:** `settings.yaml` in the state folder is the only file. `settings_save` rewrites it whole. A reset removes the key, so it takes its default. A save first compares the file with the one it was checked against, and refuses (`conflict`) if a hand edit or another save came between.
 **Over:** a second file of saved values on top of `settings.yaml`; a `--set` flag; a table in the store.
-**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off (#747). The cost: comments are lost at the first save. A read-only `settings.yaml` (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
+**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. The cost: comments are lost at the first save. A read-only `settings.yaml` (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
 **Revisit if:** an install needs `settings.yaml` read-only and saves from the page.
 
 ### Environment keys nest with `__`
@@ -37,10 +37,10 @@ A start merges the sources and builds each crate's section from them. A save doe
 - a setting's name typed with one `_` where `__` belongs.
 
 The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key in its input. One that gets into a file while Bowerbird runs has no effect, and the next save of that file drops it.
-**Over:** leaving the key out with a Warning (#1805); a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: a build that removes or renames a key must rewrite `settings.yaml` at start, or an install that saved the key does not start (#3376).
+**Over:** leaving the key out with a Warning; a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
+**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started Active. A Warning is seen only after. The cost: a build that removes or renames a key must rewrite `settings.yaml` at start, or an install that saved the key does not start.
 
-### The environment sets no Secret field (#2700)
+### The environment sets no Secret field
 **Chose:** a variable for a Secret field, alone or inside a group set whole, is left out at start. It gives one WARN line and an `unknown_key` Warning, both naming only the key (`environment: <key>`). A Secret field is never pinned, even inside a pinned group, so the page can always fill it.
 **Over:** a pinned Secret field that only `bowerbird secret set` can fill.
 **Because:** a secret must not sit in plain text in the environment. It is typed on the page and sealed before it is stored ([secrets.md](secrets.md)).
@@ -81,7 +81,7 @@ The error lists every one, with its file or variable and the known key it resemb
 ### Internal limits are constants, not settings
 **Chose:** a limit nobody would change is a `#[serde(skip)]` field whose `Default` is the constant, or a struct that is no section at all. A test sets it on the struct. Examples: timeouts, cache sizes and ages, the metadata sources' addresses, how the worker paces itself, the log format.
 **Over:** a key, a form field, a tooltip and an environment variable for each.
-**Because:** every key is a name a release must keep and a field a person reads past (#747). The cost: changing one takes a build.
+**Because:** every key is a name a release must keep and a field a person reads past. The cost: changing one takes a build.
 **Revisit if:** people ask to change one: then it becomes a key.
 
 ### Every key is `section.name`
@@ -90,7 +90,7 @@ The error lists every one, with its file or variable and the known key it resemb
 - A setting is under its section in `settings.yaml`.
 - A Tracker's key is plain under `tracker.` (`tracker.url`, `tracker.search_for`). Only `rate_limit` and `seeding` are groups. The page's headings are not in the keys.
 - A Tracker's sign-in values are plain keys too (`api_key`, `username`), named by its Adapter's `access`. An Adapter may not name one a Tracker already has. `config_schema` serves them as one Field, `*`. A switch, a list or a group there is an unknown key.
-- The Library, a Profile, an Adapter and a Jellyfin server are each edited as one form. Their keys are bare; whether they get a prefix is open (#1919).
+- The Library, a Profile, an Adapter and a Jellyfin server are each edited as one form. Their keys are bare; whether they get a prefix is open.
 
 **Over:** bare keys on a page beside prefixed ones; a middle level named after the page's heading (`tracker.access.api_key`).
 **Because:** one rule for every key is easy to guess from.
@@ -138,42 +138,42 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 | `Frequency` | a count per Span | `6/m`, `1/2h` | limits on calls |
 
 ### A length of time is a Span; no key names its unit
-**Chose:** a `Span` is whole numbers with units, largest first (`1w2d`, `5d12h`, `2h15s`, `0s`). A week is 7 days and a day 24 hours. It keeps its parts as written, so `7d` reads back `7d`. Two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused (#1212).
+**Chose:** a `Span` is whole numbers with units, largest first (`1w2d`, `5d12h`, `2h15s`, `0s`). A week is 7 days and a day 24 hours. It keeps its parts as written, so `7d` reads back `7d`. Two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused.
 **Over:** one fixed form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
 **Because:** one time format everywhere: Go's duration, extended with days and weeks. Only keeping the parts lets both `7d` and `1w2d` read back as written.
 
 ### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between two runs: a Schedule's `when` (#1807).
+**Chose:** how often something runs is the Span between two runs: a Schedule's `when`.
 **Over:** a count per hour.
 **Because:** "every 15 minutes" needs no division. A Frequency is only ever a limit on calls.
 
 ### A size, a size per hour and a share name no unit in the key
-**Chose:** a `Size` or `Rate` is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h` (#1213). A space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused. `ask_when_missing_more_than` is a whole percentage, at most `100%`.
+**Chose:** a `Size` or `Rate` is written in the largest unit it fills, so `1500GB` reads back `1.5TB` and `0.7GB/h` reads back `700MB/h`. A space, a lowercase or binary unit (`GiB`) and anything finer than a byte are refused. `ask_when_missing_more_than` is a whole percentage, at most `100%`.
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes.
 **Because:** people and pages count in powers of 1,000. Whole bytes, not a float of GB, keep a Rate exact, and writing it in the largest unit leaves one form per value.
 
 ### A count per time is a Frequency, and a quota counts a day
-**Chose:** a `Frequency` is a whole count, `/` and a Span, without the `1` of a one-unit Span: `6/m`, `1000/d`, `1/2h` (#1281). A Rate limit's `daily` takes only a day (`1000/d`).
+**Chose:** a `Frequency` is a whole count, `/` and a Span, without the `1` of a one-unit Span: `6/m`, `1000/d`, `1/2h`. A Rate limit's `daily` takes only a day (`1000/d`).
 **Over:** a quota over any Span; `daily: 1000` with the day implied; keys like `calls_per_minute`.
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), and a quota over another Span would need a new stored window. Writing the day keeps one form for every count per time.
 
 ### A measured size is a Size to three significant digits
-**Chose:** a measured size is a `Size` rounded half up to three significant digits: 1,374,191,851 bytes is `1.37GB` (#1398). A measured Rate rounds the same way, unless an end of its Level has more places. Text already stored in Events and Jobs keeps its old form (`65.8 GB`).
+**Chose:** a measured size is a `Size` rounded half up to three significant digits: 1,374,191,851 bytes is `1.37GB`. A measured Rate rounds the same way, unless an end of its Level has more places. Text already stored in Events and Jobs keeps its old form (`65.8 GB`).
 **Over:** one decimal in the unit, which writes `658.2MB` but `1.4GB`; two sizes in the unit of the larger; rewriting stored reasons.
 **Because:** a measured size is never a round number. Three digits are as close in every unit, and it is the form a setting uses.
 
 ### A reason writes a Rate as the Rate writes itself
-**Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818MB/h, min 1.5GB/h` (#1322).
+**Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818MB/h, min 1.5GB/h`.
 **Over:** a float of GB with its own writer; rewriting stored reasons.
 **Because:** a reason and the Profile editor then show one value in one form.
 
 ### A Level's two-hour sizes are exact
-**Chose:** `profile_list` serves a Level's `two_hours` as Sizes, each exactly twice its Rate (#1441).
+**Chose:** `profile_list` serves a Level's `two_hours` as Sizes, each exactly twice its Rate.
 **Over:** `Size::measured`, which rounds to three digits.
-**Because:** these are not measured. The page halves them back into the Rates it saves, so `2.123456789GB/h` must not come back as `2.125GB/h` (#828).
+**Because:** these are not measured. The page halves them back into the Rates it saves, so `2.123456789GB/h` must not come back as `2.125GB/h`.
 
 ### A served measured value names no unit; a stored record served whole keeps its name
-**Chose:** a measured value in a type that is only served is a `Size`, `Span` or `Rate` under a plain key: `ttl`, `rate`, `free` (#1486). It is exact, and a page rounds it. Three stored records are served whole and keep their stored names:
+**Chose:** a measured value in a type that is only served is a `Size`, `Span` or `Rate` under a plain key: `ttl`, `rate`, `free`. It is exact, and a page rounds it. Three stored records are served whole and keep their stored names:
 
 - `DownloadFigures`: `bytes_per_second`, `upload_bytes_per_second`
 - `MediaFile`: `declared_bytes`, `running_seconds`
@@ -187,14 +187,14 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` is the only operation that sets a setting, a Config item or a Secret. `secret_remove` removes a Secret. Saves run one at a time, inside the store's call:
 
-1. Check every change, against the files as they are now (#817). Any error, and nothing is written.
+1. Check every change, against the files as they are now. Any error, and nothing is written.
 2. Set the Secrets, before the items that name them.
 3. Write the Config items, each by rename, with `config_applied` in one store transaction.
 4. Write `settings.yaml`.
 5. Remove the Secrets nothing names any more.
 
 **Over:** a plan and an apply operation beside it, with a hash of the files read; a separate operation to set a Secret; a staging folder swapped in whole.
-**Because:** one page can hold all three (Trackers: the items and the `trackers` settings) and its Save is one action. An agent learns one way to change anything, and every error comes back by key (#746). A failure or crash partway leaves what came before it: a Secret nothing names yet (listed under Settings > Advanced), or some files written and no Event. Since everything was checked first, only an I/O failure can do that.
+**Because:** one page can hold all three (Trackers: the items and the `trackers` settings) and its Save is one action. An agent learns one way to change anything, and every error comes back by key. A failure or crash partway leaves what came before it: a Secret nothing names yet (listed under Settings > Advanced), or some files written and no Event. Since everything was checked first, only an I/O failure can do that.
 **Revisit if:** saves across many files fail partway in practice.
 
 ### A save checks by building every section again

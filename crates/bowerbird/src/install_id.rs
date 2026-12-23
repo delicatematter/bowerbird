@@ -1,4 +1,4 @@
-//! #2567: the install's random id, made at the first start and kept in the state folder.
+//! The install's random id, made at the first start and kept in the state folder.
 
 use std::path::Path;
 
@@ -24,7 +24,7 @@ pub(crate) fn kept(state: &Path) -> anyhow::Result<InstallId> {
     Ok(id)
 }
 
-/// #2661: a new random id, kept in `state` and read from now on by every clone of `install`.
+/// A new random id, kept in `state` and read from now on by every clone of `install`.
 pub(crate) fn rotate(state: &Path, install: &InstallId) -> anyhow::Result<()> {
     // Two Rotates at once share the `.tmp` file and could leave the file and memory apart.
     static ROTATING: std::sync::Mutex<()> = std::sync::Mutex::new(());

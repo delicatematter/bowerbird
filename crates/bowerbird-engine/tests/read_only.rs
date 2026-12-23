@@ -1,5 +1,5 @@
 //! A Media path the probe found read-only: nothing is added or searched for a Title placed there,
-//! until a probe finds it writable again (#523). CI runs as root, where a directory's mode
+//! until a probe finds it writable again. CI runs as root, where a directory's mode
 //! does not stop writes, so each test records the probe's result rather than running it.
 //! Also a Media path that is full.
 #![allow(clippy::unwrap_used, reason = "tests")]
@@ -122,7 +122,7 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
     rig.call("want_add", arrival).await;
 }
 
-/// #2127: a default takes a Title no rule takes, and is refused read-only like any other.
+/// A default takes a Title no rule takes, and is refused read-only like any other.
 #[tokio::test]
 async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
     let mut world = films_and_more();
@@ -264,7 +264,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
     let planned = rig
         .call("want_search", json!({"want_id": want.id, "plan": true}))
         .await;
-    // #766: a plan answers why it would search nothing, never a conflict a page must hide.
+    // A plan answers why it would search nothing, never a conflict a page must hide.
     assert_eq!(
         (&planned["part_ids"], &planned["not_searched"]),
         (&json!([]), &json!("read_only")),
@@ -275,10 +275,10 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
 }
 
 /// A kept Warning stays closed while probes, as every ten minutes and at each start, still find
-/// the Media path read-only, and across one that fails, as of a mount that comes up late at boot
-/// (#799). Writable again, the `keep` ends. A store from before #793 holds a read-only probe with
+/// the Media path read-only, and across one that fails, as of a mount that comes up late at boot.
+/// Writable again, the `keep` ends. A store from an older build holds a read-only probe with
 /// no Warning and no `keep`, and so does a Media path removed and added again: the next read-only
-/// probe raises one (#799).
+/// probe raises one.
 #[tokio::test]
 async fn a_kept_read_only_warning_stays_closed_until_the_media_path_turns_read_only_again() {
     let world = World::new();
@@ -333,7 +333,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                 },
             )?
             .unwrap();
-            // Matched, so the Want an answer gives it is matched too (#2904).
+            // Matched, so the Want an answer gives it is matched too.
             c.execute(
                 "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
                  WHERE id = ?1",
@@ -376,7 +376,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
         .unwrap()
 }
 
-/// #773: Die Hard's file was in writable `more`; wanting it again must not send it to
+/// Die Hard's file was in writable `more`; wanting it again must not send it to
 /// read-only `films`.
 #[tokio::test]
 async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one() {
@@ -386,7 +386,7 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     let (die_hard, asked) = gone_from(&rig, "Die Hard", "more").await;
     let answer = |asked: &WarningId| json!({"warning_id": asked, "answer": "want"});
     let answered = rig.call("warning_answer", answer(&asked)).await;
-    // #868: the answer says the search it started.
+    // The answer says the search it started.
     assert_eq!(answered["not_searched"], Value::Null, "{answered:#}");
     assert_eq!(
         answered["jobs"][0]["title_id"],

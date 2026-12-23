@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 2.1 (#2562): a 2160p disc Release whose name states no HDR reads HDR10,
+//! BEHAVIORS.md 2.1: a 2160p disc Release whose name states no HDR reads HDR10,
 //! the disc format's base. Names made up.
 
 use bowerbird_core::plugin::Parser;
@@ -96,7 +96,7 @@ fn a_file_named_as_a_2160p_blu_ray_silent_on_hdr_reads_none() {
     assert_eq!(stated.hdr, Some(Hdr::Hdr10));
 }
 
-/// #2583: a disc image's headers are never read, so its name's source reading stands, as
+/// A disc image's headers are never read, so its name's source reading stands, as
 /// for the Release.
 #[test]
 fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_source() {
@@ -113,7 +113,7 @@ fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_sour
     }
 }
 
-/// #2935: an upscale reads HDR only from its name.
+/// An upscale reads HDR only from its name.
 #[test]
 fn an_upscaled_2160p_blu_ray_silent_on_hdr_reads_no_hdr() {
     assert_eq!(

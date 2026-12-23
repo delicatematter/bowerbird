@@ -26,7 +26,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * Runs `work` on submit, showing its error; `done` after it succeeds. While a field is refused it sends nothing, and
- * every refusal shows: the forms take no browser bubbles (#1886).
+ * every refusal shows: the forms take no browser bubbles.
  */
 function useSubmit(work: () => Promise<unknown>, done: () => void) {
   const { pending: busy, error, run } = useAction();

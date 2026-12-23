@@ -1,4 +1,4 @@
-// The browser's title (#2198). A page's name lives in its one `h1`; the title follows it, then the h1's `data-page`
+// The browser's title. A page's name lives in its one `h1`; the title follows it, then the h1's `data-page`
 // or else the lit header section, so a Title and its Want read apart.
 
 const BRAND = "Bowerbird";

@@ -1,4 +1,4 @@
-//! DEBUG is read by an agent chasing a fault (#1350): one Want from ask to placed writes
+//! DEBUG is read by an agent chasing a fault: one Want from ask to placed writes
 //! tens of lines, each about one thing it names, not one per Release judged.
 #![allow(clippy::unwrap_used, reason = "tests")]
 

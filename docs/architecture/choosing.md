@@ -25,7 +25,7 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
    - `level`: 5000 for each Level above the lowest.
    - `on_target`: 1000 at the target, falling in a straight line to 0 at the Level's min and max.
    - One row each for HDR, Dolby Vision, a TV recording, an upscale, the language's points on `engine.languages`, a whole season, and the Tracker's number for the Kind.
-4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 500 unless set). Nothing else counts: on target or off, target or none, HDR or not ([#2756](https://github.com/delicatematter/bowerbird/issues/2756)).
+4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 500 unless set). Nothing else counts: on target or off, target or none, HDR or not.
    - The held file is scored from what it measures. Its HDR comes from its headers once read, else from its name. It keeps the Tracker it came from.
    - `full_season` never counts in replacing.
    - A Feed and a search judge every held file alike.
@@ -56,7 +56,7 @@ The same Level without a target takes 20 to 60 GB:
 | 26, 39, 55 and 61 GB | 55 GB | all score 0; the largest in range; 61 is over the max |
 | 26 GB held; 55 GB appears | nothing | both score 0 |
 
-A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). 4 to 6 GB/h is on target.
+A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h. 4 to 6 GB/h is on target.
 
 | Held | Appears | Taken | Why |
 |---|---|---|---|
@@ -91,7 +91,7 @@ A size per hour is a Rate (`1.8GB/h`), a share a Percent, a length of time a Spa
 
 ## Why the rule is this shape
 
-The timings and size spreads below are [measured](https://github.com/delicatematter/bowerbird/issues/329#issuecomment-7652374615) on 16 films and 10 seasons: 54 aired episodes, 509 Releases. The sample has limits. Only some of the Trackers asked answered, and the films came from one alone, whose uploads trail the scene by up to a day. No Feed was sampled. Only Releases still listed were counted, and publish time is the Tracker's upload time.
+The timings and size spreads below were measured on 16 films and 10 seasons: 54 aired episodes, 509 Releases. The sample has limits. Only some of the Trackers asked answered, and the films came from one alone, whose uploads trail the scene by up to a day. No Feed was sampled. Only Releases still listed were counted, and publish time is the Tracker's upload time.
 
 ### Sizes are per hour of running time
 **Chose:** a Level's sizes are GB per hour, never absolute.
@@ -118,21 +118,21 @@ A Want added after release chooses at once, since its publish time is long past.
 
 ### The score is a plain sum
 **Chose:** whole points under named keys, added with no cap, each row shown.
-**Over:** an ordered list of tie-breaks; hidden weighted factors (removed in #168).
-**Because:** an ordered list lets one line outweigh every line below it, however small its gain. A sum weighs them on one scale. `level` is worth 5000, so a higher Level wins on points. `on_target` is graded, so 35 GB and 45 GB around a 40 GB target score 750 each and the larger wins, while 36 GB scores 800 and beats both. A hidden "71.3 against 70.9" explains nothing; named rows do (#2657).
+**Over:** an ordered list of tie-breaks; hidden weighted factors (removed).
+**Because:** an ordered list lets one line outweigh every line below it, however small its gain. A sum weighs them on one scale. `level` is worth 5000, so a higher Level wins on points. `on_target` is graded, so 35 GB and 45 GB around a 40 GB target score 750 each and the larger wins, while 36 GB scores 800 and beats both. A hidden "71.3 against 70.9" explains nothing; named rows do.
 
 ### A replacement must score the upgrade threshold more
-**Chose:** one threshold per Kind, 500 by default, inside a Level, on target or off, HDR or not (#2657, #2756).
+**Chose:** one threshold per Kind, 500 by default, inside a Level, on target or off, HDR or not.
 **Over:** any higher score; keeping every on-target file; an exception for HDR; an upgrade window inside a Level.
 **Because:** a 23 GB copy is no reason to replace a 22 GB one of the same Level. Closeness to the target is already points, so a rule that keeps on-target files would count it twice. 500 is half of what `on_target` gives. Replacing freely for 48 hours cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept. The cost: an on-target file can be replaced by a copy that scores enough more.
 
 ### HDR is points, never required
-**Chose:** `hdr`, 200 points, on a Level with `prefer_hdr` (#2252, #2657).
+**Chose:** `hdr`, 200 points, on a Level with `prefer_hdr`.
 **Over:** requiring HDR; ignoring it.
 **Because:** HDR copies of one stream run about 15% larger than SDR. With size alone, an SDR copy on target replaces a held HDR file, and an SDR pack beats the HDR and Dolby Vision ones. Points let HDR outweigh a little size and not a lot.
 
 ### An upscale keeps its Level and loses 1000 points
-**Chose:** `upscaled`, −1000, held or offered (#2650, #2657).
+**Chose:** `upscaled`, −1000, held or offered.
 **Over:** refusing it; judging it as its true resolution.
 **Because:** a small SDR web copy then beats a large HDR upscale, and the upscale is still taken when there is nothing else.
 
@@ -152,26 +152,26 @@ A Want added after release chooses at once, since its publish time is long past.
 | Seeders count by magnitude: 10 against 12 is no difference. The Release id is the last tie-break | seeders only decide speed; the id makes the order the same every run |
 | A PROPER or REPACK is never a reason to download again | it changes no Level and no target |
 | Nothing collected is kept past the choice. At most 100 Releases per Part are kept, the best by Decide's rank | a choice needs few, and a Feed that floods one Title must not grow the store |
-| A Profile change while collecting judges the collected Releases again and takes the best at once. It does not search ([#370](https://github.com/delicatematter/bowerbird/issues/370), [#1386](https://github.com/delicatematter/bowerbird/issues/1386)). A Feed's Job not yet judged does the same ([#1670](https://github.com/delicatematter/bowerbird/issues/1670)) | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing fits, the Job fails and the Part, missing again, is searched at once |
+| A Profile change while collecting judges the collected Releases again and takes the best at once. It does not search. A Feed's Job not yet judged does the same | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing fits, the Job fails and the Part, missing again, is searched at once |
 | A season pack is judged per episode. It is taken when one of its seasons has at least two episodes it fills or betters, and it replaces only those | a full season wins for a missing season, not for one missing episode. An episode already good enough is not downloaded again |
 
 ### Running times
-**Chose:** the running time comes from the metadata source, a film's and each episode's. A season pack's is the sum of its episodes. When unknown, a film counts as 120 minutes and an episode as 45, and the reason says it was assumed. A Release ruled out for its episodes is measured over the episodes it names, with nothing assumed ([#1423](https://github.com/delicatematter/bowerbird/issues/1423)).
+**Chose:** the running time comes from the metadata source, a film's and each episode's. A season pack's is the sum of its episodes. When unknown, a film counts as 120 minutes and an episode as 45, and the reason says it was assumed. A Release ruled out for its episodes is measured over the episodes it names, with nothing assumed.
 **Because:** sizes are per hour, so a guess is needed. A typical length errs least, and saying so lets a person check. A Release already ruled out needs no guess, and a guessed rate there reads as a measurement.
 
 ### A file is judged at what Verify measured
-**Chose:** the held file, and the one to replace it, count at what Verify measured. A file that falls short of what its Release claimed is refused ([#1210](https://github.com/delicatematter/bowerbird/issues/1210)).
+**Chose:** the held file, and the one to replace it, count at what Verify measured. A file that falls short of what its Release claimed is refused.
 **Over:** judging by the claim.
 **Because:** a file that measures outside its claimed Level would be replaced by the next Release like it, and that one too, without end. The cost: a Part can stay empty that a lower Level would fill. A Release that misstates its resolution is not trusted with the Part.
 
 ### A Level with no target wants nothing better
-**Chose:** such a Level has no on-target zone. A file there is not searched for again. A copy that comes replaces it by the score and the threshold alone (#2657, #2756).
+**Chose:** such a Level has no on-target zone. A file there is not searched for again. A copy that comes replaces it by the score and the threshold alone.
 **Because:** there is no target to get closer to, so size alone gives no reason to download again.
 
 ### Language and Tracker count on both sides
 **Chose:** a replacement counts the points of each side's language and Tracker, as the first choice does.
-- A file's language is its Release's, else its own name's. A language off the list has no points ([#1565](https://github.com/delicatematter/bowerbird/issues/1565)).
-- A placed file keeps its Tracker (`MediaFile::indexer_id`). An adopted file has none until it is Recognized, and until then the Release's Tracker adds nothing either ([#1664](https://github.com/delicatematter/bowerbird/issues/1664)).
+- A file's language is its Release's, else its own name's. A language off the list has no points.
+- A placed file keeps its Tracker (`MediaFile::indexer_id`). An adopted file has none until it is Recognized, and until then the Release's Tracker adds nothing either.
 - A done Want is judged the same.
 
 **Over:** judging a replacement by size alone.
@@ -179,10 +179,10 @@ A Want added after release chooses at once, since its publish time is long past.
 
 ### A language is only points
 **Chose:** a file's language never makes it want better, so no language change starts a search. A Release in a language with more points replaces the file when its score is high enough.
-**Over:** searching for each file in a language with fewer points ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)).
+**Over:** searching for each file in a language with fewer points.
 **Because:** points compare Releases, and the Feed brings the better one in time.
 
-## Pick Release, settled in #1499
+## Pick Release
 
 A person picks one Release from the list instead of letting Decide choose.
 
@@ -193,8 +193,8 @@ A person picks one Release from the list instead of letting Decide choose.
 | With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` marks the file. No Feed or judge replaces it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
 | A refused pick ends its Job. Its Parts with no file are searched again at once, no longer picked | a failed download needs nothing from the person |
-| `start_picked` marks only the Parts with no file. A held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was |
-| A pick for a held Part retires the held file once the new one is placed, with or without a Profile ([#1533](https://github.com/delicatematter/bowerbird/issues/1533)) | the person asked for that file in its place. Retiring comes after Verify and Place, so a failed pick never costs the held file |
+| `start_picked` marks only the Parts with no file. A held Part is marked when the pick's file is placed | a failed pick keeps the held file, and its mark must stay as it was |
+| A pick for a held Part retires the held file once the new one is placed, with or without a Profile | the person asked for that file in its place. Retiring comes after Verify and Place, so a failed pick never costs the held file |
 | A pick widens the Title's one Want to the Parts it takes, or makes one. The Title's Profile and Locked stay. A Title with no Profile is judged under the caller's New Want Profile | the Want shows the pick's progress. Giving the Title a Profile would start upgrades the person turned off |
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | it survives a restart. An adopted file has none, so its row reads unknown |
 
@@ -203,7 +203,7 @@ A person picks one Release from the list instead of letting Decide choose.
 | Overruled | Never overruled |
 |---|---|
 | the Profile's Levels and sizes | `title_match` and `reject_extras`: it holds nothing of this Title |
-| `same_named`: the pick names the Title (#1564) | `reject_disc`: placement would refuse it |
+| `same_named`: the pick names the Title | `reject_disc`: placement would refuse it |
 | `min_seeders`, `languages`, `reject_hardcoded_subs`, `reject_3d` | other episodes, a Refusal, or a file shared with an episode it lacks: the pick would lose or misfile a Part |
 
 A Blocked Release can be picked though it is a Refusal. It has no fault: a person only canceled its Download or picked another over it. So can an Unsure one.
@@ -212,11 +212,11 @@ A Blocked Release can be picked though it is a Refusal. It has no fault: a perso
 
 | Rule | Why |
 |---|---|
-| With nothing to pick, Pick Release acts as Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
+| With nothing to pick, Pick Release acts as Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take | no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
-| `want_add` and `want_search` refuse a `release_name` for a season or episode the Title lacks ([#1576](https://github.com/delicatematter/bowerbird/issues/1576)), or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number ([#1613](https://github.com/delicatematter/bowerbird/issues/1613)) | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best Release |
+| `want_add` and `want_search` refuse a `release_name` for a season or episode the Title lacks, or for a season announced with no episodes. A name is read as Decide reads it: season pack, air date, episode or Absolute number | the source lists episodes before they air, so no Part means a mistake. For an announced season, the caller adds on Best Release |
 
-## Cancel a download, settled in #1517
+## Cancel a download
 
 A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-release)), and so does a pick over a running Download.
 
@@ -227,9 +227,9 @@ A cancel blocks its Release ([why](downloads.md#a-canceled-download-blocks-its-r
 | The ask names its Download. The Job ignores it once it holds another | a refusal in between moves the Job on, and the ask must not cancel the next Download |
 | The Download is removed with its files at once and not seeded out. A complete one is refused ([why](downloads.md#nothing-cancels-a-complete-download-on-its-way-into-the-library)) | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
 | Picking a Blocked Release by hand leaves the block. `refusal_clear` lifts it | the block is for Bowerbird's own choice |
-| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark (#1666) | the person turned that Release down, so Best Release takes over. They did not turn down an earlier pick of the held file |
+| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark | the person turned that Release down, so Best Release takes over. They did not turn down an earlier pick of the held file |
 
-## Readings, settled in #1733
+## Readings
 
 A show can have several Episode orders. A **reading** is one order's episode for the season and number in a name. The aired order numbers the Parts. The others come from the Title's `orders`, joined by Episode id.
 
@@ -255,7 +255,7 @@ A show with no orders costs nothing: no index is built. A show with orders costs
 
 **Known gap, on purpose:** when Releases follow a numbering no source has, the aired reading is taken. Holding an ordinary late single to catch this needs counts first. An old pack that fits inside the aired season, and is whole under no other order, is taken by its aired numbers.
 
-### Search by another order's numbers, settled in #1735
+### Search by another order's numbers
 
 | Rule | Why |
 |---|---|
@@ -263,8 +263,8 @@ A show with no orders costs nothing: no index is built. A show with orders costs
 | One order at a time, in the stored order. A query equal to an earlier one is not repeated | a show whose disc order keeps a season whole asks that season once |
 | A season group is asked by each season the order spreads it over | the group stays one aired season, as `search_groups` makes it, so a season stays one search |
 | Unsure on the Title page comes from the Part's last search: every Release that held it was Unsure | the page shows why a Part stays Missing without opening the Job |
-| A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave ([#1753](https://github.com/delicatematter/bowerbird/issues/1753)) | one rule for the list and the Job |
-| An episode's list asks by episode tags. A Tracker that answers with no Release is asked for the season too ([#2784](https://github.com/delicatematter/bowerbird/issues/2784)) | its season pack is then listed |
+| A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave | one rule for the list and the Job |
+| An episode's list asks by episode tags. A Tracker that answers with no Release is asked for the season too | its season pack is then listed |
 
 | Case | Calls per Tracker |
 |---|---|
@@ -272,7 +272,7 @@ A show with no orders costs nothing: no index is built. A show with orders costs
 | Orders that differ, the aired query finds it | 1 |
 | An episode three orders number three ways, nothing found | 4: the three, then the aired season; for anime 3, plus `SxxEyy` |
 
-### A pack's file list, settled in #1734
+### A pack's file list
 
 The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.20. Fetch and Place both read it, so the file list and the placed files never disagree.
 
@@ -286,7 +286,7 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.20. Fetch and Pla
 | An Unsure pack is a Refusal with `unsure` set, for the Job's Parts. Decide reads it as Unsure, and a pick may take it | Decide reads no file list. Without the mark it would fetch the same torrent file every round |
 | A pick settles an Unsure pack as the one reading that holds every picked episode, else the one that holds any | the list shows a pack under its aired reading's episodes, which another reading may hold only in part |
 
-### A pack under another order's season, settled in #1743
+### A pack under another order's season
 
 | Rule | Why |
 |---|---|
@@ -294,9 +294,9 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.20. Fetch and Pla
 | Fetch knows such a pack from its name and the Job's Parts: no aired season of the name is the Job's. Nothing is stored | the two say it at Fetch, at completion and at Place alike |
 | A list read as the aired season refuses it, and so does one whose files name no episode. It is never placed on the name's numbers | the name's numbers are not the Job's Parts; only the files say which these are |
 | A magnet is Unsure before the add, unless picked | its list is known only after the whole season downloads |
-| A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's ([#1754](https://github.com/delicatematter/bowerbird/issues/1754)) | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
+| A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
 | That pick is searched by the name's own number | the Tracker lists the pack under it |
-| A pick from a list reads a pack for the Parts the list is for ([#1758](https://github.com/delicatematter/bowerbird/issues/1758)), and the list's row judges it for the same Parts (`decide::held`, [#1762](https://github.com/delicatematter/bowerbird/issues/1762)) | read against every missing Part, a row could refuse what its pick takes, or pick an aired season the person never looked at |
+| A pick from a list reads a pack for the Parts the list is for, and the list's row judges it for the same Parts (`decide::held`) | read against every missing Part, a row could refuse what its pick takes, or pick an aired season the person never looked at |
 
 | Cost | |
 |---|---|

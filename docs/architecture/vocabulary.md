@@ -460,7 +460,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Blame | `Blame`, `cannot_read` | | Who acts when a finished Download's file cannot be read. `Release`: the bytes are wrong, and the Release is refused. `Person`: Bowerbird cannot reach the file, and nothing is refused. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | |  | How a test waits: for a condition, up to a deadline. Never for a length of time. |
-| Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent, to check what CI does not ([#456](https://github.com/delicatematter/bowerbird/issues/456)). |
+| Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent, to check what CI does not ([#14](https://github.com/delicatematter/bowerbird/issues/14)). |
 
 ## Crossing the plugin points
 
@@ -588,7 +588,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Compare search | `CompareSearch`, `compare_search::due`, `Engine::release_list_held_at`, `RuledOutBy::Search` | `compare_search`, `seen`, `search` | Compare's one search for a grab of theirs Bowerbird has no choice for, judged against the file held at their grab. `seen: false`: every Tracker answered and none listed their Release. |
 | Last read | `compare_record::last_read`, `CompareRead`, `CompareReads` | `compare_last_read`, `read_at`, `reads`, `late` | When a source's history last answered. `late`: over two polls ago, or never since the first poll began. |
 | Compare row | `CompareRow`, `CompareFirst`, `TheirCell`, `BowerbirdCell`, `TheirLine`, `BowerbirdLine` | `compare_list`, `first`, `theirs`, `bowerbird`, `lines`, `nothing` | One film, or a run of episodes, joined by TMDB id, or by TVDB id with season and episode. Each side's cell holds its lines, or `nothing`: why it chose nothing. `first`: who chose first, and by how long. |
-| Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | The season and episode their Release's name gives. `named_differs`: they are none of the row's ([#1518](https://github.com/delicatematter/bowerbird/issues/1518)). |
+| Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | The season and episode their Release's name gives. `named_differs`: they are none of the row's. |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `matched`, `differed` | A Compare row's one word; see the first table below. |
 | Differs | `CompareDiff` | `differs`, `release`, `quality`, `hdr`, `tracker`, `size`, `bowerbird_nothing`, `their_nothing` | What differs between the two sides' latest choices on a Differed row, one constant per field the page marks. `bowerbird_nothing`: only they grabbed. `their_nothing`: only Bowerbird chose. |
 | Bowerbird's nothing | `BowerbirdNothing`, `SameAsTheirFile` | `nothing`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `same_as_their_file`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call; see the second table below. |

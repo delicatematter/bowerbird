@@ -112,7 +112,7 @@ test("a count filters the rows, All clears it, and the address reads back the sa
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
   assert.deepEqual(read("/compare?outcome=differed"), { outcome: "differed" });
   assert.deepEqual(read("/compare?outcome=missed"), { outcome: null }, "no old word");
-  assert.equal(addressOf(read("/compare?differs=their_nothing")), "/compare", "#3080: an old differs filter shows All");
+  assert.equal(addressOf(read("/compare?differs=their_nothing")), "/compare", "an old differs filter shows All");
   assert.equal(addressOf(read("/compare?since=2026-12-07")), "/compare", "an old Since date too");
   for (const address of ["/compare", "/compare?outcome=matched"]) {
     assert.equal(addressOf(read(address)), address);
@@ -211,7 +211,7 @@ test("opening a row shows the Job behind Bowerbird's nothing, else behind its la
   assert.equal(openedJob(row("differed", { bowerbird: both })), "job_06");
 });
 
-test("#1778: only the compared lines carry what differs", () => {
+test("only the compared lines carry what differs", () => {
   const compared = comparedLines(ROWS.release);
   assert.equal(compared.bowerbird?.release, "Quiet.Harbor.S02.2160p-GRP", "the latest choice, not the replaced one");
   assert.equal(compared.theirs?.event, "grabbed");
@@ -219,14 +219,13 @@ test("#1778: only the compared lines carry what differs", () => {
   assert.equal(matched.theirs?.at, "2026-12-14T10:40:00Z", "their latest grab, not the import after it");
 });
 
-test("#1778: their why is what found the grab, and a score when not 0", () => {
+test("their why is what found the grab, and a score when not 0", () => {
   const line = theirs("2026-12-10T08:00:00Z");
   assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), [GRABBED_FROM_WORDS.pick, "Score 35"]);
   assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), [GRABBED_FROM_WORDS.feed]);
   assert.deepEqual(theirWhy(line), []);
 });
 
-// #2906.
 test("a read line writes how far the history is read as a clock time", () => {
   const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
   const now = new Date(2026, 11, 15, 10, 34).getTime();
@@ -236,7 +235,6 @@ test("a read line writes how far the history is read as a clock time", () => {
   assert.match(readLines({ sonarr: earlier, radarr: null }, now)[0].words, /\b12 Dec 2026, 06:30, 4 mins ago$/);
 });
 
-// #3080.
 test("Go Active groups each kind with its count and sizes, and the storage change nets out what is replaced", () => {
   const GB = 1_000_000_000;
   const choice = (kind: "missing" | "higher_level" | "same_level", name: string) => ({

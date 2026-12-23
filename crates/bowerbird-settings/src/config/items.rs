@@ -588,7 +588,7 @@ impl Config {
                 changes.push(old);
             }
         }
-        // An item is checked after those it may name (#1163).
+        // An item is checked after those it may name.
         changes.sort_by_key(|change| {
             let claimed = self.kinds.iter().position(|(key, _)| *key == change.kind);
             claimed.unwrap_or(usize::MAX)
@@ -758,7 +758,7 @@ impl Config {
                 note: SaveNote::default(),
             });
         }
-        // An item the save leaves alone may name one it changes (#1177).
+        // An item the save leaves alone may name one it changes.
         let after_first_changed = (self.kinds.iter())
             .position(|(key, _)| seen.iter().any(|(kind, _)| kind == key))
             .map_or(self.kinds.len(), |at| at + 1);
@@ -853,7 +853,7 @@ impl Config {
     }
 
     /// Each message once. One at a nested key, in any kind, leads with that key: "A folder outside
-    /// Media path films" says what a field takes, not which (#2485).
+    /// Media path films" says what a field takes, not which.
     async fn refused(&self, change: Change) -> Result<Vec<String>, ConfigError> {
         let errors = self.refusals(vec![change], BTreeSet::new()).await?;
         let mut seen = BTreeSet::new();
@@ -956,7 +956,7 @@ impl Config {
         unnamed: BTreeSet<SecretName>,
         by: String,
     ) -> Result<Saved, ConfigError> {
-        // Everything checked before anything is written (#817).
+        // Everything checked before anything is written.
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
@@ -2077,7 +2077,6 @@ mod tests {
         assert_eq!(changes[0].id.as_str(), "films");
     }
 
-    /// #1869.
     #[tokio::test]
     async fn an_update_names_the_fields_it_changed() {
         let dir = TempDir::new().unwrap();
@@ -2112,7 +2111,6 @@ mod tests {
         );
     }
 
-    /// #2196.
     #[tokio::test]
     async fn an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames() {
         let dir = TempDir::new().unwrap();
@@ -2168,7 +2166,7 @@ mod tests {
         );
     }
 
-    /// #817: the save's own check is the last before a write, so it covers the Secrets too.
+    /// The save's own check is the last before a write, so it covers the Secrets too.
     #[tokio::test]
     async fn a_refused_save_sets_none_of_its_secrets() {
         let dir = TempDir::new().unwrap();
@@ -2271,7 +2269,7 @@ mod tests {
         assert_eq!((found[0].kind, found[0].field.as_str()), ("library", "key"));
     }
 
-    /// #854: a file on disk is held to the rule a save is, so no Indexer or Sink ever gets
+    /// A file on disk is held to the rule a save is, so no Indexer or Sink ever gets
     /// a Secret not its own.
     #[tokio::test]
     async fn an_item_naming_a_secret_not_its_own_is_left_out_at_load() {
@@ -2358,7 +2356,7 @@ mod tests {
         type Id = bowerbird_core::id::ProfileId;
     }
 
-    /// Queue #42: an item left out for the item it names, which did not load then, loads
+    /// An item left out for the item it names, which did not load then, loads
     /// once a save makes that item load, with no restart.
     #[tokio::test]
     async fn an_item_left_out_for_another_loads_once_that_one_does() {
@@ -2391,7 +2389,7 @@ mod tests {
         assert_eq!(loaded, ["main"]);
     }
 
-    /// invariant 1, #309: one Library, under the id Bowerbird reads.
+    /// Invariant 1: one Library, under the id Bowerbird reads.
     #[test]
     fn a_library_under_another_id_is_refused_at_check_and_load() {
         let dir = TempDir::new().unwrap();
@@ -2432,7 +2430,7 @@ mod tests {
         );
     }
 
-    /// #1854: deleting the Library would drop every Media path past the rule that keeps one.
+    /// Deleting the Library would drop every Media path past the rule that keeps one.
     #[tokio::test]
     async fn the_library_is_never_deleted() {
         let dir = TempDir::new().unwrap();
@@ -2532,7 +2530,7 @@ mod tests {
         assert!(items[1].errors.is_empty(), "{:?}", items[1].errors);
     }
 
-    /// #2436: a refused Media path names the example its empty field shows.
+    /// A refused Media path names the example its empty field shows.
     #[test]
     fn a_refused_media_path_names_the_example_its_field_shows() {
         let fields = fields_of_kind(&schema_for::<bowerbird_core::Library>());

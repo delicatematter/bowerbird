@@ -13,13 +13,13 @@ pub struct Storage {
     /// It decides how files are put here: sharing blocks, a reflink or a hard link where it can,
     /// which take no extra space, else a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
-    // Unset is Plain (#2946): served, so the form shows it and marks it default.
+    // Unset is Plain: served, so the form shows it and marks it default.
     #[schemars(extend("default" = "plain"))]
     pub filesystem: Option<FilesystemPreset>,
 }
 
 impl Storage {
-    /// The saved preset's, else Plain's: a probe never picks them (#2946).
+    /// The saved preset's, else Plain's: a probe never picks them.
     pub fn methods(&self) -> &'static [PlacementMethod] {
         self.filesystem.unwrap_or_default().methods()
     }

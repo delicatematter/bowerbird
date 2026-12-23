@@ -1,4 +1,4 @@
-//! A search typed as one external id (#2210), or a TheTVDB link by slug (#2217):
+//! A search typed as one external id, or a TheTVDB link by slug:
 //! `title_search` answers that Title alone, never a search by name.
 
 use bowerbird_core::{ExternalIds, Kind};
@@ -77,7 +77,7 @@ fn link(lower: &str) -> Option<SearchedId> {
             }
         }
         // The path, not the characters, says slug or number: a show named by a number has an
-        // all-digit slug (#2281). Sonarr links by `?tab=series&id=`.
+        // all-digit slug. Sonarr links by `?tab=series&id=`.
         "thetvdb.com" => match segments.as_slice() {
             ["series", segment, ..] => slug(segment).map(tvdb_slug),
             ["dereferrer", "series", segment, ..] => number(segment).map(tvdb),
@@ -199,7 +199,7 @@ mod tests {
         );
     }
 
-    /// #2281: a show named by a number has a slug of digits; only the path tells it apart.
+    /// A show named by a number has a slug of digits; only the path tells it apart.
     #[test]
     fn a_tvdb_link_reads_by_its_path_not_its_characters() {
         for (link, slug) in [

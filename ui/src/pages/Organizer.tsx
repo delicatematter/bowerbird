@@ -1,4 +1,4 @@
-// The Library page's Organize mode (#2660, #2758): the Library's rows as one table, marked for a new Profile, Locked,
+// The Library page's Organize mode: the Library's rows as one table, marked for a new Profile, Locked,
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
@@ -93,7 +93,7 @@ function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
   ] as const;
   const rest = [kind, ...after].reduce((sum, column) => sum + column.min, TITLE);
   const dots = profiles.length + mediaPaths.length;
-  // Every value keeps its own column, so each name stands over its dots: the list scrolls sideways, never a box (#3053).
+  // Every value keeps its own column, so each name stands over its dots: the list scrolls sideways, never a box.
   const box = (values: string[]) => {
     if (values.length === 0) return fixed(0);
     const [min, most] = [DOT_MIN, DOT].map((dot) => Math.max(BOX_MIN, values.length * dot));
@@ -273,7 +273,7 @@ function Board(props: {
   };
   const [planning, setPlanning] = useState(false);
   const [searching, setSearching] = useState(false);
-  // The one row whose files are listed under it (#2928).
+  // The one row whose files are listed under it.
   const [opened, setOpened] = useState<TitleId>();
 
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
@@ -612,7 +612,7 @@ function Head(props: {
 }
 
 /**
- * The names band over the head (#2941): each Profile or Media path name slanted over its dots, in a band only as tall
+ * The names band over the head: each Profile or Media path name slanted over its dots, in a band only as tall
  * as the longest needs.
  */
 function Band({ column, index, columns }: { column: Column; index: number; columns: Column[] }) {

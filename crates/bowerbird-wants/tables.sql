@@ -1,6 +1,6 @@
 -- Ids are entity ids (bowerbird_core::id): TEXT, sorting by creation time.
 
--- `body` is its `TitleRecord`. No UNIQUE on outside ids: `find_title` decides sameness (#570).
+-- `body` is its `TitleRecord`. No UNIQUE on outside ids: `find_title` decides sameness.
 CREATE TABLE IF NOT EXISTS title (
     id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
@@ -14,11 +14,11 @@ CREATE TABLE IF NOT EXISTS part (
 ) STRICT;
 
 -- State by Title and Title by state without reading the body: `title_list`'s counts and
--- the gauges, measured over 50,000 Parts (#617). Queries spell the expression exactly so.
+-- the gauges, measured over 50,000 Parts. Queries spell the expression exactly so.
 -- `part_title_state` also serves the foreign key and `title_id = ?`: no `title_id` index.
 CREATE INDEX IF NOT EXISTS part_title_state ON part (title_id, json_extract(body, '$.state'));
 CREATE INDEX IF NOT EXISTS part_state ON part (json_extract(body, '$.state'), title_id);
--- `title_list`'s Downloads: the few Parts in one, without reading every Part's body (#2830).
+-- `title_list`'s Downloads: the few Parts in one, without reading every Part's body.
 CREATE INDEX IF NOT EXISTS part_download ON part (title_id)
     WHERE json_extract(body, '$.download') IS NOT NULL;
 
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS warning (
 
 CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);
 
--- Watch data (#2759): what a player last said was watched, one row per Title watched. `body`
+-- Watch data: what a player last said was watched, one row per Title watched. `body`
 -- is its `WatchData`; each `watch_sync` pass replaces the table whole.
 CREATE TABLE IF NOT EXISTS watched (
     title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,

@@ -425,7 +425,7 @@ source: |
   fn parse(response) { #{ listings: [] } }
 "#;
 
-/// #465: a show tagged `anime` is asked for as a `show`, so an Adapter listing only `show`
+/// A show tagged `anime` is asked for as a `show`, so an Adapter listing only `show`
 /// searches it by its Absolute number; a film it does not list is never sent.
 #[tokio::test]
 async fn an_adapter_listing_show_is_asked_for_an_anime_part() {
@@ -483,7 +483,6 @@ source: |
   }
 "#;
 
-/// #422
 #[tokio::test]
 async fn a_feed_page_repeating_the_page_before_is_newest_first() {
     let run = Run::new(&[("other", PAGED)]).await;
@@ -693,7 +692,7 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
     assert!(after["public"].get("refused_until").is_none(), "{after:?}");
 }
 
-/// #1522: a Tracker with no form sign-in reads as the site last answered its key.
+/// A Tracker with no form sign-in reads as the site last answered its key.
 #[tokio::test]
 async fn tracker_list_says_a_key_works_or_is_refused() {
     let run = Run::new(&[("keyed", KEYED), ("other", SIGNED_OUT)]).await;
@@ -730,7 +729,7 @@ source: |
     )
 }
 
-/// #1652: a 4xx page is the site answering. 401 and 403 refuse the key; any other but 408
+/// A 4xx page is the site answering. 401 and 403 refuse the key; any other but 408
 /// and 429 means the Adapter is out of step. A 408 or a 5xx went unanswered.
 #[tokio::test]
 async fn a_4xx_page_is_an_answer() {
@@ -763,7 +762,7 @@ async fn a_4xx_page_is_an_answer() {
     }
 }
 
-/// #3179: a 503 that names no wait pauses the Tracker as a 429 does: its searches are held,
+/// A 503 that names no wait pauses the Tracker as a 429 does: its searches are held,
 /// and the next call asks the site nothing.
 #[tokio::test]
 async fn a_503_pauses_the_tracker() {
@@ -780,7 +779,7 @@ async fn a_503_pauses_the_tracker() {
     assert!(refused.retry_after.is_some(), "{refused:?}");
 }
 
-/// #1656: a sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
+/// A sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
 /// refused sign-in, held. Any other 4xx but 408 means the Adapter is out of step. A 408 or
 /// a 5xx went unanswered. Once the password was sent, every failure is held.
 #[tokio::test]
@@ -832,7 +831,7 @@ source: |
     }
 }
 
-/// #1656: an untyped `login` error with no error page to read is the Adapter's own bug.
+/// An untyped `login` error with no error page to read is the Adapter's own bug.
 #[tokio::test]
 async fn an_untyped_login_error_before_any_page_is_changed() {
     let adapter = r#"
@@ -858,7 +857,7 @@ fn standing(answer: &Value, id: &str) -> String {
         .unwrap()
 }
 
-/// #1688: a Cloudflare challenge is a 403 that refuses a robot, not the key. It reads as
+/// A Cloudflare challenge is a 403 that refuses a robot, not the key. It reads as
 /// `challenge`: a key Tracker is not Refused, and a form session is not signed in again.
 /// An Adapter's own typed failure still wins.
 #[tokio::test]
@@ -894,7 +893,7 @@ async fn a_challenge_page_reads_as_challenge_not_a_refused_key() {
     assert_eq!(error.message, "signed out: banned", "{error:?}");
 }
 
-/// #1688: a sign-in answered with a challenge stops there, as a challenge. Held only once
+/// A sign-in answered with a challenge stops there, as a challenge. Held only once
 /// the password went out; otherwise the next call tries again.
 #[tokio::test]
 async fn a_sign_in_answered_with_a_challenge_page_stops_as_a_challenge() {
@@ -965,7 +964,7 @@ async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
 }
 
 /// A sign-in whose `json` throws on a 503 page: the site is down, not the Adapter
-/// failing; once the password was sent, the sign-in is held as `refused` (#922).
+/// failing; once the password was sent, the sign-in is held as `refused`.
 #[tokio::test]
 async fn a_sign_in_reading_a_503_page_is_not_changed() {
     let login = |form: &str| {
@@ -1067,7 +1066,7 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
     }
 }
 
-/// #1228 removed the Listing's `seed_rule`: only the Tracker states a seeding rule.
+/// A Listing has no `seed_rule`: only the Tracker states a seeding rule.
 #[tokio::test]
 async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
     let adapter = MISSPELLED.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
@@ -1141,7 +1140,7 @@ source: |
   }
 "#;
 
-/// #367's review: a link's redirects stay on the Indexer's hosts, a magnet excepted.
+/// A link's redirects stay on the Indexer's hosts, a magnet excepted.
 #[tokio::test]
 async fn a_link_redirect_off_the_hosts_is_not_followed() {
     let run = Run::new(&[("other", HOPS)]).await;
@@ -1249,7 +1248,7 @@ async fn every_request_to_an_indexer_waits_its_turn() {
     }
 }
 
-/// #999: once a 429 pauses an Indexer, a search, a `.torrent` fetch and a sign-in each
+/// Once a 429 pauses an Indexer, a search, a `.torrent` fetch and a sign-in each
 /// answer rate limited and the site hears nothing more. `/metrics` says when it resumes.
 #[tokio::test]
 async fn a_paused_indexer_sends_nothing_by_any_path() {
@@ -1335,7 +1334,7 @@ source: |
   }
 "#;
 
-/// #1071: `indexer_test` answers each Listing `parse` gave, the dropped one with its
+/// `indexer_test` answers each Listing `parse` gave, the dropped one with its
 /// reason and value, and the key only as a marker.
 #[tokio::test]
 async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
@@ -1531,7 +1530,7 @@ fn a_link_or_name_past_its_limits_is_dropped() {
     );
 }
 
-/// #936: a key under a name the Adapter's `plain_params` lacks is never stored; the drop
+/// A key under a name the Adapter's `plain_params` lacks is never stored; the drop
 /// shows it as a marker of its name.
 #[test]
 fn a_link_with_an_unlisted_key_is_dropped_naming_it() {
@@ -1694,7 +1693,7 @@ async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
     assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
 }
 
-/// #3113: a Tracker says when its spent quota resets, which the engine reads before it
+/// A Tracker says when its spent quota resets, which the engine reads before it
 /// starts a search.
 #[tokio::test]
 async fn a_spent_quota_says_when_it_resets() {

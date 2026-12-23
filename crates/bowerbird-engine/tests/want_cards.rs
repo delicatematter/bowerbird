@@ -109,7 +109,7 @@ async fn a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held(
     assert_eq!(seen[0]["release_name"], packs[1]);
 }
 
-/// #1943, #1955: the Wants page draws the Library's card, so `want_list` serves each Want's
+/// The Wants page draws the Library's card, so `want_list` serves each Want's
 /// Title as `title_list` counts it, its Downloads too, queued ones included.
 #[tokio::test]
 async fn want_list_serves_each_wants_title_as_title_list_counts_it() {

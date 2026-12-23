@@ -1,4 +1,4 @@
-//! #2541: every reader compares a Release against the held file as Decide does: its stored
+//! Every reader compares a Release against the held file as Decide does: its stored
 //! quality, its headers' HDR reading, its size per hour and its languages, never its name
 //! alone.
 #![allow(
@@ -28,7 +28,7 @@ enum HeldAs {
     /// Found by a scan and its headers read: its stored quality, its size in GB, and its audio
     /// tracks' language when they state one.
     Adopted(Value, u64, Option<&'static str>),
-    /// Placed by a Job from this Release: the Release's quality as the parser reads it (#2583),
+    /// Placed by a Job from this Release: the Release's quality as the parser reads it,
     /// `Unchecked` when Verify could not read its headers.
     Placed(Box<Release>, Option<Unchecked>),
 }
@@ -195,7 +195,7 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
             true,
         ),
         (
-            // #2562: two HDR copies, 1200 on target over 1083 at 15 GB/h.
+            // Two HDR copies, 1200 on target over 1083 at 15 GB/h.
             "a disc silent on HDR is HDR10 by its source, so no `hdr_loss` to Dolby Vision",
             uhd(),
             adopted(
@@ -212,7 +212,7 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
             true,
         ),
         (
-            // #2583, BEHAVIORS.md 2.1: the remux, 478, is short of the disc, 617.
+            // BEHAVIORS.md 2.1: the remux, 478, is short of the disc, 617.
             "a UHD disc image, its headers never read, is HDR10 by its source",
             uhd(),
             disc(
@@ -272,7 +272,7 @@ async fn every_reader_compares_with_the_held_file_as_it_is_stored() {
     }
 }
 
-/// #2565: a film held under a name that states no language, whose audio tracks state
+/// A film held under a name that states no language, whose audio tracks state
 /// Hungarian: every reader holds it as Hungarian, and the original betters it.
 #[tokio::test]
 async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader() {
@@ -286,14 +286,14 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
     for (reader, compared) in served.each() {
         let held = &compared["held"];
         assert_eq!(held["language"], "hungarian", "{reader}: {compared:#}");
-        // release_explain judges this Want as done, so by Level alone: #2544.
+        // release_explain judges this Want as done, so by Level alone.
         if reader != "release_explain" {
             assert_eq!(compared["reason"], "score_up", "{reader}: {compared:#}");
         }
     }
 }
 
-/// #2648, #2657: under `4k-web`'s 1080p Level `on_target` falls from 1000 at 3 GB/h to 0 at
+/// Under `4k-web`'s 1080p Level `on_target` falls from 1000 at 3 GB/h to 0 at
 /// 1 below and at 10 above. The points of a size are `bowerbird-profiles`' tests; here every
 /// reader weighs both sides by them, and the Release is taken exactly when it is better.
 #[tokio::test]

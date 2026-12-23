@@ -1,4 +1,4 @@
-//! #2317: every form reads in the order a person fills it in.
+//! Every form reads in the order a person fills it in.
 
 use serde_json::Value;
 

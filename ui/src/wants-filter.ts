@@ -40,7 +40,7 @@ export function addressOf(filter: WantsFilter): string {
   return search ? `/wants?${search}` : "/wants";
 }
 
-/** A state that reads another's word lists under that one's tab: Off target reads In Library (#2791). */
+/** A state that reads another's word lists under that one's tab: Off target reads In Library. */
 export const TAB_OF: Partial<Record<WantState, WantState>> = { off_target: "available" };
 
 /** want_list's `states`: none for Open, so the server's default holds. */

@@ -1,4 +1,4 @@
-//! A pack of extras holds no episode (#2358) and is not the film (#2616), and a season pack's
+//! A pack of extras holds no episode and is not the film, and a season pack's
 //! size per hour is over every episode it holds.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
@@ -220,7 +220,7 @@ async fn a_wanted_special_with_an_episode_number_is_not_extras() {
 const DUNE_EXTRAS: &str = "Dune.Part.One.2021.EXTRAS.1080p.Bluray.REMUX.DD2.0.AVC.HuNSUB-MiNER";
 const DUNE: &str = "Dune.Part.One.2021.1080p.WEB-DL.DDP5.1.H.264-GRP";
 
-/// BEHAVIORS 4.53 (#2616): a film Release named as extras is not the film. The search takes
+/// BEHAVIORS 4.53: a film Release named as extras is not the film. The search takes
 /// the next Release, and the pick list and `release_explain` give the same reason.
 #[tokio::test(start_paused = true)]
 async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {

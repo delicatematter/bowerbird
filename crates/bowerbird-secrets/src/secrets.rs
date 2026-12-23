@@ -695,7 +695,7 @@ mod tests {
         assert!(matches!(error, SecretsError::BadName { .. }), "{error}");
     }
 
-    /// #2662: only a read for use is kept, with its time and what used it.
+    /// Only a read for use is kept, with its time and what used it.
     #[test]
     fn a_read_for_use_keeps_its_time_and_user_and_a_listing_keeps_nothing() {
         let at = folders();

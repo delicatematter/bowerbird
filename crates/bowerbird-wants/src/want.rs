@@ -132,11 +132,11 @@ impl Unplaceable {
 pub struct NoMediaPath {
     pub kind: Kind,
     pub tags: Vec<Tag>,
-    /// The Library has no Media path at all, so no rule or pick could take it (#2496).
+    /// The Library has no Media path at all, so no rule or pick could take it.
     pub none_at_all: bool,
 }
 
-/// The refusal of every way a Want is made while the Library has no Media path (#2496).
+/// The refusal of every way a Want is made while the Library has no Media path.
 pub const NO_MEDIA_PATH_AT_ALL: &str =
     "the Library has no Media path: add one in Settings > Storage";
 
@@ -498,7 +498,7 @@ pub struct Asked {
 }
 
 /// Takes a removed Title back into the Library, first adopting the files it left on disk:
-/// otherwise each is fetched again and the Guard calls it a stranger's (#1233).
+/// otherwise each is fetched again and the Guard calls it a stranger's.
 /// True when it was removed.
 fn bring_back(
     connection: &Connection,
@@ -559,7 +559,7 @@ pub fn ask_in(
         }
         None => {
             // A matched Title's Want takes its match: matching again would be an unasked
-            // refresh, replacing its poster, facts and Tags (#2016). Stamped now, not with
+            // refresh, replacing its poster, facts and Tags. Stamped now, not with
             // `metadata_at` as first_start does: `missed` reads `matched_at` as the cutoff
             // for failed Jobs, and Jobs before this ask are not this Want's.
             let takes_match = title.matched() && scope_listed(transaction, &title, &scope)?;
@@ -567,8 +567,8 @@ pub fn ask_in(
             let want = WantRecord::new(title_id.clone(), &scope, matched_at);
             write_want(transaction, &want)?;
             // A matched Title a scan found holds Parts already: those outside the Scope go
-            // `skipped` now, as the Want's match would, so the Want never counts them
-            // (#1898). An unmatched Want's Parts wait for the match to place them.
+            // `skipped` now, as the Want's match would, so the Want never counts them.
+            // An unmatched Want's Parts wait for the match to place them.
             if takes_match {
                 rescope_parts(transaction, &title_id, &scope, &date::today(), Moves::Both)?;
             }
@@ -1034,14 +1034,14 @@ pub fn searched_at(connection: &Connection, ids: &[PartId]) -> Result<Option<i64
 }
 
 /// Fills `searched_at` from every Part, a skipped one included: a canceled Want's last
-/// search still happened (#1902).
+/// search still happened.
 pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Result<(), StoreError> {
     want.searched_at = title_searched_at(connection, &want.want.title.id)?;
     Ok(())
 }
 
 /// When a Title was last searched: `searched_at` and a matched Want's `last_attempt` both
-/// read it here, so a card and a page agree (#2224).
+/// read it here, so a card and a page agree.
 fn title_searched_at(
     connection: &Connection,
     title_id: &TitleId,
@@ -1207,7 +1207,7 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
 
 /// Fills `last_attempt`: a matched Want's outcome from its last updated Job that was not
 /// canceled, at its `searched_at`; an unmatched one's from its Title's match try. A Job's
-/// `updated_at` is when it last changed, often its end, not when it searched (#2224): it
+/// `updated_at` is when it last changed, often its end, not when it searched: it
 /// dates only a first search not yet sent, which has no `searched_at`.
 pub fn with_last_attempt(
     connection: &Connection,
@@ -1248,7 +1248,7 @@ pub fn with_last_attempt(
                     };
                     let outcome = job_outcome(&state, &stage, choosing, shadowed, ended);
                     // A search still running is dated no earlier than its Job, so Searching
-                    // never stands beside an older search's time (#3110).
+                    // never stands beside an older search's time.
                     let at = match searched {
                         Some(searched)
                             if outcome != AttemptOutcome::Searching || searched >= updated =>
@@ -1305,8 +1305,7 @@ fn job_outcome(
 
 /// What a failed Job came to, from its newest step but [`NEEDS_HELP_STEP`]: a person's
 /// cancel's `refuse` step reads canceled; a `choose` that took nothing reads by its Missed
-/// ([`Missed::outcome`]); any other end failed. Every reader of a Job's outcome asks here
-/// (#2104).
+/// ([`Missed::outcome`]); any other end failed. Every reader of a Job's outcome asks here.
 pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutcome, StoreError> {
     // The same newest step as the engine's `job::last_step`; keep the two in step.
     let newest: Option<(String, Option<String>)> = connection
@@ -1540,8 +1539,8 @@ pub fn activity(
         .unwrap_or_default())
 }
 
-/// A page's Parts, each read once for its Wants' states, its counts and its judging (#2830,
-/// #2842). Made per request and dropped with it, so no write can leave it stale.
+/// A page's Parts, each read once for its Wants' states, its counts and its judging.
+/// Made per request and dropped with it, so no write can leave it stale.
 #[derive(Debug)]
 pub struct PageParts {
     pub stored: Arc<StoredParts>,
@@ -1792,7 +1791,7 @@ fn wants_of_page(
     placed: Option<&HashMap<TitleId, TitleMediaPaths>>,
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
-    // In one statement, not a read per Title (#2824).
+    // In one statement, not a read per Title.
     let mut wants: Vec<WantDetail> = records_where(
         connection,
         "want.title_id IN (SELECT value FROM json_each(?1))",
@@ -1810,7 +1809,7 @@ fn wants_of_page(
 }
 
 /// The Titles whose `wants_better_reason` [`with_state`] would show: the Library's Wants
-/// better (#2791). Of `among` only when given: a page judges its own rows, not the library (#2812).
+/// better. Of `among` only when given: a page judges its own rows, not the library.
 pub fn wanting_better_titles(
     connection: &Connection,
     served: &Served,
@@ -1876,7 +1875,7 @@ fn with_state_of_page(
     let client_down = client_down(connection)?;
     let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
     let mut judged_by_title = (served.judged_of)(connection, &titles, Some(&parts.stored))?;
-    // The Wants in hand give the Scopes, so none is read again per Title (#2824).
+    // The Wants in hand give the Scopes, so none is read again per Title.
     let scoped: Vec<(&Title, Option<&Scope>)> = (wants.iter())
         .map(|detail| (&detail.want.title, Some(&detail.want.scope)))
         .collect();
@@ -1955,7 +1954,7 @@ pub fn refresh_title(
     let transaction = connection.transaction()?;
     if metadata.parts.is_empty() {
         // Only Parts the last answer listed can be lost; refusing when none are would never
-        // stamp the Title (#2170).
+        // stamp the Title.
         let listed = part_records(
             &transaction,
             "title_id = ?1 AND json_extract(body, '$.season') IS NOT NULL
@@ -2164,7 +2163,7 @@ type Apart = (KeptApart, String);
 type MatchTarget = (TitleRecord, Result<TitleRecord, Apart>);
 
 /// The Title `metadata` names, with `adopted` as matched to it when it merges in under
-/// [`kept_apart_by`]'s rule (#1539), or else that rule's reason. Its source may never give
+/// [`kept_apart_by`]'s rule, or else that rule's reason. Its source may never give
 /// the id `adopted` holds, so no refresh of the other would merge them. `None` leaves the
 /// refusal to [`refuse_match`].
 fn joins(
@@ -2323,7 +2322,7 @@ pub fn rematch_in(
         }
     }
     // The old entry's searches found the old entry's Releases: the new one is searched
-    // at once, as a new Want is (#1901).
+    // at once, as a new Want is.
     for part in parts(transaction, title_id)? {
         let mut record = read_part(transaction, &part.id)?;
         record.searched_at = None;
@@ -2946,7 +2945,7 @@ impl Unlisted {
 }
 
 /// Matched shows still in the Library whose matched Want is open, or done with `future` on
-/// so the show returning reopens it (#1057). A canceled Want, or a done one taking no new
+/// so the show returning reopens it. A canceled Want, or a done one taking no new
 /// episodes, waits for nothing a lookup could bring: with `future` off it is done only once
 /// its seasons are closed (`Scope::closed`). Oldest first.
 pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
@@ -2969,7 +2968,7 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
 }
 
 /// Matched films still in the Library whose open Want waits on a Part reading Unreleased:
-/// a lookup may bring the date it lacks or move the one it has (#1788). Oldest first.
+/// a lookup may bring the date it lacks or move the one it has. Oldest first.
 pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     titles_where(
         connection,
@@ -2992,8 +2991,8 @@ pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreErro
 }
 
 /// Drops what a source described each removed Title with ([`DESCRIBED`], and its Episode
-/// orders) once filled before `before` (Unix seconds): nothing refreshes a removed Title
-/// (#2149). Its name, year, ids and Parts stay. So does `metadata_at`: asked for again, it
+/// orders) once filled before `before` (Unix seconds): nothing refreshes a removed Title.
+/// Its name, year, ids and Parts stay. So does `metadata_at`: asked for again, it
 /// is due for a refresh by age at once. Answers how many.
 ///
 /// [`DESCRIBED`]: bowerbird_core::title::DESCRIBED
@@ -3031,7 +3030,7 @@ pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, Store
 }
 
 /// Every Title a Metadata source filled in and not removed, with when it last did, Unix
-/// seconds: what TMDB's terms cap the age of (#2140). A removed one's text is dropped
+/// seconds: what TMDB's terms cap the age of. A removed one's text is dropped
 /// instead ([`forget_removed`]).
 pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
     let records = title_records_where(
@@ -3215,7 +3214,7 @@ pub fn widen_in(
 }
 
 /// A pick is an ask: the Title's one Want widened to the seasons picked for, which reopens a
-/// done or canceled one, else a new matched Want of just those (#1057). The Title's
+/// done or canceled one, else a new matched Want of just those. The Title's
 /// Profile, or its Locked, stays. Answers the
 /// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
@@ -3309,7 +3308,7 @@ pub fn ask_scope(
     Ok((Some("wanted".into()), vec![logged]))
 }
 
-/// The first Want of a matched Title, over `scope` and no other held Part (#1921). Done at once
+/// The first Want of a matched Title, over `scope` and no other held Part. Done at once
 /// when it holds them all, without `want_fulfilled`: nothing was fetched.
 fn new_want_of(
     transaction: &Connection,
@@ -3397,7 +3396,7 @@ fn set_scope(
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
     // A canceled Want holds no Part, though its cancel left the held ones `available`: they
-    // join only when this Scope names them (#1921).
+    // join only when this Scope names them.
     let moves = if want.scope().is_empty() {
         Moves::Both
     } else {
@@ -3416,7 +3415,7 @@ fn set_scope(
     if !want.matched(&read_title(connection, &want.title_id)?) {
         return Ok((Vec::new(), Vec::new()));
     }
-    // Narrowed to nothing it is canceled, and an upgrade stops (#1933).
+    // Narrowed to nothing it is canceled, and an upgrade stops.
     for part in parts(connection, &want.title_id)? {
         if part.state == PartState::Available {
             mark_stopping(connection, &part.id, scope.is_empty())?;
@@ -3612,7 +3611,7 @@ pub(crate) fn apply_scope(
 }
 
 /// Gives Parts a [`merge`] moved onto a Want's Title, or gave a file, their state under its
-/// `scope` (#1575, #1658).
+/// `scope`.
 fn settle_moved(
     connection: &Connection,
     moved: &[PartId],
@@ -3891,7 +3890,7 @@ pub fn set_title_in(
 }
 
 /// The Title has no id to search by: Want it again has nothing to look for. An id a scan
-/// read from a file is enough, and `metadata_at` without one is not (#2870).
+/// read from a file is enough, and `metadata_at` without one is not.
 pub fn unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(read_title(connection, id)?.ids.is_empty())
 }
@@ -4070,7 +4069,7 @@ impl Due {
 }
 
 /// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, an
-/// [`open_want!`] one (#2469: an Off target Want is fulfilled, so not open).
+/// [`open_want!`] one (an Off target Want is fulfilled, so not open).
 fn shown(states: Option<&[WantState]>, state: WantState, open: bool) -> bool {
     match states {
         Some(states) => states.contains(&state),
@@ -4127,10 +4126,10 @@ pub fn list(
     missing: bool,
 ) -> Result<Listed, StoreError> {
     // Every Want is read and its state worked out, done ones too: whether a done Want's file
-    // is off target (#2142) is a judgment, not a stored fact.
+    // is off target is a judgment, not a stored fact.
     let named = concat!("(?1 IS NULL OR ", name_has!("?1"), ")");
     let pattern = name_bound(name);
-    // Progress and state are left to `with_state`, which works them out once (#2831).
+    // Progress and state are left to `with_state`, which works them out once.
     let mut wants: Vec<WantDetail> = records_where(connection, named, [&pattern])?
         .into_iter()
         .map(|(want, title)| WantDetail::from(want.unstated(&title)))
@@ -4254,7 +4253,7 @@ pub(crate) use canceled_want;
 
 /// The SQL test of a done Want, `want` its row and `title` its Title's: `done_at` set and
 /// [`matched_want`]. A `done_at` an older build wrote on a Want it read as matched stays
-/// stored; done needs a match first (#2885).
+/// stored; done needs a match first.
 macro_rules! done_want {
     () => {
         concat!(
@@ -4403,7 +4402,7 @@ pub fn known_titles(connection: &Connection) -> Result<Vec<KnownTitle>, StoreErr
 }
 
 /// The other Titles of `title`'s Kind, not removed, that share one of its release names: a
-/// Release under that name may be either (#1459). Only those few are read whole.
+/// Release under that name may be either. Only those few are read whole.
 pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, StoreError> {
     let names = title.release_names();
     let mut statement = connection.prepare(
@@ -4468,7 +4467,7 @@ pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, 
 const NAMED: usize = 5;
 
 /// Why removing Profile `profile_id` is refused: the Titles [`titles_by_profile`] counts for
-/// it, by name. A Want's Profile is its Title's, so this covers Wants too (#2219).
+/// it, by name. A Want's Profile is its Title's, so this covers Wants too.
 pub fn profile_in_use(
     connection: &Connection,
     profile_id: &ProfileId,
@@ -4704,7 +4703,7 @@ pub fn warned(
 }
 
 /// Keeps the Title's oldest media file id on the Title, the first time one of its rows is
-/// to be deleted or given a new id, so Recently added keeps its place (#2466).
+/// to be deleted or given a new id, so Recently added keeps its place.
 pub fn keep_first_file(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
     connection.execute(
         &format!(
@@ -4744,7 +4743,7 @@ pub struct PartCounts {
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
-    /// Parts `missing`, and those a running Job holds with a Shadow choice (#3079).
+    /// Parts `missing`, and those a running Job holds with a Shadow choice.
     pub parts_missing: u32,
 }
 
@@ -4765,7 +4764,7 @@ impl PartCounts {
         counts
     }
 
-    /// Complete: every Part counted out is held, wanted or not (#2022).
+    /// Complete: every Part counted out is held, wanted or not.
     /// Comparing counts is enough because the `available` Parts are a subset of the
     /// [`counted_out`] ones: a held special is no longer `skipped`.
     pub fn complete(&self) -> bool {
@@ -4824,7 +4823,7 @@ pub fn hold_part(
 
 /// A Part's state as the Library reads it: one holding a live file is `available`, though
 /// its Want's Scope leaves it `skipped`. The stored state is the Want's, so the Want never
-/// counts, judges or searches it (#2014).
+/// counts, judges or searches it.
 pub fn held_state(part: &Part, holds_file: bool) -> PartState {
     if holds_file && part.state == PartState::Skipped {
         PartState::Available
@@ -5068,7 +5067,7 @@ pub fn titles_from(
 ) -> Result<TitleListPage, StoreError> {
     let params = FilterParams::new(connection, filter)?;
     let order = filter.sort.order_by();
-    // The count rides on the page's own walk of the filter, not a second one (#2824).
+    // The count rides on the page's own walk of the filter, not a second one.
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, count(*) OVER () FROM title
          WHERE {TITLE_FILTER}
@@ -5183,7 +5182,7 @@ pub struct TitleMediaPaths {
 
 /// The Media path of the Title's newest live file, where its next ones go too. While a file is
 /// outside the picked Media path, the newest of those: a Title whose move is part done stays
-/// where it is moving from (#2685). `picked` reads the Title's body once, not once a file: a
+/// where it is moving from. `picked` reads the Title's body once, not once a file: a
 /// long show's holds its Episode orders, tens of kB.
 const NEWEST_FILE_MEDIA_PATH: &str = "(SELECT media_file.media_path_id
      FROM (SELECT json_extract(title.body, '$.picked_media_path_id') AS id) AS picked
@@ -5496,7 +5495,7 @@ fn on_disk(
             );
         }
     }
-    // Two walks, each from its covering index, not one reading every file's body (#2830).
+    // Two walks, each from its covering index, not one reading every file's body.
     let mut statement = connection.prepare(
         "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution')
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -6008,7 +6007,7 @@ pub struct TitleParts {
 }
 
 /// [`TitleParts`] of each Title, in one statement for them all and without reading each
-/// Part whole (#2830); a Title with no Part has no entry.
+/// Part whole; a Title with no Part has no entry.
 pub fn parts_of_titles(
     connection: &Connection,
     title_ids: &[&TitleId],
@@ -6361,7 +6360,7 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     title.genre = metadata.facts.genre();
     title.rating = metadata.facts.rating;
     // A source with no orders (TMDB, a local fill) says nothing of them: the last stay until
-    // a rematch clears them (#1733).
+    // a rematch clears them.
     if !metadata.orders.is_empty() {
         title.orders.clone_from(&metadata.orders);
     }
@@ -6372,7 +6371,7 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     );
 }
 
-/// One Title per external id (#1429): each other Title holding one of `record`'s ids is merged
+/// One Title per external id: each other Title holding one of `record`'s ids is merged
 /// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
 /// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
@@ -6671,7 +6670,7 @@ fn merge(
             (&part.id, &same.id),
         )?;
         if has_file(transaction, &same.id)? {
-            // A Want's Scope may leave it out: `settle_moved` decides (#1658).
+            // A Want's Scope may leave it out: `settle_moved` decides.
             set_part_state(transaction, &same.id, PartState::Available)?;
             if !moved.contains(&same.id) {
                 moved.push(same.id.clone());
@@ -6736,7 +6735,7 @@ pub fn film_part(connection: &Connection, title_id: &TitleId) -> Result<PartId, 
 /// Deletes a seasonless Part that no file row (gone ones too), Job or refusal, collected
 /// Release or open Warning names: a scan's reading of a file name that a move proved
 /// wrong. Kept, it stays a stray `skipped` episode, since the match pairs the metadata's
-/// episode with the numbered Part (#1496). Returns whether it went.
+/// episode with the numbered Part. Returns whether it went.
 pub fn delete_seasonless_guess(
     connection: &Connection,
     part_id: &PartId,
@@ -6796,7 +6795,7 @@ fn new_show_part(
 }
 
 /// A show's numbered Parts, read once: [`find_show_part`] reads every Part of the Title per
-/// call, so a scan adopting one show's thousands of episodes took minutes (#2472).
+/// call, so a scan adopting one show's thousands of episodes took minutes.
 pub struct ShowParts {
     title_id: TitleId,
     numbered: HashMap<PartNumber, PartId>,
@@ -6899,8 +6898,8 @@ pub fn find_show_part(
 /// Any state but `downloading`, `skipped` or `missing` forgets the Download progress: a Job
 /// settles its held Parts `available` at every step, which clears an upgrade's. `skipped`
 /// keeps it, stopping, while its Job runs ([`set_stopping`]), since the Download stays in the
-/// client until the Job ends (#1905); [`forget_download`] clears it then. `missing` keeps it
-/// while its Job runs (#2373). [`mark_stopping`] marks an `available` one.
+/// client until the Job ends; [`forget_download`] clears it then. `missing` keeps it
+/// while its Job runs. [`mark_stopping`] marks an `available` one.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -6958,7 +6957,7 @@ fn mark_stopping(connection: &Connection, id: &PartId, stopping: bool) -> Result
     write_part(connection, &part)
 }
 
-/// The one rule for a Part's Download progress reading stopping (#1954): only while a running
+/// The one rule for a Part's Download progress reading stopping: only while a running
 /// Job holds the Part with that Download, since only that Job's end clears the mark. Progress
 /// that outlived its Job is dropped instead, whether marking or unmarking.
 fn set_stopping(
@@ -7250,7 +7249,7 @@ impl TitleRecord {
     }
 
     /// Filled in by a metadata source, with an id to search by. Older builds stored
-    /// `metadata_at` on Titles with no id (#2870): those are not confirmed (1.2).
+    /// `metadata_at` on Titles with no id: those are not confirmed (1.2).
     fn matched(&self) -> bool {
         self.metadata_at.is_some() && !self.ids.is_empty()
     }
@@ -7575,7 +7574,7 @@ pub(crate) struct WantRecord {
     pub canceled_scope: Option<Scope>,
     /// Its Scope was made from the seasons its Title held ([`held_scope`]) and no person has set
     /// it whole since, so nobody left out the Parts outside it (4.4). A widen keeps it, as it
-    /// only adds. A record from before #2184 reads false: a person's Scope.
+    /// only adds. A record from an older build reads false: a person's Scope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_scope: bool,
     /// An import made it and its Title is not matched yet: what the match finds missing is
@@ -7619,7 +7618,7 @@ impl WantRecord {
         }
     }
 
-    /// `matched_at` is not trusted on a Title with no id (#2870); as [`matched_want`].
+    /// `matched_at` is not trusted on a Title with no id; as [`matched_want`].
     pub(crate) fn matched(&self, title: &TitleRecord) -> bool {
         self.matched_at.is_some() && !title.ids.is_empty()
     }
@@ -7966,7 +7965,7 @@ mod tests {
         }
     }
 
-    /// A Part written before #1499 has no `picked`: nobody picked for it.
+    /// A Part written by an older build has no `picked`: nobody picked for it.
     #[test]
     fn a_part_stored_without_picked_reads_as_not_picked() {
         let body = r#"{"id":"part_0VdiYHxQU2XywSZjz","title_id":"title_0VdiYHxQU2XywSZjz","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false,"listed":true,"dropped":false,"asked":false}"#;
@@ -8308,7 +8307,7 @@ mod tests {
         assert_eq!(seen, expected, "{steps:?}");
     }
 
-    /// #368: a show with Parts in mixed states reads as the first that holds, a choosing
+    /// A show with Parts in mixed states reads as the first that holds, a choosing
     /// Job and a queued Download included, in `want_get` and `title_list` alike.
     #[tokio::test]
     async fn a_show_reads_as_the_first_state_its_parts_are_in() {
@@ -8648,7 +8647,7 @@ mod tests {
         .await;
     }
 
-    /// #1903: a canceled Want on a Title holding nothing still lists canceled.
+    /// A canceled Want on a Title holding nothing still lists canceled.
     #[tokio::test]
     async fn a_canceled_want_holding_nothing_lists_canceled() {
         with_store(|connection| {
@@ -8742,7 +8741,7 @@ mod tests {
         .await;
     }
 
-    /// #1045: a Part the source drops counts only with a file, and is not searched; listed
+    /// A Part the source drops counts only with a file, and is not searched; listed
     /// again, it counts and reopens the Want.
     #[tokio::test]
     async fn a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it() {
@@ -8796,7 +8795,7 @@ mod tests {
         .await;
     }
 
-    /// #1733: TMDB, or a local fill, gives no Episode orders and
+    /// TMDB, or a local fill, gives no Episode orders and
     /// says nothing of them; another entry's orders are not this one's.
     #[tokio::test]
     async fn a_fill_with_no_orders_keeps_the_last_until_a_rematch() {
@@ -9167,7 +9166,7 @@ mod tests {
         .await;
     }
 
-    /// #960: the Kind's Tags change in the same write, before any refresh. A person's Tag
+    /// The Kind's Tags change in the same write, before any refresh. A person's Tag
     /// stays.
     #[tokio::test]
     async fn asking_again_with_another_kind_swaps_its_classifier_tags() {
@@ -9252,7 +9251,7 @@ mod tests {
                     (2, 1, PartState::Missing),
                     (3, 1, PartState::Skipped)
                 ],
-                "asking again takes what it names; a held Part joins only when named (#1921)"
+                "asking again takes what it names; a held Part joins only when named"
             );
             Ok(())
         })
@@ -9545,7 +9544,7 @@ mod tests {
         .await;
     }
 
-    /// A `still_wanted` Warning closes once nothing it asks about is still waiting (#221).
+    /// A `still_wanted` Warning closes once nothing it asks about is still waiting.
     #[tokio::test]
     async fn a_still_wanted_warning_closes_when_it_no_longer_applies() {
         for (case, closes) in [
@@ -9884,7 +9883,7 @@ mod tests {
                 attempt(connection)?,
                 at("2026-12-10T10:00:00Z", AttemptOutcome::Searching),
             );
-            // #3110: a new search Job after that search reads its own time, not the older search's.
+            // A new search Job after that search reads its own time, not the older search's.
             job(connection, ("running", "search"), "2026-12-10T11:00:00Z")?;
             assert_eq!(
                 attempt(connection)?,
@@ -9896,7 +9895,7 @@ mod tests {
             assert_eq!(attempt(connection)?, taken, "when it searched, not ended");
             job(connection, ("canceled", "search"), "2026-12-12T10:00:00Z")?;
             assert_eq!(attempt(connection)?, taken, "canceled skipped");
-            // #2224: searched on the 12th, failed on the 13th; the Want page reads the 12th.
+            // Searched on the 12th, failed on the 13th; the Want page reads the 12th.
             job(connection, ("failed", "fetch"), "2026-12-13T10:00:00Z")?;
             set_searched(connection, std::slice::from_ref(&part_id), dec_10 + 2 * DAY)?;
             let mut want = WantDetail::from(get(connection, &ember.id)?);
@@ -10102,8 +10101,8 @@ mod tests {
         .await;
     }
 
-    /// #2831: the Wants page reads each Want's Parts once to work out its progress and state,
-    /// all of them in one statement (#2830).
+    /// The Wants page reads each Want's Parts once to work out its progress and state,
+    /// all of them in one statement.
     #[tokio::test]
     async fn the_wants_page_reads_each_wants_parts_once() {
         with_store(|connection| {
@@ -10146,7 +10145,7 @@ mod tests {
             assert_eq!(listed.total, 3);
             let ran = ran.lock().unwrap();
             let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
-            // #2830: one read of the Parts of every Want listed, not one a Want.
+            // One read of the Parts of every Want listed, not one a Want.
             assert_eq!(runs("FROM part WHERE title_id = ?1"), 0, "no read a Want");
             assert_eq!(
                 runs("'$.choose_at') IS NOT NULL"),
@@ -10559,7 +10558,7 @@ mod tests {
             assert_eq!(matched.title.id, adopted);
             let title = title(connection, &adopted)?;
             assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
-            assert!(title.locked, "an ask keeps Locked (#1898)");
+            assert!(title.locked, "an ask keeps Locked");
             Ok(())
         })
         .await;
@@ -10787,7 +10786,7 @@ mod tests {
         .await;
     }
 
-    /// #1203: a season Switch off on an `all` Want keeps the seasonless Parts, which only
+    /// A season Switch off on an `all` Want keeps the seasonless Parts, which only
     /// `seasonless` can name; a Scope of only them is open, not canceled.
     #[tokio::test]
     async fn a_scope_of_only_seasonless_parts_stays_open() {
@@ -10871,7 +10870,7 @@ mod tests {
         .await
     }
 
-    /// 6.1 (#2360).
+    /// 6.1.
     #[tokio::test]
     async fn a_film_with_no_dates_and_this_years_year_reads_not_out_yet() {
         assert_eq!(
@@ -10885,7 +10884,7 @@ mod tests {
         );
     }
 
-    /// 6.1 (#2360).
+    /// 6.1.
     #[tokio::test]
     async fn a_film_with_no_dates_and_no_year_reads_not_out_yet() {
         assert_eq!(
@@ -11080,7 +11079,7 @@ mod tests {
         assert_eq!(order, [("c".into(), 2), ("b".into(), 1), ("a".into(), 1)]);
     }
 
-    /// #1933: a held episode's upgrade reads stopping from the cancel on, through the client's
+    /// A held episode's upgrade reads stopping from the cancel on, through the client's
     /// next figures, until the Want is asked again.
     #[tokio::test]
     async fn a_canceled_wants_upgrade_reads_stopping_until_asked_again() {
@@ -11142,7 +11141,7 @@ mod tests {
         .await;
     }
 
-    /// #1954: progress whose Job ended without settling its Part goes at a cancel. Marked
+    /// Progress whose Job ended without settling its Part goes at a cancel. Marked
     /// stopping, nothing would ever clear it.
     #[tokio::test]
     async fn a_cancel_drops_progress_no_running_job_holds() {
@@ -11477,7 +11476,7 @@ mod tests {
         }
     }
 
-    /// #1720: a Title and a Part as the frozen store wrote them read with no Episode orders
+    /// A Title and a Part as the frozen store wrote them read with no Episode orders
     /// and no episode id.
     #[test]
     fn a_title_and_a_part_stored_before_episode_ids_read() {
@@ -11497,7 +11496,7 @@ mod tests {
         assert_eq!(part.part.tvdb_id, None);
     }
 
-    /// #3027: a show and an episode as an older build stored them from Skyhook, which is gone,
+    /// A show and an episode as an older build stored them from Skyhook, which is gone,
     /// still read with their ids, absolute number, genre and rating.
     #[test]
     fn a_show_stored_from_skyhook_reads() {
@@ -11523,7 +11522,7 @@ mod tests {
         );
     }
 
-    /// #2757: a Title an older build stored reads Locked, is served as
+    /// A Title an older build stored reads Locked, is served as
     /// `locked`, and is stored again under the key it was read from; so is an Event's Title.
     #[test]
     fn an_old_stored_title_reads_locked() {

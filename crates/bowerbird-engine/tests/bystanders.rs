@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 8.2 and 8.11 across a whole flow (#994): over a Library laid out the way a person
+//! BEHAVIORS.md 8.2 and 8.11 across a whole flow: over a Library laid out the way a person
 //! might have it, two scans change nothing on disk, and an upgrade and a removal change only
 //! the files they must. Real Placer, Verify and container reader on a temp folder.
 #![allow(

@@ -828,7 +828,7 @@ mod tests {
         assert_eq!(status(&app, &second).await, StatusCode::OK);
     }
 
-    /// #867: an agent finds setup and sign-in from the answers alone.
+    /// An agent finds setup and sign-in from the answers alone.
     #[tokio::test]
     async fn refusals_name_the_call_that_sets_up_or_signs_in() {
         let dir = tempfile::tempdir().unwrap();
@@ -1246,7 +1246,7 @@ mod tests {
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "domain not allowed");
     }
 
-    /// #2694: with password sign-in off, setup and sign-in by password are refused, naming
+    /// With password sign-in off, setup and sign-in by password are refused, naming
     /// the setting, while OIDC sets up and signs in; `/auth/session` says so and which way
     /// the Session was made. On again, the password set up before signs in.
     /// Over the limit even the right password is refused; OIDC, setup and Sessions go on.
@@ -1836,7 +1836,7 @@ mod tests {
         assert_eq!(reply.status, StatusCode::OK, "another user's stays");
     }
 
-    /// #673: making and revoking a Token logs an Event naming its Caller, never the value.
+    /// Making and revoking a Token logs an Event naming its Caller, never the value.
     #[tokio::test]
     async fn a_token_made_or_revoked_logs_who_did_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -2025,7 +2025,6 @@ mod tests {
     /// Characters, not bytes: nine `é` are eighteen bytes and still too short.
     const NINE: &str = "ééééééééé";
 
-    /// #2211.
     #[tokio::test]
     async fn setup_refuses_a_password_shorter_than_10_characters() {
         let dir = tempfile::tempdir().unwrap();
@@ -2043,7 +2042,7 @@ mod tests {
             .session();
     }
 
-    /// #2211: `user_set` and `user_add` refuse a short one too; a stored short one signs in.
+    /// `user_set` and `user_add` refuse a short one too; a stored short one signs in.
     #[tokio::test]
     async fn a_new_password_shorter_than_10_characters_is_refused() {
         let dir = tempfile::tempdir().unwrap();
@@ -2091,7 +2090,7 @@ mod tests {
         );
     }
 
-    /// #856: an agent could add a user, sign in as it and remove the owner.
+    /// An agent could add a user, sign in as it and remove the owner.
     #[tokio::test]
     async fn a_token_does_not_manage_users() {
         let dir = tempfile::tempdir().unwrap();
@@ -2217,7 +2216,7 @@ mod tests {
         }
     }
 
-    /// #2700: OIDC whose client secret is unset offers no button and cannot start.
+    /// OIDC whose client secret is unset offers no button and cannot start.
     /// Once the page seals it, with no restart, the next sign-on sends it.
     #[tokio::test]
     async fn single_sign_on_waits_for_its_client_secret_and_the_next_sign_on_sends_it() {
@@ -2243,7 +2242,7 @@ mod tests {
         assert_eq!(sent, format!("Basic {basic}"));
     }
 
-    /// #2700: every address MCP login states starts with `server.public_url`, whatever host
+    /// Every address MCP login states starts with `server.public_url`, whatever host
     /// the request came in under.
     #[tokio::test]
     async fn every_address_mcp_login_states_starts_with_the_dns_name_whatever_the_host() {
@@ -2300,7 +2299,7 @@ mod tests {
         }
     }
 
-    /// #2700: without `server.public_url` MCP login is off, as before: no metadata and no MCP
+    /// Without `server.public_url` MCP login is off, as before: no metadata and no MCP
     /// address.
     #[tokio::test]
     async fn without_a_dns_name_mcp_login_states_no_address() {

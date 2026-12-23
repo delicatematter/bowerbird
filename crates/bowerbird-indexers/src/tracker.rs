@@ -243,7 +243,7 @@ mod tests {
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
-    /// #1763: a Tracker saved before `proxy` reaches its site directly.
+    /// A Tracker saved before `proxy` reaches its site directly.
     #[test]
     fn a_tracker_saved_before_proxy_reads_with_none() {
         assert_eq!(tracker(json!({})).proxy, None);
@@ -298,7 +298,7 @@ mod tests {
         assert!(plain.used_for(&film, &both) && plain.used_for(&anime, &both));
     }
 
-    /// #2657: each Kind reads its own number, and a negative one stays negative.
+    /// Each Kind reads its own number, and a negative one stays negative.
     #[test]
     fn a_trackers_show_points_are_for_shows_and_its_film_points_for_films() {
         let both = tracker(json!({"film_points": -40, "show_points": 300}));

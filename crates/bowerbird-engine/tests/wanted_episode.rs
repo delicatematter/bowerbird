@@ -1,4 +1,4 @@
-//! Before placing, a downloaded video must plausibly be the wanted episode (#1014): no
+//! Before placing, a downloaded video must plausibly be the wanted episode: no
 //! sample, named for it, and meeting a Level over its real running time. Each wrong file
 //! is refused and the next Release tried. Videos are real Matroska headers read by
 //! `HeaderReader`.
@@ -179,7 +179,7 @@ async fn refused_then_placed(levels: Value, bad: Video) -> (String, String) {
     refusal
 }
 
-/// #1783: a source may list the show's usual time for an episode of a show of shorts. A name
+/// A source may list the show's usual time for an episode of a show of shorts. A name
 /// that says nothing is no other episode's.
 #[tokio::test]
 async fn a_right_episode_is_placed_though_under_half_its_listed_time_or_unnamed() {

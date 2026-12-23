@@ -1,4 +1,4 @@
-//! #2784, BEHAVIORS.md 3.4: an episode search that finds no Release at a Tracker searches
+//! BEHAVIORS.md 3.4: an episode search that finds no Release at a Tracker searches
 //! that Tracker once more for the season, so a Tracker that holds the episode only inside a
 //! season pack is seen. What it finds is judged as any result is (4.4, 4.5).
 #![allow(clippy::unwrap_used, reason = "tests")]
@@ -241,7 +241,7 @@ async fn an_episode_search_that_needs_no_season_asks_once() {
 
 /// A Tracker that holds nothing is asked for the episode, then its season, and the Want reads
 /// Nothing found. Asked again within a day it is not asked for the season it just answered,
-/// unless that search failed; a day later it is (#2787).
+/// unless that search failed; a day later it is.
 #[tokio::test(start_paused = true)]
 async fn a_season_a_tracker_answered_is_not_asked_again_within_a_day() {
     let (episode, season) = ((Some(1), Some(2)), (Some(1), None));

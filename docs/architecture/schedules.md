@@ -45,7 +45,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** people want Schedules in Git. Then a Config kind, with `schedule_set` writing it.
 
 ### `certificate` and `watch_sync` follow their feature
-**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync` ([#2936]). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept.
+**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`. `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. `schedule_set` refuses the switch with a field error, while `when` stays editable. Turning the feature on runs the Schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept.
 **Over:** a stored switch a person sets; a Schedule that is on with nothing to do.
 **Because:** a switch that can disagree with its feature only misleads. Once a day is enough for a certificate, which renews a third of its lifetime before the end (BEHAVIORS.md 9.44). A failed request backs off by its own rule.
 
@@ -75,7 +75,7 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Revisit if:** restarts come more often than every 6 hours, so scans never run.
 
 ### A new Feed starts `new_releases` at once
-**Chose:** each look compares the Trackers whose Feed is on with the last look. One more starts `new_releases` at once ([#2636]). The first look after a start counts every Feed as new.
+**Chose:** each look compares the Trackers whose Feed is on with the last look. One more starts `new_releases` at once. The first look after a start counts every Feed as new.
 **Over:** reading the one new Feed from the save itself; a run at every Tracker save.
 **Because:** `new_releases` keeps one run at a time, so a run at once never overlaps a timed one, and one pass reads a Feed's cursor. An edit that adds no Feed costs the site nothing. A start costs one Feed read per Tracker.
 **Revisit if:** restarts come so often that their Feed reads count against a site's limit.
@@ -92,14 +92,14 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Because:** only a Feed, a person, an agent, an added Tracker or a gap brings what is missing ([searching.md](searching.md#follow-feeds-search-on-add)).
 
 ### A Title's refresh follows its release date
-**Chose:** how often `title_refresh` looks a Title up depends on what is still to come ([#2245]):
+**Chose:** how often `title_refresh` looks a Title up depends on what is still to come:
 
 | The Title | Least time between lookups |
 |---|---|
 | every Part is out and, for a show, its status is ended | 150 days, by age only |
 | a show with an episode airing within 7 days | none: every run |
 | any other show with more to come | a week |
-| a film not out yet | a day ([#2500]) |
+| a film not out yet | a day |
 
 An open Want does not make lookups more frequent.
 **Over:** daily for every open Want's show and unreleased film, and weekly for an ended show; weekly for a show in mid-season too.
@@ -107,7 +107,7 @@ An open Want does not make lookups more frequent.
 **Revisit if:** shows whose status stays continuing for years after their last episode make up many of the weekly lookups.
 
 ### A refresh rests from the stored fill time
-**Chose:** a `title_refresh` rest counts from this process's last lookup, else from the stored `metadata_at`, which a match and every successful lookup set ([#2260]).
+**Chose:** a `title_refresh` rest counts from this process's last lookup, else from the stored `metadata_at`, which a match and every successful lookup set.
 **Over:** memory alone, where the first run after a restart looked up every such Title; a table of refresh times.
 **Because:** `metadata_at` is already stored. A failed lookup does not set it, so after a restart that Title is tried again at the next run, at one call per failed Title.
 **Revisit if:** failed lookups are so common that trying them all after a restart costs real calls.
@@ -117,12 +117,12 @@ An open Want does not make lookups more frequent.
 ### Run now answers as the run starts
 **Chose:** `schedule_run` answers the run as started. Its end is read from `schedule_list`, or from its `schedule_ran` Event.
 **Over:** answering once the run ends.
-**Because:** a scan of a large Library takes minutes, longer than an MCP call waits ([#1524]). The cost: a caller who wants the result reads it again.
+**Because:** a scan of a large Library takes minutes, longer than an MCP call waits. The cost: a caller who wants the result reads it again.
 
 ### Runs are kept apart in memory
 **Chose:** `Schedules` holds the runs going on, by name, and refuses a second run of one. At start, before any run, every unfinished run in the store ends as `interrupted: Bowerbird stopped`.
 **Over:** an OS lock file per Schedule; a lease row with a heartbeat.
-**Because:** only `serve` opens the store ([#520]), so no other process can be running one.
+**Because:** only `serve` opens the store, so no other process can be running one.
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
@@ -132,16 +132,7 @@ An open Want does not make lookups more frequent.
 **Revisit if:** someone needs proof that such a Schedule ran on a given day.
 
 ### A stale Last run is marked on the page, not run again
-**Chose:** the Schedules page shows a Media path's scan newer than `library_scan`'s last run in that run's place ([#1910]).
+**Chose:** the Schedules page shows a Media path's scan newer than `library_scan`'s last run in that run's place.
 **Over:** recording every Library scan as a `library_scan` run.
 **Because:** a scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
 **Revisit if:** another outcome goes stale before its next run. Then `schedule_list` should mark it.
-
-[#520]: https://github.com/delicatematter/bowerbird/issues/520
-[#1524]: https://github.com/delicatematter/bowerbird/issues/1524
-[#1910]: https://github.com/delicatematter/bowerbird/issues/1910
-[#2245]: https://github.com/delicatematter/bowerbird/issues/2245
-[#2260]: https://github.com/delicatematter/bowerbird/issues/2260
-[#2500]: https://github.com/delicatematter/bowerbird/issues/2500
-[#2636]: https://github.com/delicatematter/bowerbird/issues/2636
-[#2936]: https://github.com/delicatematter/bowerbird/issues/2936

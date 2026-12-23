@@ -1,5 +1,5 @@
 //! A `running` search gives the first 8 films their running time, one lookup each, when the
-//! source's search leaves it out (BEHAVIORS 8.14, #2339).
+//! source's search leaves it out (BEHAVIORS 8.14).
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;

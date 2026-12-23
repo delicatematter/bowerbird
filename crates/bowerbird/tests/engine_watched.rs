@@ -1,4 +1,4 @@
-//! #2759 and #2769, BEHAVIORS.md 8.44 and 8.46: a pass over a stand-in Jellyfin's and
+//! BEHAVIORS.md 8.44 and 8.46: a pass over a stand-in Jellyfin's and
 //! Plex's watch history, stored as `watch_sync` stores it, and what `title_list` and
 //! `title_get` serve of it. The stand-in answers from `fixtures/engine_watched/hand-written/jellyfin` and
 //! `fixtures/engine_watched/hand-written/plex`.
@@ -311,7 +311,7 @@ async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
     assert_eq!(listed.len(), 5, "{listed:?}");
 }
 
-/// #2769: a Plex alone. Its token account's plays are stored as a Jellyfin's are, matched by
+/// A Plex alone. Its token account's plays are stored as a Jellyfin's are, matched by
 /// the ids in its `Guid` entries.
 #[tokio::test]
 async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
@@ -348,7 +348,7 @@ async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
     );
 }
 
-/// #2769: a Jellyfin and a Plex together: one history, the latest play of either winning.
+/// A Jellyfin and a Plex together: one history, the latest play of either winning.
 #[tokio::test]
 async fn with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins() {
     let (synced, ids) = library(true, true).await;

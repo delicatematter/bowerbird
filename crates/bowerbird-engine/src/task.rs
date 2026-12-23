@@ -1,6 +1,6 @@
-//! Tasks: bulk work, stored and run in the order queued (#2663), a bulk kind's after every
-//! other kind's (#2690), up to [`PLACES`] at once (#2933). Work on files is one Task per file
-//! (#2685): a move of a Title is a Task for each of its files. A change runs through its
+//! Tasks: bulk work, stored and run in the order queued, a bulk kind's after every
+//! other kind's, up to [`PLACES`] at once. Work on files is one Task per file:
+//! a move of a Title is a Task for each of its files. A change runs through its
 //! single-title operation's rules, so it is refused, and behaves in Shadow, as that operation
 //! does. Why tasks are not Jobs: docs/architecture/tasks.md.
 
@@ -60,7 +60,7 @@ const ALIVE_EVERY: Duration = Duration::from_secs(60);
 /// How many Tasks run at once.
 const PLACES: usize = 4;
 /// Tasks that search take at most these places, so one is always free for a move, a removal
-/// or a lock (#2940).
+/// or a lock.
 const SEARCHING_PLACES: usize = PLACES - 1;
 
 /// A running Task whose alive mark is this old has failed, and its place is free.
@@ -219,7 +219,7 @@ impl From<SearchWait> for TaskWait {
     }
 }
 
-/// A search its Trackers' limits held back (#3179).
+/// A search its Trackers' limits held back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OwedSearch {
     pub part_ids: Vec<PartId>,
@@ -1304,7 +1304,7 @@ impl Engine {
     }
 
     /// Marks the Titles while their Tasks are planned and queued: a Job of one starts no file
-    /// work until the mark drops (#2724), so a move's plan misses no file. A placement that
+    /// work until the mark drops, so a move's plan misses no file. A placement that
     /// started before is in the file work, which the plan's Busy check reads.
     pub(crate) async fn queuing(&self, title_ids: impl IntoIterator<Item = TitleId>) -> Queuing {
         let title_ids: Vec<TitleId> = title_ids.into_iter().collect();
@@ -1927,7 +1927,7 @@ mod tests {
         (answer, taken.load(Ordering::Relaxed))
     }
 
-    /// #2685: a run of 4,000 Tasks takes each next one, ends it and counts the run in a
+    /// A run of 4,000 Tasks takes each next one, ends it and counts the run in a
     /// number of steps that does not grow with the run.
     #[tokio::test]
     async fn a_long_run_of_tasks_takes_each_next_task_without_reading_the_whole_run() {
@@ -1984,7 +1984,7 @@ mod tests {
             .unwrap();
     }
 
-    /// #2933, #2940: with three searches running, 20,000 queued searching Tasks are not read
+    /// With three searches running, 20,000 queued searching Tasks are not read
     /// one by one: the one planned with no search behind them starts in steps that do not
     /// grow with the run.
     #[tokio::test]
@@ -2256,7 +2256,7 @@ mod tests {
         }
     }
 
-    /// #2697: a kind with its handler, added for this test only, is planned, run and listed
+    /// A kind with its handler, added for this test only, is planned, run and listed
     /// with no change to the queue.
     #[tokio::test]
     async fn a_kind_made_for_the_test_is_planned_run_and_listed_through_its_handler() {
@@ -2273,7 +2273,7 @@ mod tests {
         assert_eq!(probed.states().await, [(TaskState::Done, None)]);
     }
 
-    /// #2690: a Profile change queued after two scans is taken before them: every kind that is
+    /// A Profile change queued after two scans is taken before them: every kind that is
     /// not bulk goes first. Asked of the take itself: once taken, a scan and a change run side
     /// by side and either may end first.
     #[tokio::test]
@@ -2308,7 +2308,7 @@ mod tests {
         assert_eq!(taken, ["title.set_profile", "media_path.scan"]);
     }
 
-    /// #2697: while a handler works, moving no byte, its Task's alive mark is stored once a
+    /// While a handler works, moving no byte, its Task's alive mark is stored once a
     /// minute.
     #[tokio::test(start_paused = true)]
     async fn the_alive_mark_is_stored_once_a_minute_while_a_handler_works() {
@@ -2334,7 +2334,7 @@ mod tests {
         assert_eq!(probed.states().await, [(TaskState::Done, None)]);
     }
 
-    /// #2697, #2933: the worker starts no second Task of a Title while a handler of it works,
+    /// The worker starts no second Task of a Title while a handler of it works,
     /// for five hours.
     #[tokio::test(start_paused = true)]
     async fn the_queue_starts_no_second_task_of_a_title_while_a_handler_works_however_long() {
@@ -2346,7 +2346,7 @@ mod tests {
         probed.probe.started.notified().await;
         for minute in 1..=5 * 60 {
             tokio::time::advance(ALIVE_EVERY).await;
-            // #2955: the clock moves on only once this minute's mark is stored. Under load a
+            // The clock moves on only once this minute's mark is stored. Under load a
             // mark's write could otherwise wait while 30 minutes pass, failing the Task as silent.
             let mark = Some(date::timestamp(at + minute * 60));
             for _ in 0..10_000 {
@@ -2378,7 +2378,7 @@ mod tests {
         assert_eq!(states, [(TaskState::Done, None), (TaskState::Done, None)]);
     }
 
-    /// #2697: Tasks whose kind has no handler, an old kind word's in a run of its own and two
+    /// Tasks whose kind has no handler, an old kind word's in a run of its own and two
     /// another build wrote among this build's (one without a Title), are not run, listed,
     /// counted or changed, and the Tasks after them run.
     #[tokio::test]
@@ -2438,7 +2438,7 @@ mod tests {
         assert_eq!(canceled.kind, ErrorKind::NotFound, "{canceled:?}");
     }
 
-    /// #2697: a Task stored running before the alive mark existed reads, is queued again at
+    /// A Task stored running before the alive mark existed reads, is queued again at
     /// start and runs.
     #[tokio::test]
     async fn a_task_stored_before_the_alive_mark_reads_and_runs() {
@@ -2469,7 +2469,7 @@ mod tests {
         assert_eq!(probed.states().await, [(TaskState::Done, None)]);
     }
 
-    /// #2933: six Tasks for six Titles: four run at once, and the other two start as places
+    /// Six Tasks for six Titles: four run at once, and the other two start as places
     /// free.
     #[tokio::test(start_paused = true)]
     async fn at_most_four_tasks_run_at_once() {
@@ -2501,7 +2501,7 @@ mod tests {
         );
     }
 
-    /// #2933: three Tasks on files for three Titles run one at a time, while a Task of
+    /// Three Tasks on files for three Titles run one at a time, while a Task of
     /// another kind runs beside the first.
     #[tokio::test(start_paused = true)]
     async fn two_tasks_on_files_never_run_together() {
@@ -2537,7 +2537,7 @@ mod tests {
         );
     }
 
-    /// #2933: a Title's second Task waits for its first, and a Title whose Task waits on the
+    /// A Title's second Task waits for its first, and a Title whose Task waits on the
     /// file lane keeps its later Task of another kind waiting behind it.
     #[tokio::test(start_paused = true)]
     async fn two_tasks_for_one_title_run_in_the_order_queued() {
@@ -2581,7 +2581,7 @@ mod tests {
         );
     }
 
-    /// #2933: a restart while three Tasks run queues all three again, and each then ends
+    /// A restart while three Tasks run queues all three again, and each then ends
     /// done.
     #[tokio::test(start_paused = true)]
     async fn a_restart_resumes_every_running_task() {
@@ -2612,7 +2612,7 @@ mod tests {
         );
     }
 
-    /// #2933: four running Tasks whose handler stopped storing its alive mark hold every
+    /// Four running Tasks whose handler stopped storing its alive mark hold every
     /// place until the marks are 30 minutes old; then they fail as silent, and the Task
     /// queued behind them runs.
     #[tokio::test(start_paused = true)]

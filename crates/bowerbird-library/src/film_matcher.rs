@@ -247,7 +247,7 @@ pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMat
 pub(crate) fn largest_or_pieces(part: &Part, mut videos: Vec<&DownloadFile>) -> Vec<FileMatch> {
     videos.sort_by_key(|file| std::cmp::Reverse(file.bytes));
     let names: Vec<&str> = videos.iter().map(|file| file_name(&file.path)).collect();
-    // `CD1/film.avi` and `CD2/film.avi` carry the number in the folder only (#1492).
+    // `CD1/film.avi` and `CD2/film.avi` carry the number in the folder only.
     // A matching key, so a space: the engine's `folder/name` is display text.
     let in_folders: Vec<String> = videos
         .iter()

@@ -1,6 +1,6 @@
 //! Why a Release betters a held file or not, as data: a Reason, the facts of both sides and
-//! the fact that decided (#2488). `words::comparison_line` writes its one line. After
-//! download, a refused video against the held file is a [`FileComparison`] (#2923).
+//! the fact that decided. `words::comparison_line` writes its one line. After
+//! download, a refused video against the held file is a [`FileComparison`].
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,13 +26,13 @@ text_enum! {
         LevelDown = "level_down",
         /// The Release's language is not on `engine.languages`.
         LanguageUnlisted = "language_unlisted",
-        /// Removed in #3135: the language is the score's `language_place` row.
+        /// Removed: the language is the score's `language_place` row.
         /// Older events still read.
         LanguageUp = "language_up",
-        /// Removed in #3135, as `LanguageUp`.
+        /// Removed, as `LanguageUp`.
         LanguageDown = "language_down",
         /// The score is higher than the file's by at least `scoring`'s upgrade threshold for the
-        /// Title's Kind (#2756).
+        /// Title's Kind.
         ScoreUp = "score_up",
         /// The score is not higher than the file's by `scoring`'s upgrade threshold.
         ScoreShort = "score_short",
@@ -59,10 +59,10 @@ text_enum! {
         Only = "only",
         /// A better Level of the Profile.
         Level = "level",
-        /// Earlier on `engine.languages`, removed in #3135: the language is the score's
+        /// Earlier on `engine.languages`, removed: the language is the score's
         /// `language_place` row, and older events still read.
         Language = "language",
-        /// A higher score (#2657).
+        /// A higher score.
         Score = "score",
         /// Larger, at an equal score.
         Size = "size",
@@ -70,7 +70,7 @@ text_enum! {
         Revision = "revision",
         /// More seeders, by order of magnitude.
         Seeders = "seeders",
-        /// From the Tracker with the lower `searching.priority`, removed in #3083: no ranking
+        /// From the Tracker with the lower `searching.priority`, removed: no ranking
         /// gives it, and older events still read.
         Indexer = "indexer",
         /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
@@ -192,7 +192,7 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
-    // A retired one keeps the `better` and `decided` its build stored (#2682).
+    // A retired one keeps the `better` and `decided` its build stored.
     pub reason: Word<ComparisonReason>,
     pub better: bool,
     /// The row that decided; absent for `same_file`, `maybe_same_file`, `file_shared`, `picked` and `locked`.
@@ -262,7 +262,7 @@ impl Comparison {
 }
 
 /// A comparison as stored: one an older build wrote holds the held side's target beside the
-/// facts (#2889).
+/// facts.
 #[derive(Deserialize)]
 struct Stored {
     reason: Word<ComparisonReason>,
@@ -364,8 +364,8 @@ impl FileFacts {
     }
 }
 
-/// A downloaded video refused after download, held against the file it would replace
-/// (#2923): both sides' facts and the row that decided.
+/// A downloaded video refused after download, held against the file it would replace:
+/// both sides' facts and the row that decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FileComparison {
     pub decided: FileFact,
@@ -405,7 +405,7 @@ pub fn episode_span(season: u32, first: u32, last: u32) -> String {
 mod tests {
     use super::*;
 
-    /// #2757: a decision an older build stored as `never_upgrade` reads Locked and is served
+    /// A decision an older build stored as `never_upgrade` reads Locked and is served
     /// as `locked`.
     #[test]
     fn an_old_stored_reason_reads_locked() {
@@ -449,7 +449,7 @@ mod tests {
         assert!(!pack.covers(None, None));
     }
 
-    /// #2889: a comparison an older build stored with one target beside the facts reads it as
+    /// A comparison an older build stored with one target beside the facts reads it as
     /// the held side's; the Release side's reads none.
     #[test]
     fn a_comparison_stored_with_one_target_reads_it_as_the_held_sides() {

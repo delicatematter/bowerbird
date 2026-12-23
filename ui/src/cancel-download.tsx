@@ -1,4 +1,4 @@
-// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files (#1517, #1899).
+// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files.
 import { call } from "./api";
 import { ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
@@ -41,7 +41,7 @@ export function CancelDownload(props: CancelProps) {
 }
 
 /**
- * Cancel…, and while asked its confirm, apart: in a table the confirm takes a row of its own, so no column narrows (#2209).
+ * Cancel…, and while asked its confirm, apart: in a table the confirm takes a row of its own, so no column narrows.
  * The Tracker and the Want are read when asked: only `job_list` serves them.
  */
 export function useCancelDownload(props: CancelProps) {

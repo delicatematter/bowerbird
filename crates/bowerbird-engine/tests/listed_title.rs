@@ -1,4 +1,4 @@
-//! #2660: `title_list` serves what the Organizer sorts and filters by: the Media path a Title
+//! `title_list` serves what the Organizer sorts and filters by: the Media path a Title
 //! is listed under, when its first file arrived, its HDR and its size per hour against its
 //! Level's target.
 #![allow(
@@ -14,7 +14,7 @@ use common::{GB, Rig, World};
 use serde_json::{Value, json};
 
 /// A film of 90 minutes held at 7.5 GB, 5 GB an hour, over a Level that aims at 4, beside one
-/// only wanted. #2794: the list then reads the store alone. With both held and the Media path's
+/// only wanted. The list then reads the store alone. With both held and the Media path's
 /// folder gone, as a disk not mounted, each is still listed under it, and a row says the Warning
 /// filter keeps it.
 #[tokio::test(start_paused = true)]

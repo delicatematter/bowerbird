@@ -155,7 +155,7 @@ pub struct ConfigSchema(Config);
 
 impl Config {
     /// Each kind's type by its schema name, as another type's `$defs` holds it, mapped to
-    /// a description that sends the reader to [`ConfigSchema`] (#1367).
+    /// a description that sends the reader to [`ConfigSchema`].
     pub fn config_schema_pointers(&self) -> BTreeMap<String, String> {
         self.kinds_by_type()
             .into_iter()
@@ -377,7 +377,7 @@ fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String>
 }
 
 /// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
-/// there (#854). A page names a setting's Secret by its key, so it is under its section.
+/// there. A page names a setting's Secret by its key, so it is under its section.
 /// Bowerbird's own is nobody's to send.
 fn foreign_setting_secret(
     (field, name): &(String, SecretName),
@@ -821,7 +821,7 @@ mod tests {
         names
     }
 
-    /// #854: neither a Session nor a Token can have an item send another's Secret, or
+    /// Neither a Session nor a Token can have an item send another's Secret, or
     /// Bowerbird's own, to an address it picked.
     #[tokio::test]
     async fn an_item_naming_a_secret_not_its_own_is_refused() {
@@ -943,7 +943,7 @@ mod tests {
         }
     }
 
-    /// #2700: the fixture's own `auth` section pins `oidc`, and the Secret its client secret
+    /// The fixture's own `auth` section pins `oidc`, and the Secret its client secret
     /// names is still set and sealed: a Secret is filled on the page.
     #[tokio::test]
     async fn a_secret_a_pinned_group_names_is_set_and_sealed() {

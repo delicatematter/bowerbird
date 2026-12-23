@@ -1,6 +1,6 @@
 //! Hashes the source that reads a held file's headers and records them into
 //! `BOWERBIRD_HEADER_READER`, so a build that changes it reads every held file again and any
-//! other build reads none. No number to keep by hand (#2414).
+//! other build reads none. No number to keep by hand.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher as _;

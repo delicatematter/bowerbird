@@ -41,7 +41,7 @@ pub struct FeedReject {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passed_over: bool,
     /// It names a season or episode the source did not list, even when looked up again at
-    /// the poll (#1770). A later judgment cannot tell, since the source may list it by then.
+    /// the poll. A later judgment cannot tell, since the source may list it by then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_listed: bool,
 }

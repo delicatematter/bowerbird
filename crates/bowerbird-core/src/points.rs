@@ -1,6 +1,6 @@
-//! The points a Release's score sums (#2657), its Level among them. The higher score ranks
+//! The points a Release's score sums, its Level among them. The higher score ranks
 //! first, and at one Level a Release replaces a held file only when its score is higher by
-//! [`Scoring::upgrade_threshold`] for the Title's Kind (#2756).
+//! [`Scoring::upgrade_threshold`] for the Title's Kind.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

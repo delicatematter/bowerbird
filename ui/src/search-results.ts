@@ -2,7 +2,7 @@
 import type { Found, Known, TitleMetadata } from "./types";
 import { durationLabel, isShow } from "./words.ts";
 
-/** #346: the local answer at every key, the metadata source after this pause. */
+/** The local answer at every key, the metadata source after this pause. */
 export const PAUSE_MS = 500;
 export const FOUND = 8;
 

@@ -255,7 +255,7 @@ impl Harness {
             .unwrap()
     }
 
-    /// Matched first: a Want not matched is never searched (#2904).
+    /// Matched first: a Want not matched is never searched.
     async fn want_search(&self) {
         self.engine.pace_at(now()).await;
         let title_id = self.title_id().await;
@@ -280,7 +280,7 @@ impl Harness {
     }
 }
 
-/// #1847: held files under a Profile that wants better want better only while the Title may be
+/// Held files under a Profile that wants better want better only while the Title may be
 /// upgraded. An upgrade Job still waiting for its search when its show is set Locked ends
 /// without one, and neither the worker nor an ask starts another.
 #[tokio::test(start_paused = true)]
@@ -316,7 +316,7 @@ async fn a_locked_show_held_whole_is_never_searched() {
     assert_eq!(h.jobs().await, [], "an ask");
 }
 
-/// #1847: a show set Locked while its upgrade Job searches ends the Job as above, not as a
+/// A show set Locked while its upgrade Job searches ends the Job as above, not as a
 /// failed search judged against the Title it read before.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_searching_when_its_show_is_locked_ends() {
@@ -411,11 +411,11 @@ async fn unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick() {
     assert_eq!(picked, 1, "the pick stays");
 }
 
-/// One `title_set` with a Profile and Locked off is an ask, as a new Profile is (#1790): it
+/// One `title_set` with a Profile and Locked off is an ask, as a new Profile is: it
 /// searches a held show at once with one season search, whether it had that Profile and a Want
-/// or neither (#2163).
-/// Its answer says a search started and names the Want a Profile gave a Title with none
-/// (#2220); `want_get` and Activity say so alike. Called again it changes and searches nothing.
+/// or neither.
+/// Its answer says a search started and names the Want a Profile gave a Title with none;
+/// `want_get` and Activity say so alike. Called again it changes and searches nothing.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none() {
     for monitored in [true, false] {

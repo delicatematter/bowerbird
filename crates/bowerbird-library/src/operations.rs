@@ -259,7 +259,7 @@ mod tests {
 
     use super::*;
 
-    /// #1889: tag_add refuses a Tag over 40 characters in its saved form, and keeps nothing.
+    /// Tag_add refuses a Tag over 40 characters in its saved form, and keeps nothing.
     #[tokio::test]
     async fn tag_add_refuses_a_tag_over_forty_characters() {
         let dir = tempfile::tempdir().unwrap();

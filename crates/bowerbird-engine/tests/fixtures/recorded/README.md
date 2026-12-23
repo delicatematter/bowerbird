@@ -1,4 +1,4 @@
-Recorded: the heads of two real video samples (#527), cut where the frames start, with the Segment or RIFF size rewritten to the cut length so a reader takes each as a whole file. Nothing else is changed. Tests that need another running time or picture rewrite those fields in memory.
+Recorded: the heads of two real video samples, cut where the frames start, with the Segment or RIFF size rewritten to the cut length so a reader takes each as a whole file. Nothing else is changed. Tests that need another running time or picture rewrite those fields in memory.
 
 | File | From | What it holds |
 |---|---|---|

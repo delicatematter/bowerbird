@@ -54,7 +54,7 @@ export function useHold(refused: boolean) {
 
 /**
  * A field's own refusal: it holds the form at once, and comes back once it is time to say it (`refusalShows`), never
- * at the first key (#2200, #2433). `typed` is what the field holds. The second value goes on the field's `onBlur`.
+ * at the first key. `typed` is what the field holds. The second value goes on the field's `onBlur`.
  */
 export function useRefusal(refusal: string | undefined, typed: unknown): [string | undefined, (event: FocusEvent) => void] {
   useHold(refusal !== undefined);

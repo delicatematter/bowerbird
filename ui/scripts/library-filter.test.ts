@@ -19,7 +19,7 @@ test("a reload keeps the view: the address it writes reads back the same", () =>
     "/?name=alpha&media_path=films&tag=horror&quality=2160p&sort=size",
     "/?kind=show&state=incomplete&profile=hd&year=1990s&locked&warned",
     "/?state=wants-better&year=1994",
-    // #2758: a reload keeps Organize on.
+    // A reload keeps Organize on.
     "/?kind=film&sort=size&organize",
   ]) {
     assert.equal(addressOf(filter(address)), address);

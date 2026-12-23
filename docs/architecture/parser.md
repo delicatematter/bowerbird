@@ -51,13 +51,13 @@ There are two parsers: one for films, one for every show Kind. A show name with 
 **Because:** names mix forms: `S01E05 - 005` is both standard and absolute. The Matcher sees everything the name says and picks what its Kind trusts, though a season and number win. Sonarr keeps only the absolute number there; keeping both is on purpose.
 **Revisit if:** two Kinds need opposite readings of one name, such as `Show EP11` as episode 11 of season 1 or as Absolute number 11.
 
-### Anime's `S2 - 04` is season 2, episode 4 ([#1086](https://github.com/delicatematter/bowerbird/issues/1086))
+### Anime's `S2 - 04` is season 2, episode 4
 **Chose:** a plain season, then a dashed or bracketed number, gives that episode, whatever the Title's Numbering: `Show S2 - 04`, `Show - S02 - 04`, `Show S2 [04]`. A bare number of three digits or more after the season (`Show S19 873`) stays an Absolute number, and `S19` stays in the title.
 **Over:** Sonarr's reading: `S2` in the title, and Absolute number 4.
 **Because:** the Matcher places an anime file by its Absolute number. Sonarr's reading would put season 2's fourth episode on the show's fourth episode overall.
 **Revisit if:** groups number `S2 - 16` counting across seasons, so files miss their Parts.
 
-### A show's bare trailing year is at most next year ([#1184](https://github.com/delicatematter/bowerbird/issues/1184))
+### A show's bare trailing year is at most next year
 **Chose:** a four-digit number that ends a show's name is its year only up to next year, by the clock. In brackets it is always a year: `Glass City (2099)`.
 **Over:** any number from 1800 to 2099; a fixed latest year.
 **Because:** "Glass City 2099" lost its 2099 as a year and found nothing. A show is listed before it airs, so next year still counts. A fixed year would go stale.

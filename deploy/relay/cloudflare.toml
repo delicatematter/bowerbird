@@ -14,7 +14,7 @@ max_body_bytes = 8388608
 request_timeout_secs = 30
 min_version = "0.1.0"
 # Counted from the container's last start: the count is on its disk, lost on sleep,
-# so these barely bind here. Caps that hold across sleeps: #2108.
+# so these barely bind here. No cap holds across sleeps yet.
 monthly_egress_soft_bytes = 1500000000000
 monthly_egress_hard_bytes = 1800000000000
 daily_egress_soft_bytes = 50000000000

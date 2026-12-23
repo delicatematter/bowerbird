@@ -322,7 +322,7 @@ mod tests {
         );
     }
 
-    /// #2250: a 4K streaming episode in Dolby Vision keeps the word in its placed name, so a
+    /// A 4K streaming episode in Dolby Vision keeps the word in its placed name, so a
     /// scan reading the name finds the HDR its Release had; so does every other HDR.
     #[test]
     fn a_placed_hdr_file_keeps_its_hdr_word_and_reads_back() {
@@ -377,7 +377,7 @@ mod tests {
         assert_eq!(FilmParser.parse(file).quality.hdr, Some(Hdr::DolbyVision));
     }
 
-    /// A source may put the year in the name to tell namesakes apart (#572).
+    /// A source may put the year in the name to tell namesakes apart.
     #[test]
     fn a_name_that_carries_its_year_gets_it_once() {
         let parsed = ShowParser.parse("Quiet.Harbor.2018.S01E02.1080p.WEB-DL.DDP5.1.H.264-GROUP");
@@ -400,7 +400,7 @@ mod tests {
     }
 
     /// A multi-episode file carries every one, and the name reads back to the same
-    /// episodes (#1013).
+    /// episodes.
     #[test]
     fn a_multi_episode_file_names_them_all_and_reads_back() {
         let moss_lane = Title {

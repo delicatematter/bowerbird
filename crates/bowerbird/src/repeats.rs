@@ -1,5 +1,5 @@
 //! Every write answers `change`, null when it changed nothing, so an agent retrying a call
-//! reads one field to learn whether it did anything (#899). A new write fails here until it
+//! reads one field to learn whether it did anything. A new write fails here until it
 //! does, or is listed below with why it need not.
 
 use serde_json::Value;

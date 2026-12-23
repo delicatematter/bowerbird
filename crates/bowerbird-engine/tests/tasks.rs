@@ -1,4 +1,4 @@
-//! Tasks (#2663), through `task_add`, `task_list` and `task_cancel`, against real folders: a
+//! Tasks, through `task_add`, `task_list` and `task_cancel`, against real folders: a
 //! list of changes runs in order, survives a restart, and a queued Task can be canceled.
 #![allow(
     clippy::unwrap_used,
@@ -158,8 +158,8 @@ fn copied(placer: &Across) -> Vec<String> {
 }
 
 /// A Profile, a move, a removal and a move whose files changed after it was queued: the
-/// moves and the removal run in the order given, one at a time; the Profile runs beside them
-/// (#2933). Each ends done, or failed with its reason. A change its plan refuses is
+/// moves and the removal run in the order given, one at a time; the Profile runs beside them.
+/// Each ends done, or failed with its reason. A change its plan refuses is
 /// answered refused and never queued.
 #[tokio::test]
 async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
@@ -223,7 +223,7 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     assert!(lib.in_place("films", &d) && !lib.in_place("archive", &d));
 }
 /// Three copies of 10, 10 and 5 bytes with 16 free: the second does not fit beside the first,
-/// the smaller third does. The plan and the apply answer alike. #3269: a copy still queued takes
+/// the smaller third does. The plan and the apply answer alike. A copy still queued takes
 /// its room from every later move, however it is asked; once it has ended, only the free space
 /// counts.
 #[tokio::test]
@@ -342,8 +342,8 @@ fn moves_to_archive(films: &[&Film]) -> Value {
         .collect()
 }
 
-/// A canceled Task never runs; the one before it does. A Task that ran cannot be canceled. #2673:
-/// a run that ended more than 30 days ago is deleted with its Tasks; one younger stays.
+/// A canceled Task never runs; the one before it does. A Task that ran cannot be canceled.
+/// A run that ended more than 30 days ago is deleted with its Tasks; one younger stays.
 #[tokio::test]
 async fn a_queued_task_canceled_never_runs_and_its_run_is_deleted_after_30_days() {
     let lib = lib(Arc::new(FilePlacer));
@@ -457,7 +457,7 @@ impl Lib {
     }
 }
 
-/// #2685: a move of a Title with five files queues five Tasks, one per file, run in the order of
+/// A move of a Title with five files queues five Tasks, one per file, run in the order of
 /// the plan's files. A restart during the third file's copy leaves that file whole in its old
 /// place with no partial copy, the first two in their new place and the last two in their old.
 /// After the start the rest of the queue runs, no Task twice.
@@ -511,7 +511,7 @@ async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_fin
     }
 }
 
-/// #2685: of [`FIVES`] only the film is a file of the Title's in the store; the rest ride
+/// Of [`FIVES`] only the film is a file of the Title's in the store; the rest ride
 /// along. Its Task goes last, so with it canceled the other four move and the Title is still
 /// listed under `films`.
 #[tokio::test]
@@ -533,7 +533,7 @@ async fn a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_th
     assert_eq!(lib.listed_under(&title).await, "films");
 }
 
-/// #2685: a move queued while Active and run after a restart in Shadow moves nothing: each
+/// A move queued while Active and run after a restart in Shadow moves nothing: each
 /// file's Task fails and every file stays whole where it was.
 #[tokio::test]
 async fn a_move_queued_before_a_restart_in_shadow_moves_nothing() {
@@ -550,7 +550,7 @@ async fn a_move_queued_before_a_restart_in_shadow_moves_nothing() {
     assert_eq!(lib.whole_in("archive"), Vec::<usize>::new());
 }
 
-/// #2685: the third file's Task fails, here on a file already at its destination. The other
+/// The third file's Task fails, here on a file already at its destination. The other
 /// files go on; the third is whole in its old place, the stranger's file is untouched, and
 /// the Title is still listed under its old Media path while each file reads where it is. The
 /// Organizer counts four done of five, failed, with why. Queued again once the stranger's file
@@ -616,7 +616,7 @@ async fn a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the
     assert_eq!(lib.logged(), ["title_moved"], "again");
 }
 
-/// #2673: a run of 600 Tasks (a move of 600 files) lists in pages of at most 500.
+/// A run of 600 Tasks (a move of 600 files) lists in pages of at most 500.
 #[tokio::test]
 async fn the_task_list_pages_past_500() {
     let lib = lib(Arc::new(FilePlacer));
@@ -676,9 +676,9 @@ impl Placer for Stuck {
     }
 }
 
-/// #2697: a move whose copy moves no byte for 10 minutes quits on its own: its Task fails
+/// A move whose copy moves no byte for 10 minutes quits on its own: its Task fails
 /// with its reason, the half-written copy is gone and the film is whole where it was. Another
-/// Title's Profile change runs beside it (#2933).
+/// Title's Profile change runs beside it.
 #[tokio::test(start_paused = true)]
 async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
     let stuck = Arc::new(Stuck::default());
@@ -724,7 +724,7 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
     );
 }
 
-/// #2697: `task_add` takes only a kind with a handler: an old word is never read as a new one. A
+/// `task_add` takes only a kind with a handler: an old word is never read as a new one. A
 /// file with a queued or running Task gets no second one: not from a second move in the same
 /// list, nor from a later list. Once it ended, a move of it queues again.
 #[tokio::test]

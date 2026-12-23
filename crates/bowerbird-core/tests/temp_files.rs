@@ -1,4 +1,4 @@
-//! The scratch image has no temporary folder, so the store must never need one (#932).
+//! The scratch image has no temporary folder, so the store must never need one.
 //!
 //! SQLite reads `SQLITE_TMPDIR` and `TMPDIR` once per process, then falls back to
 //! `/var/tmp`, `/usr/tmp`, `/tmp` and `.`; on a machine that has those, a missing folder
