@@ -3,6 +3,7 @@
 #
 #   release.sh id                         the Relay build: a hash of what the relay is made of
 #   release.sh published                  the hosted image's digest if this build is on GHCR, else nothing
+#   release.sh main                       points GHCR's :main at this build, already published
 #   release.sh publish <dir>              assembles both images from <dir>/bowerbird-relay and
 #                                         <dir>/ca-certificates.crt and pushes them; prints the digest
 #   release.sh deploy <digest> [flags]    wrangler deploy, unless the relay already serves this build
@@ -84,12 +85,14 @@ published() {
   local id
   id=$(build_id)
   ghcr_login || fail "GHCR_TOKEN is not set"
-  if crane digest "$GHCR:$id-cloudflare"; then
-    # A revert brings back a build published before; :main follows it.
-    crane tag "$GHCR:$id" main >&2
-  else
-    echo "$GHCR:$id-cloudflare is not published" >&2
-  fi
+  crane digest "$GHCR:$id-cloudflare" || echo "$GHCR:$id-cloudflare is not published" >&2
+}
+
+point_main() {
+  local id
+  id=$(build_id)
+  ghcr_login || fail "GHCR_TOKEN is not set"
+  crane tag "$GHCR:$id" main >&2
 }
 
 # layer <tar> <uid> <path...>: appends paths under $work/root, owned by uid. COPYFILE_DISABLE and
@@ -198,6 +201,7 @@ shift || true
 case $command in
   id) build_id ;;
   published) published ;;
+  main) point_main ;;
   publish)
     [ $# -eq 1 ] || fail "usage: release.sh publish <dir>"
     publish "$1"
@@ -208,5 +212,5 @@ case $command in
     deploy "$@"
     ;;
   laptop) laptop "$@" ;;
-  *) fail "usage: release.sh id | published | publish <dir> | deploy <digest> [flags] | laptop [flags]" ;;
+  *) fail "usage: release.sh id | published | main | publish <dir> | deploy <digest> [flags] | laptop [flags]" ;;
 esac

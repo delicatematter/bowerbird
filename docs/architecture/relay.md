@@ -57,7 +57,7 @@ There is one container, because the budgets toward the sources live in its memor
 **Chose:** `release.sh` builds both images with crane, in a registry that lives only for the run. The binary comes from cargo in CI and from the `Dockerfile` on a laptop. crane signs in to Cloudflare's registry with `wrangler containers registries credentials`.
 **Over:** `wrangler deploy` building from the `Dockerfile`; `wrangler containers push`.
 **Because:** both need a Docker daemon, which the CI jobs lack. One recipe in both places means a deploy by hand tests the workflow's path. Cloudflare documents only `wrangler containers push`, so its registry taking crane's push is not promised.
-**Revisit if:** Cloudflare's registry refuses crane. Then this one job runs where Docker is.
+**Revisit if:** Cloudflare's registry refuses crane. Then the deploy job runs where Docker is.
 
 ## Counting installs
 

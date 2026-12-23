@@ -67,11 +67,9 @@ A pull request starts no run by itself. An agent runs ci.yml on its branch and m
 - In a Kubernetes pod a step ends only once its output closes. A background process left running hangs the job.
 
 ### A token only where it is used
-**Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches. In image.yml only the job that pushes may write packages. That is why `prune` is its own job. Every checkout sets `persist-credentials: false`, and `check-runs-on.sh` fails one that does not.
+**Chose:** no job that compiles or runs dependencies' code gets a token that can delete caches. That is why `prune` is its own job. In image.yml and relay.yml only the job that pushes may write packages, and it compiles nothing. In relay.yml that job alone gets the Cloudflare secrets, from the `relay` environment, and it installs wrangler without install scripts. Every checkout sets `persist-credentials: false`, and `check-runs-on.sh` fails one that does not.
 **Over:** one set of permissions per workflow, with the token left in `.git/config` for every later step.
 **Because:** a hijacked crate's build script runs in those jobs and could otherwise push an image.
-**Given up:** relay.yml still builds and deploys in one job.
-**Revisit if:** relay.yml is split into a build and a deploy.
 
 ## The CI image
 
