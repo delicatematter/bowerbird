@@ -12,7 +12,7 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 ## Install
 
-Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, the same ids as in `user:` or `--user` below. If Docker makes the folders, they belong to root and Bowerbird does not start.
+Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below. If Docker makes the folders, they belong to root and Bowerbird does not start.
 
 ```sh
 mkdir state secrets cache key
@@ -75,21 +75,21 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 
 ## Setup
 
-- Start in Shadow mode if you already run Radarr and Sonarr. In the first step, turn on Start in Shadow before you go on.
+- If you use Radarr and Sonarr now, turn on Start in Shadow in the first step.
 - In Shadow, Bowerbird picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
-- When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr. Avoid running both at the same time.
+- When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr.
 - Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`. Otherwise each file takes its space twice.
 
 ### Adding trackers
 
-Let your [agent](#agents) do it. A tracker needs an adapter, which is a script. Give your agent the site's address and point it at [ADD_TRACKER.md](ADD_TRACKER.md).
+A tracker needs an adapter, which is a script. Give your [agent](#agents) the site's address and point it at [ADD_TRACKER.md](ADD_TRACKER.md).
 
 Torznab, UNIT3D and NexusPHP sites need no script. Add them yourself in Settings > Trackers.
 
 ## Tuning & Organizing
 
 - The Tuner, in Settings, decides which release Bowerbird picks. You set the quality and sizes you accept, and what earns extra points. The goal is the best file at a size you are happy with.
-- The Library Organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library without going through it one title at a time.
+- The Library Organizer changes many films and shows at once. Press Organize on the Library page to change their profile, move them, lock them against upgrades or remove them. The goal is a tidy library.
 
 ## Agents
 
@@ -116,7 +116,7 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
-- That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too. Change `1000:1000` to its ids, which `id` prints.
+- That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too.
 - If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. [Setup](#setup) checks this.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and go out with the next daily release.
