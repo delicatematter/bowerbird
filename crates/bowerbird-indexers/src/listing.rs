@@ -10,6 +10,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::variable::USERNAME;
+
 /// One release as a site reports it. Read with unknown fields refused, so a misspelled
 /// field fails the page instead of passing as absent. Every field is optional here: the
 /// contract check, not serde, drops a Listing that lacks a required one.
@@ -280,15 +282,12 @@ impl Contract<'_> {
     /// Each Listing as a Release, or dropped and counted by reason.
     pub fn check(&self, listings: Vec<Listing>) -> Checked {
         let mut checked = Checked::default();
+        // A Release's name shows the user name where the site's own name holds it.
+        let in_names = self.access.clone().without(USERNAME);
         for listing in listings {
             let mut report = ListingReport {
-                name: (listing.name.as_deref()).map(|name| {
-                    self.access
-                        .mark(name)
-                        .chars()
-                        .take(MAX_NAME_CHARS)
-                        .collect()
-                }),
+                name: (listing.name.as_deref())
+                    .map(|name| in_names.mark(name).chars().take(MAX_NAME_CHARS).collect()),
                 read: listing.read(),
                 dropped: None,
             };

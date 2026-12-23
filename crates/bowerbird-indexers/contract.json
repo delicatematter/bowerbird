@@ -111,6 +111,12 @@
                     },
                     "type": "object"
                   },
+                  "received_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "state": true,
                   "status": {
                     "maximum": 65535,
@@ -126,7 +132,8 @@
                   "url",
                   "headers",
                   "body",
-                  "state"
+                  "state",
+                  "received_at"
                 ],
                 "type": "object"
               },
@@ -232,6 +239,12 @@
             },
             "type": "object"
           },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": true,
           "status": {
             "maximum": 65535,
@@ -257,6 +270,7 @@
           "headers",
           "body",
           "state",
+          "received_at",
           "variables"
         ],
         "type": "object"
@@ -983,6 +997,7 @@
     "date(text: string, format: string, zone: string) -> string",
     "size(text: string) -> int | ()",
     "number(value: int | string | ()) -> int | ()",
+    "ago(response: SiteResponse, text: string) -> string",
     "regex_match(text: string, regex: string) -> bool",
     "regex_captures(text: string, regex: string) -> array of string | ()",
     "url(base: string, path: string) -> string",

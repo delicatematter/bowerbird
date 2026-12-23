@@ -433,7 +433,7 @@ Rust `Stage`, column `stage`. Search to Place always run in this order.
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for a Tracker until a person clears it. `why` is `refused` or `unexpected`; a sign-in with no answer holds nothing. |
 | HTML node | `HtmlNode` | `html()` | One node of a parsed HTML page in an Adapter, read with a small set of selectors. |
 | Hosts | `Hosts` | `hosts` | The only hosts an Adapter's requests and links may reach. |
-| Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an Adapter asks Bowerbird to send, and what came back. Secrets stand as markers in both. |
+| Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an Adapter asks Bowerbird to send, and what came back. Secrets stand as markers in both; the user name does not in the one a Script reads. |
 | Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a Tracker, served with the Releases it brought. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What an Adapter throws to say why a page or sign-in failed. |

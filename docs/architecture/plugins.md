@@ -56,9 +56,9 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Revisit if:** a host function must wait on something outside the process.
 
 ### Host functions are pure and shared by every Script
-**Chose:** the host functions are registered once, on the one Engine: JSON, HTML, dates, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag` and `access(name)`. `adapter_check` gets the same ones.
+**Chose:** the host functions are registered once, on the one Engine: JSON, HTML, dates, relative times, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag` and `access(name)`. `adapter_check` gets the same ones.
 **Over:** a second Engine for Adapters.
-**Because:** none reads a file, the network, the clock or a Secret. `access` returns a marker, and the time zones are compiled in. So sharing costs nothing, and `adapter_check` runs an Adapter just as production does.
+**Because:** none reads a file, the network, the clock or a Secret. `access` returns a marker, and the time zones are compiled in. A relative time such as "2 hours ago" counts back from the answer's `received_at`, which is input, so a kept fixture reads the same later. So sharing costs nothing, and `adapter_check` runs an Adapter just as production does.
 **Revisit if:** a host function needs state or I/O. It then belongs to one caller, not to the shared Engine.
 
 ### A site's local time is read in its own zone

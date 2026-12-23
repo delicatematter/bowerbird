@@ -45,14 +45,24 @@ impl RecentResponses {
         function: &str,
         request: &SiteRequest,
         response: &SiteResponse,
+        access: &Access,
     ) {
-        let mut response = response.clone();
+        let mut kept = RecentResponse {
+            function: function.to_owned(),
+            at: date::timestamp(date::now_seconds()),
+            request: request.clone(),
+            response: response.clone(),
+            cut: false,
+        };
+        // The Script was given the user name in clear, and may have put it in the request.
+        each_text(&mut kept, &mut |text| *text = access.mark(text));
+        let response = &mut kept.response;
         // A tracker's session cookie is a credential, and this output can become a fixture.
         if let Some(cookie) = response.headers.get_mut("set-cookie") {
             *cookie = BLANKED_COOKIE.to_owned();
         }
-        let cut = response.body.len() > BODY_CAP;
-        if cut {
+        if response.body.len() > BODY_CAP {
+            kept.cut = true;
             let mut end = BODY_CAP;
             while !response.body.is_char_boundary(end) {
                 end -= 1;
@@ -66,13 +76,6 @@ impl RecentResponses {
         for value in response.headers.values_mut() {
             *value = redact_names(value);
         }
-        let kept = RecentResponse {
-            function: function.to_owned(),
-            at: date::timestamp(date::now_seconds()),
-            request: request.clone(),
-            response,
-            cut,
-        };
         // A poisoned lock loses only what repair would have shown.
         if let Ok(mut all) = self.0.lock() {
             let recent = all.entry(indexer_id.clone()).or_default();
@@ -173,8 +176,15 @@ mod tests {
             headers: [("location".to_owned(), "/rss?passkey=p1".to_owned())].into(),
             body: r#"<a href="rss.php?passkey=0123abcd&amp;cat=1">RSS</a>"#.to_owned(),
             state: None,
+            received_at: None,
         };
-        responses.keep(&indexer, "feed_request", &request, &response);
+        responses.keep(
+            &indexer,
+            "feed_request",
+            &request,
+            &response,
+            &Access::default(),
+        );
         let kept = &responses.of(&indexer)[0].response;
         assert_eq!(kept.url, "https://t/browse?rsskey=REDACTED");
         assert_eq!(kept.headers["location"], "/rss?passkey=REDACTED");
@@ -182,6 +192,27 @@ mod tests {
             kept.body,
             r#"<a href="rss.php?passkey=REDACTED&amp;cat=1">RSS</a>"#
         );
+    }
+
+    /// Marked as it is kept: a later read knows only the user name of that day.
+    #[test]
+    fn the_user_name_a_script_reads_is_not_kept() {
+        let responses = RecentResponses::default();
+        let indexer = IndexerId::new("tracker");
+        let request: SiteRequest =
+            serde_json::from_value(json!({"url": "https://t/browse?after=ada"})).unwrap();
+        let response = SiteResponse {
+            status: 200,
+            url: "https://t/browse?after=ada".to_owned(),
+            headers: [].into(),
+            body: "Signed in as ada".to_owned(),
+            state: None,
+            received_at: None,
+        };
+        let access = Access::default().with("username", "ada");
+        responses.keep(&indexer, "feed_request", &request, &response, &access);
+        let held = json!(responses.of(&indexer)).to_string();
+        assert!(!held.contains("ada"), "{held}");
     }
 
     /// A passkey in a path, declared after the page was read, and a key the site puts in links.
@@ -201,10 +232,23 @@ mod tests {
             body: r#"<a href="/get/made-up-pass"></a><a href="/dl?sig=0f3a9c27b1d8"></a>"#
                 .to_owned(),
             state: request.state.clone(),
+            received_at: None,
         };
-        responses.keep(&indexer, "feed_request", &request, &response);
+        responses.keep(
+            &indexer,
+            "feed_request",
+            &request,
+            &response,
+            &Access::default(),
+        );
         let other = IndexerId::new("other");
-        responses.keep(&other, "feed_request", &request, &response);
+        responses.keep(
+            &other,
+            "feed_request",
+            &request,
+            &response,
+            &Access::default(),
+        );
 
         let access = Access::default().with("passkey", "made-up-pass");
         responses.mark(&indexer, &access, &["sig".to_owned()]);

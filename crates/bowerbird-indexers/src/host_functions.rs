@@ -95,6 +95,11 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
         meaning: "A whole number from an int or from text such as ` 12 `, `1,204` or `1 204`; `()` for anything else, so a count a site leaves out or garbles is unknown instead of failing the page.",
     },
     HostFunction {
+        name: "ago",
+        signature: "ago(response: SiteResponse, text: string) -> string",
+        meaning: "RFC 3339, UTC: when the response came less a time like `3 hours ago`, `1 day 2 hours`, `2h`, `an hour ago`, `just now` or `yesterday`, in English. `m` is minutes and `mo` months; a month is 30 days, a year 365. Text it cannot read comes back as it is.",
+    },
+    HostFunction {
         name: "regex_match",
         signature: "regex_match(text: string, regex: string) -> bool",
         meaning: "Whether the regex (Rust `regex` syntax) matches anywhere in `text`.",
@@ -182,6 +187,7 @@ pub fn register_host_functions(engine: &mut Engine) {
         .register_fn("from_unix", from_unix)
         .register_fn("date", date)
         .register_fn("date", date_in)
+        .register_fn("ago", ago)
         .register_fn("size", size)
         .register_fn("number", number)
         .register_fn("regex_match", regex_match)
@@ -252,6 +258,61 @@ fn read_date(text: &str, format: &str, zone: &TimeZone) -> Dynamic {
             .and_then(|datetime| zone.to_ambiguous_timestamp(datetime).compatible())
     });
     at.map_or_else(|_| text.into(), |at| at.to_string().into())
+}
+
+/// When the response came less the time `text` says. As with `date`, text it cannot read comes
+/// back as it is.
+fn ago(response: Map, text: &str) -> Answer {
+    let received = (response.get("received_at"))
+        .and_then(|at| at.clone().into_string().ok())
+        .ok_or_else(|| error("ago: the response has no received_at, the time it came"))?;
+    let received = (received.parse::<jiff::Timestamp>())
+        .map_err(|e| error(format!("ago: received_at: {e}")))?;
+    Ok(parse_ago(text)
+        .and_then(|seconds| received.as_second().checked_sub(seconds))
+        .and_then(|at| jiff::Timestamp::from_second(at).ok())
+        .map_or_else(|| text.into(), |at| at.to_string().into()))
+}
+
+const DAY: i64 = 86_400;
+
+/// Seconds in `3 hours ago`, `1 day, 2 hours`, `2h` or `an hour ago`.
+fn parse_ago(text: &str) -> Option<i64> {
+    let text = text.trim().to_lowercase();
+    let mut rest = text.strip_suffix("ago").unwrap_or(&text).trim_end();
+    match rest {
+        "" => return None,
+        "now" | "just now" => return Some(0),
+        "yesterday" => return Some(DAY),
+        _ => {}
+    }
+    let mut total: i64 = 0;
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+        let (count, after) = match rest.split_at(digits) {
+            ("", words) => (
+                1,
+                (words.strip_prefix("an ")).or_else(|| words.strip_prefix("a "))?,
+            ),
+            (count, after) => (count.parse::<i64>().ok()?, after.trim_start()),
+        };
+        let end = (after.find(|c: char| !c.is_ascii_alphabetic())).unwrap_or(after.len());
+        let (unit, after) = after.split_at(end);
+        let unit = match unit {
+            "s" | "sec" | "secs" | "second" | "seconds" => 1,
+            "m" | "min" | "mins" | "minute" | "minutes" => 60,
+            "h" | "hr" | "hrs" | "hour" | "hours" => 3600,
+            "d" | "day" | "days" => DAY,
+            "w" | "wk" | "wks" | "week" | "weeks" => 7 * DAY,
+            "mo" | "mos" | "month" | "months" => 30 * DAY,
+            "y" | "yr" | "yrs" | "year" | "years" => 365 * DAY,
+            _ => return None,
+        };
+        total = total.checked_add(count.checked_mul(unit)?)?;
+        let after = after.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+        rest = after.strip_prefix("and ").unwrap_or(after);
+    }
+    Some(total)
 }
 
 /// Bytes in `1.4 GiB`, `700 MB`, `1,4 Go`, `1,234.5 GB` or `123456`. KB, MB, GB, TB (and Ko, Mo...) are
@@ -543,6 +604,50 @@ mod tests {
                 "winter": "2026-12-12T23:13:49Z", "summer": "2026-07-01T10:00:00Z",
             })
         );
+    }
+
+    #[test]
+    fn a_relative_time_counts_back_from_the_answer() {
+        for (text, seconds) in [
+            ("3 hours ago", Some(3 * 3600)),
+            (" 1 Hour Ago ", Some(3600)),
+            ("an hour ago", Some(3600)),
+            ("a minute ago", Some(60)),
+            ("2h", Some(2 * 3600)),
+            ("1h30m ago", Some(5400)),
+            ("5\u{a0}min ago", Some(300)),
+            ("1 day, 2 hours and 5 seconds ago", Some(DAY + 7205)),
+            ("2 weeks ago", Some(14 * DAY)),
+            ("2 mo ago", Some(60 * DAY)),
+            ("1 year ago", Some(365 * DAY)),
+            ("just now", Some(0)),
+            ("yesterday", Some(DAY)),
+            ("", None),
+            ("ago", None),
+            ("3", None),
+            ("3 ago", None),
+            ("hours ago", None),
+            ("1.5 hours ago", None),
+            ("-3 hours ago", None),
+            ("3 hours to go", None),
+            ("3 parsecs ago", None),
+            ("9999999999999999 years ago", None),
+        ] {
+            assert_eq!(parse_ago(text), seconds, "{text}");
+        }
+        let source = r#"fn main(response) { [response.ago("3 hours ago"), response.ago("soon"), response.ago("9999999 years ago")] }"#;
+        let out = run(source, json!({"received_at": "2026-12-23T02:05:09Z"}));
+        assert_eq!(
+            out,
+            json!(["2026-12-22T23:05:09Z", "soon", "9999999 years ago"])
+        );
+
+        // An answer kept without its time fails the call, rather than read as a wrong time.
+        let mut host = ScriptHost::new(ScriptLimits::default());
+        register_host_functions(host.engine_mut());
+        let adapter = host.compile(source).unwrap();
+        let error = host.call::<Value, Value>(&adapter, "main", &json!({"received_at": null}));
+        assert!(error.unwrap_err().to_string().contains("received_at"));
     }
 
     #[test]

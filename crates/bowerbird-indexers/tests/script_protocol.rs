@@ -57,6 +57,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/hop/{to}", get(hop))
         .route("/file", get(file))
         .route("/signed", get(signed))
+        .route("/members", get(MEMBERS))
         .route("/token", get(token_form).post(token_sign_in))
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
@@ -927,6 +928,60 @@ source: |
         let tries = if held { 1 } else { 2 };
         assert_eq!(run.arrived.load(Ordering::Relaxed), tries, "{form}");
     }
+}
+
+/// A page for the member `ada`, whose name is also a word of a Release.
+const MEMBERS: &str = "ada, correct horse<b>Made.Up.ada.Film.2024.1080p.WEB-DL-GRP</b>";
+
+const NAMED: &str = r#"
+sign_in: [form]
+search: [film, show]
+source: |
+  fn login(sign_in) {
+      if sign_in.response != () { return (); }
+      #{ method: "POST", url: url(sign_in.url, "token"), form: #{ user: access("username"), pass: access("password") } }
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "members") } }
+  fn search_request(query) { #{ url: url(query.url, "members", #{ after: query.next }) } }
+  fn parse(response) {
+      let name = response.html().text("b");
+      let row = |name| #{ name: name, link: response.url.split("members")[0] + "file", published_at: response.received_at };
+      #{ listings: [row.call(name), row.call(response.body)], next: name }
+  }
+"#;
+
+/// The user name is a common word: a Release keeps its name, while the password stays a marker
+/// everywhere and so does the user name in what is held of the site's answers.
+#[tokio::test]
+async fn a_user_name_inside_a_release_name_leaves_the_name_whole() {
+    let run = Run::new(&[("token", NAMED)]).await;
+    let input = json!({ "indexer_id": "tokened", "query": mecanajje() });
+    let answer = run.call("indexer_test", input).await.unwrap();
+    let whole = "Made.Up.ada.Film.2024.1080p.WEB-DL-GRP";
+    assert_eq!(answer["releases"][0]["name"], whole, "{answer}");
+    assert_eq!(answer["listings"][0]["name"], whole, "{answer}");
+    assert_eq!(
+        answer["releases"][1]["name"],
+        format!("ada, ⟦access:password⟧<b>{whole}</b>"),
+        "{answer}"
+    );
+
+    let held = run
+        .call("indexer_response", json!({ "indexer_id": "tokened" }))
+        .await
+        .unwrap();
+    let marked = whole.replace("ada", "⟦access:username⟧");
+    let second = &held["responses"][0];
+    assert_eq!(
+        second["response"]["body"],
+        format!("⟦access:username⟧, ⟦access:password⟧<b>{marked}</b>"),
+        "{held}"
+    );
+    let asked = second["request"]["url"].as_str().unwrap();
+    assert!(
+        asked.ends_with(&format!("members?after={marked}")),
+        "{held}"
+    );
 }
 
 /// Posts back the form's hidden token, which the Adapter sees only as a marker.

@@ -3962,23 +3962,39 @@ export type SiteRequest = {
   url: string;
 };
 
-/** Every Secret value the Indexer holds reads as its marker. */
+/**
+ * Every Secret value the Indexer holds reads as its marker, but `username` in the one a
+ * Script gets.
+ */
 export type SiteResponse = {
   /** Empty for a 3xx. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;
+  /**
+   * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
+   * before Bowerbird noted it.
+   */
+  received_at: string | null;
   state: unknown;
   status: number;
   url: string;
 };
 
-/** Every Secret value the Indexer holds reads as its marker. */
+/**
+ * Every Secret value the Indexer holds reads as its marker, but `username` in the one a
+ * Script gets.
+ */
 export type SiteResponseInput = {
   /** Empty for a 3xx. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;
+  /**
+   * When the answer came, RFC 3339, UTC: what `ago` counts back from. `null` in one kept
+   * before Bowerbird noted it.
+   */
+  received_at?: string | null;
   state?: unknown;
   status: number;
   url: string;

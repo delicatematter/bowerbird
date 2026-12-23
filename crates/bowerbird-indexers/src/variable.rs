@@ -59,6 +59,10 @@ pub struct Variable {
 /// What a Script's functions get as `variables`: by name, `None` for an optional one unset.
 pub(crate) type Variables = BTreeMap<String, Option<String>>;
 
+/// The secret variable a sign-in form's user name goes in. A Script may read its value in an
+/// answer: a site shows it to its members, and a short one is part of other words.
+pub(crate) const USERNAME: &str = "username";
+
 const ONE_LINE: &str = "one line of text";
 
 fn one_line(text: &str) -> bool {

@@ -19,7 +19,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 - **Hosts.** The URL's host must be in the header's `hosts` or be the host of the Tracker's `url`. Hosts match by exact name, so an Adapter also lists a site's download subdomain. A Secret may not be part of the host.
 - **https.** A host is reached over https on its usual port. Plain http, or another port, works only as the Tracker's `url` has it. So a link never sends a key in clear for a site on https.
 - **Redirects.** None is followed; the 3xx reaches `parse`. Only a Release link is followed, by hand ([below](#the-indexer-fetches-its-own-link)).
-- **Markers.** They are filled as the request leaves. Every Access value in the answer's status line, headers and body is marked again before `parse` sees it, whether plain, percent-encoded or escaped as JSON or HTML.
+- **Markers.** They are filled as the request leaves. Every Access value but the user name ([below](#a-user-name-stays-in-what-a-script-reads)) in the answer's status line, headers and body is marked again before `parse` sees it, whether plain, percent-encoded or escaped as JSON or HTML.
 - **Size.** A body over the Script host's 4 MB string limit fails the request.
 - **Links and names.** Both are capped and hold no control character, because qBittorrent reads each line of `urls` as a download.
 - **Magnets.** Nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. So a magnet Listing is dropped as `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts.
@@ -33,6 +33,12 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 **Over:** also its base64, base64url, hex, SHA-1 and SHA-256 forms.
 **Because:** no recorded site echoes a transformed key, and each transform is one more form of marker that a stored link could carry.
 **Revisit if:** a site echoes a key transformed. The key scan on fixtures is what would show it.
+
+### A user name stays in what a Script reads
+**Chose:** the value of the secret variable `username` is not marked in the answer that `parse` and `login` get, nor in a Release's name. It is marked in Recent Site responses, fixtures, links, errors and logs.
+**Over:** marking it everywhere; a field by which an Adapter says so; filling markers back into a name after `parse`.
+**Because:** a user name such as `film` is also a word of Release names, tags and class names. Marked there, a Release matches nothing and a page may not parse. A site shows a user name to its other members, so an Adapter gains little by it. Filling markers back would let an Adapter show a key by putting its marker in a name.
+**Revisit if:** a password or key turns out to be a common word too.
 
 ### A Tracker's proxy is its own
 **Chose:** a Tracker's `proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is checked end to end. The address is `http://host:port` alone. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct.
