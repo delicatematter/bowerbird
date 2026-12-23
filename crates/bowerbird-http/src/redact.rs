@@ -46,7 +46,8 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("literal pattern compiles")
 }
 
-const REDACTED: &str = "REDACTED";
+/// What stands for a secret parameter's value.
+pub const REDACTED: &str = "REDACTED";
 
 /// `text` with each of `access`'s values marked, wherever it sits (a path, a matrix
 /// parameter, percent-encoded), then the value of every secret parameter replaced by

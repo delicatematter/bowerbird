@@ -87,12 +87,12 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "size",
         signature: "size(text: string) -> int | ()",
-        meaning: "Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`: KB, MB, GB, TB (and Ko, Mo, Go, To) are powers of 1000, KiB, MiB, GiB, TiB powers of 1024.",
+        meaning: "Bytes in `1.4 GiB`, `700 MB`, `1,4 Go`, `1,234.5 GB` or `123456`: KB, MB, GB, TB (and Ko, Mo, Go, To) are powers of 1000, KiB, MiB, GiB, TiB powers of 1024. One comma or dot alone is the decimal mark, so `1,204 MB` is 1.204 MB; in plain bytes, `1,204 B` is 1204.",
     },
     HostFunction {
         name: "number",
         signature: "number(value: int | string | ()) -> int | ()",
-        meaning: "A whole number from an int or from text such as ` 12 `; `()` for anything else, so a count a site leaves out or garbles is unknown instead of failing the page.",
+        meaning: "A whole number from an int or from text such as ` 12 `, `1,204` or `1 204`; `()` for anything else, so a count a site leaves out or garbles is unknown instead of failing the page.",
     },
     HostFunction {
         name: "regex_match",
@@ -254,7 +254,7 @@ fn read_date(text: &str, format: &str, zone: &TimeZone) -> Dynamic {
     at.map_or_else(|_| text.into(), |at| at.to_string().into())
 }
 
-/// Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`. KB, MB, GB, TB (and Ko, Mo...) are
+/// Bytes in `1.4 GiB`, `700 MB`, `1,4 Go`, `1,234.5 GB` or `123456`. KB, MB, GB, TB (and Ko, Mo...) are
 /// powers of 1000; KiB, MiB, GiB, TiB powers of 1024.
 fn size(text: &str) -> Dynamic {
     parse_size(text).map_or(Dynamic::UNIT, Dynamic::from_int)
@@ -267,19 +267,75 @@ fn number(value: Dynamic) -> Dynamic {
     value
         .into_immutable_string()
         .ok()
-        .and_then(|text| text.trim().parse::<i64>().ok())
+        .and_then(|text| parse_number(text.trim()))
         .map_or(Dynamic::UNIT, Dynamic::from_int)
+}
+
+/// A dot is never read as a thousands mark: `1.204` may be a decimal.
+fn parse_number(text: &str) -> Option<i64> {
+    if let Ok(number) = text.parse() {
+        return Some(number);
+    }
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) => ("-", digits),
+        None => ("", text),
+    };
+    if digits.contains('.') {
+        return None;
+    }
+    format!("{sign}{}", ungrouped(digits)?).parse().ok()
+}
+
+/// `1,204,000` as `1204000`: groups of three digits after the first, one mark between them all,
+/// a comma, a dot or a space of any width. Digits with no mark are themselves.
+fn ungrouped(text: &str) -> Option<String> {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let Some(mark) = text.chars().find(|c| !c.is_ascii_digit()) else {
+        return digits(text).then(|| text.to_owned());
+    };
+    if !(matches!(mark, ',' | '.') || mark.is_whitespace()) {
+        return None;
+    }
+    let mut groups = text.split(mark);
+    let first = groups.next().filter(|first| first.len() <= 3)?;
+    let grouped = digits(first) && groups.all(|group| group.len() == 3 && digits(group));
+    grouped.then(|| text.replace(mark, ""))
+}
+
+/// The amount of a size. A lone comma or dot is the decimal mark, but for `bytes`, which are
+/// whole, one that can part thousands does.
+fn parse_amount(text: &str, bytes: bool) -> Option<f64> {
+    let last = text.rfind([',', '.']);
+    let decimal = last.filter(|&at| {
+        let mark = &text[at..=at];
+        text.matches(mark).count() == 1 && !(bytes && ungrouped(text).is_some())
+    });
+    let plain = match decimal {
+        Some(at) => {
+            let whole = &text[..at];
+            let whole = if whole.is_empty() {
+                String::new()
+            } else {
+                ungrouped(whole)?
+            };
+            format!("{whole}.{}", &text[at + 1..])
+        }
+        None => ungrouped(text)?,
+    };
+    plain.parse().ok()
 }
 
 fn parse_size(text: &str) -> Option<i64> {
     let text = text.trim();
     let split = text
-        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',') || c.is_whitespace()))
         .unwrap_or(text.len());
     let (number, unit) = text.split_at(split);
-    let number: f64 = number.replace(',', ".").parse().ok()?;
-    let multiplier: f64 = match unit.trim().to_ascii_lowercase().as_str() {
-        "" | "b" | "o" | "bytes" => 1.0,
+    let unit = unit.trim().to_ascii_lowercase();
+    let bytes = matches!(unit.as_str(), "" | "b" | "o" | "bytes");
+    let number = parse_amount(number.trim(), bytes)?;
+    let multiplier: f64 = match unit.as_str() {
+        _ if bytes => 1.0,
         "kb" | "ko" => 1e3,
         "mb" | "mo" => 1e6,
         "gb" | "go" => 1e9,
@@ -413,6 +469,21 @@ mod tests {
             ("700 MB", Some(700_000_000)),
             ("123456", Some(123_456)),
             ("2TiB", Some(2_199_023_255_552)),
+            ("1,234.5 GB", Some(1_234_500_000_000)),
+            ("1.234,5 GB", Some(1_234_500_000_000)),
+            ("1\u{a0}234.5 GB", Some(1_234_500_000_000)),
+            ("1,234,567 KB", Some(1_234_567_000)),
+            ("1 204 MB", Some(1_204_000_000)),
+            (".5 GB", Some(500_000_000)),
+            // A lone mark is a decimal one, but bytes are whole.
+            ("1,204 MB", Some(1_204_000)),
+            ("1,204 B", Some(1204)),
+            ("1,503,238,554", Some(1_503_238_554)),
+            ("1234.567", Some(1235)),
+            ("12345,678.9 GB", None),
+            ("1,23,4 GB", None),
+            ("1 2 GB", None),
+            ("", None),
             ("lots", None),
             ("1.4 parsecs", None),
         ] {
@@ -427,6 +498,21 @@ mod tests {
             json!(null),
         );
         assert_eq!(out, json!([7, 12, null, null, null, null]));
+        for (text, read) in [
+            ("1,204", Some(1204)),
+            ("1\u{a0}204", Some(1204)),
+            ("12\u{202f}345\u{202f}678", Some(12_345_678)),
+            ("-1,204", Some(-1204)),
+            ("+5", Some(5)),
+            ("1.204", None),
+            ("1,5", None),
+            ("1,20,400", None),
+            ("1234,567", None),
+            ("1,204 567", None),
+            ("3 / 4", None),
+        ] {
+            assert_eq!(parse_number(text), read, "{text}");
+        }
     }
 
     #[test]

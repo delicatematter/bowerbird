@@ -23,14 +23,14 @@ The account belongs to a person, and a site can ban it. These rules come before 
 - **Make few calls.** One page answers most questions. Read the answer you have before you ask for another. Look and test with about 20 requests in all, never more than 5 in a minute until you know the site's limit. One `indexer_test` can send several: a sign-in takes two or more. Work on saved pages in between, which costs the site nothing.
 - **Never fetch a torrent file to test.** Many sites count it against the account. A link of the right form is enough.
 - **Never try a refused sign-in again** until you know why it was refused. Sites lock accounts after a few.
-- **Never work around a CAPTCHA, a second factor or a browser check.** Tell the person.
+- **Never work around a CAPTCHA, a second factor or a browser check.** Tell the person. Only they answer one, in their own browser ([how](#a-site-where-only-a-person-can-sign-in)).
 - **Never put a key or password** in a script, a page you save, a message or a log. Pass it only in the `secrets` field of a tool. Do not repeat it back to the person.
 - **Use only the account the person gave you.**
 
 ### Ask the person
 
 - The site's address, as the browser shows it.
-- How they sign in: a user name and password, an API key, or both. Is there a CAPTCHA or a second factor?
+- How they sign in: a user name and password, an API key, or both. Is there a CAPTCHA or a second factor? If it comes at every sign-in, will they copy a cookie from their browser, and again each time it expires?
 - Which keys their profile or settings page on the site shows: API key, passkey, RSS key. Ask for the names first, not the values.
 - What the site's rules say about calls per minute or day, and how long a torrent must be seeded.
 - If they already use an indexer manager that has this site. Its Torznab address works too ([Torznab](#torznab)).
@@ -41,7 +41,7 @@ The account belongs to a person, and a site can ban it. These rules come before 
 |---|---|
 | `adapter_list` | The Adapters that are there, and the values each one asks for |
 | `adapter_contract` | The exact contract for writing an Adapter. With `{"adapter": "<id>"}`, also that Adapter whole, to learn from or copy |
-| `adapter_check` | Runs an Adapter on saved pages. Calls no site |
+| `adapter_check` | Runs an Adapter on saved pages, and shows the requests it would send. Calls no site |
 | `indexer_test` | Calls the site for one page. Saves nothing |
 | `indexer_response` | Shows the last 4 requests to the site and the full answers |
 | `adapter_fixture_keep`, `_list`, `_remove` | Saved pages that belong to an Adapter |
@@ -110,7 +110,7 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 |---|---|
 | `releases` has entries | It fits. Try one `query` too, then go to [step 4](#step-4-save-it) |
 | `signed out: ...` with the site's own words about the key | The kind is right and the key is wrong. Check the key with the person |
-| `signed out: the site sent its sign-in page` | Either the key is wrong, or the site has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
+| `signed out: the site sent its sign-in page: ...` | The site refused the key, or has no such API and sends every stranger to its sign-in page. Without the signs above, it is the second |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
 | `the site changed: not a Torznab feed`, `no data list`, `no data.data list`, or `not JSON` | Not this kind |
 | `errors` | Nothing was sent. Each entry names the field to fix |
@@ -164,7 +164,7 @@ The small Adapter without a sign-in always shows what a stranger gets, even afte
 
 **Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then use it in the look: put `sign_in`, the two variables and `login` into the small Adapter, and the user name, password and `secrets` into the call, as in [the live test](#then-live). Keep the same `indexer_id`, so that one sign-in serves every look. Let `parse` throw only `changed`: `signed_out` makes Bowerbird sign in again.
 
-Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it before the next call ([Keys and Secrets](#keys-and-secrets)). New answers then show only its marker. `indexer_response` still holds the old ones in clear.
+Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it in the next call ([Keys and Secrets](#keys-and-secrets)). After that call `indexer_response` shows only its marker, in the older answers too.
 
 ### The Adapter as an item
 
@@ -175,7 +175,7 @@ An Adapter is one JSON object: a header of plain data, and `source`, the script 
 | `name` | The site's name on Bowerbird's pages. Give one, or no person can pick this Adapter |
 | `url` | The site's address, with `/` at the end |
 | `rate_limit` | How fast Bowerbird may call, like `{"calls": "10/m", "at_once": 3, "daily": "500/d"}`. `at_once` calls can go together on top of the pace, so `calls` plus `at_once` must stay within the site's limit: `7/m` and 3 for a site that allows 10 a minute. Without one it is 10 a minute, 5 at once. `daily` is optional |
-| `variables` | What a person fills in: keys, passwords, and what differs by site |
+| `variables` | Any field a person must fill in: a key, a password, a cookie, or what differs by site |
 | `sign_in` | `["form"]` for a user name and password. Leave it out for a key |
 | `session_cookie` | With a form: the cookie that proves the sign-in worked |
 | `link_access` | Keys the site itself puts in its links as `name=value`. List the names |
@@ -188,10 +188,11 @@ An Adapter is one JSON object: a header of plain data, and `source`, the script 
 
 A field with any other name is refused.
 
-One entry of `variables`:
+An Adapter may declare any field it needs. Each entry of `variables` is one field on the Tracker's page, with `label` as its name and `help` behind its question mark. The script reads a secret one with `access("api_key")`, and any other with `feed.variables.key_header`. Two examples:
 
 ```json
 {"name": "api_key", "label": "API Key", "secret": true, "help": "On the site, under your profile."}
+{"name": "key_header", "label": "Key Header Name", "help": "The header the site reads its key from.", "example": "X-Api-Key"}
 ```
 
 `name` is lowercase letters, digits and `_`. A plain variable (no `secret`) needs a `default`, `choices`, `optional: true`, or an `example`. All values are text. A Tracker's own field names, such as `url`, `name` and `on`, cannot be used.
@@ -266,7 +267,7 @@ A link to a torrent file often holds a key. There are three cases:
 |---|---|
 | `/get/4411/<passkey>.torrent`, and the person can see the passkey in their profile | A secret variable `passkey`. Build the link: `url(base, "get/" + id + "/" + access("passkey") + ".torrent")` |
 | `/get?id=4411&key=<key>`, on every list page | `"link_access": ["key"]`. No person has to enter it. Bowerbird learns it from the page. Build the link with `access("key")`, or use the page's own |
-| `/get?id=4411`, and the cookie or header is enough | Nothing more |
+| `/get?id=4411`, and the cookie is enough | Nothing more. The cookie goes with the link too. No other header does |
 
 In every link, each parameter after `?` must be a marker or be named in `plain_params`. Any other is taken for a key you missed, and the torrent is dropped as `bad_link`. Put `id` and the like in `plain_params`. Never put a key's name there. Copy a parameter you do not understand, like `v=2`, from the page's own link.
 
@@ -289,6 +290,45 @@ In `parse`, a page for strangers must throw `signed_out(...)`. Bowerbird then si
 **A refused sign-in is held.** Bowerbird then sends no other for this id, and each try answers the same error again. `sign_in_hold_clear` ends the hold, but only for a saved Tracker. A changed user name or password ends it too. So before the first live sign-in, check `login` on the saved form page with `adapter_check` ([step 3](#check-on-saved-pages-first)), and look closely at the names of the fields. If your script was wrong and the password was right, fix the script, save the Tracker switched off ([step 4](#step-4-save-it)), then clear the hold.
 
 Bowerbird also signs in at most 3 times a day, besides the first after a start. One sign-in serves all your tests, as long as the same id, address and password are used.
+
+### A site where only a person can sign in
+
+Some sites ask for a CAPTCHA or a code at every sign-in and have no API key. The person signs in there, in their own browser, and gives Bowerbird the cookie that keeps them signed in. You never answer the CAPTCHA. Do this only if the site's rules allow it.
+
+There is no `sign_in`, no `session_cookie` and no `login`. Declare the cookie as a secret variable. Its `help` says where to find it, with the cookie's name:
+
+<!-- example: cookie variable -->
+```json
+{
+  "name": "cookie",
+  "label": "Cookie",
+  "secret": true,
+  "help": "Sign in to the site in your browser. Open its developer tools (F12), then Application or Storage, then Cookies. Copy the value of harbor."
+}
+```
+
+Send it with every request, for the newest list and for a search:
+
+<!-- example: cookie header -->
+```rhai
+headers: #{ Cookie: "harbor=" + access("cookie") },
+```
+
+- Ask for the value alone, and write the name in the script. If the site needs two cookies, declare two variables. Leave `secret` out for one that only holds a short number, such as the user's: a secret value is replaced everywhere on a page, inside other numbers too.
+- The person finds the name: it is the cookie without which the site shows its sign-in page. It is often called `session`, `sid` or `pass`.
+- The same Cookie header goes with the torrent file's link.
+- Bowerbird does not keep a new cookie the site sends. If the site changes it at every page, this way does not work.
+
+A cookie expires. In `parse`, the page for strangers must throw `signed_out`, with words that tell the person what to do:
+
+<!-- example: cookie expired -->
+```rhai
+throw signed_out("the cookie has expired. Sign in to the site in your browser, and copy it again");
+```
+
+They then see a Warning with the Tracker's name and `signed out`. The name opens the Tracker's page in Settings > Trackers. It says Refused there, with your words behind the question mark. They paste the new value into Cookie and save. Test on that page tries it at once. The Warning closes at the next check of the newest list that works.
+
+Tell the person this when you add the Tracker, and that signing out in the browser often ends the cookie too.
 
 ### Rhai in ten minutes
 
@@ -336,8 +376,8 @@ There is no file, no network, no clock, no `eval`, no `import` and no `sleep`. E
 | `node.first("a.name")` | The first, or `()` |
 | `node.text()`, `node.text("td.size")` | Its text with the spaces tidied (a hard space becomes a plain one), or that of the first match, or `()` |
 | `node.attr("href")`, `node.attr("a.name", "href")` | An attribute, or that of the first match, or `()` |
-| `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go` and `123456` too. `()` for anything else. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
-| `number(" 12 ")` | A whole number, or `()` |
+| `size("1.46 GiB")` | Bytes. Reads `700 MB`, `1,4 Go`, `1,234.5 GB` and `123456` too. `()` for anything else. A lone comma or dot is the decimal mark: `1,204 MB` is 1.204 MB. If the site means 1204 MB, remove the comma first. `MB` counts in thousands and `MiB` in 1024s. If the site writes `MB` but its torrent page shows a bigger number of bytes, replace the unit first |
+| `number(" 12 ")` | A whole number, or `()`. Reads `1,204` and `1 204` too, but not `1.204`, which may be a decimal |
 | `date(text, format)`, `date(text, format, zone)` | See [Dates](#dates) |
 | `from_unix(1797129580)` | A date from Unix seconds. Text needs `number()` first |
 | `regex_match(text, regex)` | `true` or `false` |
@@ -369,7 +409,7 @@ One map per torrent. Leave out, or set to `()`, what the site does not say. Neve
 
 Any other field fails the whole page. That includes `freeleech`.
 
-A number with separators, like `1,204` or `1 204`, needs them removed first: `number` and `size` give `()` for `1,204.5 GB`. A size with other text around it needs a regex first.
+A size with other text around it needs a regex first.
 
 ### Hit and Run, seeding and freeleech
 
@@ -427,7 +467,7 @@ fn unix(t) {
 
 | Throw | When | Bowerbird then |
 |---|---|---|
-| `signed_out("...")` | A refused key, or the sign-in page came in place of the list | Signs in again once, if there is a form. Else warns the person |
+| `signed_out("...")` | A refused key, an expired cookie, or the sign-in page came in place of the list | Signs in again once, if there is a form. Else warns the person |
 | `site_said("...")` | The site's own error: maintenance, too many calls | Tries again at the next check |
 | `changed("...")` | The page is not in the form you expect | Warns the person that the Adapter needs work |
 | `challenge("...")` | A CAPTCHA, a code, a browser check | Stops and warns the person |
@@ -584,20 +624,11 @@ source: |
           site_id: if id != () { id[1] },
           bytes: size(cells[2].text() ?? ""),
           published_at: date(cells[3].attr("title") ?? "", "%d %b %Y %H:%M", "Europe/Helsinki"),
-          seeders: count(cells[4].text()),
-          leechers: count(cells[5].text()),
+          seeders: number(cells[4].text()),
+          leechers: number(cells[5].text()),
           category: row.text("a.deck"),
           ids: #{ imdb_id: if imdb != () { imdb[0] } },
       }
-  }
-
-  // `1,204` as 1204.
-  fn count(text) {
-      if text == () {
-          return ();
-      }
-      text.replace(",", "");
-      number(text)
   }
 ```
 
@@ -607,12 +638,16 @@ source: |
 
 ### Check on saved pages first
 
-`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step.
+`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole Adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
 
 <!-- example: adapter_check -->
 ```json
 {
   "adapter": ADAPTER,
+  "requests": [
+    {},
+    {"query": {"kind": "show", "name": "Made Up Show", "ids": {}, "season": 1, "number": 2}}
+  ],
   "responses": [
     {
       "function": "login",
@@ -645,6 +680,26 @@ The answer, shortened:
 {
   "passes": true,
   "problems": [],
+  "requests": [
+    {
+      "function": "feed_request",
+      "yields": {
+        "request": {
+          "url": "https://harbor.example/berths?deck=films&deck=shows&find=&page=1",
+          "state": {"page": 1, "feed": true}
+        }
+      }
+    },
+    {
+      "function": "search_request",
+      "yields": {
+        "request": {
+          "url": "https://harbor.example/berths?deck=shows&find=Made%20Up%20Show%20S01E02&page=1",
+          "terms": "Made Up Show S01E02"
+        }
+      }
+    }
+  ],
   "responses": [
     {
       "function": "login",
@@ -678,11 +733,11 @@ The answer, shortened:
 }
 ```
 
-`"passes": true` means only that nothing broke. **Read what came out.** Compare the first and last row with the page: the whole name, the size, the seeders and leechers not swapped, the hour of the date. Check that the number of listings is the number of rows. A field that is `null` in every row is one your script misses.
+`"passes": true` means only that nothing broke. **Read what came out.** Compare the first and last row with the page: the whole name, the size, the seeders and leechers not swapped, the hour of the date. Check that the number of listings is the number of rows. A field that is `null` in every row is one your script misses. Compare each request with the address the site's own search form sends.
 
-Check these pages: a full list, a search with no result, the page a stranger gets, and each answer to the sign-in. The last three should give an empty list, `{"failure": "signed_out"}`, and `{"request": null}` for a sign-in that worked. A failure you wanted is still listed as a problem here, because no expectation was given. That is fine.
+Check these pages: a full list, a search with no result, the page a stranger gets, and each answer to the sign-in. The last three should give an empty list, `{"failure": "signed_out"}`, and `{"request": null}` for a sign-in that worked. Beside a failure, `message` has the words your script threw. A failure you wanted is still listed as a problem here, because no expectation was given. That is fine.
 
-`adapter_check` runs `parse` and `login` only. It does not run `feed_request` or `search_request`, and it does not check that the list is newest first. The live test does both.
+`adapter_check` builds a request with the header's `url`, and with each variable's `default` or `example`. It does not check that the list is newest first. The live test does.
 
 ### Then live
 
@@ -752,8 +807,9 @@ If the person would rather not give you the keys, save the Adapter alone ([step 
 | `the Adapter asked for https://..., which is not one of its hosts` | Add the host to `hosts`, or build the address from `feed.url` |
 | `the site set no harbor cookie` | The sign-in did not work, or `session_cookie` has the wrong name. `indexer_response` shows that a cookie was set, not its name. If you are not sure of the name, leave `session_cookie` out |
 | `signed out: sign-in refused: ...`, twice the same | The sign-in is [held](#a-site-with-a-sign-in-form). The second call sent nothing |
+| `signed out`, on a Tracker with a pasted cookie that worked before | The cookie has expired. The person [copies a new one](#a-site-where-only-a-person-can-sign-in). Do not change the script |
 | `signed out: the site ended a fresh session` | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
-| An empty answer with no error, and `indexer_response` shows no new request | The header's `search` does not list that kind |
+| ``the Adapter's `search` does not list show`` | Nothing was sent. Add the kind to `search` if the site has it |
 | `errors` with `saved Secret ... not sent` | Give the value in `secrets`, or save first |
 
 A problem from `adapter_check` says where: `source:41:17` is line 41, column 17 of the script, and `line` shows that line.
@@ -797,7 +853,7 @@ Tell the person what will be saved. Then send the same again without `plan`.
 
 Now test the second page: one search with more results than one page holds, such as the name of a long show with no `season`, or `1080p`. `indexer_response` must show the same words and categories in both requests, and `releases` must hold more than one page.
 
-A plan and a save give the same answer. To be sure that a save was written, look in `config_list`.
+A plan's answer has `"plan": true`. Without it, and with no `errors`, the save was written.
 
 ### Keep a few pages
 
@@ -816,7 +872,7 @@ Keep three or four pages with the Adapter: the newest list, an empty search, the
 
 A page can hold a key that Bowerbird does not know. So `adapter_fixture_keep` refuses a page with a cookie, or with 16 or more letters and digits in a row, and says where. Replace each with `SCRUBBED` and send the page as `response`. Take out the person's user name and anything else private too. A marker, `⟦access:...⟧`, can stay. Only the rows matter, so you can cut the rest of the page away.
 
-Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. Its `total` counts problems, not pages: `adapter_fixture_list` shows the pages.
+Then `adapter_check` with `{"id": "harbor"}` runs all of them. It should pass. `fixtures_run` says how many pages it ran on, and `total` counts the problems.
 
 ### Switch it on
 
@@ -849,9 +905,10 @@ To remove a Tracker, save it with `"item": null`. Its Secrets go with it.
 ## When to stop and tell the person
 
 - The rules of the site forbid automatic access.
-- The site asks for a CAPTCHA or a code at every sign-in, or shows a browser check. If it is asked only once, or the person can turn it off for their account, they do that in their browser. Then `sign_in_hold_clear` lets Bowerbird try again.
+- The site shows a browser check, or ties its cookie to one: the cookie works in the browser and not in Bowerbird.
+- The site asks for a CAPTCHA or a code at every sign-in, and [a cookie from the person's browser](#a-site-where-only-a-person-can-sign-in) does not work, or the rules forbid it. If it is asked only once, or the person can turn it off for their account, they do that in their browser. Then `sign_in_hold_clear` lets Bowerbird try again.
 - The page is empty without JavaScript. First look in the page for the address its script calls: that is often a JSON API, which is easier to read than HTML.
-- The key or cookie is worked out by a script on the page.
+- The key or cookie is worked out by a script on the page, anew for each request.
 - The site has no list of its newest torrents. Every Adapter needs one.
 
 Say what you tried, what the site answered, and what is missing.

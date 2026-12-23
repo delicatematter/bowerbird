@@ -6,7 +6,8 @@ use crate::tracker::{Tracker, check_must_finish};
 use crate::variable::{self, Variable};
 use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
-    ConfigKind, Kind, KindReceiver, Language, Percent, SaveItems, ValidationError, url_field,
+    ConfigKind, ErrorKind, Kind, KindReceiver, Language, OperationError, Percent, SaveItems,
+    ValidationError, url_field,
 };
 use bowerbird_http::RateLimit;
 use schemars::JsonSchema;
@@ -115,6 +116,33 @@ impl Adapter {
     /// Whether a Tracker using it signs in with the site's form.
     pub fn signs_in(&self) -> bool {
         self.sign_in.contains(&SignIn::Form)
+    }
+
+    /// Refuses a search for a Kind the header does not list: none would be sent.
+    pub(crate) fn searches(&self, kind: Kind) -> Result<(), OperationError> {
+        if self.search.contains(&kind) {
+            return Ok(());
+        }
+        Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "the Adapter's `search` does not list {kind}, so its site is never searched for one"
+            ),
+        )
+        .with_hint(format!("add {kind} to `search` if the site has them")))
+    }
+
+    /// Every category in the header: what the Feed names.
+    pub(crate) fn site_categories(&self) -> Vec<String> {
+        self.categories.keys().cloned().collect()
+    }
+
+    /// The categories the header maps to `kind`.
+    pub(crate) fn kind_categories(&self, kind: Kind) -> Vec<String> {
+        (self.categories.iter())
+            .filter(|(_, mapped)| **mapped == kind)
+            .map(|(category, _)| category.clone())
+            .collect()
     }
 
     /// What `tracker` lacks of its variables, or sets that is none of them.

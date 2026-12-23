@@ -362,6 +362,9 @@ impl Operation for IndexerTest {
             })?;
             self.indexers.adapter_indexer(&indexer_id, &saved)?
         };
+        if let Some(query) = &query {
+            built.searches(query.kind)?;
+        }
         if built.has_secrets() {
             // Logged first: a request that then fails may still have carried them.
             let event = Event::IndexerTested {
@@ -376,9 +379,12 @@ impl Operation for IndexerTest {
             self.bus.publish(logged);
         }
         let checked = match query {
-            Some(query) => built.search_releases(&query, every_category).await?,
-            None => built.feed_checked(None).await?.0,
+            Some(query) => built.search_releases(&query, every_category).await,
+            None => built.feed_checked(None).await.map(|(checked, _)| checked),
         };
+        // An unsaved Tracker's values are known only here.
+        built.mark_recent();
+        let checked = checked?;
         Ok(IndexerTestOutput {
             releases: checked.releases,
             dropped: checked.dropped,
@@ -420,7 +426,7 @@ impl Operation for IndexerResponse {
         _: CallContext,
         input: IndexerResponseInput,
     ) -> Result<IndexerResponseOutput, OperationError> {
-        let responses = self.indexers.responses().of(&input.indexer_id);
+        let responses = self.indexers.recent(&input.indexer_id);
         if responses.is_empty() && self.indexers.get(&input.indexer_id).is_none() {
             return Err(OperationError::new(
                 ErrorKind::NotFound,

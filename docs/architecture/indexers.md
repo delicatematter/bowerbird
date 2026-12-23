@@ -194,7 +194,7 @@ An Adapter only converts. It turns a question into a Site request, and a Site re
 **Revisit if:** a source's key is short or has dashes. If a real site's id looks like a key, name it in `as_is`; never loosen what counts as one.
 
 ### `adapter_check` and the fixture tests run the same code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
-**Chose:** `run_recorded` runs `parse` or `login` on a Site response, on the production Script host. Both `adapter_check` and `tests/fixtures.rs` call it. Its Hosts are the header's and the response's own. Its drops are not counted in `bowerbird_indexer_listings_dropped_total`. An Adapter's error is the answer, not an `OperationError`.
+**Chose:** `run_recorded` runs `parse` or `login` on a Site response, on the production Script host. `run_request` builds what `feed_request` or `search_request` asks for, and refuses what a live call would refuse before sending. Both `adapter_check` and `tests/fixtures.rs` call it. Its Hosts are the header's and the response's own. Its drops are not counted in `bowerbird_indexer_listings_dropped_total`. An Adapter's error is the answer, not an `OperationError`.
 **Over:** adding the `url`'s host too; counting drops under the Tracker.
 **Because:** a recording names the host it was made against, which may be a mirror. A test of a draft must not look on a dashboard like the site changing. An agent that repairs an Adapter needs the error and its line.
 **Revisit if:** a recorded test must prove a host that only the Tracker's `url` allows.
@@ -228,5 +228,5 @@ Activity reads the hosts a save added from the `values` of `config_applied`.
 ### The last Site responses stay in memory, for repair
 **Chose:** each Adapter Indexer keeps its last 4 Site requests and responses, with bodies cut at 256 KB. `indexer_response` reads them. `indexer_test` adds the fields read for each Listing, and for a dropped one its reason, field and value. A page that fails names the Adapter, `parse`, the field and the value. `date` hands back text it cannot read, so the Listing is dropped as `bad_published_at` with that text shown.
 **Over:** storing responses; `date` returning `()`, which drops the Listing with no value to show.
-**Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page can carry a key that Bowerbird was never given. A key under any other name can still be there, so a fixture still goes through the scrubber.
+**Because:** a repair needs what `parse` saw, and a stored copy would outlive its use. Responses are marked before anything sees them. What is kept also has every parameter with a secret-like name redacted (`passkey=`, `rsskey=`), since a page can carry a key that Bowerbird was never given. Once an Adapter or Tracker names such a key, the kept answers are marked again before they are read. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** a repair needs a response from before a restart.

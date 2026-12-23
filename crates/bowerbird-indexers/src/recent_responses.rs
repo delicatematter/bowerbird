@@ -1,12 +1,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use bowerbird_core::Access;
 use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
 use bowerbird_http::redact_names;
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::Value;
 
+use crate::link_access::values_in;
 use crate::site_request::{SiteRequest, SiteResponse};
 
 /// Per Indexer; enough to see a poll and a search side by side.
@@ -80,6 +83,27 @@ impl RecentResponses {
         }
     }
 
+    /// Marks what is held against `access` too, and the values of `link_access` in it: a key
+    /// declared since an answer came is in that answer in clear.
+    pub(crate) fn mark(&self, indexer_id: &IndexerId, access: &Access, link_access: &[String]) {
+        let Ok(mut all) = self.0.lock() else {
+            return;
+        };
+        for kept in all.get_mut(indexer_id).into_iter().flatten() {
+            let mut known = access.clone();
+            each_text(kept, &mut |text| {
+                for name in link_access {
+                    for value in values_in(text, name) {
+                        known = std::mem::take(&mut known).with(name, &value);
+                    }
+                }
+            });
+            if !known.is_empty() {
+                each_text(kept, &mut |text| *text = known.mark(text));
+            }
+        }
+    }
+
     /// Newest first.
     pub fn of(&self, indexer_id: &IndexerId) -> Vec<RecentResponse> {
         self.0
@@ -90,6 +114,44 @@ impl RecentResponses {
                     .map(|recent| recent.iter().cloned().collect())
             })
             .unwrap_or_default()
+    }
+}
+
+/// Every text of `kept` that a value can sit in.
+fn each_text(kept: &mut RecentResponse, visit: &mut impl FnMut(&mut String)) {
+    let RecentResponse {
+        request, response, ..
+    } = kept;
+    visit(&mut request.url);
+    let maps = [&mut request.query, &mut request.headers].into_iter();
+    for map in maps.chain(&mut request.form).chain([&mut response.headers]) {
+        map.values_mut().for_each(&mut *visit);
+    }
+    for text in (request.body.iter_mut()).chain(&mut request.terms) {
+        visit(text);
+    }
+    let values = (request.json.iter_mut()).chain(&mut request.state);
+    for value in values.chain(&mut response.state) {
+        each_json_text(value, visit);
+    }
+    visit(&mut response.url);
+    visit(&mut response.body);
+}
+
+fn each_json_text(value: &mut Value, visit: &mut impl FnMut(&mut String)) {
+    match value {
+        Value::String(text) => visit(text),
+        Value::Array(items) => {
+            for item in items {
+                each_json_text(item, visit);
+            }
+        }
+        Value::Object(fields) => {
+            for item in fields.values_mut() {
+                each_json_text(item, visit);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -120,5 +182,36 @@ mod tests {
             kept.body,
             r#"<a href="rss.php?passkey=REDACTED&amp;cat=1">RSS</a>"#
         );
+    }
+
+    /// A passkey in a path, declared after the page was read, and a key the site puts in links.
+    #[test]
+    fn a_key_declared_later_is_marked_in_what_is_held() {
+        let responses = RecentResponses::default();
+        let indexer = IndexerId::new("tracker");
+        let request: SiteRequest = serde_json::from_value(json!({
+            "url": "https://t/get/made-up-pass", "form": {"k": "made-up-pass"},
+            "state": {"from": ["made-up-pass"]},
+        }))
+        .unwrap();
+        let response = SiteResponse {
+            status: 200,
+            url: "https://t/get/made-up-pass".to_owned(),
+            headers: [("location".to_owned(), "/get/made-up-pass".to_owned())].into(),
+            body: r#"<a href="/get/made-up-pass"></a><a href="/dl?sig=0f3a9c27b1d8"></a>"#
+                .to_owned(),
+            state: request.state.clone(),
+        };
+        responses.keep(&indexer, "feed_request", &request, &response);
+        let other = IndexerId::new("other");
+        responses.keep(&other, "feed_request", &request, &response);
+
+        let access = Access::default().with("passkey", "made-up-pass");
+        responses.mark(&indexer, &access, &["sig".to_owned()]);
+        let held = json!(responses.of(&indexer)).to_string();
+        assert!(!held.contains("made-up-pass"), "{held}");
+        assert!(held.contains("sig=⟦access:sig⟧"), "{held}");
+        let untouched = json!(responses.of(&other)).to_string();
+        assert!(untouched.contains("made-up-pass"), "{untouched}");
     }
 }

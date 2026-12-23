@@ -762,6 +762,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   The session is kept in memory only and is never stored, not even encrypted. So Bowerbird signs in again after every restart, when a call first needs the site. For a tracker with a feed, that is the feed read at start (3.1). Calls that wait for the same sign-in share it, so ten waiting calls sign in once.
 
+  A site that asks for a CAPTCHA at every sign-in needs no form. You sign in with your own browser and paste its cookie into the tracker's page, where the Adapter asks for it. Bowerbird sends that cookie with every call to the site, the torrent file's too. When it expires, the tracker reads Refused (3.26) and raises a Warning (7.4) until you paste a new one.
+
   A session ends in these cases:
   - The site no longer accepts it. Bowerbird drops it and signs in once.
   - You change the user name or password. The day's count of sign-ins made with the old ones goes too (3.22).
@@ -769,7 +771,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The tracker is removed. Its stored count of sign-ins goes too, at the save or at the next start.
 
   A tracker whose settings file is there but does not load keeps its session. Once the file is fixed, the tracker works with no new sign-in.
-  - Tests: `a_restart_signs_in_once_at_first_need_however_many_wait` (`crates/bowerbird-indexers/tests/site_session.rs`); `a_session_the_site_ended_costs_one_sign_in`; `a_session_made_with_another_password_is_dropped`; `a_tracker_left_out_of_config_loses_its_days_sign_ins`, `a_tracker_deleted_by_a_save_loses_its_session`; `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
+  - Tests: `a_cookie_a_person_pastes_reads_a_site_until_it_expires` (`crates/bowerbird/src/adding_an_adapter.rs`); `a_restart_signs_in_once_at_first_need_however_many_wait` (`crates/bowerbird-indexers/tests/site_session.rs`); `a_session_the_site_ended_costs_one_sign_in`; `a_session_made_with_another_password_is_dropped`; `a_tracker_left_out_of_config_loses_its_days_sign_ins`, `a_tracker_deleted_by_a_save_loses_its_session`; `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
   - Code: `SiteSessions::settle`, `SiteSessions::of` (`bowerbird-indexers/src/sign_in.rs`); `AdapterIndexer::session_ended` (`bowerbird-indexers/src/script_protocol.rs`); `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `days_sign_ins::associated` (`bowerbird-indexers/src/days_sign_ins.rs`); `DaysSignIns::seal` (`bowerbird-indexers/src/days_sign_ins.rs`); `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk`; `follow_config`, `TrackersOnDisk` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk` (`bowerbird-settings/src/config/items.rs`)
 - **3.22** Sites lock accounts that sign in too often, so Bowerbird limits its sign-ins.
 
@@ -830,21 +832,21 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `useTrackerList` (`ui/src/tracker-names.tsx`), `StateWord` (`ui/src/pages/Trackers.tsx`); `trackerState` (`ui/src/words.ts`); `feed::worked` (`bowerbird-engine/src/feed.rs`); `kinds_used_for` (`bowerbird-indexers/src/tracker.rs`); `RuleRows` (`ui/src/pages/TrackerPage.tsx`); `namesOf` (`ui/src/tracker-names.tsx`)
 - **3.31** An Adapter keeps fixtures: answers from its site, each with what the Adapter should make of it. The Adapter's check runs the Adapter on its fixtures.
 
-  An agent runs the check with `adapter_check`, also on answers it hands over. The check calls no site. Each problem says where it is and quotes the source line. A fixture's problem says what was expected and what came back. On the Adapter's page, a problem marks its source line.
+  An agent runs the check with `adapter_check`, also on answers it hands over. It can also ask for the request the Adapter would send for a feed page or a search. The check builds that request and says what is wrong with it. The check calls no site. Each problem says where it is and quotes the source line. A fixture's problem says what was expected and what came back, with the Adapter's own words for a failure. On the Adapter's page, a problem marks its source line.
 
   Every save of an Adapter runs the same check:
   - A problem in the header or the source refuses the save.
   - A failing fixture refuses the save while a tracker that is on uses the Adapter. Otherwise the Adapter is saved with its problems.
   - A save is also refused when it turns on a tracker whose Adapter fails its fixtures, or switches a tracker that is on to such an Adapter.
 
-  A tracker's recent answer can be kept as a fixture of its Adapter. Its keys are replaced by markers. A fixture is refused while it holds:
+  A tracker's recent answer can be kept as a fixture of its Adapter. Its keys are replaced by markers, also a key the Adapter or the tracker named only after the answer came. A fixture is refused while it holds:
   - a cookie
   - 16 or more letters and digits in a row, with at least one of each, because that looks like a key
 
   A 40-digit hex info hash is allowed, and so is the value of a parameter the Adapter names as plain. The refusal says where the problem is and how long, never the value.
 
   Keeping the same fixture again under its name changes nothing. A changed Adapter keeps its fixtures, and removing an Adapter removes them. An Adapter from setup comes with fixtures, which are kept and removed like any other. The save that puts back the Adapter Bowerbird ships puts its fixtures back too. Another Adapter can take a copy of them.
-  - Tests: #1816: `a_kept_answer_with_a_key_shaped_run_is_refused_and_never_shows_it`, `a_recent_answer_kept_as_a_fixture_reads_back_with_markers_and_no_cookie`, `a_copy_takes_fixtures_from_another_adapter`, `a_shipped_adapters_fixtures_are_kept_and_removed_like_any_other` (`crates/bowerbird-indexers/tests/adapter_fixture.rs`); `every_shipped_fixture_passes_the_keep_scan_under_its_adapter`; #2396: `a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none` (`crates/bowerbird/src/settings_save.rs`); `an_adapter_s_own_error_comes_back_with_its_line`; `a_runtime_error_quotes_its_source_line`; `a_fixture_that_yields_too_few_says_expected_and_got`; `every_shipped_adapter_passes_its_own_check`; `a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when_unused`; `a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused`
+  - Tests: `a_request_is_built_and_checked_and_none_is_sent` (`crates/bowerbird-indexers/tests/adapter_check.rs`), `a_key_declared_later_is_marked_in_what_is_held` (`crates/bowerbird-indexers/src/recent_responses.rs`); #1816: `a_kept_answer_with_a_key_shaped_run_is_refused_and_never_shows_it`, `a_recent_answer_kept_as_a_fixture_reads_back_with_markers_and_no_cookie`, `a_copy_takes_fixtures_from_another_adapter`, `a_shipped_adapters_fixtures_are_kept_and_removed_like_any_other` (`crates/bowerbird-indexers/tests/adapter_fixture.rs`); `every_shipped_fixture_passes_the_keep_scan_under_its_adapter`; #2396: `a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none` (`crates/bowerbird/src/settings_save.rs`); `an_adapter_s_own_error_comes_back_with_its_line`; `a_runtime_error_quotes_its_source_line`; `a_fixture_that_yields_too_few_says_expected_and_got`; `every_shipped_adapter_passes_its_own_check`; `a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when_unused`; `a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused`
   - Code: `adapter_fixture_keep`, `check_keys`, `delete_fixtures`, `place_fixtures` (`bowerbird-indexers/src/adapter_fixture.rs`); `Config::delete_with`, `Config::save_with` (`bowerbird-settings/src/config/items.rs`); `key_runs` (`bowerbird-http/src/key_scan.rs`)
 - **3.35** Some shows are not searched by season and episode number.
   - Daily: a show tagged daily is searched one episode at a time, by air date. Bowerbird takes the release dated that day.

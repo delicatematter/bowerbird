@@ -320,6 +320,9 @@ pub struct LikelyReplacement {
 pub struct SettingsSaveOutput {
     /// Nothing was written while any are here.
     pub errors: Vec<SaveFieldError>,
+    /// It was a plan, so nothing was written; absent for a save.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
     /// The settings keys whose value in settings.yaml changed: one it already held, or a
     /// reset of one it lacks, is left out.
     pub settings: Vec<String>,
@@ -615,6 +618,7 @@ impl Operation for SettingsSave {
         Ok(SettingsSaveOutput {
             change: saved_words(saved.settings.len(), written.len(), saved.secrets.len()),
             errors,
+            plan: input.plan,
             settings: saved.settings,
             values: saved.values,
             restarting: writes && settings.restarting(),

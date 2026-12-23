@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::Access;
 use bowerbird_core::id::{AdapterId, IndexerId};
+use bowerbird_http::REDACTED;
 
 /// Shorter values would mark unrelated text in every answer.
 const MIN_VALUE: usize = 8;
@@ -107,7 +108,7 @@ fn with_values(config: &Access, values: &[(String, String)]) -> Access {
 }
 
 /// The first [`MAX_VALUES`] values of `name=value` in `text`, `name` not the tail of a longer name.
-fn values_in(text: &str, name: &str) -> Vec<String> {
+pub(crate) fn values_in(text: &str, name: &str) -> Vec<String> {
     let pattern = format!("{name}=");
     let mut found = Vec::new();
     for (at, _) in text.match_indices(&pattern) {
@@ -125,7 +126,11 @@ fn values_in(text: &str, name: &str) -> Vec<String> {
             })
             .unwrap_or(rest.len());
         let value = &rest[..end];
-        if value.len() >= MIN_VALUE && !found.iter().any(|known| known == value) {
+        // A kept answer reads so where a parameter's name gave its value away.
+        if value.len() >= MIN_VALUE
+            && value != REDACTED
+            && !found.iter().any(|known| known == value)
+        {
             found.push(value.to_owned());
             if found.len() == MAX_VALUES {
                 break;

@@ -56,7 +56,7 @@ source: |
           throw signed_out("the token was refused");
       }
       if response.status >= 300 && response.status < 400 {
-          throw signed_out("the site sent its sign-in page");
+          throw signed_out("the site sent its sign-in page: it refused the token, or has no NexusPHP API");
       }
       if response.status != 200 {
           throw site_said("HTTP " + response.status);

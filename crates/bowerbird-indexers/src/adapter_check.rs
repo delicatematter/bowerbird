@@ -17,7 +17,10 @@ use crate::adapter::{Adapter, missing_functions};
 use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures, with_shipped};
 use crate::indexers::Indexers;
 use crate::listing::{ListingDrop, mostly_dropped};
-use crate::recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
+use crate::recorded::{
+    RecordedResponse, RequestAsked, RequestFunction, TestedResponse, Yield, run_recorded,
+    run_request,
+};
 use crate::tracker::Tracker;
 
 /// The most problems an answer lists; `total` counts them all.
@@ -55,7 +58,8 @@ impl From<ScriptErrorKind> for AdapterProblemKind {
 /// One thing wrong with an Adapter.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AdapterProblem {
-    /// `source:41:17`, `source`, `header.hosts.0`, `fixture feed` or `response 0`.
+    /// `source:41:17`, `source`, `header.hosts.0`, `fixture feed`, `request 0` or
+    /// `response 0`.
     pub at: String,
     pub kind: AdapterProblemKind,
     pub message: String,
@@ -128,27 +132,40 @@ impl AdapterProblem {
 }
 
 /// Everything wrong with `adapter`, in the order found: header, source, each fixture, each
-/// response. A header or source problem runs nothing.
+/// request, each response. A header or source problem runs nothing.
 pub(crate) struct Found {
     pub problems: Vec<AdapterProblem>,
     /// Whether the fixtures and responses ran.
     pub ran: bool,
+    /// How many fixtures ran.
+    pub fixtures: usize,
+    pub requests: Vec<TestedResponse>,
     pub responses: Vec<TestedResponse>,
 }
 
-/// Calls no site: fixtures and responses run on `host` under its limits.
-pub(crate) fn check(
-    host: &ScriptHost,
-    adapter: &Adapter,
-    fixtures: &[AdapterFixture],
-    responses: &[RecordedResponse],
-) -> Found {
+/// What a check runs an Adapter on.
+#[derive(Default)]
+pub(crate) struct RunOn {
+    pub fixtures: Vec<AdapterFixture>,
+    pub requests: Vec<RequestAsked>,
+    pub responses: Vec<RecordedResponse>,
+}
+
+/// Calls no site: everything runs on `host` under its limits.
+pub(crate) fn check(host: &ScriptHost, adapter: &Adapter, on: &RunOn) -> Found {
+    let RunOn {
+        fixtures,
+        requests,
+        responses,
+    } = on;
     let mut problems: Vec<AdapterProblem> = (adapter.validate().into_iter())
         .map(AdapterProblem::header)
         .collect();
     let not_run = |problems| Found {
         problems,
         ran: false,
+        fixtures: 0,
+        requests: Vec::new(),
         responses: Vec::new(),
     };
     let script = match host.compile(&adapter.source) {
@@ -167,18 +184,31 @@ pub(crate) fn check(
     }
     let mut fixtures: Vec<&AdapterFixture> = fixtures.iter().collect();
     fixtures.sort_by(|a, b| a.name.cmp(&b.name));
-    for fixture in fixtures {
+    for fixture in &fixtures {
         let recorded = RecordedResponse {
             function: fixture.function,
             response: fixture.response.clone(),
         };
         let tested = run_recorded(host, &script, adapter, None, &recorded);
         let at = format!("fixture {}", fixture.name);
-        let problem = judge(&adapter.source, &at, fixture.expect.as_ref(), &tested);
+        let problem = judge(
+            &adapter.source,
+            &at,
+            fixture.expect.as_ref(),
+            page_or_step(&tested),
+            &tested,
+        );
         problems.extend(problem.map(|problem| AdapterProblem {
             fixture: Some(fixture.name.clone()),
             ..problem
         }));
+    }
+    let mut built = Vec::with_capacity(requests.len());
+    for (index, asked) in requests.iter().enumerate() {
+        let tested = run_request(host, &script, adapter, asked);
+        let at = format!("request {index}");
+        problems.extend(judge(&adapter.source, &at, None, "a Site request", &tested));
+        built.push(tested);
     }
     let mut tested_responses = Vec::with_capacity(responses.len());
     for (index, recorded) in responses.iter().enumerate() {
@@ -187,6 +217,7 @@ pub(crate) fn check(
             &adapter.source,
             &format!("response {index}"),
             None,
+            page_or_step(&tested),
             &tested,
         ));
         tested_responses.push(tested);
@@ -194,16 +225,27 @@ pub(crate) fn check(
     Found {
         problems,
         ran: true,
+        fixtures: fixtures.len(),
+        requests: built,
         responses: tested_responses,
     }
 }
 
+/// What a run on a Site response should yield with no `expect`.
+fn page_or_step(tested: &TestedResponse) -> &'static str {
+    match tested.function {
+        RequestFunction::Login => "no failure",
+        _ => "a Listing page, at most half its Listings dropped",
+    }
+}
+
 /// What `tested` yielded against what it should: `expect`, else no error, no failure and
-/// at most half a page's Listings dropped.
+/// at most half a page's Listings dropped, which `otherwise` says.
 fn judge(
     source: &str,
     at: &str,
     expect: Option<&FixtureExpect>,
+    otherwise: &str,
     tested: &TestedResponse,
 ) -> Option<AdapterProblem> {
     let (got, dropped) = match &tested.yields {
@@ -212,10 +254,14 @@ fn judge(
             if expect == Some(&FixtureExpect::Failure(failure.clone())) {
                 return None;
             }
-            (format!("failure {failure}"), None)
+            let got = match &tested.message {
+                Some(message) => format!("failure {failure}: {message}"),
+                None => format!("failure {failure}"),
+            };
+            (got, None)
         }
         Yield::Request { request } => {
-            // Only `login` yields a Request; with no `expect` any Request passes.
+            // With no `expect` any Request passes.
             expect?;
             let got = if request.is_null() {
                 "signed in"
@@ -250,8 +296,7 @@ fn judge(
         Some(FixtureExpect::AtLeast(least)) => {
             format!("at least {}", listings_words(*least))
         }
-        None if tested.function == RequestFunction::Login => "no failure".to_owned(),
-        None => "a Listing page, at most half its Listings dropped".to_owned(),
+        None => otherwise.to_owned(),
     };
     let first_dropped = (tested.listings.iter()).find_map(|listing| listing.dropped.clone());
     Some(AdapterProblem {
@@ -284,6 +329,10 @@ pub struct AdapterCheckInput {
     /// fixtures.
     #[serde(default)]
     pub adapter: Option<Adapter>,
+    /// Site requests to build and check, sending none: at the Adapter's `url`, each variable at
+    /// its default or example.
+    #[serde(default)]
+    pub requests: Vec<RequestAsked>,
     /// More Site responses to run it on: entries of `indexer_response`, or fixtures.
     /// Each should yield as a fixture with no `expect`.
     #[serde(default)]
@@ -294,9 +343,16 @@ pub struct AdapterCheckInput {
 pub struct AdapterCheckOutput {
     pub passes: bool,
     /// The first 20, in the order found: header, source, each fixture by name, each
-    /// response.
+    /// request, each response.
     pub problems: Vec<AdapterProblem>,
+    /// Problems found.
     pub total: usize,
+    /// The fixtures it ran on: none for an unsaved Adapter without `id`, or once a header or
+    /// source problem kept them from running.
+    pub fixtures_run: usize,
+    /// What the Adapter built for each of `requests`, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<TestedResponse>,
     /// What the Adapter made of each of `responses`, in order: a Listing page with each
     /// Listing's report, the typed failure, login's next Site request, or the Adapter's
     /// `error`. Empty when a header or source problem kept them from running.
@@ -308,6 +364,8 @@ impl AdapterCheckOutput {
     fn new(found: Found) -> Self {
         let Found {
             mut problems,
+            fixtures,
+            requests,
             responses,
             ..
         } = found;
@@ -317,6 +375,8 @@ impl AdapterCheckOutput {
             passes: total == 0,
             problems,
             total,
+            fixtures_run: fixtures,
+            requests,
             responses,
         }
     }
@@ -347,7 +407,8 @@ impl Operation for AdapterCheck {
     const NAME: &'static str = "adapter_check";
     const DESCRIPTION: &'static str = "Checks an Adapter, saved (`id`) or not (`adapter`), \
         calling no site: its header, that its source compiles and defines the functions the \
-        header calls for, then each fixture and each of `responses`. Each problem says where \
+        header calls for, then each fixture, each of `requests` and each of `responses`. Each \
+        problem says where \
         (`source:41:17`, `header.hosts.0`, `fixture feed`), what was expected and what came \
         back. settings_save of an `adapter` runs the same check.";
     const READ_ONLY: bool = true;
@@ -362,6 +423,7 @@ impl Operation for AdapterCheck {
         let AdapterCheckInput {
             id,
             adapter,
+            requests,
             responses,
         } = input;
         let not_found = |id: &AdapterId| {
@@ -383,10 +445,20 @@ impl Operation for AdapterCheck {
                 (adapter, kept.unwrap_or_default())
             }
         };
-        let found = (self.indexers)
-            .run_check(adapter, fixtures, responses)
-            .await?;
+        let on = RunOn {
+            fixtures,
+            requests,
+            responses,
+        };
+        let found = self.indexers.run_check(adapter, on).await?;
         Ok(AdapterCheckOutput::new(found))
+    }
+}
+
+fn on_fixtures(fixtures: Vec<AdapterFixture>) -> RunOn {
+    RunOn {
+        fixtures,
+        ..RunOn::default()
     }
 }
 
@@ -418,7 +490,7 @@ impl Indexers {
         };
         let mut names: Vec<FixtureName> = kept.iter().map(|fixture| fixture.name.clone()).collect();
         names.sort();
-        let found = self.run_check(adapter, kept, Vec::new()).await?;
+        let found = self.run_check(adapter, on_fixtures(kept)).await?;
         Ok(Some((names, AdapterCheckOutput::new(found))))
     }
 
@@ -500,18 +572,13 @@ impl Indexers {
         if adapter.is_shipped(id) {
             kept = with_shipped(id, kept);
         }
-        self.run_check(adapter, kept, Vec::new()).await
+        self.run_check(adapter, on_fixtures(kept)).await
     }
 
     /// `check` off the async runtime: a script runs under a wall-time limit.
-    async fn run_check(
-        &self,
-        adapter: Adapter,
-        fixtures: Vec<AdapterFixture>,
-        responses: Vec<RecordedResponse>,
-    ) -> Result<Found, OperationError> {
+    async fn run_check(&self, adapter: Adapter, on: RunOn) -> Result<Found, OperationError> {
         let host = Arc::clone(self.host());
-        tokio::task::spawn_blocking(move || check(&host, &adapter, &fixtures, &responses))
+        tokio::task::spawn_blocking(move || check(&host, &adapter, &on))
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
     }

@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::adapter::{Adapter, Adapters, check_source};
 use crate::listing::Hosts;
-use crate::recent_responses::RecentResponses;
+use crate::recent_responses::{RecentResponse, RecentResponses};
 use crate::script_protocol::{AdapterIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, StandingDetail};
 use crate::tracker::Tracker;
@@ -171,6 +171,17 @@ impl Indexers {
 
     pub fn responses(&self) -> &RecentResponses {
         &self.responses
+    }
+
+    /// Its Recent Site responses, newest first, marked against a saved Tracker's Access as it
+    /// is now.
+    pub(crate) fn recent(&self, id: &IndexerId) -> Vec<RecentResponse> {
+        if let Some(tracker) = self.get(id)
+            && let Ok(built) = self.adapter_indexer(id, &tracker)
+        {
+            built.mark_recent();
+        }
+        self.responses.of(id)
     }
 
     pub fn adapters(&self) -> &Adapters {
