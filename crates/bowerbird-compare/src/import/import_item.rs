@@ -361,10 +361,13 @@ pub fn import_item(
     let held = want::of_title(connection, &title_id)?;
     let Some(scope) = scope else {
         // #2582: a Want an earlier run made for an ended show asking nothing stays as it is.
-        // Locked stands for good, so only what the source wants decides it. A Scope
-        // left empty by files this run cannot see stays undecided until a run that can.
-        let wants_nothing = want_scope(item, &[], true).is_none();
-        if wants_nothing && undecided(connection, &title)? && holds_any(connection, &title_id)? {
+        // Locked stands for good, so only what the source monitors decides it (BEHAVIORS.md
+        // 8.20). A Scope left empty by files this run cannot see, or by a season monitored in
+        // part, stays undecided.
+        if !item.monitors_any()
+            && undecided(connection, &title)?
+            && holds_any(connection, &title_id)?
+        {
             want::set_locked_in(connection, &title_id, true)?;
             brought.counts.locked = 1;
         }
@@ -1914,22 +1917,52 @@ mod tests {
         .await;
     }
 
-    /// The source names a show but monitors none of it: Locked, as for an unmonitored
-    /// one.
+    /// 8.20: a held show is Locked only when the source monitors nothing of it. One monitored in
+    /// part asks for its whole monitored seasons, and stays unlocked even when it has none.
     #[tokio::test]
-    async fn a_held_show_the_source_monitors_no_episode_of_is_set_never_to_upgrade() {
-        with_store(|connection| {
-            let mut item = copper_street();
-            let season = &mut item.show.as_mut().expect("a show").seasons[0];
-            season.monitored = false;
-            for episode in &mut season.episodes {
-                episode.monitored = false;
-            }
-            let counts = run(connection, &[(item, copper_street_files())]);
-            assert_eq!((counts.locked, counts.wants_added), (1, 0), "{counts:?}");
-            Ok(())
-        })
-        .await;
+    async fn a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it() {
+        // Each season's episodes, monitored or not; season 1 is held.
+        let cases = [
+            ("the show is off", false, [[true; 2]; 2], true, None),
+            ("no episode", true, [[false; 2]; 2], true, None),
+            ("season 2", true, [[false; 2], [true; 2]], false, Some(2)),
+            (
+                "one episode",
+                true,
+                [[true, false], [false; 2]],
+                false,
+                None,
+            ),
+        ];
+        for (monitors, monitored, seasons, locked, asked) in cases {
+            with_store(move |connection| {
+                let mut item = copper_street();
+                item.monitored = monitored;
+                item.show.as_mut().expect("a show").seasons = (1..)
+                    .zip(seasons)
+                    .map(|(number, episodes)| SeasonMonitoring {
+                        number,
+                        monitored: episodes.contains(&true),
+                        episodes: (1..)
+                            .zip(episodes)
+                            .map(|(episode, monitored)| EpisodeMonitoring {
+                                number: episode,
+                                monitored,
+                                has_file: number == 1,
+                            })
+                            .collect(),
+                    })
+                    .collect();
+                run(connection, &[(item, copper_street_files())]);
+                let title = by_tvdb(connection, COPPER_STREET);
+                assert_eq!(title.locked, locked, "{monitors}");
+                let scope = want::of_title(connection, &title.id)?.map(|want| want.scope);
+                let asked = asked.map(|asked| Scope::seasons([asked].into(), false));
+                assert_eq!(scope, asked, "{monitors}");
+                Ok(())
+            })
+            .await;
+        }
     }
 
     /// A person gave a show a scan adopted another Profile: the import's Want takes it.

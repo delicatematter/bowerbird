@@ -29,6 +29,13 @@ pub struct SourceItem {
     pub lock: bool,
 }
 
+impl SourceItem {
+    /// Whether the source monitors anything of it, a season in part included.
+    pub fn monitors_any(&self) -> bool {
+        self.monitored && self.show.as_ref().is_none_or(ShowMonitoring::monitors_any)
+    }
+}
+
 /// A file the source recorded, at the path the source sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFile {
@@ -89,6 +96,14 @@ pub struct EpisodeMonitoring {
 }
 
 impl ShowMonitoring {
+    fn monitors_any(&self) -> bool {
+        self.follow
+            || self.seasons.iter().any(|season| {
+                season.episodes.iter().any(|episode| episode.monitored)
+                    || (season.monitored && season.episodes.is_empty())
+            })
+    }
+
     /// A season with every episode monitored is a chosen season, which also takes episodes
     /// announced later; one monitored in part is left out, as a Want takes whole seasons only.
     /// Every season whole is `"all"`, with `specials` when season 0 is whole too; season 0

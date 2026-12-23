@@ -494,25 +494,28 @@ async fn an_agents_change_of_many_titles_starts_no_search() {
     assert_eq!(lib.jobs_made().await, 0);
 }
 
-/// Organize's Search: each film whose file a better Release may replace is searched once. A Locked
-/// one is refused, and so is one waiting already. A plan queues nothing, and neither does a list
+/// Organize's Search: each film that is missing, or whose file a better Release may replace, is
+/// searched once. A Locked one with its file is refused, and so is one waiting already. A plan queues nothing, and neither does a list
 /// without `search` or an agent's.
 #[tokio::test(start_paused = true)]
-async fn a_search_of_many_titles_searches_each_unlocked_one_once_and_only_for_a_person() {
+async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
     let lib = Lib::new();
     let met = lib.held("Amber Field", 0).await;
     let below = lib.held_at("Birch Lane", 1, "720p").await;
     let locked = lib.held_at("Cedar Point", 2, "720p").await;
     lib.call("title_set", json!({"title_id": locked, "locked": true}))
         .await;
-    let changes: Vec<Value> = [met, below, locked]
+    let missing = lib.film("Dune Road", 3).await;
+    lib.call("title_set", json!({"title_id": missing, "locked": true}))
+        .await;
+    let changes: Vec<Value> = [met, below, locked, missing]
         .map(|title_id| json!({"kind": "title.search", "title_id": title_id}))
         .into();
     let refusals = |answer: &Value| -> Vec<Value> {
         let items = answer["items"].as_array().unwrap().iter();
         items.map(|item| item["refused"].clone()).collect()
     };
-    let left_out = [Value::Null, Value::Null, json!("Locked")];
+    let left_out = [Value::Null, Value::Null, json!("Locked"), Value::Null];
 
     let plan = json!({"changes": changes, "plan": true});
     let planned = lib.call("task_add", plan).await;
@@ -534,11 +537,12 @@ async fn a_search_of_many_titles_searches_each_unlocked_one_once_and_only_for_a_
     assert_eq!(refusals(&added), left_out, "{added}");
     let again = lib.call("task_add", ask).await;
     let queued = json!("queued already");
-    assert_eq!(refusals(&again), [queued.clone(), queued, json!("Locked")]);
+    let refused = [queued.clone(), queued.clone(), json!("Locked"), queued];
+    assert_eq!(refusals(&again), refused);
 
     lib.run_queue().await;
-    assert_eq!(lib.states().await, ["done"; 2]);
-    assert_eq!(lib.tracker.calls().len(), 4, "two calls a film");
+    assert_eq!(lib.states().await, ["done"; 3]);
+    assert_eq!(lib.tracker.calls().len(), 6, "two calls a film");
     assert_eq!(lib.tracker.calls_for("Cedar Point"), 0);
 }
 
@@ -652,12 +656,12 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     }
 }
 
-/// #2792: a missing Locked film and a held one a person picked get no `title.search`; a third
+/// #2792: a held Locked film and a held one a person picked get no `title.search`; a third
 /// gets one, and asking again while it waits queues no second.
 #[tokio::test(start_paused = true)]
-async fn a_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second() {
+async fn a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second() {
     let lib = Lib::new();
-    let locked = lib.film("Amber Field", 0).await;
+    let locked = lib.held("Amber Field", 0).await;
     lib.call("title_set", json!({"title_id": locked, "locked": true}))
         .await;
     let picked = lib.held("Birch Lane", 1).await;

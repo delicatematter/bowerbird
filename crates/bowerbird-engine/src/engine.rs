@@ -1301,7 +1301,7 @@ impl Engine {
                         }
                     }
                     let title = want::title(&transaction, &title_id)?;
-                    // Nothing for a Locked Title or a pick, whose flag goes with the rest.
+                    // No file of a Locked Title nor a pick: its flag goes with the rest.
                     let mut groups = search_once(&transaction, &profiles, &title)?;
                     for group in &mut groups {
                         group.retain(|part| done.contains(part));
@@ -2792,6 +2792,17 @@ impl Engine {
         title_id: &TitleId,
         why: NotSearched,
     ) -> Result<(), StoreError> {
+        self.owe(title_id, why, false).await
+    }
+
+    /// [`Engine::owe_title`], or with `unlocked` only what [`search_unlocked`] gives, which keeps
+    /// a person's picks.
+    async fn owe(
+        &self,
+        title_id: &TitleId,
+        why: NotSearched,
+        unlocked: bool,
+    ) -> Result<(), StoreError> {
         if !why.waits() {
             return Ok(());
         }
@@ -2813,9 +2824,13 @@ impl Engine {
         (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                job::forget_picks(&transaction, &id)?;
                 let title = want::title(&transaction, &id)?;
-                let groups = search_now(&transaction, &profiles, &title)?;
+                let groups = if unlocked {
+                    search_unlocked(&transaction, &profiles, &title)?
+                } else {
+                    job::forget_picks(&transaction, &id)?;
+                    search_now(&transaction, &profiles, &title)?
+                };
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
                 task::owe(&transaction, &kinds, &id, owed, wait)?;
                 transaction.commit()?;
@@ -3101,7 +3116,7 @@ impl Engine {
                     locked: Some(false),
                 };
                 let title = want::set_title_in(&transaction, &id, &change)?;
-                Ok(search_now(&transaction, &profiles, &title)?.len())
+                Ok(search_unlocked(&transaction, &profiles, &title)?.len())
             })
             .await?;
         Ok(u32::try_from(searches).unwrap_or(u32::MAX))
@@ -3145,7 +3160,7 @@ impl Engine {
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
-    /// Turning locked off searches the same way under the same Profile (#1790).
+    /// Turning locked off searches the same way for what [`search_unlocked`] gives (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
     /// `want_changed`. A running Download the new Profile rules out is
@@ -3252,9 +3267,9 @@ impl Engine {
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), searching, by.clone());
-            if let Some((title, changed)) = set.await? {
+            if let Some((title, changed, unlocked)) = set.await? {
                 if let Some(why) = changed.not_searched {
-                    self.owe_title(&title.id, why).await?;
+                    self.owe(&title.id, why, unlocked).await?;
                 }
                 return Ok((title, changed, None));
             }
@@ -3311,14 +3326,15 @@ impl Engine {
 
     /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again
     /// (choosing, or a Feed's Job not yet judged) changed before its write: a Feed collected
-    /// or offered more for it, or its Profile moved (#674).
+    /// or offered more for it, or its Profile moved (#674). Answers too whether it only unlocked
+    /// the Title, whose search is then [`search_unlocked`]'s.
     async fn try_set_title(
         &self,
         title_id: TitleId,
         change: TitleChange,
         searching: bool,
         by: String,
-    ) -> Result<Option<(Title, Changed)>, OperationError> {
+    ) -> Result<Option<(Title, Changed, bool)>, OperationError> {
         let now = date::now_seconds();
         let id = title_id.clone();
         let (before, parts, rejudge) = self
@@ -3362,8 +3378,8 @@ impl Engine {
                 rejudged.push((running, seen, transition));
             }
         }
-        // Turning locked off is an ask, as a new Profile is (#1790).
-        let unlocked = before.locked && change.locked == Some(false);
+        // Turning locked off is an ask for better files (#1790).
+        let unlocked = new_profile.is_none() && before.locked && change.locked == Some(false);
         let asked = searching && (new_profile.is_some() || unlocked);
         let unsearched = if asked {
             self.not_searched(&title_id).await?
@@ -3456,7 +3472,12 @@ impl Engine {
                     nudges.push(running.job.id);
                 }
                 let searched = if search {
-                    let started = start_search_now(&transaction, &profiles, &title)?;
+                    let started = if unlocked {
+                        let groups = search_unlocked(&transaction, &profiles, &title)?;
+                        job::start_in(&transaction, &title.id, &groups, &[], None)?
+                    } else {
+                        start_search_now(&transaction, &profiles, &title)?
+                    };
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
                     jobs.extend(started.iter().cloned());
@@ -3534,7 +3555,7 @@ impl Engine {
             self.inner.bus.publish(event);
         }
         self.started(&nudges);
-        Ok(Some((title, changed)))
+        Ok(Some((title, changed, unlocked)))
     }
 
     /// [`Engine::set_title`] for the Want's Title.
@@ -10421,7 +10442,19 @@ pub(crate) fn search_now(
     profiles: &Profiles,
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    searched_with(connection, title, |part_id, file| {
+    searched_with(connection, title, true, |part_id, file| {
+        looks_for_better(connection, profiles, part_id, file)
+    })
+}
+
+/// What unlocking the Title searches: [`search_now`]'s held files alone, as Locked never kept what
+/// is missing from being searched for (BEHAVIORS.md 2.10). The store's thread only.
+pub(crate) fn search_unlocked(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    title: &Title,
+) -> Result<Vec<Vec<PartId>>, StoreError> {
+    searched_with(connection, title, false, |part_id, file| {
         looks_for_better(connection, profiles, part_id, file)
     })
 }
@@ -10433,7 +10466,7 @@ pub(crate) fn search_asked_now(
     title: &Title,
     all: bool,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    let mut groups = searched_with(connection, title, |_, _| Ok(false))?;
+    let mut groups = searched_with(connection, title, true, |_, _| Ok(false))?;
     if all {
         return Ok(groups);
     }
@@ -10448,17 +10481,14 @@ pub(crate) fn search_asked_now(
 
 /// #2792: what the one search after an adoption or a tuning save starts: [`search_now`]'s
 /// missing Parts, and each held file a Feed Release could replace, by Level and then score,
-/// wanting better or not. Nothing for a Locked Title or a pick: a person
-/// settled those. The store's thread only.
+/// wanting better or not. No file of a Locked Title nor a pick: a person settled those. The
+/// store's thread only.
 pub(crate) fn search_once(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    if title.locked {
-        return Ok(Vec::new());
-    }
-    searched_with(connection, title, |part_id, file| {
+    searched_with(connection, title, true, |part_id, file| {
         if want::is_kept_as_is(connection, part_id)? {
             return Ok(false);
         }
@@ -10467,11 +10497,12 @@ pub(crate) fn search_once(
     })
 }
 
-/// The Title's searched missing Parts and each available one whose file `takes`, grouped a
-/// season to a search. Parts a running Job holds are left out.
+/// The Title's searched missing Parts, unless `with_missing` is off, and each available one whose
+/// file `takes`, grouped a season to a search. Parts a running Job holds are left out.
 fn searched_with(
     connection: &rusqlite::Connection,
     title: &Title,
+    with_missing: bool,
     takes: impl Fn(&PartId, &media_file::MediaFile) -> Result<bool, StoreError>,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let parts = want::parts(connection, &title.id)?;
@@ -10486,7 +10517,7 @@ fn searched_with(
         match part.state {
             // No Want check, unlike `want::missing`: `let_go` skips a gone
             // Want's unavailable Parts, so a Missing one always has a Want.
-            PartState::Missing if searched.contains(&part.id) => {
+            PartState::Missing if with_missing && searched.contains(&part.id) => {
                 due.push(part.id.clone());
             }
             PartState::Available => {

@@ -365,7 +365,7 @@ pub(crate) const SET_LOCKED_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Locked change quit.
 pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in an hour";
 
-/// Locks or unlocks a Title, as `title_set` does; unlocking searches as a Profile change does.
+/// Locks or unlocks a Title, as `title_set` does; unlocking searches for better files.
 pub(crate) struct TitleSetLocked;
 
 #[derive(Deserialize, JsonSchema)]

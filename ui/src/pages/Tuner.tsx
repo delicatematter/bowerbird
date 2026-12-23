@@ -1011,7 +1011,7 @@ function TitleRow(props: {
             {countOf(rank.releases.length, "Release")}
           </span>
         )}
-        {/* A Locked Title takes nothing, so its list marks no row to take. */}
+        {/* Locked takes no upgrade: where its files are held, its list marks no row to take. */}
         {title.locked && <span className="muted">Locked</span>}
         {differs && (
           <span className="tuner-mark" aria-label="Differs">

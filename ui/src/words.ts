@@ -388,7 +388,7 @@ export function releaseWords(
     if (ahead) return ahead;
     return last === undefined ? "" : ATTEMPT_OUTCOME_LABEL[last && RESTS.includes(last) ? last : "nothing_found_yet"];
   }
-  if (files.length > 0 && title.locked) return "Locked, not looking";
+  if (files.length > 0 && title.locked) return "Locked, no upgrades";
   if (fits === "on" && title.profile_id && files.every((file) => file.level !== null)) return "On target, not looking";
   return looking && (state === "unreleased" || state === "may_return") ? "Waiting for new episodes" : NOT_LOOKING;
 }

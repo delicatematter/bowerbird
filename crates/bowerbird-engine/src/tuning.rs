@@ -115,7 +115,7 @@ impl Engine {
         })
     }
 
-    /// Every unlocked Title under a Profile `tuning` reads, under both sets of values. One
+    /// Every Title under a Profile `tuning` reads, under both sets of values. One
     /// whose values do not compile is left out: the save is refused at its field.
     async fn reaches(&self, tuning: Tuning) -> Result<Vec<Reach>, OperationError> {
         let edited: BTreeSet<ProfileId> = tuning.profiles.keys().cloned().collect();
@@ -163,7 +163,7 @@ impl Engine {
         };
         let mut reaches = Vec::new();
         for title in titles {
-            let Some(id) = title.profile_id.as_ref().filter(|_| !title.locked) else {
+            let Some(id) = title.profile_id.as_ref() else {
                 continue;
             };
             let (Ok(saved), Ok(after)) = (profiles.compiled(id), self.tried(&tried, id, &title))

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{
     ClearedFiles, Engine, JudgedTitle, asks_held, clear_files, delete_cleared, holds_nothing_asked,
-    judge_titles, search_asked_now, search_now, stops_now,
+    judge_titles, search_asked_now, search_now, search_unlocked, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -568,7 +568,7 @@ impl Engine {
                     }
                     Ok(wider)
                 })?
-                .unwrap_or(false);
+                .unwrap_or(Wider::No);
                 let title = want::title(&transaction, &title_id)?;
                 let parts = want::parts(&transaction, &title_id)?;
                 let mut canceled = Vec::new();
@@ -586,18 +586,21 @@ impl Engine {
                 let looks = looks(&transaction, &profiles, &title, &parts)?;
                 let groups = if barred.is_some() {
                     Vec::new()
-                } else if wider {
+                } else if wider == Wider::Whole {
                     search_now(&transaction, &profiles, &title)?
-                } else if saving.matched.is_some() || asked.searches() {
-                    let mut groups =
-                        search_asked_now(&transaction, &title, saving.matched.is_some())?;
-                    // The Release taken is what a film would be searched for.
-                    if !asked.release_names.is_empty() && !title.kind.is_show() {
-                        groups.clear();
+                } else {
+                    let mut groups = Vec::new();
+                    if saving.matched.is_some() || asked.searches() {
+                        groups = search_asked_now(&transaction, &title, saving.matched.is_some())?;
+                        // The Release taken is what a film would be searched for.
+                        if !asked.release_names.is_empty() && !title.kind.is_show() {
+                            groups.clear();
+                        }
+                    }
+                    if wider == Wider::Better {
+                        groups.extend(search_unlocked(&transaction, &profiles, &title)?);
                     }
                     groups
-                } else {
-                    Vec::new()
                 };
                 let search = (!groups.is_empty()).then(|| SaveSearch {
                     seasons: seasons_of(&parts, |part| {
@@ -1066,25 +1069,35 @@ fn common_folder(files: &[PathBuf]) -> Option<PathBuf> {
     Some(common.to_path_buf())
 }
 
+/// What setting the Profile and Locked searches for, besides what the save asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wider {
+    No,
+    /// [`search_unlocked`].
+    Better,
+    /// [`search_now`].
+    Whole,
+}
+
 /// The Profile and Locked as [`Engine::set_title`] and [`Engine::set_no_profile`] set them, for a
-/// plan. True when that searches the whole Title.
+/// plan, and what that searches for.
 fn set_profile(
     transaction: &Connection,
     input: &TitleSaveInput,
     title_id: &TitleId,
     by: &str,
-) -> Result<bool, StoreError> {
+) -> Result<Wider, StoreError> {
     let before = want::title(transaction, title_id)?;
     let profile_id = match &input.profile_id {
         Some(None) => {
             want::set_no_profile_in(transaction, title_id, input.locked, by)?;
-            return Ok(false);
+            return Ok(Wider::No);
         }
         Some(Some(profile_id)) => Some(profile_id),
         None => None,
     };
     if profile_id.is_none() && input.locked.is_none() {
-        return Ok(false);
+        return Ok(Wider::No);
     }
     let adopts = match profile_id {
         Some(to) if asks_held(transaction, &before)? => {
@@ -1104,5 +1117,11 @@ fn set_profile(
     if new {
         job::forget_picks(transaction, title_id)?;
     }
-    Ok(adopts || new || (before.locked && input.locked == Some(false)))
+    Ok(if adopts || new {
+        Wider::Whole
+    } else if before.locked && input.locked == Some(false) {
+        Wider::Better
+    } else {
+        Wider::No
+    })
 }

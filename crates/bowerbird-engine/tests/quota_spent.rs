@@ -14,6 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Want, date};
 use bowerbird_engine::JobState;
+use bowerbird_wants::want;
 use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 
@@ -91,6 +92,41 @@ async fn a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset() 
     assert_eq!(h.trackers[1].searches(), 1, "searched once a quota reset");
     let got = h.got(&want).await;
     assert_eq!(got["not_searched"], Value::Null);
+}
+
+/// Unlocking while every quota is spent owes a search for better files alone: none for a missing
+/// film, and a picked file stays picked.
+#[tokio::test]
+async fn unlocking_under_a_spent_quota_owes_nothing_for_a_missing_film_and_keeps_a_pick() {
+    let (h, missing) = Harness::new().await;
+    let film = h.matched_film("Heat", 1995, "hd", PartState::Available, None);
+    let (held, part_id) = film.await;
+    (h.store)
+        .call(move |c| {
+            common::hold(
+                c,
+                &part_id,
+                "films",
+                "Heat.mkv",
+                4,
+                r#"{"resolution":"720p"}"#,
+            )?;
+            want::set_picked(c, &[part_id], true)
+        })
+        .await
+        .unwrap();
+    h.spend(0, Some(now() + HOUR));
+    h.spend(1, Some(now() + HOUR));
+    for title_id in [&missing.title.id, &held.title.id] {
+        for locked in [true, false] {
+            let set = json!({"title_id": title_id, "locked": locked});
+            h.call("title_set", set).await;
+        }
+    }
+    assert_eq!(h.count("SELECT count(*) FROM task").await, 0);
+    let id = held.title.id;
+    let picked = h.store.call(move |c| want::picked(c, &id)).await.unwrap();
+    assert_eq!(picked.len(), 1);
 }
 
 /// A Job started before its Trackers' quotas ran out asks nobody: it ends canceled with the

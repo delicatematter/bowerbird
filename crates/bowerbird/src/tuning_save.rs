@@ -239,8 +239,8 @@ mod tests {
     }
 
     /// A Library of films with a Tracker on a closed port: Amber Field and Birch Lane under
-    /// `mine`, Cedar Point under it Locked, and Other Film under `hd`, all missing. No Task
-    /// runs: the engine is not started.
+    /// `mine` and Other Film under `hd`, all missing, and Cedar Point under `mine` held and Locked.
+    /// No Task runs: the engine is not started.
     async fn films(dir: &std::path::Path) -> crate::App {
         let app = crate::app_in(dir);
         let films = dir.join("films");
@@ -255,27 +255,29 @@ mod tests {
         film(&app, "Amber Field", "mine").await;
         film(&app, "Birch Lane", "mine").await;
         let locked = film(&app, "Cedar Point", "mine").await;
-        call(
-            &app,
-            "title_set",
-            json!({"title_id": locked, "locked": true}),
-        )
-        .await;
+        hold(&app, &locked, Source::WebDl, None).await;
+        lock(&app, &locked).await;
         film(&app, "Other Film", "hd").await;
         app
     }
 
-    /// A save that changes one Profile's Levels searches for nothing: it offers each unlocked
-    /// Title under it once, and names the Profile. Another Profile's Title and a Locked one are
-    /// not offered.
+    async fn lock(app: &crate::App, title_id: &TitleId) {
+        let set = json!({"title_id": title_id, "locked": true});
+        call(app, "title_set", set).await;
+    }
+
+    /// A save that changes one Profile's Levels searches for nothing: it offers each Title under
+    /// it once, a missing Locked one too. Another Profile's Title and a Locked one with its file
+    /// are not offered.
     #[tokio::test]
-    async fn a_profile_save_searches_nothing_and_offers_each_unlocked_title_under_it_once() {
+    async fn a_profile_save_searches_nothing_and_offers_each_title_under_it_once() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = films(dir.path()).await;
+        lock(&app, &film(&app, "Dale End", "mine").await).await;
 
         let edit = json!({"config": [mine(&["2160p", "1080p"])], "plan": true});
         let planned = call(&app, "settings_save", edit).await;
-        assert_eq!(planned["searches"], 2, "{planned}");
+        assert_eq!(planned["searches"], 3, "{planned}");
         assert_eq!(
             offered(&app).await,
             Vec::<String>::new(),
@@ -288,12 +290,18 @@ mod tests {
             json!({"config": [mine(&["2160p", "1080p"])]}),
         )
         .await;
-        assert_eq!(saved["searches"], 2, "{saved}");
-        assert_eq!(offered(&app).await, ["Amber Field", "Birch Lane"]);
+        assert_eq!(saved["searches"], 3, "{saved}");
+        assert_eq!(
+            offered(&app).await,
+            ["Amber Field", "Birch Lane", "Dale End"]
+        );
 
         let again = call(&app, "settings_save", json!({"config": [mine(&["2160p"])]})).await;
-        assert_eq!(again["searches"], 2, "{again}");
-        assert_eq!(offered(&app).await, ["Amber Field", "Birch Lane"]);
+        assert_eq!(again["searches"], 3, "{again}");
+        assert_eq!(
+            offered(&app).await,
+            ["Amber Field", "Birch Lane", "Dale End"]
+        );
     }
 
     fn release(tracker: &str, name: &str, gb: u64) -> Release {

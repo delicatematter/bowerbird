@@ -378,7 +378,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A few cases come before the score:
   - Bowerbird never takes a release that fits no level by itself, however long nothing else appears. You can still pick one (4.8).
   - A release in a language not on `engine.languages` (4.12) is never better.
-  - The same file (2.21), a picked file (4.9) and a Locked film or show (2.10) are kept.
+  - The same file (2.21), a picked file (4.9) and a Locked one (2.10) are kept.
   - A release that fits a level, in a language on the list, replaces a file that fits none, whatever the scores. The cases above still come first.
 
   The file is scored from what it is:
@@ -433,7 +433,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It searches at once for anything missing, and for every held file that wants better under the new profile (2.9), in every season of a show. This holds for an open and a done request.
   - It judges a running download again (2.13).
 
-  Unlocking (2.10) searches the same way. So does asking again when that reopens a done request and adds nothing to it. So does asking again for a removed or canceled film or show whose files are all here.
+  Asking again searches the same way when that reopens a done request and adds nothing to it. So does asking again for a removed or canceled film or show whose files are all here.
 
   Turning on a season searches that season alone, and never the files of the others.
 
@@ -445,7 +445,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - It fits a level that is not the first.
   - It is off target. That means its size is further from the level's target than the profile's `tolerance` allows, which is 20% unless set. At a level with no target, a file is never off target.
 
-  Points never make a file want better. The language and HDR are only points (4.12), so a file does not want better for either. Bowerbird never searches for a better language. It takes one from a feed when its score is high enough (2.3). A picked file (4.9) and a Locked film or show (2.10) never want better.
+  Points never make a file want better. The language and HDR are only points (4.12), so a file does not want better for either. Bowerbird never searches for a better language. It takes one from a feed when its score is high enough (2.3). A picked file (4.9) and a Locked one (2.10) never want better.
 
   Wanting better decides what Bowerbird searches for (3.3). It does not decide what may replace the file. For an open or a done request, a feed's release is judged by its score, whether the file wants better or not (2.3). So a copy in a language with fewer points can still replace a file, when its other points put it far enough ahead.
 
@@ -454,16 +454,22 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Bowerbird never replaces a file whose request was canceled, or one never requested, unless you ask for it.
   - Tests: `a_file_in_a_language_with_fewer_points_is_bettered_by_the_most`; `a_file_is_replaced_for_its_language_by_points_alone` (`crates/bowerbird-profiles/src/compiled_profile.rs`); `a_start_drops_the_language_switch_of_an_older_build` (`crates/bowerbird/src/scoring_rewrite.rs`); `an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed`, `a_done_wants_file_in_a_language_with_fewer_points_takes_the_most_from_a_feed` (`crates/bowerbird-engine/tests/choice_readers.rs`); `a_held_file_is_replaced_for_its_language_by_points_inside_its_level` (`crates/bowerbird-engine/src/decide/choice.rs`)
   - Code: `CompiledProfile::wants_better`, `upgrade`; `judge_held` (`bowerbird-engine/src/engine.rs`)
-- **2.10** Locked keeps the files a film or show has. No release replaces them, whatever its level, score or size, and none of them wants better (2.9). Three things still replace a file:
-  - You pick a release yourself (4.8).
+- **2.10** Lock means no upgrades. No release replaces a file of a Locked film or show, whatever its level, score or size, and none of its files wants better (2.9). What is missing is searched for and downloaded as for any other film or show (3.2).
+
+  Lock is not a way to stop a search:
+  - To stop searching for episodes, take out their season or turn off New episodes (1.3).
+  - To stop searching for a missing film, turn off Wanted (1.5).
+
+  Three things still replace a file:
+  - You pick a release yourself (4.8). Pick Release works as it does on any other film or show, and gives no warning about the Lock.
   - The file is broken, such as a download that never finished. It counts as missing (8.1).
   - You mark the file Replace in Library Doctor (8.48).
 
-  The film or show stays Locked after each of these. It keeps its profile, and Bowerbird still fetches anything missing under that profile.
+  The film or show stays Locked after each of these, and keeps its profile.
 
   Locking stops an upgrade already under way. One waiting to search or searching ends, and does not count as failed. One downloading ends, and its download is let go.
 
-  Unlocking lets upgrades start again and searches at once, as a profile change does (2.8).
+  Unlocking lets upgrades start again. It searches at once for better files, and only for those.
 
   You set Locked in three places:
   - With the switch on the page of the film or show, which takes effect on Save.
@@ -471,7 +477,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Through an agent.
 
   A Locked film or show says Locked on its card in the Library, and the Library can show only those. One that is not Locked shows no word.
-  - Tests: `locked_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); #2251: `one_broken_episode_of_a_locked_show_is_fetched_again_alone` (`crates/bowerbird-engine/tests/fetched_again.rs`); #2757: `a_locked_titles_file_is_kept_though_a_release_is_better` (`crates/bowerbird-engine/tests/choosing.rs`); `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned` (`crates/bowerbird-engine/tests/profile_searches.rs`); `an_old_stored_title_reads_locked`, `no_locked_or_picked_file_is_offered_for_an_upgrade` (`crates/bowerbird-wants/src/want.rs`); `an_old_stored_reason_reads_locked` (`crates/bowerbird-core/src/comparison.rs`); `a_show_set_locked_wants_nothing_better_and_is_never_searched`, `a_pack_is_taken_for_every_episode_unless_the_show_is_locked`, `a_locked_show_held_whole_is_never_searched`, `an_upgrade_searching_when_its_show_is_locked_ends`, `an_upgrade_running_when_its_show_is_locked_ends` (`crates/bowerbird-engine/tests/locked_upgrades.rs`)
+  - Tests: `locked_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `upgrades_turned_on_with_a_profile_search_once_with_a_want_or_none` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); #2251: `one_broken_episode_of_a_locked_show_is_fetched_again_alone` (`crates/bowerbird-engine/tests/fetched_again.rs`); #2757: `a_locked_titles_file_is_kept_though_a_release_is_better` (`crates/bowerbird-engine/tests/choosing.rs`); `unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned` (`crates/bowerbird-engine/tests/profile_searches.rs`); `unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); `unlocking_under_a_spent_quota_owes_nothing_for_a_missing_film_and_keeps_a_pick` (`crates/bowerbird-engine/tests/quota_spent.rs`); `a_locked_title_is_searched_only_for_what_is_missing` (`crates/bowerbird-engine/tests/library_search.rs`); `an_old_stored_title_reads_locked`, `no_locked_or_picked_file_is_offered_for_an_upgrade` (`crates/bowerbird-wants/src/want.rs`); `an_old_stored_reason_reads_locked` (`crates/bowerbird-core/src/comparison.rs`); `a_show_set_locked_wants_nothing_better_and_is_never_searched`, `a_pack_is_taken_for_every_episode_unless_the_show_is_locked`, `a_locked_show_held_whole_is_never_searched`, `an_upgrade_searching_when_its_show_is_locked_ends`, `an_upgrade_running_when_its_show_is_locked_ends` (`crates/bowerbird-engine/tests/locked_upgrades.rs`)
   - Code: `want::set_title_in`; `Engine::set_title`, `Engine::locked_searches` (`bowerbird-engine/src/engine.rs`); `TitleSetLocked` (`bowerbird-engine/src/task_handlers.rs`); `TitleRecord::locked` (`bowerbird-wants/src/want.rs`); the Locked switch of `TitlePage` (`ui/src/pages/TitlePage.tsx`); `LOCKED_HELP` (`ui/src/words.ts`); `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`); `stop_reason`, `stops_now` (`bowerbird-engine/src/engine.rs`)
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it already holds, under that profile: the film, or each season of the show that is held whole. A show with no whole season is refused until you choose its seasons. Bowerbird then searches at once for what the profile wants better, as for any new profile (2.8).
 
@@ -582,7 +588,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A refused value shows its reason at its field, and nothing is saved. A refusal with no field on the page shows at the top. Leaving the page with unsaved changes asks Leave without saving? first.
 
   No other Settings page has a Preview. Their forms save at once.
-  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_unlocked_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); "a plan reads as estimates, the Titles never searched apart, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
+  - Tests: `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`, `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`, `a_plan_lists_the_replacements_the_last_searches_hold`, `a_profile_save_with_its_searches_on_searches_each_title_and_an_agent_may_not` (`crates/bowerbird/src/tuning_save.rs`); "a plan reads as estimates, the Titles never searched apart, and an empty one has no rows", "the switch that starts the searches shows only for a save that searches or rules out a download" (`ui/scripts/preview.test.ts`)
   - Code: `SettingsSaveInput::plan`, `Joint` (`bowerbird-settings/src/config/operations.rs`); `Engine::tuning_work`, `Engine::estimate` (`bowerbird-engine/src/tuning.rs`); `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`); `previewed`, `PreviewDialog` (`ui/src/preview-dialog.tsx`)
 - **2.21** A release that is the very file you hold never replaces it, whatever its score or tracker. Bowerbird checks this before any score. So a file is not downloaded again only because a tracker you prefer has it too. A different release from that tracker is judged by its score as usual (2.3).
 
@@ -648,7 +654,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - at no level of its profile, or below the profile's top level
   - off target (2.9)
 
-  Points, the language, HDR and the trackers' numbers never make a file want better. A picked file and the files of a Locked film or show never want better (2.10, 4.9).
+  Points, the language, HDR and the trackers' numbers never make a file want better. A picked file (4.9) and a Locked one (2.10) never want better.
 
   These start a search for files that want better:
   - Switching the film's or show's profile searches at once (2.8).
@@ -659,7 +665,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - You can start a search of the library from the Tuner (3.43).
   - Replace in Library Doctor searches for another file (8.48).
 
-  A feed costs no extra call to a tracker. So Bowerbird judges a feed's release against every held file, wanting better or not, for an open or a done request. Picked files and Locked films and shows are left out.
+  A feed costs no extra call to a tracker. So Bowerbird judges a feed's release against every held file, wanting better or not, for an open or a done request. Picked files (4.9) and Locked ones (2.10) are left out.
 
   A feed may bring a better copy while another release downloads. When it holds everything the download does, Bowerbird cancels the download and takes the better copy, unless the download must finish first (5.47). The canceled release is not blocked.
 
@@ -915,7 +921,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Any other change reaches those with a held file that now wants better and did not (3.3), as after a change to the tolerance. A change to the languages reaches none (2.9).
   - It also reaches those with a held file that a release could not replace by its score before, and now may.
 
-  So a higher upgrade threshold offers nothing. More points for a tracker leave out the files that came from it, and fewer points reach only those files. A number alone offers no search for something missing, because anything that fits the profile is taken there. Locked films and shows and picked files are left out.
+  So a higher upgrade threshold offers nothing. More points for a tracker leave out the files that came from it, and fewer points reach only those files. A number alone offers no search for something missing, because anything that fits the profile is taken there. Picked files (4.9) and Locked ones (2.10) are left out.
 
   A line under the Tuner's head then says when the values changed, and about how many films and shows may have a better fitting file. Search library starts the search, and Dismiss removes the line. A second save before that adds to the line.
 
@@ -925,12 +931,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Each better release, or release for something missing, gets a row with the reason, the sizes and the scores. A row opens to the releases compared.
   - What it could not search is listed under Not searched, with the reason.
 
-  Apply starts the downloads with the releases found, and searches nothing again. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and leaves alone what you locked meanwhile.
+  Apply starts the downloads with the releases found, and searches nothing again. You can press it once everything is searched, or while a tracker's limit holds the rest back. The rest then keep their files and wait for a feed. Apply takes nothing found over 12 hours ago, and replaces no file you locked meanwhile (2.10).
 
   Cancel drops the searches not yet made and keeps the answers. The line then shows on the Tuner again.
 
   The search goes on when you close the page, and after a restart. While it runs or waits for Apply, no value on the Tuner can be edited or saved. The Tuner says so, with Open and Cancel search.
-  - Tests: `apply_downloads_what_was_found_and_searches_nothing_again`, `an_answer_under_12_hours_old_spares_the_search`, `apply_during_a_quota_wait_takes_what_was_found`, `a_held_tracker_alone_is_asked_later`, `a_title_no_tracker_answers_reads_not_searched` (`crates/bowerbird-engine/tests/library_search.rs`); `no_tuning_value_is_saved_while_the_library_is_searched` (`crates/bowerbird/src/tuning_save.rs`); `a_profile_save_searches_nothing_and_offers_each_unlocked_title_under_it_once`; `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`; `a_number_that_reaches_only_a_picked_episode_offers_no_show`; `a_language_offers_no_film`; `title_searches_keep_a_trackers_hourly_cap`; `a_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second`
+  - Tests: `apply_downloads_what_was_found_and_searches_nothing_again`, `an_answer_under_12_hours_old_spares_the_search`, `apply_during_a_quota_wait_takes_what_was_found`, `a_held_tracker_alone_is_asked_later`, `a_title_no_tracker_answers_reads_not_searched` (`crates/bowerbird-engine/tests/library_search.rs`); `no_tuning_value_is_saved_while_the_library_is_searched` (`crates/bowerbird/src/tuning_save.rs`); `a_profile_save_searches_nothing_and_offers_each_title_under_it_once`; `a_number_offers_only_the_films_whose_file_it_lets_be_replaced`; `a_number_that_reaches_only_a_picked_episode_offers_no_show`; `a_language_offers_no_film`; `title_searches_keep_a_trackers_hourly_cap`; `a_held_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_second`
   - Code: `library_search.rs` (`bowerbird-engine/src`); `LibrarySearch` (`ui/src/pages/LibrarySearch.tsx`), `LibrarySearchLine` (`ui/src/library-search.tsx`)
 
 ## 4. Choosing a release
@@ -1032,7 +1038,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A pick that fails or is canceled leaves the held file as it was. That file is marked picked only if it was before.
   - A pick that is moving into the library cannot be canceled, and stays your pick (5.15).
   - In Shadow, Bowerbird records the picked release as a Shadow choice and downloads nothing.
-  - Tests: `a_pick_the_client_refuses_gives_way_to_the_next_best`; `in_shadow_a_picked_release_is_recorded_and_nothing_is_added`; `a_part_stored_without_picked_reads_as_not_picked`; `a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was`, `a_canceled_then_a_failed_pick_keep_an_earlier_pick`, `a_pick_being_placed_cannot_be_canceled_and_stays_picked` (`crates/bowerbird-engine/tests/held_picks.rs`); `a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it` (`crates/bowerbird-engine/tests/show_life.rs`); #1904: `search_now_and_a_profile_change_keep_a_running_pick` (`crates/bowerbird-engine/tests/picks.rs`); `unlocking_a_show_searches_for_no_episode_a_person_picked` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); `no_locked_or_picked_file_is_offered_for_an_upgrade` (`crates/bowerbird-wants/src/want.rs`); `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now` (`crates/bowerbird-engine/tests/picks.rs`)
+  - Tests: `a_pick_the_client_refuses_gives_way_to_the_next_best`; `in_shadow_a_picked_release_is_recorded_and_nothing_is_added`; `a_part_stored_without_picked_reads_as_not_picked`; `a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was`, `a_canceled_then_a_failed_pick_keep_an_earlier_pick`, `a_pick_being_placed_cannot_be_canceled_and_stays_picked` (`crates/bowerbird-engine/tests/held_picks.rs`); `a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it` (`crates/bowerbird-engine/tests/show_life.rs`); #1904: `search_now_and_a_profile_change_keep_a_running_pick` (`crates/bowerbird-engine/tests/picks.rs`); `unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick` (`crates/bowerbird-engine/tests/locked_upgrades.rs`); `no_locked_or_picked_file_is_offered_for_an_upgrade` (`crates/bowerbird-wants/src/want.rs`); `a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now` (`crates/bowerbird-engine/tests/picks.rs`)
   - Code: `PartRecord::picked`, `want::available` (`bowerbird-wants/src/want.rs`); `Engine::refuse`, `Engine::watch` (`bowerbird-engine/src/engine.rs`); `job::start_picked`, `job::ask_cancel`, `job::forget_picks` (`bowerbird-engine/src/job.rs`)
 - **4.10** You can use a tracker for some films and shows only. With no rule, a tracker is used for every kind its Adapter searches. A rule can only narrow that: it names films or shows, and may name tags. The film or show must have every tag of the rule.
   - Bowerbird never searches a tracker for a film or show it is not used for, so no call is spent. It passes over that tracker's feed releases for that film or show. The Compare page reads such a release as ruled out, not as not seen.
@@ -1833,7 +1839,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The same films and shows, with their files where they lie.
   - A request for each film or show they monitor, held or not, covering what they monitor. A season they monitor only in part is not requested (1.3).
   - A film or show already requested here adds what they monitor, unless you canceled the request.
-  - A film or show they hold but do not monitor comes in Locked (8.20).
+  - What they do not monitor comes in Locked, not ticked, or not at all (8.20).
   - A file they list that is gone from a mounted media path is missing, so it is requested.
 
   An import starts no search, at setup, by hand or in Shadow. What is missing comes as 3.2 says. Better files come from the feeds, or when you ask (3.3).
@@ -1849,7 +1855,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A file outside every media path is counted and listed. It is never moved, and nothing requests it again.
 
   A media path may look unmounted during an import: its folder is missing, unreadable or empty. The files Radarr or Sonarr list there then count as held, so the import requests none of them. It counts them as not mounted and raises the warning a scan raises (8.4). Once the media path is back, the next import takes the files in as usual.
-  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else`; the tests of crates/bowerbird-compare/src/import, among them `a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted`, `each_monitored_item_gets_its_one_want`, `an_import_names_the_title_a_scan_made_for_its_files`, `an_import_moves_files_a_scan_put_on_another_show`, `each_quality_profile_maps_to_a_profile`, `a_film_in_a_root_folder_is_picked_for_its_media_path_and_gains_no_tag`, `an_import_widens_a_done_want_and_leaves_a_canceled_one` and `an_import_leaves_a_removed_title_removed`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `an_imported_ended_complete_show_reads_done_after_its_match`; `an_import_keeps_a_persons_locked`; `an_import_keeps_its_own_locked_when_the_source_starts_to_monitor`; `an_import_keeps_a_profile_a_person_gave_a_scanned_title`; `an_import_keeps_a_cancel_on_a_scanned_title`; `an_import_keeps_a_tag_removed_from_a_scanned_title`; `an_import_leaves_a_removed_scanned_title_removed`; `sonarrs_episode_wins_over_the_scans_on_the_same_show`; `two_files_the_scan_read_swapped_take_sonarrs_episodes`; `the_episode_a_scan_wrongly_held_reads_missing`; `a_want_the_move_completes_is_done`; `an_import_leaves_a_file_a_person_placed_by_hand`; `only_an_episode_a_person_names_is_by_hand`; `a_move_leaves_no_empty_seasonless_part`; `a_seasonless_part_that_still_holds_a_file_stays`; `only_a_seasonless_part_nothing_names_is_deleted` in crates/bowerbird-wants/src/want.rs; #2367: `an_ended_show_asking_only_new_episodes_with_no_file_is_skipped`, `an_ended_show_asking_nothing_reads_nothing_wanted`, `an_ended_show_asking_only_new_episodes_holding_files_reads_done`, `a_running_show_asking_only_new_episodes_with_no_file_is_imported`, `shows_map_to_scopes_and_files`; `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`; `an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`; `a_held_show_the_source_monitors_no_episode_of_is_set_never_to_upgrade`; `each_quality_profile_maps_to_a_profile`
+  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else`; the tests of crates/bowerbird-compare/src/import, among them `a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted`, `each_monitored_item_gets_its_one_want`, `an_import_names_the_title_a_scan_made_for_its_files`, `an_import_moves_files_a_scan_put_on_another_show`, `each_quality_profile_maps_to_a_profile`, `a_film_in_a_root_folder_is_picked_for_its_media_path_and_gains_no_tag`, `an_import_widens_a_done_want_and_leaves_a_canceled_one` and `an_import_leaves_a_removed_title_removed`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `an_imported_ended_complete_show_reads_done_after_its_match`; `an_import_keeps_a_persons_locked`; `an_import_keeps_its_own_locked_when_the_source_starts_to_monitor`; `an_import_keeps_a_profile_a_person_gave_a_scanned_title`; `an_import_keeps_a_cancel_on_a_scanned_title`; `an_import_keeps_a_tag_removed_from_a_scanned_title`; `an_import_leaves_a_removed_scanned_title_removed`; `sonarrs_episode_wins_over_the_scans_on_the_same_show`; `two_files_the_scan_read_swapped_take_sonarrs_episodes`; `the_episode_a_scan_wrongly_held_reads_missing`; `a_want_the_move_completes_is_done`; `an_import_leaves_a_file_a_person_placed_by_hand`; `only_an_episode_a_person_names_is_by_hand`; `a_move_leaves_no_empty_seasonless_part`; `a_seasonless_part_that_still_holds_a_file_stays`; `only_a_seasonless_part_nothing_names_is_deleted` in crates/bowerbird-wants/src/want.rs; #2367: `an_ended_show_asking_only_new_episodes_with_no_file_is_skipped`, `an_ended_show_asking_nothing_reads_nothing_wanted`, `an_ended_show_asking_only_new_episodes_holding_files_reads_done`, `a_running_show_asking_only_new_episodes_with_no_file_is_imported`, `shows_map_to_scopes_and_files`; `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`; `an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_quality_profile_maps_to_a_profile`
   - Code: `import_item::want_scope`, `import_item::adopt` (`bowerbird_compare::import`), `want::widen_in`, `want::delete_seasonless_guess`; `MediaPaths::absent`, `Located::left_out`, `import_item` (`bowerbird_compare::import`); `Listed::profiles`, `ProfileMapped::upgrades`
 - **8.8** Films and shows found on disk are not requested, so nothing replaces their files. The exception is when you choose a profile for all of them, in `library.profile_for_files_found_on_disk`.
 
@@ -1966,16 +1972,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Each episode that joins follows the request's choice of seasons. An episode outside that choice is not upgraded, and its file stays. An episode whose file is gone is not requested, and neither is one the source does not list.
   - Tests: `a_refresh_merges_the_title_that_holds_the_id`; `a_refresh_leaves_the_id_off_when_both_hold_an_episode_until_the_holder_is_removed`; `not_merged_does_not_stop_the_merge_that_closes_it`; `an_adopted_title_whose_match_names_a_held_one_joins_it`; `an_adopted_title_stays_apart_when_both_hold_the_same_episode`; `an_adopted_title_a_person_chose_for_stays_apart_until_the_choice_is_undone`; `an_adopted_title_stays_apart_from_a_removed_one`; `a_joined_episode_reads_by_the_wants_scope_and_keeps_its_file`; `a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_skipped`; `a_moved_episode_whose_file_a_person_let_go_stays_skipped`; `an_episode_both_titles_hold_or_one_holds_twice_keeps_them_apart` (`crates/bowerbird-engine/tests/held_ids.rs`); `a_recorded_miss_joins_the_film_held_without_a_file` and `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged` (`crates/bowerbird-engine/tests/adopted.rs`); #2904: `a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged` (`crates/bowerbird-engine/tests/no_match.rs`)
   - Code: `want::merge_holders`; `want::match_adopted`; `want::kept_apart_by`; `want::already_this`; `AttemptPick` (`ui/src/unmatched.tsx`); `warning::not_merged`, `warning::close_not_merged_of`; `want::settle_moved`
-- **8.20** An import sets a film or show Locked (2.10) in two cases:
-  - Radarr or Sonarr holds it but monitors nothing of it.
-  - They monitor it under a quality profile with upgrades off, and you chose to lock those. By default these are not locked.
+- **8.20** What an import does with something Radarr or Sonarr does not monitor depends on its files:
+  - A film with a file comes in Locked (2.10). One with no file is left out.
+  - A show they monitor nothing of comes in Locked when it has a file. With no file it is left out.
+  - A show they monitor in part does not come in Locked. The seasons they monitor whole come in ticked, and the others not ticked (1.3).
+
+  An import sets a film or show Locked in one other case: they monitor it under a quality profile with upgrades off, and you chose to lock those. By default these are not locked.
 
   That choice is one switch for the whole import, off until you turn it on. It is on setup's Import step and saves at once. While it is off, those films and shows come in unlocked and are upgraded like any other. Either way they get the profile their quality profile maps to (8.7), and what is missing is still fetched. In Shadow, the import that repeats on its own follows the switch. An agent can choose for one run.
 
   An import never sets one Locked because it could not see its files.
 
   An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did. So turning the switch changes only what comes in later.
-  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `the_choice_for_what_the_source_never_upgrades_decides_only_what_nobody_did`; `the_hourly_import_follows_the_saved_choice_for_what_they_never_upgrade` (`crates/bowerbird-compare/tests/poller.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
+  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `the_choice_for_what_the_source_never_upgrades_decides_only_what_nobody_did`; `the_hourly_import_follows_the_saved_choice_for_what_they_never_upgrade` (`crates/bowerbird-compare/tests/poller.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_skip_says_why`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
   - Code: `import_item` (`bowerbird_compare::import`)
 - **8.27** The Library's Unmatched tab lists what waits on you: files a scan could not recognize (8.3), names that fit several films or shows, and films and shows with no match. The tab's count, its list and its filters count the same files.
 
@@ -2092,7 +2101,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Want it again requests the film, or the whole season of the episode. It does not turn on New episodes. In a Locked show, only the missing or broken episode is downloaded. It uses the film's or show's own profile, or your default profile (2.7) when it has none. For a file gone from disk with no profile, the warning asks which profile to use, and your default is already selected.
 
-  It searches at once, also when the film or show is Locked (2.10). On the page of a film whose file is gone, it waits for your save instead (1.40). The wrong file is replaced only once the new one is in place.
+  It searches at once. On the page of a film whose file is gone, it waits for your save instead (1.40). The wrong file is replaced only once the new one is in place.
 
   While a request already searches for the file, the warning shows that request instead. Canceling the request leaves the warning open while the file stays, and Want it again is offered again at once.
 
@@ -2149,7 +2158,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - All picks every row shown, and None unpicks every row. They stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run Doctor and Search. Hovering the count lists the keys. Apply stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
 
-  Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
+  Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked (2.10) with nothing missing, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
 
   A mark on a row the filters hide still counts. Reset clears every mark, and so does Back to Library. Leaving the page with marks asks first.
 
@@ -2168,7 +2177,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. It shows Failed after any fails. Once all are done it shows nothing, and the mark is gone.
 
   Library Doctor works in this table too (8.48).
-  - Tests: #2685: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_unlocked_one_once_and_only_for_a_person` (`crates/bowerbird-engine/tests/profile_searches.rs`); picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
+  - Tests: #2685: `a_file_that_cannot_move_stays_whole_and_the_move_queued_again_lands_the_title` (`crates/bowerbird-engine/tests/tasks.rs`); `a_change_of_many_titles_with_its_searches_off_searches_nothing`, `an_agents_change_of_many_titles_starts_no_search`, `a_search_of_many_titles_searches_each_once_and_only_for_a_person` (`crates/bowerbird-engine/tests/profile_searches.rs`); picks, marks, Apply's list and the footer: `ui/scripts/organizer.test.ts`
   - Code: `Library` (`ui/src/pages/Library.tsx`), `Organizer` (`ui/src/pages/Organizer.tsx`), `ui/src/organizer.ts`, the Organizer section of `ui/src/style.css`
 - **8.41** `title_list` gives these facts for each film and show, and the Library and the Organizer read them:
   - The media path it is listed under.

@@ -116,7 +116,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 **Revisit if:** a removal deletes a file someone wanted.
 
 ### "Locked" is a flag beside the Profile
-**Chose:** `title.locked`: its held files are never replaced. `title_set` sets the Profile and Locked apart, each leaving the other, so the Title page shows two controls (#1802). `title.locked_chosen` marks one a person set, which an Import then leaves alone. `want_add` keeps it (#1898), because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
+**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set` sets the Profile and Locked apart, each leaving the other, so the Title page shows two controls (#1802). `title.locked_chosen` marks one a person set, which an Import then leaves alone. `want_add` keeps it (#1898), because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
-**Because:** a Profile says what to download, Locked says to keep what is held, and a person needs both. A reserved id would leak into every place that compiles or lists Profiles.
+**Because:** a Profile says what to download, Locked says not to upgrade what is held, and a person needs both. A reserved id would leak into every place that compiles or lists Profiles.
 **Revisit if:** something must tell a Profile a person chose from one a scan gave.

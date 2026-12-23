@@ -207,6 +207,32 @@ async fn apply_downloads_what_was_found_and_searches_nothing_again() {
     assert_eq!(h.search().await["state"], "none", "dismissed");
 }
 
+/// A Locked film that is missing is found and Apply downloads it. A Locked one with its file is
+/// searched for nothing.
+#[tokio::test(start_paused = true)]
+async fn a_locked_title_is_searched_only_for_what_is_missing() {
+    let h = Harness::new(1);
+    let (dune, _) = h
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let (dune, arrival) = (dune.title.id, h.held("Arrival").await);
+    for title_id in [&dune, &arrival] {
+        h.call("title_set", json!({"title_id": title_id, "locked": true}))
+            .await;
+    }
+    h.trackers[0].find(vec![better("tracker-0")]);
+    h.offer(&[&dune, &arrival]).await;
+    h.act("start").await;
+    h.work(120).await;
+    let search = h.search().await;
+    let found = (&search["added"], &search["replacements"]);
+    assert_eq!(found, (&json!(1), &json!(0)), "{search:#}");
+    assert_eq!(h.asks(), [1], "Arrival is not asked for");
+    assert_eq!(h.act("apply").await, 1);
+    h.work(60).await;
+    assert_eq!(h.taken(), ["Dune.2021.2160p.WEB-DL.H.265-FLUX"]);
+}
+
 /// A Title answered under 12 hours ago is not asked again, over a second run and a restart;
 /// past 12 hours it is. Found, then left over 12 hours: Apply starts nothing and asks no one.
 #[tokio::test(start_paused = true)]

@@ -4352,10 +4352,9 @@ export type Title = {
    */
   language_names?: LanguageName[];
   /**
-   * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
-   * the source holds the item but does not upgrade it, so its missing Parts are still
-   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
+   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
+   * the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;
@@ -5998,10 +5997,9 @@ export type TagAddOutput = {
    */
   language_names?: LanguageName[];
   /**
-   * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
-   * the source holds the item but does not upgrade it, so its missing Parts are still
-   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
+   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
+   * the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;
@@ -6063,10 +6061,9 @@ export type TagRemoveOutput = {
    */
   language_names?: LanguageName[];
   /**
-   * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
-   * the source holds the item but does not upgrade it, so its missing Parts are still
-   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
+   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
+   * the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;

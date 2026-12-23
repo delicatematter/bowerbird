@@ -639,6 +639,23 @@ async fn a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_s
     };
     assert_eq!(seasons(0), [1, 2], "a new Profile");
 
+    page.save(json!({"locked": true})).await.unwrap();
+    let unlock = json!({"locked": false, "seasons_wanted": [3]});
+    let planned = page.plan(unlock).await["search"]["seasons"].clone();
+    assert_eq!(
+        planned,
+        json!([1, 2, 3]),
+        "unlocked, and season 3 turned on"
+    );
+    page.save(json!({"seasons_wanted": [3]})).await.unwrap();
+    page.pace(now()).await;
+    let planned = page.plan(json!({"locked": false})).await["search"]["seasons"].clone();
+    assert_eq!(planned, json!([1, 2]), "unlocked: season 3 is only missing");
+    page.save(json!({"locked": false, "seasons_unwanted": [3]}))
+        .await
+        .unwrap();
+    page.pace(now()).await;
+
     let before = page.tracker.queries().len();
     let on = json!({"seasons_wanted": [3]});
     assert_eq!(page.plan(on.clone()).await["search"]["seasons"], json!([3]));

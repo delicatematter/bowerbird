@@ -373,11 +373,11 @@ async fn an_upgrade_running_when_its_show_is_locked_ends() {
     assert_eq!(h.client.removed().len(), 1, "its Download let go");
 }
 
-/// Unlocking is no ask for the best again: an episode a person picked stays their choice, and
-/// only the others are searched.
+/// Unlocking searches only for better files: not for the missing episode 3, which Locked never
+/// kept from being searched for, nor for episode 1, which a person picked.
 #[tokio::test(start_paused = true)]
-async fn unlocking_a_show_searches_for_no_episode_a_person_picked() {
-    let h = Harness::new(&[1, 2, 3], &[]);
+async fn unlocking_a_show_searches_only_for_better_files_and_keeps_a_pick() {
+    let h = Harness::new(&[1, 2], &[]);
     h.import().await;
     h.lock().await;
     let title_id = h.title_id().await;
@@ -385,7 +385,7 @@ async fn unlocking_a_show_searches_for_no_episode_a_person_picked() {
     (h.store)
         .call(move |c| {
             let mut picked = want::parts(c, &id)?;
-            picked.retain(|part| part.number != Some(3));
+            picked.retain(|part| part.number == Some(1));
             let picked: Vec<PartId> = picked.into_iter().map(|part| part.id).collect();
             want::set_picked(c, &picked, true)
         })
@@ -395,15 +395,21 @@ async fn unlocking_a_show_searches_for_no_episode_a_person_picked() {
 
     let unlock = json!({ "title_id": title_id, "locked": false });
     h.call("title_set", unlock).await;
-    let searched: Vec<Option<u32>> = (h.store)
-        .call(|c| {
+    let (searched, picked) = (h.store)
+        .call(move |c| {
             let mut statement = c.prepare("SELECT part_id FROM job_part")?;
-            let ids = statement.query_map([], |row| row.get(0))?;
-            ids.map(|id| Ok(want::part(c, &id?)?.number)).collect()
+            let ids = statement.query_map([], |row| row.get::<_, PartId>(0))?;
+            let ids = ids.collect::<Result<Vec<_>, _>>()?;
+            let mut searched = Vec::new();
+            for id in ids {
+                searched.push(want::part(c, &id)?.number);
+            }
+            Ok((searched, want::picked(c, &title_id)?.len()))
         })
         .await
         .unwrap();
-    assert_eq!(searched, [Some(3)]);
+    assert_eq!(searched, [Some(2)]);
+    assert_eq!(picked, 1, "the pick stays");
 }
 
 /// One `title_set` with a Profile and Locked off is an ask, as a new Profile is (#1790): it

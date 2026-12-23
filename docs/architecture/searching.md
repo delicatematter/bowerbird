@@ -39,7 +39,7 @@ A Tracker whose Feed is off is not monitored. Only an ask and a Part's first sea
 
 An ask is a search by hand, a new Profile, Locked turned off ([#1790]), or a `want_add` that reopens the Want ([#1365]) or brings a canceled one back already done ([#2437]).
 
-A Locked Title takes nothing better. An upgrade running when Locked is set stops, unless it is a pick ([#1780]).
+A Locked Title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Locked is set stops, unless it is a pick ([#1780]).
 **Over:** a timer that searches an open Want's files that want better and a done one's off target ([#2142]); upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
 **Because:** a search costs Tracker requests, and a large Library's files want better for months. So nothing is searched for them unless somebody asks. A done film should still get the 4K that comes out years later, and a Feed is read anyway, so that costs no request. An ask is the sign that it is wanted now ([#1386]), and with the Feed off nothing else would bring it.
 **Revisit if:** done Wants make the Feed's matching slow.
@@ -62,7 +62,7 @@ A Locked Title takes nothing better. An upgrade running when Locked is set stops
 - choosing Jobs are judged again and choose
 - missing Parts, and held files it wants better than, are searched, every season of a show
 
-`title_set` refuses a Profile for a Title with no Want, and names `want_add`. Turning Locked off searches the same way under the same Profile ([#1790]).
+`title_set` refuses a Profile for a Title with no Want, and names `want_add`. Turning Locked off searches at once too, but only for held files that want better ([#1790]): Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
 A season turned on searches that season alone. A repeated `want_add` that brings Parts into a done Want searches those, not the files it holds.
 **Over:** leaving held files to the Feeds; a Profile on a Title nobody asked for.
 **Because:** changing the Profile is asking (BEHAVIORS.md 2.8). A Title has one Want for life ([#1057]), so its Profile is that Want's. One path judges and searches: a repeated `want_add` reaches `want_set` through `want::AskAgainOf`, which the Engine gives the store area at startup ([#860]).

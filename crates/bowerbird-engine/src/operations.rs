@@ -1017,7 +1017,8 @@ impl Operation for TitleSet {
     const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, \
         or both; what is left out stays. A new Profile is in effect at once, as with want_set: a \
         choice being collected for is judged again, and missing Parts and each held file it \
-        wants better than are searched for now. Unlocking searches the same way. Answers the \
+        wants better than are searched for now. Locked means no upgrades: what is missing is \
+        still searched for, and unlocking searches for better files. Answers the \
         Title with `change` (null when nothing changed), the Jobs it judged again or started, \
         and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it searched nothing.";
     type Input = TitleSetInput;

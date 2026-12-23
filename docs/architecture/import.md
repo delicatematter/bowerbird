@@ -109,7 +109,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
 ### A held item the source does not monitor is Locked
-**Chose:** a run sets a Title Locked, with no Profile, when it holds a file and the source monitors nothing of it. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672).
+**Chose:** a run sets a Title Locked, with no Profile, when it holds a file and the source monitors nothing of it. A monitored item whose files this run cannot see (not mounted, outside, not found) is left undecided, for a later run that can (#1672). So is a show whose only monitored season is monitored in part: it gets no Want and is not Locked.
 **Because:** nothing records who set Locked, so one an import set stands like a person's. A later run asks nothing for such an item, even once the source monitors it.
 **Revisit if:** Titles held unmonitored at the first run are often monitored later.
 
