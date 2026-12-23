@@ -1,6 +1,6 @@
 name: release
 
-# Cuts a GitHub release of the newest main commit whose image is built (docs/release.md).
+# Cuts a GitHub release of the image :main names (docs/release.md).
 on:
   # A scheduled run has no inputs, so dry_run is unset and it publishes.
   schedule:
@@ -33,7 +33,6 @@ jobs:
     permissions:
       contents: write # the tag and the release
       packages: write # the image tags
-      actions: read # which commits have an image
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

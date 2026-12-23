@@ -62,6 +62,9 @@ jobs:
       - name: image.yml moves :main only forward
         run: .github/main-tag-test.sh
 
+      - name: prune-images.yml deletes no image that is still named
+        run: .github/image-keep-test.sh
+
       - name: version.sh counts merges since the version last changed
         run: .github/version-test.sh
 

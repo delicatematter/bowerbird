@@ -1,6 +1,7 @@
 name: image
 
-# Every merge to main publishes ghcr.io/delicatematter/bowerbird, for amd64 and arm64, as :<commit sha>; :main moves only forward (main-tag.sh).
+# Each merge to main becomes ghcr.io/delicatematter/bowerbird:main, for amd64 and arm64, once it passes its checks.
+# release.yml gives one a day its release tags; prune-images.yml deletes those :main left.
 on:
   push:
     branches: [main]
@@ -8,7 +9,7 @@ on:
 
 permissions:
   contents: read
-  packages: read # the CI image; only the `image` job may push
+  packages: read # the CI image; only `image` and `main` may push
 
 # A dispatch on a branch gets its own group, so main's pushes cannot replace it while it waits.
 concurrency:
@@ -41,7 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
+          fetch-depth: 0 # version.sh counts main's commits
 
       - name: version
         id: version
@@ -142,7 +143,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
+          fetch-depth: 0 # version.sh counts main's commits
 
       - name: version
         id: version
@@ -208,19 +209,9 @@ jobs:
             done
             local digest
             digest=$(crane digest "$build:final")
-            # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
-            crane copy "$build:final" "$image:$GITHUB_SHA" >&2
-            # A branch's X.Y.0+branch is no tag: `+` is not allowed, and it names no one build.
-            case $VERSION in *+*) ;; *) crane copy "$build:final" "$image:$VERSION" >&2 ;; esac
-            local config current
-            if ! config=$(crane config "$image:main"); then
-              echo ":main stays: cannot read it from the registry" | tee -a "$GITHUB_STEP_SUMMARY" >&2
-            else
-              current=$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$config")
-              if .github/main-tag.sh "$GITHUB_SHA" "$current" refs/remotes/origin/main | tee -a "$GITHUB_STEP_SUMMARY" >&2; then
-                crane copy "$build:final" "$image:main" >&2
-              fi
-            fi
+            # By digest, with no tag: the `main` job names it once it passed.
+            crane copy "$build:final" "$image@$digest" >&2
+            # A deploy may read this line for the digest, so keep its form.
             echo "Image: $image:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             echo "$digest"
           }
@@ -229,8 +220,8 @@ jobs:
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Signs the image and both binaries, which release.sh publishes unchanged. A failure fails the
-  # run, and release.sh takes only commits whose run passed.
+  # Signs the image and both binaries, which release.sh publishes unchanged. A failure keeps
+  # :main, and so the release, on the build before.
   attest:
     name: attest
     needs: image
@@ -274,7 +265,7 @@ jobs:
           sbom-path: ${{ runner.temp }}/built/sbom.json
 
   # Runs the image for this machine's architecture under rootless runc with Docker's seccomp
-  # profile. After the push; a failure fails the run.
+  # profile. A failure keeps :main on the build before.
   hardened-restart:
     name: hardened restart
     needs: image
@@ -310,3 +301,37 @@ jobs:
           crane export --platform "$platform" "$ref" - | tar -x -C "$root" --no-same-owner
           crane config --platform "$platform" "$ref" > "$RUNNER_TEMP/config.json"
           .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json" /usr/local/share/seccomp/default.json
+
+  # The build passed: :main moves to it, but only forward.
+  main:
+    name: move :main
+    needs: [image, attest, hardened-restart]
+    runs-on: catflap-linux
+    timeout-minutes: 10
+    container: *ci
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main-tag.sh compares commits on main
+
+      - name: move :main
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! config=$(crane config "$IMAGE:main"); then
+            echo ":main stays: cannot read it from the registry" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          current=$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$config")
+          if .github/main-tag.sh "$GITHUB_SHA" "$current" refs/remotes/origin/main | tee -a "$GITHUB_STEP_SUMMARY"; then
+            crane tag "$IMAGE@$DIGEST" main
+          fi
