@@ -12,58 +12,74 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 ## Install
 
-Docker Compose:
+Make four folders for Bowerbird first, as the user that owns your media. If Docker makes them, they belong to root and Bowerbird does not start.
+
+```sh
+mkdir state secrets cache key
+```
+
+Docker Compose, in the same place:
 
 ```yaml
 services:
   bowerbird:
     image: ghcr.io/delicatematter/bowerbird:latest
-    user: "0:0"
-    # Bowerbird writes only to the folders below. It keeps one right: to reach files of other users.
+    # The user and group Bowerbird runs as: the ones that own your media.
+    user: "1000:1000"
+    # The container can change only the folders below.
     read_only: true
+    # Bowerbird gets no special Linux rights.
     cap_drop: [ALL]
-    cap_add: [DAC_OVERRIDE]
+    # It cannot gain rights later.
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     ports:
       - "7979:7979"
+    # What Bowerbird keeps, and your media.
     volumes:
-      # The database and your settings: what is in your library and what you asked for.
-      # Back it up.
-      - state:/state
-      # Your passwords and API keys, one encrypted file each.
-      - secrets:/secrets
-      # Copies of answers from other services, so they are not asked again.
-      # Safe to delete.
-      - cache:/cache
-      # The key that opens the secrets, made on the first start.
-      # Bowerbird cannot start without it. Back it up apart from the secrets.
-      - key:/key
-      # Your films and shows. qBittorrent must see this folder at the same path.
-      # Give it its own folder here, like /media/incoming, outside the library folders:
-      # if they overlap, removing an item in qBittorrent could remove a library file.
+      # The database and your settings. Back it up.
+      - ./state:/state
+      # Your passwords and API keys, encrypted. Back it up.
+      - ./secrets:/secrets
+      # Copies of answers from other services. Safe to delete.
+      - ./cache:/cache
+      # The key that opens the secrets. Back it up apart from them.
+      - ./key:/key
+      # Your films and shows. qBittorrent must see it at the same path.
       - /path/to/media:/media
-
-volumes:
-  state:
-  secrets:
-  cache:
-  key:
 ```
 
 Or `docker run`:
 
 ```sh
-docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
-  --read-only --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
+docker run -d --name bowerbird --restart unless-stopped \
+  --user 1000:1000 \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
   -p 7979:7979 \
-  -v bowerbird-state:/state -v bowerbird-secrets:/secrets \
-  -v bowerbird-cache:/cache -v bowerbird-key:/key \
+  -v "$PWD/state:/state" \
+  -v "$PWD/secrets:/secrets" \
+  -v "$PWD/cache:/cache" \
+  -v "$PWD/key:/key" \
   -v /path/to/media:/media \
   ghcr.io/delicatematter/bowerbird:latest
 ```
 
-qBittorrent must already run beside it and see the same media folder. Then open `http://<machine>:7979`, create your account and walk through setup.
+- `-d --name bowerbird`: Bowerbird runs in the background, under this name.
+- `--user`: The user and group Bowerbird runs as: the ones that own your media.
+- `--read-only`: The container can change only the folders below.
+- `--cap-drop ALL`: Bowerbird gets no special Linux rights.
+- `--security-opt no-new-privileges`: It cannot gain rights later.
+- `/state`: The database and your settings. Back it up.
+- `/secrets`: Your passwords and API keys, encrypted. Back it up.
+- `/cache`: Copies of answers from other services. Safe to delete.
+- `/key`: The key that opens the secrets. Back it up apart from them.
+- `/media`: Your films and shows. qBittorrent must see it at the same path.
+
+qBittorrent must already run beside it. Give it its own folder in your media, like `/media/incoming`, outside the library folders. If they overlap, removing an item in qBittorrent could remove a library file.
+
+Then open `http://<machine>:7979`, create your account and walk through setup.
 
 ## Setup
 
@@ -106,6 +122,10 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 ## Security
 
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
+- Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
+- That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too. Change `1000:1000` to its ids, which `id` prints.
+- If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. It copies the others, which can take the space twice.
+- With rootless Docker or Podman, use `0:0`. There it is your own user, not the machine's root.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and each merge publishes a new image.
 - No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.

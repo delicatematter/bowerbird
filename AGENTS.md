@@ -38,6 +38,7 @@ Only the owner adds, changes or removes a rule here or in [`INVARIANTS.md`](INVA
 
 ## While you build
 
+- **Be consistent.** The same thing is done the same way everywhere: one word, one format, one placement, one pattern. Find how it is already done and match it. When you change a pattern, change every place that uses it in the same pull request.
 - **A behavior change edits `BEHAVIORS.md` in the same pull request.** One rule with its conditions, in sentences that read only one way. Edit the statement that holds the rule; add a number only when none does. When two statements disagree, fix both.
 - **One vocabulary.** Reuse the terms in [`vocabulary.md`](docs/architecture/vocabulary.md). A new concept gets an entry there, never a second name.
 - **Write down the trade-off and the why** in the architecture note, in the pull request that makes or reverses the decision. Leave out what the code shows and what is not built.
@@ -51,6 +52,6 @@ Only the owner adds, changes or removes a rule here or in [`INVARIANTS.md`](INVA
 
 ## Before you merge
 
-- **Check your own pull request** for vocabulary, conventions, existing patterns, made-up behavior and complexity the task did not need. A UI change also gets a separate reviewer.
+- **Check your own pull request** for vocabulary, conventions, existing patterns, consistency with the sibling places, made-up behavior and complexity the task did not need. A UI change also gets a separate reviewer.
 - **Prove it, then say what you proved.** Break the rule and see the test fail. Report what you ran, what it showed and what you did not check. "Should work" is not a result.
 - **Leave nothing half done without a trace.** Fix it now, or open an issue and mark the place in the code with its number.

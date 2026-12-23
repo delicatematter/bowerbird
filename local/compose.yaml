@@ -17,8 +17,14 @@ services:
       args:
         BOWERBIRD_COMMIT: ${BOWERBIRD_COMMIT:-unknown}
         TARGET_CACHE: ${COMPOSE_PROJECT_NAME}-target
-    # The bind mounts are the host user's; on a Linux host uid 65534 could not write them.
-    user: "0:0"
+    # The user and group Bowerbird runs as: the ones that own your media.
+    user: "1000:1000"
+    # The container can change only the folders below.
+    read_only: true
+    # Bowerbird gets no special Linux rights.
+    cap_drop: [ALL]
+    # It cannot gain rights later.
+    security_opt: ["no-new-privileges:true"]
     networks:
       local:
         ipv4_address: 172.31.79.10
@@ -28,10 +34,15 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
+    # What Bowerbird keeps, and your media.
     volumes:
+      # The database and your settings. Back it up.
       - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/state:/state
+      # Your passwords and API keys, encrypted. Back it up.
       - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/secrets:/secrets
+      # Copies of answers from other services. Safe to delete.
       - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/cache:/cache
+      # The key that opens the secrets. Back it up apart from them.
       - ${BOWERBIRD_LOCAL:-${HOME}/.config/bowerbird-local}/key:/key
       # Same path in both containers, so placing links what qBittorrent wrote.
       - ${LIBRARY:-${HOME}/Downloads/library}:/library
@@ -41,6 +52,9 @@ services:
     image: lscr.io/linuxserver/qbittorrent:latest@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc
     networks: [local]
     environment:
+      # The same user and group as Bowerbird, so placing can link its files.
+      PUID: "1000"
+      PGID: "1000"
       WEBUI_PORT: "8080"
       BOWERBIRD_ADDRESS: 172.31.79.10
     ports:

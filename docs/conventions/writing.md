@@ -17,7 +17,8 @@ Write a first draft, then ask these questions of each sentence. The first draft 
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
 5. **Use the word the reader sees.** Use a product term (Title, Want, Release) only where the page shows it. Otherwise use the everyday word: download, file, show.
 6. **Keep it short and true.** If the short version would say something false, find another short one. If it leaves something out, that is fine.
-7. **Read it aloud.** If you would not say it to a friend who runs a media server, rewrite it.
+7. **Say the same thing the same way.** The same kind of thing gets the same word, the same form and the same place on the page. Look at the ones beside it first. If you change one, change them all.
+8. **Read it aloud.** If you would not say it to a friend who runs a media server, rewrite it.
 
 Short means fewer ideas, not fewer words for the same ideas. Dropping "the", "a" and verbs makes text harder to read.
 
