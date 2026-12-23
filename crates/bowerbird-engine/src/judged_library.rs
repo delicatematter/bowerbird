@@ -169,7 +169,7 @@ fn judge(
         wanted,
         off_target,
         titles: Arc::new(WantedTitles {
-            placed: want::media_paths_of_titles(connection, &ids)?,
+            figures: want::TitleFigures::read(connection, &ids)?,
             judged: (judged.into_iter())
                 .map(|(id, title)| (id, JudgedTitle::served(title)))
                 .collect(),

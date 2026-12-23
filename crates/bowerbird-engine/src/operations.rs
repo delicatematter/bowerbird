@@ -1290,7 +1290,6 @@ impl Operation for TitleList {
                     .iter()
                     .map(|summary| &summary.title.id)
                     .collect();
-                let mut added = want::added_at(connection, &ids)?;
                 let warned = want::warned(connection, &ids)?;
                 let held_ids: Vec<&TitleId> = held.iter().map(|title| &title.id).collect();
                 let mut running = page.parts.stored.title_parts(&held_ids);
@@ -1312,15 +1311,15 @@ impl Operation for TitleList {
                 let mut findings =
                     doctor::findings(connection, &held_ids, &rows, &listed, &facts_of)?;
                 let wanting = page.wanting_better;
-                let mut placed = page.placed;
+                let mut figures = page.figures;
                 let titles = (page.titles.into_iter())
                     .map(|summary| {
                         let id = &summary.title.id;
                         let rate = rates.remove(id).unwrap_or_default();
                         ListedTitle {
-                            media_path_id: (placed.remove(id))
+                            media_path_id: (figures.placed.remove(id))
                                 .and_then(|placed| place(&summary.title, &placed)),
-                            added_at: added.remove(id).map(date::timestamp),
+                            added_at: figures.added.remove(id).map(date::timestamp),
                             hdr: rate.hdr,
                             per_hour: rate.per_hour,
                             target: rate.target,

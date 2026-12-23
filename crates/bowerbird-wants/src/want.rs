@@ -215,9 +215,62 @@ pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 #[derive(Debug, Default)]
 pub struct WantedTitles {
     pub titles: HashMap<TitleId, Title>,
-    pub placed: HashMap<TitleId, TitleMediaPaths>,
+    pub figures: TitleFigures,
     pub parts: Arc<StoredParts>,
     pub judged: JudgedByTitle,
+}
+
+/// What a Title's stored rows say of its files, each a walk of all its Parts.
+#[derive(Debug, Clone, Default)]
+pub struct TitleFigures {
+    /// [`media_paths_of_titles`].
+    pub placed: HashMap<TitleId, TitleMediaPaths>,
+    /// [`added_at`].
+    pub added: HashMap<TitleId, i64>,
+    on_disk: HashMap<TitleId, OnDisk>,
+    not_found: HashMap<TitleId, u32>,
+}
+
+impl TitleFigures {
+    pub fn read(connection: &Connection, title_ids: &[&TitleId]) -> Result<Self, StoreError> {
+        Ok(Self {
+            placed: media_paths_of_titles(connection, title_ids)?,
+            added: added_at(connection, title_ids)?,
+            on_disk: on_disk(connection, title_ids)?,
+            not_found: not_found(connection, title_ids)?,
+        })
+    }
+
+    /// [`TitleFigures::read`], those of a Title in `wanted` taken from there.
+    fn of_page(
+        connection: &Connection,
+        title_ids: &[&TitleId],
+        wanted: Option<&WantedTitles>,
+    ) -> Result<Self, StoreError> {
+        fn copied<T: Clone>(
+            from: &HashMap<TitleId, T>,
+            ids: &[&TitleId],
+            into: &mut HashMap<TitleId, T>,
+        ) {
+            let known = ids.iter().filter_map(|id| from.get_key_value(*id));
+            into.extend(known.map(|(id, value)| (id.clone(), value.clone())));
+        }
+        let Some(wanted) = wanted else {
+            return Self::read(connection, title_ids);
+        };
+        let (known, rest): (Vec<&TitleId>, Vec<&TitleId>) =
+            (title_ids.iter().copied()).partition(|id| wanted.titles.contains_key(*id));
+        let mut figures = match rest.is_empty() {
+            true => Self::default(),
+            false => Self::read(connection, &rest)?,
+        };
+        let kept = &wanted.figures;
+        copied(&kept.placed, &known, &mut figures.placed);
+        copied(&kept.added, &known, &mut figures.added);
+        copied(&kept.on_disk, &known, &mut figures.on_disk);
+        copied(&kept.not_found, &known, &mut figures.not_found);
+        Ok(figures)
+    }
 }
 
 /// How each held file is judged, by Title and Part.
@@ -4093,7 +4146,7 @@ pub fn list(
                 &served,
                 &mut wants,
                 &parts,
-                Some(&wanted.placed),
+                Some(&wanted.figures.placed),
             )?;
         }
         None => with_state(connection, served, &mut wants)?,
@@ -4827,8 +4880,8 @@ pub struct TitleListPage {
     pub wanting_better: HashSet<TitleId>,
     /// The Parts of `titles`.
     pub parts: PageParts,
-    /// [`media_paths_of_titles`] of `titles`.
-    pub placed: HashMap<TitleId, TitleMediaPaths>,
+    /// Of `titles`.
+    pub figures: TitleFigures,
 }
 
 /// A leading article does not count in the order, so The Godfather sorts under G, beside
@@ -5008,31 +5061,22 @@ pub fn titles_from(
     let order = filter.sort.order_by();
     // The count rides on the page's own walk of the filter, not a second one (#2824).
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, title.body, {IN_LIBRARY}, page.total
-         FROM (SELECT title.id AS page_id, count(*) OVER () AS total FROM title
-             WHERE {TITLE_FILTER}
-             ORDER BY {order}
-             LIMIT :limit OFFSET :offset) AS page
-         JOIN title ON title.id = page.page_id
-         ORDER BY {order}"
+        "SELECT title.id, count(*) OVER () FROM title
+         WHERE {TITLE_FILTER}
+         ORDER BY {order}
+         LIMIT :limit OFFSET :offset"
     ))?;
     let paging: [(&str, &dyn ToSql); 2] = [(":limit", &filter.limit), (":offset", &filter.offset)];
     let bound: Vec<(&str, &dyn ToSql)> = params.bound().into_iter().chain(paging).collect();
     let rows = statement.query_map(&bound[..], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, bool>(2)?,
-            row.get::<_, u32>(3)?,
-        ))
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, u32>(1)?))
     })?;
-    let mut titles = Vec::new();
+    let mut ids: Vec<TitleId> = Vec::new();
     let mut total = None;
     for row in rows {
-        let (id, body, in_library, matching) = row?;
+        let (id, matching) = row?;
         total = Some(matching);
-        let record: TitleRecord = record::decode("title", &id, &body)?;
-        titles.push((record.title(), in_library));
+        ids.push(id);
     }
     // An empty page carries no count: past the end it is counted on its own.
     let total = match total {
@@ -5045,8 +5089,8 @@ pub fn titles_from(
             |row| row.get(0),
         )?,
     };
-    let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let id_refs: Vec<&TitleId> = ids.iter().collect();
+    let titles = listed(connection, &id_refs, filter.held, wanted.map(Arc::as_ref))?;
     let parts = match parts {
         Some(parts) => PageParts::running(connection, &id_refs, Arc::clone(parts))?,
         None => PageParts::read(connection, &id_refs)?,
@@ -5055,8 +5099,8 @@ pub fn titles_from(
         Some(wanted) => served.clone().with_judged(Arc::clone(wanted)),
         None => served.clone(),
     };
-    let placed = media_paths_of_titles(connection, &id_refs)?;
-    let wants = wants_of_page(connection, served, &ids, &parts, Some(&placed))?;
+    let figures = TitleFigures::of_page(connection, &id_refs, wanted.map(Arc::as_ref))?;
+    let wants = wants_of_page(connection, served, &ids, &parts, Some(&figures.placed))?;
     // A Want's progress already judged its files: only a Title without one is judged again.
     let mut wanting_better: HashSet<TitleId> = (wants.iter())
         .filter(|(_, detail)| detail.want.progress.wants_better_reason.is_some())
@@ -5067,12 +5111,56 @@ pub fn titles_from(
         wanting_better.extend(wanting_better_titles(connection, served, Some(&without))?);
     }
     Ok(TitleListPage {
-        titles: summaries(connection, titles, wants, &parts)?,
+        titles: summaries(connection, titles, wants, (&parts, &figures))?,
         total,
         wanting_better,
         parts,
-        placed,
+        figures,
     })
+}
+
+/// Each Title in the order of `ids`, with whether it is [`IN_LIBRARY`], which a filter on `held`
+/// has said already.
+fn listed(
+    connection: &Connection,
+    ids: &[&TitleId],
+    held: Option<bool>,
+    wanted: Option<&WantedTitles>,
+) -> Result<Vec<(Title, bool)>, StoreError> {
+    let kept = |id: &TitleId| wanted.and_then(|wanted| wanted.titles.get(id));
+    let json = |ids: &[&TitleId]| {
+        serde_json::to_string(&ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())
+    };
+    let rest: Vec<&TitleId> = (ids.iter().copied())
+        .filter(|id| kept(id).is_none())
+        .collect();
+    let mut read: HashMap<TitleId, Title> = match rest.is_empty() {
+        true => HashMap::new(),
+        false => titles_where(
+            connection,
+            "id IN (SELECT value FROM json_each(?1))",
+            [json(&rest)?],
+        )?
+        .into_iter()
+        .map(|title| (title.id.clone(), title))
+        .collect(),
+    };
+    let in_library: HashMap<TitleId, bool> = match held {
+        Some(held) => ids.iter().map(|id| ((*id).clone(), held)).collect(),
+        None => connection
+            .prepare(&format!(
+                "SELECT title.id, {IN_LIBRARY} FROM title
+                 WHERE title.id IN (SELECT value FROM json_each(?1))"
+            ))?
+            .query_map([json(ids)?], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?,
+    };
+    Ok((ids.iter())
+        .filter_map(|id| {
+            let title = read.remove(*id).or_else(|| kept(id).cloned())?;
+            Some((title, in_library.get(*id).copied().unwrap_or_default()))
+        })
+        .collect())
 }
 
 /// What the store knows of a Title's Media path.
@@ -5175,7 +5263,8 @@ pub fn summary(
     )?;
     let parts = PageParts::read(connection, &[id])?;
     let wants = wants_of_page(connection, served, std::slice::from_ref(id), &parts, None)?;
-    let mut summaries = summaries(connection, vec![(title, held)], wants, &parts)?;
+    let figures = TitleFigures::read(connection, &[id])?;
+    let mut summaries = summaries(connection, vec![(title, held)], wants, (&parts, &figures))?;
     summaries
         .pop()
         .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
@@ -5186,7 +5275,7 @@ fn summaries(
     connection: &Connection,
     titles: Vec<(Title, bool)>,
     wants: HashMap<TitleId, WantDetail>,
-    parts: &PageParts,
+    read: (&PageParts, &TitleFigures),
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let held: HashSet<&TitleId> = titles
         .iter()
@@ -5199,7 +5288,7 @@ fn summaries(
             Some((id, state))
         })
         .collect();
-    counted(connection, titles, states, Some(parts))
+    counted(connection, titles, states, Some(read))
 }
 
 /// Each listed Want's Title as `title_list` counts it, so the Wants page and the Library
@@ -5237,17 +5326,17 @@ pub fn want_summaries(
     counted(connection, titles, states, None)
 }
 
-/// `parts`: the Titles' Parts when already read.
+/// `read`: the Titles' Parts and figures when already read.
 fn counted(
     connection: &Connection,
     titles: Vec<(Title, bool)>,
     mut states: HashMap<TitleId, WantState>,
-    parts: Option<&PageParts>,
+    read: Option<(&PageParts, &TitleFigures)>,
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let mut downloads = downloads(connection, &ids)?;
-    let mut counts = match parts {
-        Some(parts) => {
+    let mut counts = match read {
+        Some((parts, _)) => {
             let film_years = (titles.iter())
                 .map(|(title, _)| {
                     (
@@ -5268,8 +5357,13 @@ fn counted(
         }
         None => part_counts(connection, &ids)?,
     };
-    let mut on_disk = on_disk(connection, &ids)?;
-    let mut not_found = not_found(connection, &ids)?;
+    let (on_disk, not_found) = match read {
+        Some((_, figures)) => (&figures.on_disk, &figures.not_found),
+        None => {
+            let ids: Vec<&TitleId> = ids.iter().collect();
+            (&on_disk(connection, &ids)?, &not_found(connection, &ids)?)
+        }
+    };
     let mut watched = crate::watched::of_titles(connection, &ids)?;
     let upgrading: HashSet<TitleId> = upgrades(connection, &ids)?
         .into_iter()
@@ -5282,13 +5376,13 @@ fn counted(
                 bytes,
                 resolution,
                 unchecked,
-            } = on_disk.remove(&title.id).unwrap_or_default();
+            } = on_disk.get(&title.id).copied().unwrap_or_default();
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
                 want_state: states.remove(&title.id),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
-                not_found: not_found.remove(&title.id).unwrap_or_default(),
+                not_found: not_found.get(&title.id).copied().unwrap_or_default(),
                 watched: watched.remove(&title.id),
                 title,
                 held,
@@ -5332,7 +5426,7 @@ pub fn upgrades(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, Default)]
 struct OnDisk {
     bytes: u64,
     /// Unknown is lowest.
@@ -5343,9 +5437,9 @@ struct OnDisk {
 /// How many live files of each Title are marked `not_found`, a multi-episode file once.
 fn not_found(
     connection: &Connection,
-    title_ids: &[TitleId],
+    title_ids: &[&TitleId],
 ) -> Result<HashMap<TitleId, u32>, StoreError> {
-    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
     let mut statement = connection.prepare(
         "SELECT part.title_id, count(DISTINCT media_file.media_path_id || '/' || media_file.path)
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -5370,9 +5464,9 @@ fn not_found(
 /// cut short, empty or unreadable.
 fn on_disk(
     connection: &Connection,
-    title_ids: &[TitleId],
+    title_ids: &[&TitleId],
 ) -> Result<HashMap<TitleId, OnDisk>, StoreError> {
-    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
     let mut on_disk = HashMap::new();
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, {HELD_BYTES} FROM title
@@ -9962,10 +10056,10 @@ mod tests {
             // Alien has a live file beside a replaced one and a gone one; Alien: Earth's is gone.
             connection.execute(
                 "INSERT INTO media_file (id, part_id, media_path_id, path, body)
-                 VALUES ('a', printf('part_%017d', 1), 'r', 'a', '{}'),
-                        ('b', printf('part_%017d', 1), 'r', 'b', '{\"replaced_by\":\"a\"}'),
-                        ('c', printf('part_%017d', 3), 'r', 'c', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}'),
-                        ('d', printf('part_%017d', 1), 'r', 'd', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}')",
+                 VALUES (printf('media_file_%017d', 1), printf('part_%017d', 1), 'r', 'a', '{}'),
+                        (printf('media_file_%017d', 2), printf('part_%017d', 1), 'r', 'b', '{\"replaced_by\":\"a\"}'),
+                        (printf('media_file_%017d', 3), printf('part_%017d', 3), 'r', 'c', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}'),
+                        (printf('media_file_%017d', 4), printf('part_%017d', 1), 'r', 'd', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}')",
                 [],
             )?;
             let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {

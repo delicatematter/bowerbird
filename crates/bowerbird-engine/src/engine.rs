@@ -2717,7 +2717,7 @@ impl Engine {
                     let listed: Vec<&Title> = (title_ids.iter())
                         .filter_map(|id| titles.titles.get(id))
                         .collect();
-                    unplaceable_of(c, &listed, Some(&titles.placed))
+                    unplaceable_of(c, &listed, Some(&titles.figures.placed))
                 })
                 .await?
         } else {
