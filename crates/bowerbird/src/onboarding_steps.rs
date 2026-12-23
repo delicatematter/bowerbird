@@ -257,6 +257,61 @@ async fn onboarding_is_skipped_only_once_a_media_path_exists() {
     assert_eq!(again["change"], Value::Null, "{again}");
 }
 
+/// The steps gone on from are kept over a restart, and passing every one ends nothing by itself.
+#[tokio::test]
+async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let app = crate::app_offline(dir.path());
+        app.engine.begin_onboarding().await;
+        let pass = || {
+            call(
+                &app.registry,
+                "onboarding_skip",
+                json!({ "step": "tracker" }),
+            )
+        };
+        assert_eq!(pass().await["change"], "passed");
+        assert_eq!(pass().await["change"], Value::Null);
+    }
+    let app = crate::app_offline(dir.path());
+    app.engine.begin_onboarding().await;
+    let state = call(&app.registry, "onboarding_get", json!({})).await;
+    assert_eq!(
+        (&state["passed"], &state["skipped"], &state["unfinished"]),
+        (&json!(["tracker"]), &json!(false), &json!(true)),
+        "{state}"
+    );
+}
+
+/// An install that ended setup, or never had one, before steps were recorded: a start leaves it open.
+#[tokio::test]
+async fn an_install_already_set_up_never_goes_back_to_setup() {
+    for ended in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        {
+            let app = crate::app_offline(dir.path());
+            if ended {
+                app.engine.begin_onboarding().await;
+            }
+            save_media_paths(&app.registry, &[("media", &media)]).await;
+            if ended {
+                call(&app.registry, "onboarding_skip", json!({})).await;
+            }
+        }
+        let app = crate::app_offline(dir.path());
+        app.engine.begin_onboarding().await;
+        let state = call(&app.registry, "onboarding_get", json!({})).await;
+        assert_eq!(
+            (&state["unfinished"], &state["passed"]),
+            (&json!(false), &json!([])),
+            "ended: {ended}, {state}"
+        );
+    }
+}
+
 /// Every Profile's Levels, by resolution and compression.
 async fn levels(registry: &Registry) -> Value {
     let listed = call(registry, "profile_list", json!({})).await;

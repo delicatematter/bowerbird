@@ -2903,6 +2903,9 @@ export type Namesakes = {
  */
 export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
 
+/** A step of Onboarding, before its last page, which ends it. */
+export type OnboardingStep = "arr" | "profiles" | "paths" | "import" | "missing" | "client" | "tracker" | "agent";
+
 /** Why a film or an episode is missing here and not in Radarr or Sonarr. */
 export type OnlyHere = "not_found" | "not_theirs";
 
@@ -5687,6 +5690,8 @@ export type OnboardingGetOutput = {
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
+  /** The steps gone on from, done or skipped. */
+  passed: OnboardingStep[];
   /** The Profiles onboarding_profiles may still write: each as setup saved it. */
   profiles: SetupProfile[];
   /** Whether onboarding_profiles was called. */
@@ -5694,7 +5699,7 @@ export type OnboardingGetOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** Not ended with onboarding_skip: the home page opens onboarding. */
+  /** Not ended with onboarding_skip: the web UI opens nothing else. */
   unfinished: boolean;
 };
 
@@ -5705,6 +5710,8 @@ export type OnboardingProfilesOutput = {
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
+  /** The steps gone on from, done or skipped. */
+  passed: OnboardingStep[];
   /** The Profiles onboarding_profiles may still write: each as setup saved it. */
   profiles: SetupProfile[];
   /** Whether onboarding_profiles was called. */
@@ -5712,17 +5719,19 @@ export type OnboardingProfilesOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** Not ended with onboarding_skip: the home page opens onboarding. */
+  /** Not ended with onboarding_skip: the web UI opens nothing else. */
   unfinished: boolean;
 };
 
 export type OnboardingSkipOutput = {
-  /** `skipped`; null when it was already: nothing is logged. */
+  /** `skipped`, or `passed` for a step; null when it was already. */
   change: string | null;
   /** Media paths the Library has in Config. */
   media_paths: number;
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
+  /** The steps gone on from, done or skipped. */
+  passed: OnboardingStep[];
   /** The Profiles onboarding_profiles may still write: each as setup saved it. */
   profiles: SetupProfile[];
   /** Whether onboarding_profiles was called. */
@@ -5730,7 +5739,7 @@ export type OnboardingSkipOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** Not ended with onboarding_skip: the home page opens onboarding. */
+  /** Not ended with onboarding_skip: the web UI opens nothing else. */
   unfinished: boolean;
 };
 
@@ -7118,7 +7127,10 @@ export type OnboardingProfilesInput = {
   allow_lower?: ProfileId[];
 };
 
-export type OnboardingSkipInput = Record<string, never>;
+export type OnboardingSkipInput = {
+  /** Only record that this step was gone on from; Onboarding goes on. */
+  step?: OnboardingStep | null;
+};
 
 export type PlacementExplainInput = {
   title_id: TitleId;

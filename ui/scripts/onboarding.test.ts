@@ -1,45 +1,47 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STEPS, awaitSaved, countedWarnings, opensOnboarding, stepAt, furthestStep, importDone, stepMark } from "../src/onboarding.ts";
+import { ASKED, STEPS, awaitSaved, closedBySetup, importDone, nextStep, stepAt, stepMark, type Step } from "../src/onboarding.ts";
 
-const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null, profiles: [], profiles_answered: false });
+const PAGES = ["/", "/wants", "/downloads", "/activity", "/compare", "/settings", "/settings/storage", "/titles/title_1", "/started", "/start/x"];
+const passed = (...steps: Step[]): ReadonlySet<Step> => new Set(steps);
+const without = (step: Step) => passed(...ASKED.filter((one) => one !== step));
 
-test("only the home page opens onboarding, while it is unfinished", () => {
-  assert.equal(opensOnboarding(state(true), "/"), true);
-  assert.equal(opensOnboarding(state(false), "/"), false);
-  assert.equal(opensOnboarding(state(true), "/settings/storage"), false);
+test("until setup is ended a person reaches no page but setup's own", () => {
+  assert.deepEqual(PAGES.filter((path) => !closedBySetup({ unfinished: true }, path)), []);
+  for (const own of ["/start", "/start?step=agent", "/start#x"]) assert.equal(closedBySetup({ unfinished: true }, own), false, own);
 });
 
-test("?step= opens that step, an unknown or missing one opens the first", () => {
-  const at = (search: string) => STEPS[stepAt(new URLSearchParams(search))]?.step;
-  assert.equal(at(""), "arr");
-  assert.equal(at("step=missing"), "missing");
-  assert.equal(at("step=import"), "import");
-  assert.equal(at("step=tracker"), "tracker");
-  assert.equal(at("step=gone"), "arr");
+test("an install whose setup is over, or whose state cannot be read, has every page open", () => {
+  for (const state of [{ unfinished: false }, undefined]) assert.deepEqual(PAGES.filter((path) => closedBySetup(state, path)), []);
 });
 
-test("setup counts no Warning for a download client not set yet; every other page does", () => {
-  const listed = { total: 3, items: [{ client: "off" as const }, { client: "down" as const }, {}] };
-  assert.equal(countedWarnings(listed, "/start"), 2);
-  assert.equal(countedWarnings(listed, "/"), 3);
-  assert.equal(countedWarnings({ total: 1, items: [{ client: "refused" }] }, "/start"), 1, "a client set wrong counts");
+test("the last step opens once every other one is done or skipped", () => {
+  const all = Object.fromEntries(ASKED.map((step) => [step, true]));
+  assert.equal(nextStep(all, passed()), "complete", "all done");
+  assert.equal(nextStep({ ...all, tracker: false }, passed("tracker")), "complete", "one skipped");
+  assert.equal(nextStep({ ...all, tracker: false }, passed()), "tracker", "one untouched");
+  assert.equal(nextStep({ ...all, client: undefined }, passed()), "client", "one not read yet");
+  assert.equal(nextStep({ paths: true }, passed(...ASKED)), "complete", "all skipped but the Media paths");
+  assert.equal(nextStep({}, passed(...ASKED)), "paths", "no Media path, whatever was passed");
 });
 
-test("a passed step's mark is the same whichever other step is open", () => {
-  const marks = (done: boolean[], index: number) => new Set(done.map((_, at) => at).filter((at) => at !== index).map((at) => stepMark(index, at, 2, done)));
-  assert.deepEqual(marks([true, false, true], 1), new Set(["skipped"]), "a later step was opened");
-  assert.deepEqual(marks([true, false, true], 0), new Set(["done"]));
-  assert.equal(stepMark(1, 0, 0, [true, false, true]), undefined, "a later step done by itself passes nothing");
-  assert.equal(stepMark(1, 0, 0, [true, false, false], true), "skipped", "onboarding was skipped");
+test("?step= opens that step; the last one only when it is its turn", () => {
+  const at = (search: string, of: ReadonlySet<Step>, ended = false) => stepAt(new URLSearchParams(search), { paths: true }, of, ended);
+  assert.equal(at("step=tracker", passed()), "tracker");
+  assert.equal(at("", passed("arr")), "profiles", "the first still to do");
+  assert.equal(at("step=gone", passed("arr", "profiles")), "import");
+  assert.equal(at("step=complete", without("agent")), "agent");
+  assert.equal(at("step=complete", passed(...ASKED)), "complete");
+  assert.equal(at("", passed(), true), "arr", "setup is over");
+  assert.equal(at("step=complete", passed(), true), "complete", "setup is over");
 });
 
-test("a step finished or not read yet is never marked skipped", () => {
-  const read = { arr: undefined, profiles: false, paths: false, import: false, missing: false, client: false, tracker: true, agent: false };
-  const done = awaitSaved(read, new Set(["paths", "tracker"]));
-  assert.deepEqual([2, 1, 6, 0].map((index) => stepMark(index, 4, 4, done)), [undefined, "skipped", "done", undefined]);
-  assert.equal(stepMark(0, 1, 1, done, true), undefined, "onboarding was skipped");
+test("a step reads Done by its setting and Skipped once passed without it", () => {
+  assert.deepEqual([stepMark(true, false), stepMark(true, true), stepMark(false, true), stepMark(false, false)], ["done", "done", "skipped", undefined]);
+  assert.equal(stepMark(undefined, true), undefined, "not read yet");
+  assert.equal(stepMark(awaitSaved(false, true), true), undefined, "saved, not read back");
+  assert.equal(stepMark(awaitSaved(true, true), true), "done");
 });
 
 test("a Radarr or Sonarr kept with no import run yet leaves its step unmarked, not Skipped", () => {
@@ -54,16 +56,10 @@ test("a Radarr or Sonarr kept with no import run yet leaves its step unmarked, n
     ["finished", [{ finished_at: at, error: null, compared: compared(false) }, false], "done"],
     ["finished before a restart", [{ finished_at: null, error: null, compared: compared(true) }, true], "done"],
   ];
-  for (const [name, given, mark] of cases) assert.equal(stepMark(3, 4, 4, [false, false, false, importDone(...given)]), mark, name);
+  for (const [name, given, mark] of cases) assert.equal(stepMark(importDone(...given), true), mark, name);
 });
 
 test("setup shows what is missing before a Tracker starts a search for it", () => {
   const at = (step: string) => STEPS.findIndex((one) => one.step === step);
   assert.ok(at("arr") < at("paths") && at("paths") < at("import") && at("import") < at("missing") && at("missing") < at("tracker"));
-});
-
-test("the furthest step opened is kept while a person goes back", () => {
-  const held = new Map<string, string>();
-  const kept = { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) };
-  assert.deepEqual([0, 3, 1].map((at) => furthestStep(at, kept)), [0, 3, 3]);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { SESSION_KEY, SIGNED_OUT, call } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
@@ -17,9 +17,9 @@ import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
-import { Link, navigate, redirect, useLocation } from "./router";
+import { Closed, Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
-import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
+import { ONBOARDING_PATH, closedBySetup } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, AppearanceSettings, SystemInfoOutput, User, WantGetOutput } from "./types";
 import { Help } from "./help";
@@ -80,23 +80,26 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   useTheme();
   const line = useRestartLine();
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
-  const opens = onboarding.status === "ready" && opensOnboarding(onboarding.value, path);
+  const setup = onboarding.status === "ready" ? onboarding.value : undefined;
+  const inSetup = !!setup?.unfinished;
+  const closed = useCallback((to: string) => closedBySetup(setup, to), [inSetup]);
+  const shut = closed(path);
   useEffect(() => {
-    if (opens) redirect(ONBOARDING_PATH);
-  }, [opens]);
-  useEffect(() => {
+    if (shut) return redirect(ONBOARDING_PATH);
     if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
     // Warnings lived at /warnings before they moved under Settings.
     const old = /^\/warnings(\/.*)?$/.exec(path);
     if (old) redirect(WARNINGS_PATH + (old[1] ?? "") + location.search);
-  }, [path]);
+  }, [path, shut]);
   const mode = useMode();
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
   const warnings = useOpenWarnings();
+  // Neither the menu nor a page shows before it is known whether setup closes them.
+  if (onboarding.status === "loading") return <Loading />;
   return (
-    <>
+    <Closed.Provider value={closed}>
       <SkipLink />
       <header className="site-header">
         <Link to="/" className="brand">
@@ -108,33 +111,39 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
             {SHADOW} <Help tip="server.mode" about={SHADOW} />
           </span>
         )}
-        <nav>
-          <Link to="/" current={path === "/" || tab === "library"}>
-            <span className="nav-word">Library</span>
-          </Link>
-          <Link to="/wants" current={tab === "wants" || on("/wants")}>
-            <span className="nav-word">Wants</span>
-          </Link>
-          <Link to={DOWNLOADS_PATH} current={on(DOWNLOADS_PATH)}>
-            <span className="nav-word">Downloads</span>
-          </Link>
-          {mode &&
-            (inShadow(mode) ? (
-              <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
-                <span className="nav-word">Compare</span>
+        {!inSetup && (
+          <>
+            <nav>
+              <Link to="/" current={path === "/" || tab === "library"}>
+                <span className="nav-word">Library</span>
               </Link>
-            ) : (
-              <Link to="/activity" current={on("/activity")}>
-                <span className="nav-word">Activity</span>
+              <Link to="/wants" current={tab === "wants" || on("/wants")}>
+                <span className="nav-word">Wants</span>
               </Link>
-            ))}
-          <SettingsLink open={warnings} current={on("/settings")} />
-        </nav>
-        <SearchBar />
+              <Link to={DOWNLOADS_PATH} current={on(DOWNLOADS_PATH)}>
+                <span className="nav-word">Downloads</span>
+              </Link>
+              {mode &&
+                (inShadow(mode) ? (
+                  <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
+                    <span className="nav-word">Compare</span>
+                  </Link>
+                ) : (
+                  <Link to="/activity" current={on("/activity")}>
+                    <span className="nav-word">Activity</span>
+                  </Link>
+                ))}
+              <SettingsLink open={warnings} current={on("/settings")} />
+            </nav>
+            <SearchBar />
+          </>
+        )}
         <span className="account">
-          <Link to="/settings/account" title={user.display_name ?? undefined}>
-            {user.display_name}
-          </Link>
+          {!inSetup && (
+            <Link to="/settings/account" title={user.display_name ?? undefined}>
+              {user.display_name}
+            </Link>
+          )}
           <SignOut onDone={onChanged} />
         </span>
       </header>
@@ -145,8 +154,8 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </p>
       )}
       <main id="main" tabIndex={-1}>
-        <HardErrors />
-        {path === "/settings" ? null : path.startsWith("/settings/") ? (
+        <HardErrors inSetup={inSetup} />
+        {shut || path === "/settings" ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>
@@ -156,7 +165,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       </main>
       <Notice />
       <Preview />
-    </>
+    </Closed.Provider>
   );
 }
 
