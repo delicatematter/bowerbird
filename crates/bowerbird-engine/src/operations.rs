@@ -756,7 +756,7 @@ pub struct WantSearch {
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
     const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
-        Title's, and for each available Part whose Profile still wants better than its file: \
+        Title's, and for each available Part, whose file a better Release replaces: \
         search, decide and grab. A Part a running Job holds is left out. It forgets every pick \
         of the Title. With release_name (Pick Release), take that one Release \
         by hand: nothing replaces it, and if it is refused the next best is taken; it reopens the Title's Want for the Parts it takes, or makes one. A held file \
@@ -1016,8 +1016,8 @@ impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
     const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, \
         or both; what is left out stays. A new Profile is in effect at once, as with want_set: a \
-        choice being collected for is judged again, and missing Parts and each held file it \
-        wants better than are searched for now. Locked means no upgrades: what is missing is \
+        choice being collected for is judged again, and missing Parts and better files for \
+        what is held are searched for now. Locked means no upgrades: what is missing is \
         still searched for, and unlocking searches for better files. Answers the \
         Title with `change` (null when nothing changed), the Jobs it judged again or started, \
         and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it searched nothing.";

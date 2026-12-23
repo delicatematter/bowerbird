@@ -697,12 +697,48 @@ async fn a_plan_looks_for_better_only_over_what_stays_wanted() {
         looks(json!([1, 2])).await,
         said(1, 0, json!([]), Value::Null)
     );
+    let met = page.plan(json!({"profile_id": "any"})).await;
+    assert_eq!(
+        met["looks"],
+        said(1, 3, json!([1, 2]), json!("better")),
+        "files that meet the new Profile are searched for too"
+    );
     let none = page.plan(json!({"profile_id": null})).await;
     assert_eq!(none["looks"], said(0, 0, json!([]), Value::Null));
     let locked = page
         .plan(json!({"profile_id": "uhd", "locked": true}))
         .await;
     assert_eq!(locked["looks"], said(1, 0, json!([]), Value::Null));
+}
+
+/// Replace on one episode searches the whole show, and its plan counts each search Apply starts.
+#[tokio::test(start_paused = true)]
+async fn replacing_one_episode_plans_every_search_it_starts() {
+    let page = Page::new().await;
+    let file = page.got().await["media_files"][0]["id"].clone();
+    let changes = json!([{ "kind": "file.replace", "media_file_id": file }]);
+    let add = |plan: bool| json!({ "changes": changes, "search": true, "plan": plan });
+    let planned = page.call("task_add", add(true)).await;
+    let planned = planned["items"][0]["searches"].as_i64().unwrap();
+    assert!(planned > 1, "the episode, and what else the show holds");
+
+    let before = page.jobs_made().await;
+    page.call("task_add", add(false)).await;
+    let engine = page.engine.clone();
+    let running = tokio::spawn(async move { engine.run_tasks().await });
+    for _ in 0..60 {
+        page.pace(now()).await;
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    }
+    running.abort();
+    assert_eq!(page.jobs_made().await - before, planned);
+
+    let page = Page::with(Mode::Active, &[]).await;
+    let file = page.got().await["media_files"][0]["id"].clone();
+    let changes = json!([{ "kind": "file.replace", "media_file_id": file }]);
+    let input = json!({ "changes": changes, "search": true, "plan": true });
+    let planned = page.call("task_add", input).await;
+    assert_eq!(planned["items"][0]["searches"], 0, "no Tracker: {planned}");
 }
 
 #[tokio::test(start_paused = true)]

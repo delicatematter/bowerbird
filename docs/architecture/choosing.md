@@ -28,7 +28,7 @@ A Profile is a short list of Levels, best first. Each Level is a resolution with
 4. **Better.** A Release is better than the held file when it scores higher from a higher Level, or when it scores at least the Kind's upgrade threshold more (`scoring.films_upgrade_threshold`, `scoring.shows_upgrade_threshold`, 500 unless set). Nothing else counts: on target or off, target or none, HDR or not ([#2756](https://github.com/delicatematter/bowerbird/issues/2756)).
    - The held file is scored from what it measures. Its HDR comes from its headers once read, else from its name. It keeps the Tracker it came from.
    - `full_season` never counts in replacing.
-   - A Feed judges every held file. A search looks only for files that want better.
+   - A Feed and a search judge every held file alike.
 5. **When.** A search takes the best it found at once. A better Release from a Feed waits: Bowerbird collects what else appears and chooses `scoring.wait_for_better` after that first Release was published.
 6. **Which.** The highest score wins. At equal scores the larger wins, then a PROPER or REPACK, then the better seeded.
 7. **After the download.** A file is measured over its own running time when its container gives one, and a placed one at the resolution Verify read. It is refused for a Part when it measures below the Level its Release claimed, or no better than the file it would replace. That Release is never taken again. A Release to replace a held file is judged over that file's running time.
@@ -178,7 +178,7 @@ A Want added after release chooses at once, since its publish time is long past.
 **Because:** by size alone, an on-target dub replaced the original, and another Tracker's copy replaced the liked one's: two downloads where the first choice was right. With one order for choosing and replacing, a replacement never loses the next choice.
 
 ### A language is only points
-**Chose:** a file's language never makes it want better, so nothing searches for another one. A Feed's Release in a language with more points replaces the file when its score is high enough.
+**Chose:** a file's language never makes it want better, so no language change starts a search. A Release in a language with more points replaces the file when its score is high enough.
 **Over:** searching for each file in a language with fewer points ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)).
 **Because:** the project ruled it so: points compare Releases, and the Feed brings the better one in time.
 

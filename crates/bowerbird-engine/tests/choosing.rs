@@ -759,8 +759,8 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     assert_eq!(h.jobs("running").await, 0);
     assert_eq!(
         h.last_title_change().await.as_deref(),
-        Some("profile p → q · nothing collected fits"),
-        "ends as any upgrade that finds nothing better"
+        Some("profile p → q · nothing collected fits · searching 1 for better"),
+        "ends as any upgrade that finds nothing better, and searches as any new Profile"
     );
     let got = h
         .call(
@@ -1493,17 +1493,19 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
 }
 
 #[tokio::test]
-async fn a_new_profile_met_by_the_held_file_searches_nothing() {
+async fn a_new_profile_met_by_the_held_file_searches_and_the_points_decide() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
+    let start = now();
+    h.tracker.find(vec![offer("A", "720p", 4, start)]);
     h.set_title_profile("r").await;
-    h.tick(now()).await;
-    assert_eq!(h.jobs("running").await, 0);
-    assert_eq!(h.tracker.searches(), 0);
     assert_eq!(
         h.last_title_change().await.as_deref(),
-        Some("profile p → r · nothing to do")
+        Some("profile p → r · searching 1 for better")
     );
+    h.tick(start).await;
+    assert!(h.tracker.searches() > 0);
+    assert!(h.taken().is_empty(), "it scores no more than the file");
 }
 
 /// #1489: a Feed brings a higher Level while the search a new Profile started waits to run.
@@ -2393,18 +2395,7 @@ async fn hdr_example(
     offers: &[(&str, bool, u64)],
     taken: Option<&str>,
 ) {
-    hdr_ways(prefer_hdr, held, done, offers, [taken, taken]).await;
-}
-
-/// [`hdr_example`] with the group taken through the Feed, then through a search.
-async fn hdr_ways(
-    prefer_hdr: bool,
-    held: Option<(u64, Option<&str>, bool)>,
-    done: bool,
-    offers: &[(&str, bool, u64)],
-    taken_by_way: [Option<&str>; 2],
-) {
-    for (way, taken) in [Way::Feed, Way::Search].into_iter().zip(taken_by_way) {
+    for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(hdr_level(prefer_hdr))).await;
         if let Some((gb, hdr, read)) = held {
             h.hold_2160p(gb, hdr, read).await;
@@ -2426,20 +2417,18 @@ async fn hdr_ways(
     }
 }
 
-/// #2756: points make no file look for better, so a file on target with no HDR, 1000, is not
-/// searched for HDR: read as SDR under a done or an open Want, or not read yet. A Feed judges
-/// every held file: its HDR copy, 1186, replaces it.
+/// #2756: a file on target with no HDR, 1000, read as SDR under a done or an open Want, or not
+/// read yet, wants nothing better. An HDR copy, 1186, still replaces it.
 #[tokio::test]
-async fn a_file_without_hdr_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
+async fn an_hdr_copy_replaces_a_file_without_hdr_on_target() {
     for (read, done) in [(true, true), (true, false), (false, false)] {
         let held = Some((18, None, read));
-        hdr_ways(true, held, done, &[("A", true, 19)], [Some("A"), None]).await;
+        hdr_example(true, held, done, &[("A", true, 19)], Some("A")).await;
     }
 }
 
-/// #2792: the one `title.search` after an adoption or a tuning save asks for what no search
-/// looks for: the HDR copy on target, 1200, replaces the done Want's SDR file on target, 1000,
-/// by the score rule, as the Feed's does above.
+/// #2792: a queued `title.search` replaces by the same rule: the HDR copy on target, 1200, over
+/// the done Want's SDR file on target, 1000.
 #[tokio::test]
 async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
     let h = Harness::new(Way::Search, profile(hdr_level(true))).await;
@@ -2522,14 +2511,11 @@ async fn a_held_file_whose_header_read_failed_is_scored_from_its_name() {
 }
 
 /// #2408: a held file whose headers were read and state no color, named with no HDR word,
-/// has HDR not known. #2756: it is scored from its name, 1000, so a Feed's HDR copy on
-/// target, 1186, replaces it; a search never looks for one.
+/// has HDR not known. #2756: it is scored from its name, 1000, so an HDR copy on target,
+/// 1186, replaces it.
 #[tokio::test]
-async fn under_prefer_hdr_a_feeds_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score() {
-    for (way, taken) in [
-        (Way::Feed, vec![web_name("A", true)]),
-        (Way::Search, vec![]),
-    ] {
+async fn under_prefer_hdr_an_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score() {
+    for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(hdr_level(true))).await;
         h.hold_2160p(18, None, false).await;
         h.headers_read(false).await;
@@ -2537,7 +2523,7 @@ async fn under_prefer_hdr_a_feeds_hdr_copy_replaces_a_file_whose_headers_state_n
         let start = now();
         h.at(start, vec![web("A", true, 19, start)]).await;
         h.at(start + HOUR + MINUTE, vec![]).await;
-        assert_eq!(h.taken(), taken, "{way:?}");
+        assert_eq!(h.taken(), [web_name("A", true)], "{way:?}");
     }
 }
 

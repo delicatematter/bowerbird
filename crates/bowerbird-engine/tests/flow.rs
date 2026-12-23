@@ -759,7 +759,7 @@ async fn a_pending_want_says_when_its_match_is_due() {
 }
 
 /// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
-/// one on target, and nothing after that is: an on-target file is never replaced. Each
+/// one on target, and after that none that scores no more. Each
 /// Job's `job_list` row names what it took and the file it replaced (#775).
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
@@ -806,7 +806,9 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 
     feed.find(vec![sized("Dune.S01E01.1080p.BluRay.REMUX-GROUP", 8 * GB)]);
     let past = h.engine.search_title(title_id.clone()).await.unwrap();
-    assert!(past.is_empty(), "searched past a file on target");
+    assert_eq!(past.len(), 1, "searched past a file on target");
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken().len(), 2, "it scores no more than the file");
 
     // #775: the Title page's History, from `job_list`, newest first; it reads no step
     // result, so Retention's trim changes nothing. #914: a replaced file names its Media path.
@@ -817,6 +819,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         .unwrap();
     let listed = h.call("job_list", json!({"title_id": title_id})).await;
     let rows: Vec<Value> = (listed["items"].as_array().unwrap().iter())
+        .filter(|job| job["id"] != json!(past[0].id))
         .map(|job| {
             let replaced = &job["replaced"][0];
             json!([

@@ -7,20 +7,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
-use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError, Title};
+use bowerbird_core::store::StoreError;
+use bowerbird_core::{
+    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title,
+};
 use bowerbird_library::doctor;
 use bowerbird_library::media_path_storage::unplaceable_of;
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted, ReadCount};
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, Commit};
 use bowerbird_wants::warning;
 use futures::future::BoxFuture;
+use rusqlite::Connection;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
 use tokio::time::Instant;
 
-use crate::engine::Engine;
+use crate::engine::{Engine, search_now};
 use crate::job;
 use crate::library_search::TitlePreviewTask;
 use crate::moving::move_tasks;
@@ -539,7 +544,7 @@ impl TaskHandler for FileReplace {
         Box::pin(async move {
             let replacing: FileReplaceChange = read(change).map_err(invalid)?;
             let mut task = held_file(engine, change, &replacing.media_file_id, by).await?;
-            task.searches = Some(1);
+            task.searches = Some(replace_searches(engine, replacing.media_file_id, by).await?);
             Ok(vec![task])
         })
     }
@@ -579,6 +584,62 @@ impl TaskHandler for FileReplace {
     }
 }
 
+/// How many searches [`FileReplace`] starts: it searches the whole Title once the file's Parts
+/// are wanted again. Nothing is written.
+async fn replace_searches(
+    engine: &Engine,
+    media_file_id: MediaFileId,
+    by: &str,
+) -> Result<u32, OperationError> {
+    let inner = &engine.inner;
+    let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
+    let (by, profiles) = (by.to_owned(), inner.plugins.profiles.clone());
+    let (title_id, searches) = (inner.store)
+        .call(move |c| {
+            // Dropping the transaction rolls it back.
+            let transaction = c.transaction()?;
+            let (title_id, _, _) = want_again(
+                &transaction,
+                &profiles,
+                &unplaceable_of,
+                &media_file_id,
+                &by,
+            )?;
+            job::forget_picks(&transaction, &title_id)?;
+            let title = want::title(&transaction, &title_id)?;
+            let searches = search_now(&transaction, &profiles, &title)?.len();
+            Ok((title_id, searches))
+        })
+        .await?;
+    if (engine.not_searched(&title_id).await?).is_some_and(|why| !why.waits()) {
+        return Ok(0);
+    }
+    Ok(u32::try_from(searches).unwrap_or(u32::MAX))
+}
+
+/// The Title of the file, its Parts wanted again, and what that logged.
+fn want_again(
+    connection: &Connection,
+    profiles: &Profiles,
+    unplaceable_of: &want::UnplaceableOf,
+    media_file_id: &MediaFileId,
+    by: &str,
+) -> Result<(TitleId, Vec<Part>, Vec<LoggedEvent>), StoreError> {
+    let (title_id, rows) = doctor::held_file(connection, media_file_id)?;
+    doctor::ask_replace(connection, &rows)?;
+    let title = want::title(connection, &title_id)?;
+    let parts = (rows.iter())
+        .map(|row| want::part(connection, &row.part_id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let asked = warning::Asked {
+        profile_id: None,
+        fallback: profiles.default_profile(),
+        by,
+    };
+    let (_, logged) = warning::want_parts_again(connection, &title, &parts, asked, unplaceable_of)?;
+    Ok((title_id, parts, logged))
+}
+
 /// The file's Parts wanted again under the Title's Profile, else the default one, the file
 /// marked as asked to Replace; safe to run again. A Task that searches nothing leaves them to
 /// the Feeds.
@@ -594,19 +655,13 @@ async fn replace(
     let (title_id, logged) = (inner.store)
         .call(move |c| {
             let transaction = c.transaction()?;
-            let (title_id, rows) = doctor::held_file(&transaction, &media_file_id)?;
-            doctor::ask_replace(&transaction, &rows)?;
-            let title = want::title(&transaction, &title_id)?;
-            let parts = (rows.iter())
-                .map(|row| want::part(&transaction, &row.part_id))
-                .collect::<Result<Vec<_>, _>>()?;
-            let asked = warning::Asked {
-                profile_id: None,
-                fallback: profiles.default_profile(),
-                by: &by,
-            };
-            let (_, logged) =
-                warning::want_parts_again(&transaction, &title, &parts, asked, &unplaceable_of)?;
+            let (title_id, parts, logged) = want_again(
+                &transaction,
+                &profiles,
+                &unplaceable_of,
+                &media_file_id,
+                &by,
+            )?;
             if unsearched {
                 want::found_missing(&transaction, parts.iter().map(|part| &part.id))?;
             }

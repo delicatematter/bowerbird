@@ -578,7 +578,6 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    // The second at the top Level, so the open Want searches nothing for it.
     let (want, paths) = h.held_show(&["1080p", "2160p"]).await;
     let title_id = &want.title.id;
     assert_eq!(h.state(title_id).await, Some(WantState::MayReturn), "held");
@@ -599,15 +598,19 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
         "deleted"
     );
     assert_eq!(h.state(title_id).await, Some(WantState::Missing), "deleted");
+    let plan = json!({ "title_id": title_id, "plan": true });
+    let planned = h.call("want_search", plan).await;
+    let planned = planned["part_ids"].as_array().unwrap().len();
+    assert_eq!(planned, 1, "a search takes in the held one alone");
 
     let answered = h.answer("want").await;
     let jobs = answered["jobs"].as_array().unwrap().len();
-    assert_eq!(jobs, 1, "wanted again: {answered:#}");
+    assert_eq!(jobs, 2, "wanted again, and the held one: {answered:#}");
     h.pace(start + DAY + MINUTE).await;
     assert_eq!(
         h.indexer.searches(),
-        2,
-        "wanted again: the episode, then its season"
+        3,
+        "wanted again: each episode, then their season once"
     );
 }
 

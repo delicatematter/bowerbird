@@ -5765,6 +5765,32 @@ const AVAILABLE_DONE: &str = concat!(
     kept_as_is!()
 );
 
+/// The Title's `available` Parts a search may bring a better file for: [`available`]'s and
+/// [`available_done`]'s, an open `file_gone` or not. That holds back a Feed; a search is asked for.
+pub fn available_of(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<WantedPart>, StoreError> {
+    wanted_with(
+        connection,
+        AVAILABLE_OF,
+        params![PartState::Available.as_str(), title_id],
+    )
+}
+
+const AVAILABLE_OF: &str = concat!(
+    "title.id = ?2 AND json_extract(title.body, '$.removed_at') IS NULL
+     AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+    matched_want!(),
+    " AND (",
+    open_want!(),
+    " OR ",
+    done_want!(),
+    "))
+     AND NOT ",
+    kept_as_is!()
+);
+
 /// Whether the Title's Want is open: then a Feed and an ask upgrade its held files.
 pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
@@ -5964,8 +5990,17 @@ fn wanted(
     state: PartState,
     condition: &str,
 ) -> Result<Vec<WantedPart>, StoreError> {
+    wanted_with(connection, condition, [state.as_str()])
+}
+
+/// [`wanted`], its state `?1` and what else `condition` names in `params`.
+fn wanted_with(
+    connection: &Connection,
+    condition: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<WantedPart>, StoreError> {
     let mut statement = connection.prepare(&wanted_rows("part.id, part.body", condition))?;
-    let rows = statement.query_map([state.as_str()], |row| {
+    let rows = statement.query_map(params, |row| {
         Ok((
             ProfileId::new(row.get::<_, String>(0)?),
             row.get::<_, String>(1)?,

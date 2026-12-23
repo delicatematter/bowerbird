@@ -228,7 +228,7 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
 }
 
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
-/// season's due Parts in one state, missing or held and wanting better, are one Job when
+/// season's due Parts in one state, missing or held, are one Job when
 /// there is more than one, so Search asks for the season and a pack can fill or better
 /// them; any other Part is a Job of its own. Never specials, and never a show numbered by
 /// air date, whose releases name the day.

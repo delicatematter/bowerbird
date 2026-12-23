@@ -6375,8 +6375,8 @@ export type TitleSetOutput = {
    */
   change: string | null;
   /**
-   * The Jobs a new Profile judged again or started, for missing Parts and held files it
-   * wants better than, as they stand after.
+   * The Jobs a new Profile judged again or started, for missing Parts and held files, as
+   * they stand after.
    */
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
@@ -6577,8 +6577,8 @@ export type WantSetOutput = {
    */
   change: string | null;
   /**
-   * The Jobs a new Profile judged again or started, for missing Parts and held files it
-   * wants better than, as they stand after.
+   * The Jobs a new Profile judged again or started, for missing Parts and held files, as
+   * they stand after.
    */
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */

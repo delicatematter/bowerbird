@@ -583,7 +583,6 @@ impl Engine {
                     }
                 }
                 let barred = unsearched.filter(|why| !why.waits());
-                let looks = looks(&transaction, &profiles, &title, &parts)?;
                 let groups = if barred.is_some() {
                     Vec::new()
                 } else if wider == Wider::Whole {
@@ -602,6 +601,7 @@ impl Engine {
                     }
                     groups
                 };
+                let looks = looks(&transaction, &profiles, &title, &parts, &groups)?;
                 let search = (!groups.is_empty()).then(|| SaveSearch {
                     seasons: seasons_of(&parts, |part| {
                         groups.iter().any(|group| group.contains(&part.id))
@@ -714,20 +714,30 @@ impl Engine {
     }
 }
 
-/// What the Title's Want looks for, each held file judged as `title_get` judges it.
+/// What the Title's Want looks for, each held file judged as `title_get` judges it, and a better
+/// file for each other one the save's `groups` search.
 fn looks(
     connection: &Connection,
     profiles: &Profiles,
     title: &Title,
     parts: &[Part],
+    groups: &[Vec<PartId>],
 ) -> Result<SaveLooks, StoreError> {
     let missing = (parts.iter())
         .filter(|part| matches!(part.state, PartState::Missing | PartState::Searching))
         .count();
     let judged = judge_titles(connection, profiles, &[title], (None, None))?;
-    let sought: BTreeMap<PartId, Seeks> = (judged.get(&title.id).into_iter())
+    let mut sought: BTreeMap<PartId, Seeks> = (judged.get(&title.id).into_iter())
         .flat_map(JudgedTitle::seeks)
         .collect();
+    for part in parts
+        .iter()
+        .filter(|part| part.state == PartState::Available)
+    {
+        if groups.iter().any(|group| group.contains(&part.id)) {
+            sought.entry(part.id.clone()).or_insert(Seeks::Better);
+        }
+    }
     let mut kinds: Vec<Seeks> = sought.values().copied().collect();
     kinds.dedup();
     let seeks = match kinds[..] {

@@ -22,7 +22,7 @@ Release dates start no search, except that a Part becomes missing on the day it 
 ## When a search starts
 
 ### Follow Feeds; search on add
-**Chose:** a Part is searched once when it becomes missing, or when its Title takes a Profile that wants better than its file. After that a Feed brings it, or a search a person or an agent starts. No timer searches, and neither a failed search nor a failed Feed poll starts one.
+**Chose:** a Part is searched once when it becomes missing, or when its Title takes a new Profile. After that a Feed brings it, or a search a person or an agent starts. No timer searches, and neither a failed search nor a failed Feed poll starts one.
 
 A Tracker whose Feed is off is not monitored. Only an ask and a Part's first search reach it. Every other Job is `followed_only` and leaves it out.
 **Over:** a search every 15 minutes over everything missing, each Part once a day; a daily search while a Feed fails; a wait that grows with a Part's age ([#168]); a separate timer for upgrades.
@@ -39,8 +39,10 @@ A Tracker whose Feed is off is not monitored. Only an ask and a Part's first sea
 
 An ask is a search by hand, a new Profile, Locked turned off ([#1790]), or a `want_add` that reopens the Want ([#1365]) or brings a canceled one back already done ([#2437]).
 
+A Feed and an ask may replace the same files, by the same points (`replaceable`, then `decide`). Wanting better is not asked, and neither is where the search started.
+
 A Locked Title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Locked is set stops, unless it is a pick ([#1780]).
-**Over:** a timer that searches an open Want's files that want better and a done one's off target ([#2142]); upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
+**Over:** a search that takes only files that want better, so one Release replaced a file from a Feed and not from a search; a timer that searches an open Want's files that want better and a done one's off target ([#2142]); upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
 **Because:** a search costs Tracker requests, and a large Library's files want better for months. So nothing is searched for them unless somebody asks. A done film should still get the 4K that comes out years later, and a Feed is read anyway, so that costs no request. An ask is the sign that it is wanted now ([#1386]), and with the Feed off nothing else would bring it.
 **Revisit if:** done Wants make the Feed's matching slow.
 
@@ -60,9 +62,9 @@ A Locked Title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 **Chose:** a new Profile comes from `title_set`, `want_set` or a repeated `want_add`. It does two things at once:
 
 - choosing Jobs are judged again and choose
-- missing Parts, and held files it wants better than, are searched, every season of a show
+- missing Parts and held files are searched, every season of a show
 
-`title_set` refuses a Profile for a Title with no Want, and names `want_add`. Turning Locked off searches at once too, but only for held files that want better ([#1790]): Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
+`title_set` refuses a Profile for a Title with no Want, and names `want_add`. Turning Locked off searches at once too, but only for held files ([#1790]): Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
 A season turned on searches that season alone. A repeated `want_add` that brings Parts into a done Want searches those, not the files it holds.
 **Over:** leaving held files to the Feeds; a Profile on a Title nobody asked for.
 **Because:** changing the Profile is asking (BEHAVIORS.md 2.8). A Title has one Want for life ([#1057]), so its Profile is that Want's. One path judges and searches: a repeated `want_add` reaches `want_set` through `want::AskAgainOf`, which the Engine gives the store area at startup ([#860]).
@@ -88,7 +90,7 @@ A season turned on searches that season alone. A repeated `want_add` that brings
 - the first good poll of a Tracker's Feed, so the first Tracker at setup too
 - a [Gap](trackers.md#a-feed-is-paged-back-to-a-cursor) that missed 2 hours or more (`GAP_SEARCHED_FROM`), at most once a day per Tracker (`FeedRow::missing_searched_at`)
 
-The searches are `title.search_missing` Tasks, queued in the transaction that stores the poll. Each has a `not_before` a minute after the one before it, starting after any still queued ([tasks.md](tasks.md)). It takes only what is missing when its turn comes, never a held file. A Tracker added while such Tasks wait joins those of the same Parts. A Tracker whose Feed is off queues nothing.
+The searches are `title.search_missing` Tasks, queued in the transaction that stores the poll. Each has a `not_before` a minute after the one before it, starting after any still queued ([tasks.md](tasks.md)). It asks only for what is missing when its turn comes; a pack it finds may still better held episodes. A Tracker added while such Tasks wait joins those of the same Parts. A Tracker whose Feed is off queues nothing.
 **Over:** a timer over everything missing; starting them all at once; a list in memory; a guard against a suspiciously large number.
 **Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day. A Gap under 2 hours is accepted, by the project's ruling.
 **Revisit if:** gaps are so common that a daily pass costs a Tracker real calls.

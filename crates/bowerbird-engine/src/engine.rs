@@ -126,8 +126,8 @@ pub struct Changed {
     /// What its `want_changed` or `title_changed` Event says, e.g. `profile none → hd ·
     /// not searched: no Tracker`; null when the call changed nothing.
     pub change: Option<String>,
-    /// The Jobs a new Profile judged again or started, for missing Parts and held files it
-    /// wants better than, as they stand after.
+    /// The Jobs a new Profile judged again or started, for missing Parts and held files, as
+    /// they stand after.
     pub jobs: Vec<Job>,
     /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
     pub not_searched: Option<NotSearched>,
@@ -1302,7 +1302,7 @@ impl Engine {
                     }
                     let title = want::title(&transaction, &title_id)?;
                     // No file of a Locked Title nor a pick: its flag goes with the rest.
-                    let mut groups = search_once(&transaction, &profiles, &title)?;
+                    let mut groups = search_now(&transaction, &profiles, &title)?;
                     for group in &mut groups {
                         group.retain(|part| done.contains(part));
                     }
@@ -2761,7 +2761,7 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// #2792: starts a Job for each group [`search_once`] gives, now. Not an ask: it ends no
+    /// #2792: starts a Job for each group [`search_now`] gives, now. Not an ask: it ends no
     /// Feed's wait and keeps a person's picks and stops.
     pub(crate) async fn search_title_once(&self, title_id: TitleId) -> Result<(), OperationError> {
         if self.not_searched(&title_id).await?.is_some() {
@@ -2774,7 +2774,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
-                let groups = search_once(&transaction, &profiles, &title)?;
+                let groups = search_now(&transaction, &profiles, &title)?;
                 job::ask_every(&transaction, &title.id)?;
                 let started = job::start_in(&transaction, &title.id, &groups, &[], None)?;
                 transaction.commit()?;
@@ -3015,7 +3015,7 @@ impl Engine {
                         continue;
                     }
                     let title = want::title(c, &id)?;
-                    if !search_once(c, &profiles, &title)?.is_empty() {
+                    if !search_now(c, &profiles, &title)?.is_empty() {
                         searched.push(id);
                     }
                 }
@@ -9961,31 +9961,29 @@ fn numbering_and_parts(
     Ok(titles)
 }
 
-/// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
-/// may replace, by Level and then score (#2756). A search nobody asked for looks only for
-/// what is missing.
+/// Every held file a Feed Release may replace ([`replaceable`]).
 pub(crate) fn feed_replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut parts = want::available(connection)?;
     parts.extend(want::available_done(connection)?);
-    parts_where(connection, profiles, parts, |judged| judged.replaceable)
+    replaceable(connection, profiles, parts)
 }
 
-/// The `parts` whose held file, judged as [`judge_held`] does, `keep`s. Each Title is read
-/// once: every Want read judges the whole Library.
-fn parts_where(
+/// The one rule for what a Release may replace, however it was found (BEHAVIORS.md 3.3): those of
+/// `held`, which a Want asks for and nobody settled, whose file a Profile judges. Decide then
+/// compares by Level and score; wanting better is not asked. Each Title is read once: a Feed
+/// judges the whole Library.
+fn replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    parts: Vec<WantedPart>,
-    keep: impl Fn(&HeldJudgment) -> bool,
+    held: Vec<WantedPart>,
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut compiled = HashMap::new();
     let mut titles: HashMap<TitleId, (Title, HashMap<PartId, u32>)> = HashMap::new();
     let mut kept = Vec::new();
-    // `available` and `available_done` leave out what `judge_held` would keep as is.
-    for part in parts {
+    for part in held {
         let (title, running) = match titles.entry(part.part.title_id.clone()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -9997,12 +9995,8 @@ fn parts_where(
         let held = media_file::on_disk(connection, &part.part.id)?
             .map(|file| held_on_disk(connection, &part.part, &file, title.kind, running))
             .transpose()?;
-        if keep(&judge_file(
-            profiles,
-            &mut compiled,
-            &part.profile_id,
-            held.as_ref(),
-        )) {
+        let judged = judge_file(profiles, &mut compiled, &part.profile_id, held.as_ref());
+        if judged.replaceable {
             kept.push(part);
         }
     }
@@ -10010,7 +10004,7 @@ fn parts_where(
 }
 
 /// What a Title's Want looks for over its held files (BEHAVIORS 2.3, 3.3). The one input to
-/// [`HeldJudgment::wants_better`], so a count, a file's flag and a search never disagree.
+/// [`HeldJudgment::wants_better`], so a count and a file's flag never disagree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Looking {
     /// What the Profile wants better.
@@ -10069,8 +10063,8 @@ pub(crate) struct HeldJudgment {
     over_target: Option<bool>,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
-    /// A Profile judges the file, so a Feed Release may replace it by Level and score,
-    /// wanting better or not (#2756).
+    /// A Profile judges the file, so a Release may replace it by Level and score, wanting
+    /// better or not (#2756).
     replaceable: bool,
 }
 
@@ -10133,8 +10127,7 @@ impl HeldJudgment {
     }
 }
 
-/// How the Part's Profile judges its file: the one judgment a
-/// search, the Feed and `title_get` read. A Profile that is gone or broken only stops replacing.
+/// How the Part's Profile judges its file, as `title_get` reads it. A Profile that is gone or broken only stops replacing.
 /// The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
@@ -10145,7 +10138,7 @@ pub(crate) fn judge_held(
     let title = want::title(connection, &part.part.title_id)?;
     let file = on_disk(connection, &part.part, &title)?;
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file.as_ref());
-    // As a search skips it: a pick, or a Locked Title, wants nothing better.
+    // A pick, or a Locked Title, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.want_nothing_better();
     }
@@ -10433,18 +10426,16 @@ fn start_search_now(
     job::start_in(transaction, &title.id, &groups, &[], None)
 }
 
-/// What searching the Title now starts: its missing Parts, and each available Part its Want still
-/// takes better than its file, grouped a season to a search (#1645). While the Want is
-/// open or done, it takes what its Profile wants better (#1365).
-/// Parts a running Job holds are left out. The store's thread only.
+/// What searching the Title now starts: its missing Parts, and each held file a Release may
+/// replace ([`replaceable`]), grouped a season to a search (#1645). Parts a running Job holds
+/// are left out. Every search of a whole Title takes this. The store's thread only.
 pub(crate) fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    searched_with(connection, title, true, |part_id, file| {
-        looks_for_better(connection, profiles, part_id, file)
-    })
+    let held = searched_held(connection, profiles, title)?;
+    searched_with(connection, title, true, &held)
 }
 
 /// What unlocking the Title searches: [`search_now`]'s held files alone, as Locked never kept what
@@ -10454,9 +10445,19 @@ pub(crate) fn search_unlocked(
     profiles: &Profiles,
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    searched_with(connection, title, false, |part_id, file| {
-        looks_for_better(connection, profiles, part_id, file)
-    })
+    let held = searched_held(connection, profiles, title)?;
+    searched_with(connection, title, false, &held)
+}
+
+fn searched_held(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    title: &Title,
+) -> Result<HashSet<PartId>, StoreError> {
+    let held = want::available_of(connection, &title.id)?;
+    Ok((replaceable(connection, profiles, held)?.into_iter())
+        .map(|wanted| wanted.part.id)
+        .collect())
 }
 
 /// What a save asks for: the missing Parts still [`want::asked`], or `all` of them, grouped as [`search_now`]
@@ -10466,7 +10467,7 @@ pub(crate) fn search_asked_now(
     title: &Title,
     all: bool,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    let mut groups = searched_with(connection, title, true, |_, _| Ok(false))?;
+    let mut groups = searched_with(connection, title, true, &HashSet::new())?;
     if all {
         return Ok(groups);
     }
@@ -10479,31 +10480,13 @@ pub(crate) fn search_asked_now(
     Ok(groups)
 }
 
-/// #2792: what the one search after an adoption or a tuning save starts: [`search_now`]'s
-/// missing Parts, and each held file a Feed Release could replace, by Level and then score,
-/// wanting better or not. No file of a Locked Title nor a pick: a person settled those. The
-/// store's thread only.
-pub(crate) fn search_once(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    title: &Title,
-) -> Result<Vec<Vec<PartId>>, StoreError> {
-    searched_with(connection, title, true, |part_id, file| {
-        if want::is_kept_as_is(connection, part_id)? {
-            return Ok(false);
-        }
-        let judged = held_judged(connection, profiles, part_id, file)?;
-        Ok(judged.is_some_and(|(held, looking)| looking != Looking::Nothing && held.replaceable))
-    })
-}
-
-/// The Title's searched missing Parts, unless `with_missing` is off, and each available one whose
-/// file `takes`, grouped a season to a search. Parts a running Job holds are left out.
+/// The Title's searched missing Parts, unless `with_missing` is off, and its available ones in
+/// `held`, grouped a season to a search. Parts a running Job holds are left out.
 fn searched_with(
     connection: &rusqlite::Connection,
     title: &Title,
     with_missing: bool,
-    takes: impl Fn(&PartId, &media_file::MediaFile) -> Result<bool, StoreError>,
+    held: &HashSet<PartId>,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let parts = want::parts(connection, &title.id)?;
     let searched: HashSet<PartId> = want::missing_of(connection, &title.id)?
@@ -10520,13 +10503,7 @@ fn searched_with(
             PartState::Missing if with_missing && searched.contains(&part.id) => {
                 due.push(part.id.clone());
             }
-            PartState::Available => {
-                if let Some(file) = media_file::on_disk(connection, &part.id)?
-                    && takes(&part.id, &file)?
-                {
-                    due.push(part.id.clone());
-                }
-            }
+            PartState::Available if held.contains(&part.id) => due.push(part.id.clone()),
             _ => {}
         }
     }

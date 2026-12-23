@@ -130,7 +130,11 @@ async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
         .await
         .unwrap();
     let jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
-    assert_eq!(jobs.len(), 1, "one Job for episodes 9 and 10");
+    assert_eq!(
+        jobs.len(),
+        2,
+        "one Job for episodes 9 and 10, one for the rest"
+    );
     rig.engine.tick_at(now()).await.unwrap();
     assert_eq!(rig.taken(), [pack], "the pack is grabbed");
     let files = (1..=10)

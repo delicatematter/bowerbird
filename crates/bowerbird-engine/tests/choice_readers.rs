@@ -13,7 +13,8 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::{
-    Kind, Language, LanguagePoints, LibraryPath, PartState, Release, Tag, TagOrigin, date,
+    Kind, Language, LanguagePoints, LibraryPath, PartState, Release, Tag, TagOrigin, TitleFlag,
+    date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -313,6 +314,62 @@ async fn a_held_files_language_is_read_from_its_release_or_its_own_name() {
         let taken = film.feed(now(), vec![offer(PLAIN, 7 * GB)]).await;
         let expected: &[&str] = if replaced { &[PLAIN] } else { &[] };
         assert_eq!(taken, expected, "{file} from {grabbed:?}");
+    }
+}
+
+/// How a Release reaches a held file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Arrives {
+    Feed,
+    Search,
+    NeedsUpgrading,
+    Unlocked,
+}
+
+/// BEHAVIORS.md 3.3: a file that wants nothing better is replaced by a Release that scores the
+/// threshold more, however it arrives, and never by one that scores less or while Locked. A new
+/// Profile and a queued `title.search` are in `choosing.rs`.
+#[tokio::test(start_paused = true)]
+async fn the_points_decide_a_replacement_however_the_release_arrives() {
+    use Arrives::*;
+    let (dub, original) = (offer(HUN, 6 * GB), offer(PLAIN, 6 * GB));
+    let better = offer(PLAIN, 7 * GB);
+    for way in [Feed, Search, NeedsUpgrading, Unlocked] {
+        for (case, held, locked, taken) in [
+            ("scores more", &dub, false, true),
+            ("scores no more", &original, false, false),
+            ("Locked", &dub, true, false),
+        ] {
+            if way == Unlocked && locked {
+                continue;
+            }
+            let film = two_languages().await;
+            film.hold("Glass Orchard (2019).mkv", Some(held), 6 * GB)
+                .await;
+            let lock = |on: bool| json!({ "title_id": film.title_id, "locked": on });
+            if locked || way == Unlocked {
+                film.call("title_set", lock(true)).await;
+            }
+            assert!(!film.wants_better().await, "{way:?}, {case}");
+            film.tracker.find(vec![better.clone()]);
+            match way {
+                Feed => drop(film.feed(now(), vec![better.clone()]).await),
+                Search => drop(film.engine.search_title(film.title_id.clone()).await),
+                NeedsUpgrading => {
+                    let (title_id, part_id) = (film.title_id.clone(), film.part_id.clone());
+                    let flag = TitleFlag::NeedsUpgrading;
+                    (film.store)
+                        .call(move |c| want::set_flag(c, &title_id, flag, &[part_id]))
+                        .await
+                        .unwrap();
+                    film.engine.search_flagged().await.unwrap();
+                }
+                Unlocked => drop(film.call("title_set", lock(false)).await),
+            }
+            film.engine.tick_at(now()).await.unwrap();
+            let expected: &[&str] = if taken { &[PLAIN] } else { &[] };
+            assert_eq!(film.taken(), expected, "{way:?}, {case}");
+        }
     }
 }
 

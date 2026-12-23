@@ -108,16 +108,18 @@ async fn gap() -> Gap {
     std::fs::create_dir_all(held.parent().unwrap()).unwrap();
     std::fs::write(&held, b"the first episode").unwrap();
     let id = title_id.clone();
-    rig.store
+    let s01e02 = rig
+        .store
         .call(move |c| {
-            let s01e01 = want::parts(c, &id)?[0].id.clone();
+            let parts = want::parts(c, &id)?;
+            let s01e01 = parts[0].id.clone();
             want::set_part_state(c, &s01e01, PartState::Available)?;
             common::hold(c, &s01e01, "films", HELD, 17, r#"{"resolution":"720p"}"#)?;
-            Ok(())
+            Ok(parts[1].id.clone())
         })
         .await
         .unwrap();
-    let mut jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
+    let jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
     rig.engine.tick().await.unwrap();
     assert_eq!(rig.client.added().len(), 1, "S01E02 fetched");
     let download = rig.path(format!("downloads/{FOUND}/{FOUND}.mkv"));
@@ -126,7 +128,9 @@ async fn gap() -> Gap {
     Gap {
         rig,
         title_id,
-        job: jobs.remove(0),
+        job: (jobs.into_iter())
+            .find(|job| job.part_ids.contains(&s01e02))
+            .unwrap(),
         download,
         placer,
     }

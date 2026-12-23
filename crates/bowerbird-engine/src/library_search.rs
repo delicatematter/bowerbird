@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
 use crate::decide::Judged;
-use crate::engine::{Asker, Engine, search_once};
+use crate::engine::{Asker, Engine, search_now};
 use crate::job::{self, Job, StepOutcome};
 use crate::last_search::{self, LastSearch};
 use crate::pick::{RankedBy, Subject, judge_as_job, stored};
@@ -465,7 +465,7 @@ impl Engine {
                     if groups.is_empty() {
                         continue;
                     }
-                    let open: HashSet<PartId> = (search_once(&transaction, &profiles, &title)?
+                    let open: HashSet<PartId> = (search_now(&transaction, &profiles, &title)?
                         .into_iter())
                     .flatten()
                     .collect();
@@ -689,7 +689,7 @@ impl Engine {
             .call(move |c| {
                 let subject = stored(c, &id, None)?;
                 Ok(Reading {
-                    groups: search_once(c, &profiles, &subject.title)?,
+                    groups: search_now(c, &profiles, &subject.title)?,
                     searches: last_search::of_title(c, &id)?,
                     subject,
                 })

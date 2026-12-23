@@ -463,7 +463,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
 }
 
 /// #2183, #2142: a fulfilled Want's files that want better are judged by the done rule, a
-/// higher Level or, off target, one nearer it (BEHAVIORS 2.3, 3.3), by every reader. Of three
+/// higher Level or, off target, one nearer it (BEHAVIORS 2.9), by every reader. Of three
 /// two-hour episodes, one is a Level below the top, one at the top above its band (10 GB/h
 /// against 9 ± 10%), one on target.
 #[tokio::test]
@@ -519,8 +519,10 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
         .map(|file| &file["part_id"])
         .collect();
     assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_get");
+    // A search takes in the one on target too: the points decide.
     let searched = rig.call("want_search", json!({ "want_id": want_id })).await;
-    assert_eq!(searched["part_ids"], json!(lower), "want_search");
+    let searched = searched["part_ids"].as_array().unwrap().len();
+    assert_eq!(searched, 3, "want_search");
 }
 
 /// Decide takes a film's Release through the Title's alternative title (#2365), or under a

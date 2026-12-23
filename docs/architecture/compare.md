@@ -178,7 +178,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Revisit if:** people cancel a Want often after the other side grabbed it.
 
 ### A held file is judged as it was at their grab
-**Chose:** a Part that held a file at their grab reads Not wanted when the Want looked for nothing better than it. The rule is `search_now`'s, from `bowerbird_engine::looks_for_better`. The file is the one recorded by then that no scan had found gone and no upgrade had replaced. The Want's state and a Pick Release are read now. This check comes before Refused, so a refused Release over a good-enough file reads Not wanted.
+**Chose:** a Part that held a file at their grab reads Not wanted when the Want looked for nothing better than it. The rule is wanting better (BEHAVIORS.md 2.9), from `bowerbird_engine::looks_for_better`, not the score that decides a replacement. The file is the one recorded by then that no scan had found gone and no upgrade had replaced. The Want's state and a Pick Release are read now. This check comes before Refused, so a refused Release over a good-enough file reads Not wanted.
 **Over:** a cause of its own (`good_enough`); judging the file held now.
 **Because:** a common row is a film they grabbed while it was missing. The scan adopts their file after, so the file held now would read Not wanted, though Bowerbird was looking. The costs:
 - A file recorded again at its own path keeps only its newest record. Before that it reads as no file, and the grab reads Not seen.

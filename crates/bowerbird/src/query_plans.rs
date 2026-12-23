@@ -358,6 +358,7 @@ fn search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError>
     want::missing(connection)?;
     want::available(connection)?;
     want::available_done(connection)?;
+    want::available_of(connection, title_id)?;
     want::is_open(connection, title_id)?;
     want::is_done(connection, title_id)?;
     want::title(connection, title_id)?;
