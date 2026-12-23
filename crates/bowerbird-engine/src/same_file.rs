@@ -90,6 +90,9 @@ impl SameParts {
 const NEAR_PER_MILLE: u64 = 1;
 /// The same under one Release name, where a Tracker may list three digits only (`1.05 GiB`).
 const ROUNDED_PER_MILLE: u64 = 5;
+/// The same on another Tracker under the very same name: one packs the film with its sample,
+/// another without, or in archives.
+const REPACKED_PER_MILLE: u64 = 40;
 
 /// `measured` is every Part `release` holds, `held` those the Job may take; `named` what its
 /// Tracker lists it as.
@@ -122,11 +125,19 @@ pub(crate) fn parts(
         })
     };
     let held_as = |file: &Held| match &file.placed_from {
-        Some(from) => (from.is(release)
-            || listed_in(file)
-            || (near(from.bytes.or(on_disk_bytes), ROUNDED_PER_MILLE)
-                && same_release(&parse(&from.name), &parse(&release.name))))
-        .then_some(HeldAs::Kept),
+        Some(from) => {
+            let bytes = from.bytes.or(on_disk_bytes);
+            // A second upload of one name on one Tracker may be a new encode.
+            let elsewhere = (from.indexer_id.as_ref()).is_some_and(|id| *id != release.indexer_id);
+            (from.is(release)
+                || listed_in(file)
+                || (near(bytes, ROUNDED_PER_MILLE)
+                    && same_release(&parse(&from.name), &parse(&release.name)))
+                || (elsewhere
+                    && near(bytes, REPACKED_PER_MILLE)
+                    && plain(&from.name) == plain(&release.name)))
+            .then_some(HeldAs::Kept)
+        }
         None if listed_in(file) => Some(HeldAs::Recognized(RecognizedBy::FileList)),
         None if videos.as_ref().is_some_and(|videos| !videos.is_empty())
             || !near(on_disk_bytes, NEAR_PER_MILLE)
@@ -151,13 +162,15 @@ pub(crate) fn parts(
     }
 }
 
-/// Two names of one Release: Trackers write dots, spaces and case their own way.
+/// Trackers write dots, spaces and case their own way.
+fn plain(text: &str) -> String {
+    (text.chars().filter(|c| c.is_alphanumeric()))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Two names of one Release, their words in any order.
 fn same_release(kept: &ParsedRelease, listed: &ParsedRelease) -> bool {
-    let plain = |text: &str| -> String {
-        (text.chars().filter(|c| c.is_alphanumeric()))
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
     let read = |parsed: &ParsedRelease| ParsedRelease {
         titles: parsed.titles.iter().map(|title| plain(title)).collect(),
         edition: parsed.edition.as_deref().map(plain),

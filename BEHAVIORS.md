@@ -584,6 +584,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - the info hash
   - the tracker's own id for the release
   - the release name, at a size within 0.5%. Dots, spaces and capitals do not matter. The 0.5% is there because some trackers list a size to three digits only.
+  - the same letters and digits in the release name on another tracker, at a size within 4%. One tracker may pack an upload with its sample, and another without it or in archives. On the same tracker the limit stays 0.5%.
   - the exact length of a video in the torrent, when its file list is known
 
   A file found on disk has no such record, so its exact length decides. It is the release when a video in the torrent has the same length, to the byte. A listed size equal to the file's also settles it.
@@ -595,7 +596,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A season pack is the held files when its list holds every one of them. Its list is read only when every episode in the pack is held.
 
   A file recognized this way takes the release's name, tracker and missing facts. Its page marks them Inferred, with what told Bowerbird. The tracker's points then count for the file.
-  - Tests: `the_release_that_is_the_held_file_never_replaces_it`, `a_video_one_byte_longer_than_the_held_file_is_another_file`, `a_release_past_the_size_or_against_the_facts_cannot_be_the_held_file`, `the_same_release_on_a_preferred_tracker_does_not_replace`, `another_release_on_a_preferred_tracker_still_replaces`, `a_tracker_preference_alone_never_replaces_an_adopted_file`, `a_pack_is_the_held_files_when_its_list_holds_each_of_them` (`crates/bowerbird-engine/src/decide.rs`); `an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_read`, `a_season_pack_names_each_adopted_episode_it_holds` (`crates/bowerbird-engine/tests/same_file.rs`)
+  - Tests: `the_release_that_is_the_held_file_never_replaces_it`, `a_video_one_byte_longer_than_the_held_file_is_another_file`, `a_release_past_the_size_or_against_the_facts_cannot_be_the_held_file`, `the_same_release_on_a_preferred_tracker_does_not_replace`, `a_release_packed_another_way_on_another_tracker_is_the_same_file`, `another_release_on_a_preferred_tracker_still_replaces`, `a_tracker_preference_alone_never_replaces_an_adopted_file`, `a_pack_is_the_held_files_when_its_list_holds_each_of_them` (`crates/bowerbird-engine/src/decide.rs`); `an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_read`, `a_season_pack_names_each_adopted_episode_it_holds` (`crates/bowerbird-engine/tests/same_file.rs`)
   - Code: `same_file::parts`, `Engine::read_file_lists`, `Engine::recognize` (`bowerbird-engine/src/same_file.rs`); `media_file::recognize` (`bowerbird-library/src/media_file.rs`); table `release_file_list`
 
 ## 3. Finding releases
