@@ -1384,17 +1384,24 @@ mod tests {
     const VERIFIER: &str = "a-verifier-of-forty-three-or-more-characters-long";
 
     /// Serves a Client ID Metadata Document, as an agent's publisher does. Its address is the
-    /// client id.
-    async fn agent() -> String {
+    /// client id. `more` is laid over the usual fields; a null leaves one out.
+    async fn agent(more: Value) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client_id = format!("http://{}/client.json", listener.local_addr().unwrap());
-        let document = json!({
+        let mut document = json!({
             "client_id": client_id,
             "client_name": "Test agent",
             "redirect_uris": ["http://127.0.0.1/callback"],
             "grant_types": ["authorization_code"],
             "token_endpoint_auth_method": "none",
         });
+        for (field, value) in more.as_object().unwrap() {
+            document[field] = value.clone();
+        }
+        document
+            .as_object_mut()
+            .unwrap()
+            .retain(|_, value| !value.is_null());
         let routes = Router::new().route(
             "/client.json",
             get(move || {
@@ -1461,7 +1468,7 @@ mod tests {
             app,
             session,
             clock,
-            client_id: agent().await,
+            client_id: agent(json!({})).await,
             _settings_dir: settings_dir,
             saved,
         }
@@ -1705,6 +1712,52 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "token_lifetime passed"
         );
+    }
+
+    /// Bowerbird checks no secret or key of an agent, so an agent that must send one is refused.
+    #[tokio::test]
+    async fn an_agent_signs_in_only_if_its_document_allows_no_secret_or_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut login = login(&dir).await;
+        let one = "token_endpoint_auth_method";
+        let list = "token_endpoint_auth_methods_supported";
+        for (what, document, allowed) in [
+            ("neither field", json!({one: null}), true),
+            (
+                "a key preferred, none listed",
+                json!({one: "private_key_jwt", list: ["none", "private_key_jwt"]}),
+                true,
+            ),
+            ("only the list", json!({one: null, list: ["none"]}), true),
+            ("a key", json!({one: "private_key_jwt"}), false),
+            ("a secret", json!({one: "client_secret_post"}), false),
+            (
+                "a key alone listed",
+                json!({one: "private_key_jwt", list: ["private_key_jwt"]}),
+                false,
+            ),
+            (
+                "none preferred but not listed",
+                json!({list: ["private_key_jwt"]}),
+                false,
+            ),
+            ("nothing listed", json!({list: []}), false),
+        ] {
+            login.client_id = agent(document).await;
+            let input = json!({"request": login.request(REDIRECT)});
+            let session = Some(login.session.as_str());
+            let path = mcp_login::AUTHORIZE_PATH;
+            let reply = send(&login.app, "POST", path, session, Some(input)).await;
+            let expected = if allowed {
+                StatusCode::OK
+            } else {
+                StatusCode::UNPROCESSABLE_ENTITY
+            };
+            assert_eq!(reply.status, expected, "{what}: {}", reply.body);
+            if allowed {
+                login.token().await;
+            }
+        }
     }
 
     #[tokio::test]

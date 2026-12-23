@@ -74,6 +74,22 @@ struct ClientMetadata {
     client_name: String,
     redirect_uris: Vec<String>,
     token_endpoint_auth_method: Option<String>,
+    token_endpoint_auth_methods_supported: Option<Vec<String>>,
+}
+
+impl ClientMetadata {
+    /// The list is every method the client can use; beside it the single field is only a
+    /// preference. Without the list, the single field binds.
+    fn may_be_public(&self) -> bool {
+        match (
+            &self.token_endpoint_auth_methods_supported,
+            &self.token_endpoint_auth_method,
+        ) {
+            (Some(methods), _) => methods.iter().any(|method| method == "none"),
+            (None, Some(method)) => method == "none",
+            (None, None) => true,
+        }
+    }
 }
 
 /// What the consent screen names.
@@ -289,13 +305,9 @@ impl McpLogin {
         if metadata.client_id != request.client_id {
             return Err(refused("the client's document names another client_id"));
         }
-        if metadata
-            .token_endpoint_auth_method
-            .as_deref()
-            .is_some_and(|method| method != "none")
-        {
+        if !metadata.may_be_public() {
             return Err(refused(
-                "only public clients (token_endpoint_auth_method none)",
+                "only public clients: the client's document does not allow the token endpoint auth method none",
             ));
         }
         if !metadata
