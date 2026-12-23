@@ -44,7 +44,7 @@ A Locked Title takes nothing better. An upgrade running when Locked is set stops
 **Revisit if:** done Wants make the Feed's matching slow.
 
 ### The backlog search also takes a done Want's file off target
-**Chose:** the backlog search also takes each done Want's Part whose file is off its Level's target (`backlog_wanted`), after every other Part and never while catching up ([#2142]). A Release replaces such a file only when its score is higher by the Kind's upgrade threshold, like any other ([#2657], [#2756], [choosing.md](choosing.md)).
+**Chose:** the backlog search also takes each done Want's Part whose file is off its Level's target (`JudgedLibrary::backlog`), after every other Part and never while catching up ([#2142]). A Release replaces such a file only when its score is higher by the Kind's upgrade threshold, like any other ([#2657], [#2756], [choosing.md](choosing.md)).
 **Over:** leaving an off-target file to the Feed alone.
 **Because:** a target means nothing if a file far from it counts as complete. The cost is at most the backlog search's own pace, about 96 searches a day, which missing Parts can use already. Most adopted files are off target, so most adopted films are searched.
 **Revisit if:** off-target Parts leave missing ones waiting, or the load on Trackers is too high.

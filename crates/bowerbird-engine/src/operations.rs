@@ -240,7 +240,7 @@ impl Operation for DownloadList {
             .engine
             .inner
             .store
-            .call(move |connection| held_by(connection, &*rules, &unplaceable_of, listed))
+            .read(move |connection| held_by(connection, &*rules, &unplaceable_of, listed))
             .await?;
         Ok(DownloadListOutput {
             client: ClientState::Ready,
@@ -1273,7 +1273,8 @@ impl Operation for TitleList {
                     .filter(|summary| summary.held)
                     .map(|summary| &summary.title)
                     .collect();
-                let mut rates = held_rates(connection, &profiles, &held, &files, &page.parts)?;
+                let mut rates =
+                    held_rates(connection, &profiles, &held, &files, &page.parts.stored)?;
                 let ids: Vec<&TitleId> = page
                     .titles
                     .iter()
@@ -1282,7 +1283,7 @@ impl Operation for TitleList {
                 let mut added = want::added_at(connection, &ids)?;
                 let warned = want::warned(connection, &ids)?;
                 let held_ids: Vec<&TitleId> = held.iter().map(|title| &title.id).collect();
-                let mut running = page.parts.title_parts(&held_ids);
+                let mut running = page.parts.stored.title_parts(&held_ids);
                 let listed: media_file::Listed = (held.iter())
                     .map(|title| {
                         let parts = running.remove(&title.id).unwrap_or_default();
@@ -1948,7 +1949,7 @@ impl Operation for JobList {
         };
         let page = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let (jobs, total) = job::list(connection, &filter)?;
                 Ok(Page::new(summarize(connection, jobs)?, total, input.offset))
             })
@@ -1995,7 +1996,7 @@ impl Operation for JobGet {
     ) -> Result<JobGetOutput, OperationError> {
         let output = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let job = job::get(connection, &input.job_id)?.job;
                 let steps = job::steps(connection, &input.job_id)?;
                 let refusals = job::refusals(connection, &input.job_id)?;

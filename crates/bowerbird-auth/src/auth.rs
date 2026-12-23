@@ -214,10 +214,7 @@ impl Auth {
 
     /// Exactly while no user exists.
     pub async fn setup_needed(&self) -> Result<bool, StoreError> {
-        let any = self
-            .store()
-            .call(|connection| user::any(connection))
-            .await?;
+        let any = self.store().look_up(user::any).await?;
         Ok(!any)
     }
 
@@ -257,7 +254,9 @@ impl Auth {
         }
         Ok(self
             .store()
-            .call(move |connection| Ok(credential::valid(connection, &claims)?.then_some(claims)))
+            .look_up(
+                move |connection| Ok(credential::valid(connection, &claims)?.then_some(claims)),
+            )
             .await?)
     }
 
@@ -288,7 +287,7 @@ impl Auth {
         let by_oidc = matches!(claims, Claims::Ui { by_oidc: true, .. });
         let user = self
             .store()
-            .call(move |connection| user::by_id(connection, claims.sub()))
+            .look_up(move |connection| user::by_id(connection, claims.sub()))
             .await?;
         Ok(Some((user, by_oidc)))
     }
@@ -555,6 +554,52 @@ mod tests {
 
     fn signed_in(user: &UserId) -> Option<Caller> {
         Some(Caller::User(user.clone()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_signs_in_while_the_writer_and_every_long_read_are_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, user) = auth(&dir).await;
+        let session = auth
+            .sign_in(email("ada@example.com"), "correct horse".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let (entered, inside) = std::sync::mpsc::channel();
+        let mut held = Vec::new();
+        for read in [false, true, true, true, true] {
+            let (release, gate) = std::sync::mpsc::channel::<()>();
+            let entered = entered.clone();
+            let hold = move |_: &mut rusqlite::Connection| {
+                entered.send(()).unwrap();
+                gate.recv().unwrap();
+                Ok(())
+            };
+            let store = auth.store();
+            let running = if read {
+                tokio::spawn(store.read(hold))
+            } else {
+                tokio::spawn(store.call(hold))
+            };
+            held.push((release, running));
+        }
+        tokio::task::spawn_blocking(move || (0..5).for_each(|_| inside.recv().unwrap()))
+            .await
+            .unwrap();
+        let signed = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            (
+                auth.verify(&session).await.unwrap(),
+                auth.session_user(&session).await.unwrap().is_some(),
+                auth.setup_needed().await.unwrap(),
+            )
+        })
+        .await
+        .expect("a sign-in waits for nothing");
+        assert_eq!(signed, (signed_in(&user), true, false));
+        for (release, running) in held {
+            release.send(()).unwrap();
+            running.await.unwrap().unwrap();
+        }
     }
 
     #[tokio::test]

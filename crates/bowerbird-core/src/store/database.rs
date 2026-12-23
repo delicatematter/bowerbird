@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
+use super::kept::Changes;
 use crate::confined::PRIVATE;
 use crate::{ErrorKind, OperationError};
 use rusqlite::functions::FunctionFlags;
@@ -108,13 +109,19 @@ struct Inner {
     /// For [`Store::read`]: WAL lets them read beside the writer and each other
     /// (docs/architecture/store.md).
     readers: [Mutex<Connection>; 4],
+    /// For [`Store::look_up`].
+    lookups: Mutex<Connection>,
+    changes: Changes,
 }
 
 impl Store {
     /// Opens the file, creating it and its directory, and runs [`TABLES`] then `areas` in
     /// this order.
     pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
-        let connection = open(&path, areas)?;
+        let mut connection = open(&path, areas)?;
+        let changes = Changes::default();
+        changes.watch(&mut connection)?;
+        let lookups = Mutex::new(open_reader(&path)?);
         let readers = [
             Mutex::new(open_reader(&path)?),
             Mutex::new(open_reader(&path)?),
@@ -125,6 +132,8 @@ impl Store {
             inner: Arc::new(Inner {
                 connection: Mutex::new(connection),
                 readers,
+                lookups,
+                changes,
             }),
         })
     }
@@ -163,7 +172,11 @@ impl Store {
                 timed(
                     caller,
                     || inner.connection.lock().map_err(|_| StoreError::Poisoned),
-                    f,
+                    |connection| {
+                        let result = f(connection);
+                        inner.changes.settle();
+                        result
+                    },
                 )
             })
             .await?
@@ -175,11 +188,34 @@ impl Store {
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        f(&mut *self
-            .inner
-            .connection
-            .lock()
-            .map_err(|_| StoreError::Poisoned)?)
+        let mut connection = (self.inner.connection.lock()).map_err(|_| StoreError::Poisoned)?;
+        let result = f(&mut connection);
+        self.inner.changes.settle();
+        result
+    }
+
+    pub(super) fn changes(&self) -> &Changes {
+        &self.inner.changes
+    }
+
+    /// [`Store::call`] for rows read by their key on every request, such as its sign-in: on a
+    /// connection of their own, so a request waits for neither the writer nor a long read.
+    #[track_caller]
+    pub fn look_up<T, F>(&self, f: F) -> impl Future<Output = Result<T, StoreError>> + use<T, F>
+    where
+        F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        let caller = std::panic::Location::caller();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                // Each statement is its own snapshot: a panicked lookup leaves nothing open.
+                let lock = || Ok((inner.lookups.lock()).unwrap_or_else(PoisonError::into_inner));
+                timed(caller, lock, |connection| f(connection))
+            })
+            .await?
+        }
     }
 
     /// [`Store::call`] for a long read, on a reader connection: neither a write nor a short

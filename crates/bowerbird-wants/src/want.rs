@@ -211,16 +211,22 @@ pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 /// [`TrackerOrderOf`].
 pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
+/// Every Want's Title's Parts, and its held ones as [`Served::judged_of`] judges them.
+#[derive(Debug, Default)]
+pub struct WantedTitles {
+    pub parts: Arc<StoredParts>,
+    pub judged: JudgedByTitle,
+}
+
+/// How each held file is judged, by Title and Part.
+pub type JudgedByTitle = HashMap<TitleId, HashMap<PartId, Judged>>;
+
 /// Each held file of the Titles judged under its Profile, by Title and Part; none for a Title
 /// without a Profile. All at once, so a Profile is compiled once a call. The engine area
 /// gives it: a file is measured as Decide measures a Release. A page passes the Parts it read,
 /// so they are not read again.
 pub type JudgedOf = Arc<
-    dyn Fn(
-            &Connection,
-            &[&Title],
-            Option<&PageParts>,
-        ) -> Result<HashMap<TitleId, HashMap<PartId, Judged>>, StoreError>
+    dyn Fn(&Connection, &[&Title], Option<&StoredParts>) -> Result<JudgedByTitle, StoreError>
         + Send
         + Sync,
 >;
@@ -232,6 +238,18 @@ pub struct Served {
     pub unplaceable_of: UnplaceableOf,
     pub has_indexer: HasIndexer,
     pub judged_of: JudgedOf,
+}
+
+impl Served {
+    /// Its files as `wanted` has them judged, read no more.
+    fn with_judged(self, wanted: Arc<WantedTitles>) -> Self {
+        let judged_of: JudgedOf = Arc::new(move |_, titles, _| {
+            let judged = &wanted.judged;
+            let of = |title: &&Title| Some((title.id.clone(), judged.get(&title.id)?.clone()));
+            Ok(titles.iter().filter_map(of).collect())
+        });
+        Self { judged_of, ..self }
+    }
 }
 
 /// When each pending Want's match is due, RFC 3339, UTC. The engine area gives it: the
@@ -1269,6 +1287,8 @@ pub struct SearchStarts {
     /// Titles every Tracker of which waits for its limits, and why: `at` is when the first
     /// takes a search again.
     pub held: HashMap<TitleId, NotSearched>,
+    /// Every Want's Parts, read and judged for the forecast; none to read them anew.
+    pub wanted: Option<Arc<WantedTitles>>,
 }
 
 /// [`SearchStarts`] now. The engine area gives it: the pacers and the backlog search live in
@@ -1450,54 +1470,88 @@ pub fn activity(
 /// A page's Parts, each read once for its Wants' states, its counts and its judging (#2830,
 /// #2842). Made per request and dropped with it, so no write can leave it stale.
 #[derive(Debug)]
-pub struct PageParts(HashMap<TitleId, Vec<(PartRecord, RunningJob)>>);
+pub struct PageParts {
+    pub stored: Arc<StoredParts>,
+    /// What a Part's running Job or Download adds to its state; most Parts have neither.
+    jobs: HashMap<PartId, RunningJob>,
+}
 
 impl PageParts {
-    /// The Titles' Parts, each with what its running Job adds to its state.
     fn read(connection: &Connection, title_ids: &[&TitleId]) -> Result<Self, StoreError> {
+        let stored = Arc::new(StoredParts::read(connection, title_ids)?);
+        Self::running(connection, title_ids, stored)
+    }
+
+    /// The Titles' Parts as `stored`, with what runs for them now.
+    fn running(
+        connection: &Connection,
+        title_ids: &[&TitleId],
+        stored: Arc<StoredParts>,
+    ) -> Result<Self, StoreError> {
+        let mut jobs: HashMap<PartId, RunningJob> = HashMap::new();
+        for record in title_ids.iter().flat_map(|id| stored.of(id)) {
+            if let Some(download) = &record.download {
+                let job = jobs.entry(record.part.id.clone()).or_default();
+                job.client = Some(download.state);
+                job.stuck = download.stuck.as_ref().map(|stuck| stuck.kind);
+            }
+        }
         let ids =
             serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
-        // A Job's `Job::choosing`, and one in Fetch that has not reached the client.
-        let mut statement = connection.prepare(&format!(
-            "SELECT part.id, part.body,
-                 EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-                     WHERE job_part.part_id = part.id
-                     AND json_extract(job.body, '$.state') = 'running'
-                     AND json_extract(job.body, '$.choose_at') IS NOT NULL
-                     AND json_extract(job.body, '$.stage') IN ('search', 'decide')),
-                 EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-                     WHERE job_part.part_id = part.id
-                     AND json_extract(job.body, '$.state') = 'running'
-                     AND json_extract(job.body, '$.stage') = 'fetch'
-                     AND json_extract(job.body, '$.client_download_id') IS NULL),
-                 EXISTS ({SHADOWED_JOB} AND job_part.part_id = part.id)
-             FROM part WHERE title_id IN (SELECT value FROM json_each(?1))"
-        ))?;
-        let rows = statement.query_map([ids], |row| {
-            let flags: [bool; 3] = [row.get(2)?, row.get(3)?, row.get(4)?];
-            Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
-        })?;
-        let mut parts: HashMap<TitleId, Vec<(PartRecord, RunningJob)>> = HashMap::new();
-        for row in rows {
-            let (id, body, [choosing, taken, shadowed]) = row?;
-            let record: PartRecord = record::decode("part", id.as_str(), &body)?;
-            let download = record.download.as_ref();
-            let job = RunningJob {
-                choosing,
-                taken,
-                shadowed,
-                client: download.map(|download| download.state),
-                stuck: download
-                    .and_then(|download| download.stuck.as_ref())
-                    .map(|stuck| stuck.kind),
-            };
-            let title_id = record.part.title_id.clone();
-            parts.entry(title_id).or_default().push((record, job));
+        // A Job's `Job::choosing`, one in Fetch that has not reached the client, and one with a
+        // Shadow choice. From the Parts to their Jobs, so a Part with none costs one lookup.
+        let mut statement = connection.prepare(
+            "SELECT job_part.part_id,
+                 json_extract(job.body, '$.choose_at') IS NOT NULL
+                     AND json_extract(job.body, '$.stage') IN ('search', 'decide'),
+                 json_extract(job.body, '$.stage') = 'fetch'
+                     AND json_extract(job.body, '$.client_download_id') IS NULL,
+                 json_extract(job.body, '$.shadowed_at') IS NOT NULL
+             FROM part CROSS JOIN job_part ON job_part.part_id = part.id
+             CROSS JOIN job ON job.id = job_part.job_id
+             WHERE part.title_id IN (SELECT value FROM json_each(?1))
+                 AND json_extract(job.body, '$.state') = 'running'",
+        )?;
+        let mut rows = statement.query([ids])?;
+        while let Some(row) = rows.next()? {
+            let job = jobs.entry(row.get(0)?).or_default();
+            job.choosing |= row.get::<_, bool>(1)?;
+            job.taken |= row.get::<_, bool>(2)?;
+            job.shadowed |= row.get::<_, bool>(3)?;
+        }
+        Ok(Self { stored, jobs })
+    }
+
+    fn of(&self, title_id: &TitleId) -> impl Iterator<Item = (&PartRecord, RunningJob)> {
+        (self.stored.of(title_id).iter()).map(|record| {
+            let job = self.jobs.get(&record.part.id).copied();
+            (record, job.unwrap_or_default())
+        })
+    }
+}
+
+/// Titles' Parts as stored, each Title's in no order.
+#[derive(Debug, Default)]
+pub struct StoredParts(HashMap<TitleId, Vec<PartRecord>>);
+
+impl StoredParts {
+    pub fn read(connection: &Connection, title_ids: &[&TitleId]) -> Result<Self, StoreError> {
+        let ids =
+            serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+        let records = part_records(
+            connection,
+            "title_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+        )?;
+        let mut parts: HashMap<TitleId, Vec<PartRecord>> = HashMap::new();
+        for record in records {
+            let of_title = parts.entry(record.part.title_id.clone()).or_default();
+            of_title.push(record);
         }
         Ok(Self(parts))
     }
 
-    fn of(&self, title_id: &TitleId) -> &[(PartRecord, RunningJob)] {
+    fn of(&self, title_id: &TitleId) -> &[PartRecord] {
         self.0.get(title_id).map_or(&[], Vec::as_slice)
     }
 
@@ -1505,8 +1559,7 @@ impl PageParts {
     pub fn title_parts(&self, title_ids: &[&TitleId]) -> HashMap<TitleId, TitleParts> {
         let mut of_titles = HashMap::new();
         for id in title_ids {
-            let mut records: Vec<&PartRecord> =
-                self.of(id).iter().map(|(record, _)| record).collect();
+            let mut records: Vec<&PartRecord> = self.of(id).iter().collect();
             if records.is_empty() {
                 continue;
             }
@@ -1539,8 +1592,8 @@ impl PageParts {
         (titles.iter())
             .flat_map(|title| {
                 (self.of(&title.id).iter())
-                    .filter(|(record, _)| title.locked || record.picked)
-                    .map(|(record, _)| record.part.id.clone())
+                    .filter(|record| title.locked || record.picked)
+                    .map(|record| record.part.id.clone())
             })
             .collect()
     }
@@ -1556,12 +1609,12 @@ fn activities(
     let mut named_gone = warning::parts_open_about_titles(connection, &ids, WarningKind::FileGone)?;
     let mut activities = HashMap::new();
     for (title, scope) in titles {
-        let records = parts.of(&title.id);
+        let records = parts.stored.of(&title.id);
         let named_gone = named_gone.remove(&title.id).unwrap_or_default();
         let film_year = ReleaseDates::film_year(title.kind, title.year);
-        let listed: Vec<&Part> = records.iter().map(|(record, _)| &record.part).collect();
+        let listed: Vec<&Part> = records.iter().map(|record| &record.part).collect();
         let mut activity = HashMap::new();
-        for (record, job) in records {
+        for (record, job) in parts.of(&title.id) {
             let out_day = part::out_day(&record.part, listed.iter().copied(), film_year);
             let gone = record.part.state == PartState::Skipped
                 && named_gone.contains(&record.part.id)
@@ -1569,7 +1622,7 @@ fn activities(
             let part = PartActivity {
                 counts: counts_toward_done(&record.part, out_day, record.dropped, title.status),
                 gone,
-                ..PartActivity::new(record.part.state, *job)
+                ..PartActivity::new(record.part.state, job)
             };
             activity.insert(record.part.id.clone(), part);
         }
@@ -1696,7 +1749,7 @@ fn with_state_of_page(
 ) -> Result<(), StoreError> {
     let client_down = client_down(connection)?;
     let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
-    let mut judged_by_title = (served.judged_of)(connection, &titles, Some(parts))?;
+    let mut judged_by_title = (served.judged_of)(connection, &titles, Some(&parts.stored))?;
     // The Wants in hand give the Scopes, so none is read again per Title (#2824).
     let scoped: Vec<(&Title, Option<&Scope>)> = (wants.iter())
         .map(|detail| (&detail.want.title, Some(&detail.want.scope)))
@@ -1724,8 +1777,8 @@ fn with_state_of_page(
                 &want.scope,
                 want.matched,
                 client_down,
-                &(parts.of(&want.title.id).iter())
-                    .map(|(record, _)| record.part.clone())
+                &(parts.stored.of(&want.title.id).iter())
+                    .map(|record| record.part.clone())
                     .collect::<Vec<_>>(),
                 upgrades.remove(&want.title.id).unwrap_or_default(),
             )
@@ -3326,7 +3379,7 @@ macro_rules! picked {
     };
 }
 
-/// A Part whose file nothing betters: a person picked it, or its Title is Locked. [`PageParts::kept_as_is`] states it
+/// A Part whose file nothing betters: a person picked it, or its Title is Locked. [`StoredParts::kept_as_is`] states it
 /// again for a page: change both.
 macro_rules! kept_as_is {
     () => {
@@ -3961,7 +4014,15 @@ pub fn list(
         ))?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
-    with_state(connection, served, &mut wants)?;
+    match &due.searches.wanted {
+        Some(wanted) => {
+            let ids: Vec<&TitleId> = wants.iter().map(|detail| &detail.want.title.id).collect();
+            let parts = PageParts::running(connection, &ids, Arc::clone(&wanted.parts))?;
+            let served = served.clone().with_judged(Arc::clone(wanted));
+            with_state_of_page(connection, &served, &mut wants, &parts, None)?;
+        }
+        None => with_state(connection, served, &mut wants)?,
+    }
     let mut counts: BTreeMap<usize, StateCount> = BTreeMap::new();
     for want in &wants {
         let state = want.want.state;
@@ -5073,7 +5134,7 @@ fn counted(
                 })
                 .collect();
             let read = (ids.iter())
-                .flat_map(|id| parts.of(id).iter().map(|(record, _)| record.part.clone()))
+                .flat_map(|id| parts.stored.of(id).iter().map(|record| record.part.clone()))
                 .collect();
             let shadowed = (ids.iter())
                 .flat_map(|id| parts.of(id))
@@ -5346,6 +5407,12 @@ pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
         ),
         [],
     )
+}
+
+/// The Title of every Want.
+pub fn wanted_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+    let wants = records_where(connection, "TRUE", [])?;
+    Ok(wants.into_iter().map(|(_, title)| title.title()).collect())
 }
 
 /// The Title of every matched Want, oldest Want first.
@@ -9260,6 +9327,7 @@ mod tests {
                         (quiet.title.id.clone(), "2026-12-12T08:00:00Z".to_owned()),
                     ]),
                     held: HashMap::new(),
+                    wanted: None,
                 },
             };
             let served = testing::served();

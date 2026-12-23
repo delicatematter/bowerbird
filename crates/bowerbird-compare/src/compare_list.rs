@@ -797,14 +797,19 @@ fn compare(
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
     let choices = shadow_choices(connection, &from)?;
-    let job_ids: Vec<&JobId> = (choices.iter())
+    let chose: Vec<(&JobId, &str)> = (choices.iter())
         .filter_map(|(_, event)| match event {
-            Event::ReleaseShadowed { job_id, .. } => Some(job_id),
+            Event::ReleaseShadowed {
+                job_id,
+                release_name,
+                ..
+            } => Some((job_id, release_name.as_str())),
             _ => None,
         })
         .collect();
+    let job_ids: Vec<&JobId> = chose.iter().map(|(job_id, _)| *job_id).collect();
     let job_ids = serde_json::to_string(&job_ids)?;
-    let chosen = chosen_steps(connection, &job_ids)?;
+    let chosen = chosen_steps(connection, &chose)?;
     let gone = withdrawn(connection, &job_ids)?;
     let held_by_job = held_parts(connection, &job_ids)?;
     // A kept search that took a Release one of our Jobs chose follows that Job instead.
@@ -1273,26 +1278,26 @@ pub(crate) struct ChosenStep {
     pub(crate) compared: Vec<Comparison>,
 }
 
-/// Each (Job, Release name)'s latest accepted `rule chain` step, for the Jobs in `job_ids`.
+/// Each (Job, Release name)'s latest accepted `rule chain` step, of those in `chose`.
 pub(crate) fn chosen_steps(
     connection: &Connection,
-    job_ids: &str,
+    chose: &[(&JobId, &str)],
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT job_id, json_extract(body, '$.release_name'),
-             json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name'), id
-         FROM step_result
-         WHERE job_id IN (SELECT value FROM json_each(?1))
+        "SELECT job_id, json_extract(chose.value, '$[1]'),
+             json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name'),
+             step_result.id
+         FROM json_each(?1) AS chose CROSS JOIN step_result
+         WHERE job_id = json_extract(chose.value, '$[0]')
              AND json_extract(body, '$.step') = 'rule chain'
              AND json_extract(body, '$.outcome') = 'accepted'
-         ORDER BY id",
+             AND json_extract(body, '$.release_name') = json_extract(chose.value, '$[1]')
+         ORDER BY step_result.id",
     )?;
-    let mut rows = statement.query([job_ids])?;
+    let mut rows = statement.query([serde_json::to_string(chose)?])?;
     let mut chosen = HashMap::new();
     while let Some(row) = rows.next()? {
-        let Some(name) = row.get::<_, Option<String>>(1)? else {
-            continue;
-        };
+        let name: String = row.get(1)?;
         // A step from before #2488 has none.
         let compared = match row.get::<_, Option<String>>(2)? {
             Some(json) => {

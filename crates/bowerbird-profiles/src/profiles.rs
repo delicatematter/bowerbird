@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::ProfileId;
@@ -66,6 +67,11 @@ impl Profiles {
         (defaults.find(|id| config.contains_key(id)))
             .or_else(|| config.keys().next().cloned())
             .unwrap_or_else(|| ProfileId::new(DEFAULTS[0]))
+    }
+
+    /// The Profiles and the scoring as saved now: equal while every judging gives the same.
+    pub fn saved(&self) -> (Arc<BTreeMap<ProfileId, Profile>>, Scoring) {
+        (Arc::clone(&self.config.borrow()), (self.scoring)())
     }
 
     /// Every Profile by id.

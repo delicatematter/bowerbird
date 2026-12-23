@@ -98,16 +98,26 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
 
 ### One writer connection, and four readers for long reads
-**Chose:** all calls run on the blocking pool, on one of two paths:
+**Chose:** all calls run on the blocking pool, on one of three paths:
 
 | Path | Connection | For |
 |---|---|---|
 | `Store::call` | the one that writes, behind a `std::sync::Mutex` | writes and short reads |
+| `Store::look_up` | one `query_only` one of its own | who a request signs in as |
 | `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_get`, `want_get` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side (#2830, #2836). Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
+**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side (#2830, #2836). Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
 **Revisit if:** five long reads often run at once.
+
+### What the whole Library is judged from is kept until it changes
+**Chose:** `Store::read_kept` returns its last answer while every table it read is as it was. `Store::call_kept` does the same for a round that writes. SQLite's authorizer names the tables, an update hook on the writer counts changes to each, and a key holds what is not in the store, such as the Profiles.
+- The engine keeps each Want's Parts and judged files this way. The Wants page, one Want and the backlog search share one read.
+- The hook does not see a `DELETE` with no `WHERE`, or a write by another process.
+
+**Over:** judging every file on each request; a time limit on the answer; a list of tables kept by hand.
+**Because:** opening one Want judged every Want's files to forecast its next search, about a second on a library of some hundreds of Titles. A Library mostly does not change between two requests. An answer kept for a time would show old states, and a list by hand misses a table one day.
+**Revisit if:** the Parts change so often that most requests judge again.
 
 ### `/health` does not wait for the writer
 **Chose:** `/health` counts a busy writer as answering. A poisoned store, or one that fails a query, still answers 503.

@@ -99,7 +99,7 @@ impl Operation for TagList {
     ) -> Result<TagListOutput, OperationError> {
         let tags = self
             .store
-            .call(move |connection| tag::list(connection, &input.title_id))
+            .read(move |connection| tag::list(connection, &input.title_id))
             .await?;
         Ok(TagListOutput { tags })
     }

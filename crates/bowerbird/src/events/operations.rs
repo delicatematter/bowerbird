@@ -112,7 +112,7 @@ impl Operation for EventList {
         };
         let (page, callers, oldest_at) = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let page = event_log::recent(connection, &query)?;
                 let by = page.items.iter().filter_map(|e| e.event.by());
                 let callers = caller_names(connection, date::now_seconds(), by)?;

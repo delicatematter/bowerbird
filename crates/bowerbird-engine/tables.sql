@@ -29,6 +29,15 @@ CREATE TABLE IF NOT EXISTS step_result (
 
 CREATE INDEX IF NOT EXISTS step_result_job_id ON step_result (job_id);
 
+-- Compare reads what a Job said of the Release it chose, and which choices were let go: one step
+-- of the hundred a Job writes.
+CREATE INDEX IF NOT EXISTS step_result_accepted
+    ON step_result (job_id, json_extract(body, '$.release_name'))
+    WHERE json_extract(body, '$.step') = 'rule chain'
+        AND json_extract(body, '$.outcome') = 'accepted';
+CREATE INDEX IF NOT EXISTS step_result_shadow ON step_result (job_id)
+    WHERE json_extract(body, '$.step') = 'shadow';
+
 -- `body` is its `MatchAttemptRecord`. Kept per Title: a Title a scan adopted has no Want
 -- of its own, and a Want has exactly one Title. No foreign key: a match may drop the
 -- Title first; the worker sweeps such rows.

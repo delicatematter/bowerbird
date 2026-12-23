@@ -11,6 +11,7 @@ mod follow;
 mod gauges;
 mod held_rate;
 mod job;
+mod judged_library;
 mod last_search;
 mod library_search;
 mod live_progress;

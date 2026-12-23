@@ -64,7 +64,7 @@ rhai = { version = "1.27", default-features = false, features = ["std", "sync", 
 rmcp = { version = "3.16", default-features = false, features = ["server", "transport-streamable-http-server"] }
 # The Let's Encrypt key, its request and the TLS-ALPN-01 answer; in tests, the relay's certificates.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "trace"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks", "trace"] }
 # The relay ends TLS itself where no tunnel does, and Bowerbird with Let's Encrypt. aws-lc-rs as reqwest uses it: rustls
 # deprecates ring for lacking post-quantum key exchange.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }

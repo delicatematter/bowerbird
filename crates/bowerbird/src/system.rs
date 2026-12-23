@@ -202,7 +202,7 @@ impl Operation for SystemInfo {
         let invalid: Vec<HardError> = invalid_items(&files.unwrap_or_default()).collect();
         let hard_errors = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 let open = bowerbird_wants::warning::open_of_kinds(connection, &HARD_ERROR_KINDS)?;
                 let library = library_config.library();
                 let (media_paths, absent) = match &library {

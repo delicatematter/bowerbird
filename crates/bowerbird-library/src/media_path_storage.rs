@@ -442,7 +442,7 @@ impl Operation for MediaPathList {
         let Some(library) = self.library_config.library() else {
             let tags = self
                 .store
-                .call(|connection| tag::in_use(connection))
+                .read(|connection| tag::in_use(connection))
                 .await?;
             return Ok(MediaPathListOutput {
                 media_paths: Vec::new(),

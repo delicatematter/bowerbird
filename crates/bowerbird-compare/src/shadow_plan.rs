@@ -73,7 +73,7 @@ impl Operation for ShadowPlan {
     type Output = ShadowPlanOutput;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<ShadowPlanOutput, OperationError> {
-        Ok(self.store.call(|connection| plan(connection)).await?)
+        Ok(self.store.read(|connection| plan(connection)).await?)
     }
 }
 
@@ -81,7 +81,13 @@ fn plan(connection: &Connection) -> Result<ShadowPlanOutput, StoreError> {
     let choices = waiting(connection)?;
     let job_ids: Vec<&JobId> = choices.iter().map(|(job_id, _)| job_id).collect();
     let job_ids = serde_json::to_string(&job_ids)?;
-    let steps = chosen_steps(connection, &job_ids)?;
+    let chose: Vec<(&JobId, &str)> = (choices.iter())
+        .filter_map(|(job_id, event)| match event {
+            Event::ReleaseShadowed { release_name, .. } => Some((job_id, release_name.as_str())),
+            _ => None,
+        })
+        .collect();
+    let steps = chosen_steps(connection, &chose)?;
     let gone = withdrawn(connection, &job_ids)?;
     let held_by_job = held_parts(connection, &job_ids)?;
     let now = date::now_seconds();

@@ -2302,7 +2302,7 @@ td .field-error {
 /* The poster and the file's facts, then everything that can be set. */
 .title-page {
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 26vw, 360px) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-10) calc(var(--space-10) + var(--space-7));
   line-height: 22px;
@@ -2710,6 +2710,45 @@ td .field-error {
 
 .seasons th:nth-child(6) {
   width: 18%;
+}
+
+/* No room for a season's row beside the poster. */
+@media (width <= 64rem) {
+  .title-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .title-side > .poster {
+    max-width: 240px;
+  }
+}
+
+/* Beside the poster the shares fall below what a heading, a date or the button needs. */
+@media (min-width: 64rem) and (max-width: 85rem) {
+  .seasons th:nth-child(1) {
+    width: 70px;
+  }
+
+  .seasons th:nth-child(2) {
+    width: auto;
+  }
+
+  .seasons th:nth-child(3),
+  .seasons th:nth-child(5) {
+    width: 74px;
+  }
+
+  .seasons th:nth-child(4) {
+    width: 100px;
+  }
+
+  .seasons th:nth-child(6) {
+    width: 136px;
+  }
+}
+
+.seasons td:is(:nth-child(3), :nth-child(5)) {
+  white-space: nowrap;
 }
 
 .seasons tr:is(.episode, .episode-off) > td:nth-child(2) {
@@ -5451,14 +5490,6 @@ table.account-list {
   .field-key {
     width: auto;
     white-space: normal;
-  }
-
-  .title-page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .title-side > .poster {
-    max-width: 240px;
   }
 
   .title-main header {

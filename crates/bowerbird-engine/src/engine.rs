@@ -168,6 +168,9 @@ pub(crate) struct Inner {
     watches: Mutex<HashMap<JobId, Watch>>,
     /// What the Title's Profile last said of each running Download's Release, by Job.
     judgments: Mutex<HashMap<JobId, ProfileJudgment>>,
+    pub(crate) judged_library: crate::judged_library::KeptLibrary,
+    /// [`Engine::settle_wants`]'s last run, by the day and `ask_if_still_wanted_after_days`.
+    settled: bowerbird_core::store::Kept<(String, u32), ()>,
     /// What each waiting Shadow choice was last judged from in this process. Empty at start,
     /// so a new build judges every choice once.
     judged_from: Mutex<HashMap<JobId, JudgedFrom>>,
@@ -713,6 +716,8 @@ impl Engine {
                 refreshed: Mutex::default(),
                 aged: Mutex::default(),
                 missing_search_since: Mutex::default(),
+                judged_library: Default::default(),
+                settled: Default::default(),
                 refresh_since: Mutex::default(),
                 run_now_since: Mutex::default(),
                 watches: Mutex::default(),
@@ -1662,22 +1667,26 @@ impl Engine {
     }
 
     /// Wants a Library scan filled go, and ones long out with nothing found ask whether
-    /// they are still wanted. Errors are logged; the next tick retries.
+    /// they are still wanted. Errors are logged; the next tick retries. A round that changed
+    /// nothing they read leaves the next with nothing to do.
     async fn settle_wants(&self) {
         let bus = self.inner.bus.clone();
         let after_days = (self.inner.schedule_settings.get()).ask_if_still_wanted_after_days();
+        let today = date::today();
         let settled = self
             .inner
             .store
-            .call(move |c| {
+            .call_kept(&self.inner.settled, (today.clone(), after_days), move |c| {
                 let fulfilled = want::fulfill_all(c, &bus)?;
-                let asked = warning::ask_still_wanted(c, &bus, &date::today(), after_days)?;
-                Ok((fulfilled, asked))
+                let asked = warning::ask_still_wanted(c, &bus, &today, after_days)?;
+                if (fulfilled, asked) != (0, 0) {
+                    tracing::info!(fulfilled, asked, "settled Wants");
+                }
+                Ok(())
             })
             .await;
         match settled {
-            Ok((0, 0)) => {}
-            Ok((fulfilled, asked)) => tracing::info!(fulfilled, asked, "settled Wants"),
+            Ok(_) => {}
             Err(error) => tracing::error!(%error, "settling Wants"),
         }
     }
@@ -1753,7 +1762,7 @@ impl Engine {
         let (pending, tried) = self
             .inner
             .store
-            .call(|c| {
+            .read(|c| {
                 let pending = want::to_match(c)?;
                 let titles: Vec<&TitleId> = pending.iter().map(|want| &want.title.id).collect();
                 let tried = match_attempt::tried_of(c, &titles)?;
@@ -1786,21 +1795,15 @@ impl Engine {
         let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
         let since = *self.inner.missing_search_since.lock().await;
-        let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
-        let catching_up = catch_up.is_some();
-        let ((wanted, last), history, asked) = self
-            .inner
-            .store
-            .call(move |c| {
-                let (wanted, last) = backlog_wanted(c, &profiles, &languages, catching_up)?;
-                let parts: Vec<PartId> = (wanted.iter().chain(&last))
-                    .map(|w| w.part.id.clone())
-                    .collect();
-                let asked = want::asked(c, &parts)?;
-                Ok(((wanted, last), job::history(c, &parts)?, asked))
-            })
+        let library = self.judged_library().await?;
+        let (wanted, last) = library.backlog(catch_up);
+        let parts: Vec<PartId> = (wanted.iter().chain(&last))
+            .map(|w| w.part.id.clone())
+            .collect();
+        let history = (self.inner.store)
+            .read(move |c| job::history(c, &parts))
             .await?;
+        let asked = &library.asked;
         let (wanted, last, spent) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
@@ -1863,7 +1866,9 @@ impl Engine {
             let engine = engine.clone();
             Box::pin(async move {
                 let (starts, held) = engine.search_starts(date::now_seconds()).await?;
+                let wanted = Arc::clone(&engine.judged_library().await?.titles);
                 Ok(want::SearchStarts {
+                    wanted: Some(wanted),
                     at: (starts.into_iter())
                         .map(|(id, at)| (id, date::timestamp(at)))
                         .collect(),
@@ -2360,18 +2365,16 @@ impl Engine {
         min_interval: i64,
         catch_up: Option<i64>,
     ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
-        let profiles = self.inner.plugins.profiles.clone();
-        let languages = self.listed_languages();
-        let catching_up = catch_up.is_some();
-        let ((wanted, last), history, titles) = self
+        let library = self.judged_library().await?;
+        let (wanted, last) = library.backlog(catch_up);
+        let both: Vec<WantedPart> = wanted.iter().chain(&last).cloned().collect();
+        let (history, titles) = self
             .inner
             .store
-            .call(move |c| {
-                let (wanted, last) = backlog_wanted(c, &profiles, &languages, catching_up)?;
-                let both: Vec<WantedPart> = wanted.iter().chain(&last).cloned().collect();
+            .read(move |c| {
                 let parts: Vec<PartId> = both.iter().map(|w| w.part.id.clone()).collect();
                 let titles = numbering_and_parts(c, &both)?;
-                Ok(((wanted, last), job::history(c, &parts)?, titles))
+                Ok((job::history(c, &parts)?, titles))
             })
             .await?;
         let (wanted, last, _) = self.searchable((wanted, last)).await?;
@@ -2497,7 +2500,7 @@ impl Engine {
     /// Part searched any time before it may have missed what the Feed skipped.
     async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
         let window = self.inner.schedule_settings.get().catch_up();
-        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
+        let feeds = self.inner.store.read(|c| feed::all(c)).await?;
         Ok(feeds
             .iter()
             .filter_map(|feed| feed.row.catching_up_since(window, now))
@@ -2545,7 +2548,7 @@ impl Engine {
         let titles = self
             .inner
             .store
-            .call(move |c| {
+            .read(move |c| {
                 title_ids
                     .iter()
                     .map(|id| want::title(c, id))
@@ -2601,9 +2604,9 @@ impl Engine {
             .collect())
     }
 
-    /// [`backlog_wanted`]'s two lists without the Parts of a Title [`Engine::unplaceable`] or
-    /// [`Engine::untracked`] names: else one searched longest ago heads the queue every time.
-    /// Last, the Titles left out while their Trackers wait, and the first wait to end.
+    /// The two lists of [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog)
+    /// without the Parts of a Title [`Engine::unplaceable`] or [`Engine::untracked`] names: else
+    /// one searched longest ago heads the queue every time. Last, the Titles left out while their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
         (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
@@ -2649,7 +2652,7 @@ impl Engine {
         let mode = self.inner.mode;
         self.inner
             .store
-            .call(move |c| media_path_storage::unplaceable(c, &library, mode, &title_ids))
+            .read(move |c| media_path_storage::unplaceable(c, &library, mode, &title_ids))
             .await
     }
 
@@ -9770,73 +9773,15 @@ fn numbering_and_parts(
     Ok(titles)
 }
 
-/// Every missing Part, and every available Part of an open Want whose Profile still wants
-/// better: what the backlog search and the Feed work over. `listed` is `engine.languages`.
-pub(crate) fn missing_or_wanting_better(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    listed: &[LanguagePoints],
-) -> Result<Vec<WantedPart>, StoreError> {
-    let mut wanted = want::missing(connection)?;
-    wanted.extend(wanting_better(connection, profiles, listed)?);
-    Ok(wanted)
-}
-
 /// The usual backlog spacing while catching up after a gap, for the episodes a season search
 /// left (BEHAVIORS.md 3.4, #3115); none otherwise. With the usual search off they wait.
 fn alone_spacing(settings: &ScheduleSettings, catch_up: Option<i64>) -> Option<i64> {
     catch_up.map(|_| settings.backlog_spacing(false).unwrap_or(i64::MAX))
 }
 
-/// What the backlog search works over: [`missing_or_wanting_better`], and, to search last,
-/// each fulfilled Want's Part whose file is off target (#2142). While catching up after a gap
-/// those are left out, so the catch-up pace never takes them.
-pub(crate) fn backlog_wanted(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    listed: &[LanguagePoints],
-    catching_up: bool,
-) -> Result<(Vec<WantedPart>, Vec<WantedPart>), StoreError> {
-    let wanted = missing_or_wanting_better(connection, profiles, listed)?;
-    if catching_up {
-        return Ok((wanted, Vec::new()));
-    }
-    let off = done_parts_where(connection, profiles, listed, |judged| judged.off_target)?;
-    Ok((wanted, off))
-}
-
-/// Every available Part of an open Want whose Profile still wants better than its file: the
-/// backlog search's upgrades. Each Profile compiles once.
-pub(crate) fn wanting_better(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    listed: &[LanguagePoints],
-) -> Result<Vec<WantedPart>, StoreError> {
-    let mut compiled = HashMap::new();
-    let mut wanted = Vec::new();
-    for part in want::available(connection)? {
-        let judged = judge_held(connection, profiles, listed, &mut compiled, &part)?;
-        if judged.wants_better(Looking::Open) {
-            wanted.push(part);
-        }
-    }
-    Ok(wanted)
-}
-
-/// Every available Part of a fulfilled Want whose held file, judged as [`judge_held`] does,
-/// `keep`s.
-fn done_parts_where(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    listed: &[LanguagePoints],
-    keep: impl Fn(&HeldJudgment) -> bool,
-) -> Result<Vec<WantedPart>, StoreError> {
-    let done = want::available_done(connection)?;
-    parts_where(connection, profiles, listed, done, keep)
-}
-
 /// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
-/// may replace, by Level and then score (#2756). A search looks only for [`backlog_wanted`].
+/// may replace, by Level and then score (#2756). A search looks only for
+/// [`JudgedLibrary::backlog`](crate::judged_library::JudgedLibrary::backlog).
 pub(crate) fn feed_replaceable(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -10058,55 +10003,91 @@ pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> Jud
     Arc::new(move |files| {
         let (profiles, settings) = (profiles.clone(), settings.clone());
         Arc::new(move |connection, titles, page| {
-            let settings = settings.get();
-            let mut compiled = HashMap::new();
-            let mut by_title = HashMap::new();
-            let mut judging = Vec::new();
-            let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-            let lookings = Looking::of_titles(connection, &ids)?;
-            for title in titles {
-                let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
-                    continue;
-                };
-                let looking = lookings.get(&title.id).copied().unwrap_or(Looking::Nothing);
-                // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
-                if looking == Looking::Nothing {
-                    by_title.insert(title.id.clone(), HashMap::new());
-                    continue;
-                }
-                judging.push((*title, profile_id, looking));
-            }
-            // The Titles' files and kept Parts in one read for them all, not one a Title (#2830).
-            let read: Vec<&Title> = judging.iter().map(|(title, ..)| *title).collect();
-            let mut reads = TitleFiles::of_titles(files.as_ref(), connection, &read, page)?;
-            let ids: Vec<&TitleId> = read.iter().map(|title| &title.id).collect();
-            let kept = match page {
-                Some(page) => page.kept_as_is(&read),
-                None => want::kept_as_is_of_titles(connection, &ids)?,
-            };
-            for (title, profile_id, looking) in judging {
-                let languages = Languages::new(&settings.languages, title);
-                let Some(read) = reads.remove(&title.id) else {
-                    continue;
-                };
-                let mut judged = HashMap::new();
-                for (part_id, state) in &read.parts {
-                    if *state != PartState::Available {
-                        continue;
-                    }
-                    if kept.contains(part_id) {
-                        judged.insert(part_id.clone(), bowerbird_core::Judged::GoodEnough);
-                        continue;
-                    }
-                    let file = read.on_disk.get(part_id).map(|(_, held)| held);
-                    let held = judge_file(&profiles, &mut compiled, profile_id, file, &languages);
-                    judged.insert(part_id.clone(), held.judged(looking));
-                }
-                by_title.insert(title.id.clone(), judged);
-            }
-            Ok(by_title)
+            let languages = settings.get().languages.clone();
+            let judged = judge_titles(
+                connection,
+                &profiles,
+                &languages,
+                titles,
+                (files.as_ref(), page),
+            )?;
+            Ok((judged.into_iter())
+                .map(|(id, title)| (id, title.served()))
+                .collect())
         })
     })
+}
+
+/// A Title's held Parts judged, and what its Want looks for over them.
+pub(crate) struct JudgedTitle {
+    looking: Looking,
+    pub parts: HashMap<PartId, HeldJudgment>,
+}
+
+impl JudgedTitle {
+    pub(crate) fn served(self) -> HashMap<PartId, bowerbird_core::Judged> {
+        (self.parts.into_iter())
+            .map(|(id, judged)| (id, judged.judged(self.looking)))
+            .collect()
+    }
+}
+
+/// Each `available` Part of the Titles judged as [`judge_held`] does; none of a Title whose
+/// Want looks for nothing. Their files and kept Parts in one read for them all, not one a
+/// Title (#2830), or from the page's.
+pub(crate) fn judge_titles(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    listed: &[LanguagePoints],
+    titles: &[&Title],
+    (files, page): (Option<&PageFiles>, Option<&want::StoredParts>),
+) -> Result<HashMap<TitleId, JudgedTitle>, StoreError> {
+    let mut compiled = HashMap::new();
+    let mut by_title = HashMap::new();
+    let mut judging = Vec::new();
+    let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+    let lookings = Looking::of_titles(connection, &ids)?;
+    for title in titles {
+        let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
+            continue;
+        };
+        let looking = lookings.get(&title.id).copied().unwrap_or(Looking::Nothing);
+        // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
+        if looking == Looking::Nothing {
+            let parts = HashMap::new();
+            by_title.insert(title.id.clone(), JudgedTitle { looking, parts });
+            continue;
+        }
+        judging.push((*title, profile_id, looking));
+    }
+    let read: Vec<&Title> = judging.iter().map(|(title, ..)| *title).collect();
+    let mut reads = TitleFiles::of_titles(files, connection, &read, page)?;
+    let ids: Vec<&TitleId> = read.iter().map(|title| &title.id).collect();
+    let kept = match page {
+        Some(page) => page.kept_as_is(&read),
+        None => want::kept_as_is_of_titles(connection, &ids)?,
+    };
+    for (title, profile_id, looking) in judging {
+        let languages = Languages::new(listed, title);
+        let Some(read) = reads.remove(&title.id) else {
+            continue;
+        };
+        let mut parts = HashMap::new();
+        for (part_id, state) in &read.parts {
+            if *state != PartState::Available {
+                continue;
+            }
+            let judged = if kept.contains(part_id) {
+                HeldJudgment::default()
+            } else {
+                let file = read.on_disk.get(part_id).map(|(_, held)| held);
+                judge_file(profiles, &mut compiled, profile_id, file, &languages)
+            };
+            parts.insert(part_id.clone(), judged);
+        }
+        by_title.insert(title.id.clone(), JudgedTitle { looking, parts });
+    }
+    Ok(by_title)
 }
 
 /// A Title's Parts and the file each holds on disk, measured as Decide measures a Release.
@@ -10122,7 +10103,7 @@ impl TitleFiles {
     fn read(
         connection: &rusqlite::Connection,
         titles: &[&Title],
-        page: Option<&want::PageParts>,
+        page: Option<&want::StoredParts>,
     ) -> Result<HashMap<TitleId, Self>, StoreError> {
         let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
         let mut parts = match page {
@@ -10162,7 +10143,7 @@ impl TitleFiles {
         files: Option<&PageFiles>,
         connection: &rusqlite::Connection,
         titles: &[&Title],
-        page: Option<&want::PageParts>,
+        page: Option<&want::StoredParts>,
     ) -> Result<HashMap<TitleId, Arc<Self>>, StoreError> {
         let Some(PageFiles(files)) = files else {
             let read = Self::read(connection, titles, page)?;

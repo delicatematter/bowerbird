@@ -7,7 +7,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{HdrSeen, Title};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::PageParts;
+use bowerbird_wants::want::StoredParts;
 
 use crate::engine::{PageFiles, TitleFiles};
 
@@ -28,7 +28,7 @@ pub(crate) fn held_rates(
     profiles: &Profiles,
     titles: &[&Title],
     files: &PageFiles,
-    parts: &PageParts,
+    parts: &StoredParts,
 ) -> Result<HashMap<TitleId, HeldRate>, StoreError> {
     let mut compiled = HashMap::new();
     let mut rates = HashMap::new();

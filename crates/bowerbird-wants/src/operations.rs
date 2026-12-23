@@ -523,7 +523,7 @@ impl Operation for ProfileList {
         let summaries = ProfileSummary::all(&self.profiles);
         let (new_want_profile_id, titles) = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 Ok((
                     want::new_want_profile(connection, &profiles, &context.caller)?,
                     want::titles_by_profile(connection)?,
