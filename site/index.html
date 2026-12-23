@@ -77,18 +77,6 @@ sudo chown -R 1000:1000 state secrets cache key
   -v /path/to/media:/media \
   ghcr.io/delicatematter/bowerbird:latest
 </code></pre>
-      <ul>
-        <li><code>-d --name bowerbird</code>: Bowerbird runs in the background, under this name.</li>
-        <li><code>--user</code>: The user and group Bowerbird runs as: the ones that own your media.</li>
-        <li><code>--read-only</code>: The container can change only the folders below.</li>
-        <li><code>--cap-drop ALL</code>: Bowerbird gets no special Linux rights.</li>
-        <li><code>--security-opt no-new-privileges</code>: It cannot gain rights later.</li>
-        <li><code>/state</code>: The database and your settings. Back it up.</li>
-        <li><code>/secrets</code>: Your passwords and API keys, encrypted. Back it up.</li>
-        <li><code>/cache</code>: Copies of answers from other services. Safe to delete.</li>
-        <li><code>/key</code>: The key that opens the secrets. Back it up apart from them.</li>
-        <li><code>/media</code>: Your films and shows. qBittorrent must see it at the same path.</li>
-      </ul>
     </main>
     <footer>
       <a href="https://github.com/delicatematter/bowerbird" aria-label="Bowerbird on GitHub">
