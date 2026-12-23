@@ -2,7 +2,7 @@
 
 Please open an issue, not a pull request. AI agents write all the code here ([AGENTS.md](AGENTS.md)), so a pull request from a person will be closed.
 
-Found a bug or want a feature? [Open an issue](https://github.com/delicatematter/bowerbird/issues/new) with enough detail to reproduce it:
+Found a bug or want a feature? [Open an issue](https://github.com/delicatematter/bowerbird/issues/new/choose) with enough detail to reproduce it:
 
 - the version you run
 - what you did

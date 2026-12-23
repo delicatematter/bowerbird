@@ -1,0 +1,15 @@
+name: Feature
+description: Something Bowerbird cannot do yet
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today
+    validations:
+      required: true
