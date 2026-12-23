@@ -937,17 +937,20 @@ mod tests {
         adopt_show(connection, show);
     }
 
+    /// The Title the show's files name, or a new one, with the files.
     fn adopt_show(connection: &Connection, show: media_file::FoundShow) {
-        let media_path_id = MediaPathId::new("media");
-        media_file::adopt(
-            connection,
-            &media_path_id,
-            Vec::new(),
-            vec![show],
-            true,
-            &[],
-        )
-        .unwrap();
+        let id = MediaPathId::new("media");
+        let named = media_file::Joins::Named;
+        let shows = vec![show.clone()];
+        let scanned = media_file::adopt(connection, &id, Vec::new(), shows, named, &[]).unwrap();
+        if scanned.found.is_empty() {
+            return;
+        }
+        let (name, no_ids) = (&show.name, ExternalIds::default());
+        let title = want::title_for(connection, Kind::Show, name, show.year, &no_ids);
+        let (title_id, _) = title.unwrap().unwrap();
+        let picked = media_file::Joins::Picked(&title_id);
+        media_file::adopt(connection, &id, Vec::new(), vec![show], picked, &[]).unwrap();
     }
 
     fn titles(connection: &Connection) -> u32 {
@@ -1158,7 +1161,7 @@ mod tests {
                 &media_path_id,
                 Vec::new(),
                 vec![show],
-                true,
+                media_file::Joins::Picked(&title.id),
                 &[],
             )
             .unwrap();
@@ -1226,7 +1229,7 @@ mod tests {
                     &media_path_id,
                     Vec::new(),
                     vec![show],
-                    true,
+                    media_file::Joins::Picked(&title.id),
                     &[],
                 )
                 .unwrap();
@@ -1852,12 +1855,16 @@ mod tests {
                 folder_ids: None,
             };
             let media_path_id = MediaPathId::new("media");
+            let no_ids = ExternalIds::default();
+            let (title_id, _) =
+                want::title_for(connection, Kind::Film, "Gull Harbour", Some(1999), &no_ids)?
+                    .expect("not removed");
             media_file::adopt(
                 connection,
                 &media_path_id,
                 vec![film_found],
                 Vec::new(),
-                true,
+                media_file::Joins::Picked(&title_id),
                 &[],
             )?;
             let mut item = film("Gull Harbour", 41, true);

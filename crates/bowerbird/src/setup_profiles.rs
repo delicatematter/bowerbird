@@ -5,18 +5,15 @@
 
 use std::path::Path;
 
+use bowerbird_core::Profile;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{Library, Profile};
 use bowerbird_profiles::{RETIRED, older_profiles, shipped_profiles};
 use bowerbird_settings::config::{
-    ids_before_load, is_set_up, mark_set_up, rename_before_load, rewrite_before_load,
-    write_before_load,
+    ids_before_load, is_set_up, mark_set_up, rename_before_load, write_before_load,
 };
 use rusqlite::Connection;
-use serde_json::{Value, json};
-
-const FOR_FILES_FOUND: &str = "profile_for_files_found_on_disk";
+use serde_json::json;
 
 /// Marked done at its end, and each step can run again, so the next start finishes a crashed
 /// one. Blocks on file I/O and the store.
@@ -41,26 +38,14 @@ pub(crate) fn run(config_dir: &Path, store: &Store) -> anyhow::Result<()> {
                 rename(&transaction, &id, &to, false)?;
                 Ok(transaction.commit()?)
             })?;
-            rewrite_before_load::<Library>(config_dir, Library::ID, |library| {
-                library_names(library, one.id).then(|| {
-                    let mut library = library.clone();
-                    library[FOR_FILES_FOUND] = json!(now);
-                    library
-                })
-            })?;
             // Last: a crash before it leaves a start that does all of this again.
             if is_saved(one.id) {
                 rename_before_load::<Profile>(config_dir, one.id, now)?;
             }
-        } else if !is_saved(one.id) {
-            let mut used = store.call_at_start(|connection| is_named(connection, &id))?;
-            rewrite_before_load::<Library>(config_dir, Library::ID, |library| {
-                used |= library_names(library, one.id);
-                None
-            })?;
-            if used {
-                write_before_load::<Profile>(config_dir, one.id, &json!(one.profile()))?;
-            }
+        } else if !is_saved(one.id)
+            && store.call_at_start(|connection| is_named(connection, &id))?
+        {
+            write_before_load::<Profile>(config_dir, one.id, &json!(one.profile()))?;
         }
     }
     let saved = ids_before_load::<Profile>(config_dir)?;
@@ -89,10 +74,6 @@ pub(crate) fn rename(
         bowerbird_auth::new_want_profile::set_where_none(connection, to)?;
     }
     bowerbird_auth::new_want_profile::rename(connection, from, to)
-}
-
-fn library_names(library: &Value, id: &str) -> bool {
-    library.get(FOR_FILES_FOUND).and_then(Value::as_str) == Some(id)
 }
 
 /// Whether nobody has used this install yet: it has no user and no Title.
@@ -130,8 +111,8 @@ mod tests {
         answer.unwrap_or_else(|error| panic!("{name}: {error:?}"))
     }
 
-    /// An install as an older build left it: a film on `profile_id`, the Library naming it for
-    /// files found, and only `saved` in the Profiles' folder.
+    /// An install as an older build left it: a film on `profile_id`, the Library naming it in a
+    /// key no build reads now, and only `saved` in the Profiles' folder.
     async fn older(dir: &Path, profile_id: &str, saved: &[(&str, &str)]) -> TitleId {
         let app = crate::onboarding_steps::app_with_a_media_path(dir).await;
         let film = json!({"kind": "film", "name": "A Film", "year": 2001, "profile_id": "any"});
@@ -161,31 +142,35 @@ mod tests {
         title_id
     }
 
-    /// The film's Profile, the Library's, and every Profile's id, after a start.
-    async fn after_a_start(dir: &Path, title_id: &TitleId) -> (String, String, Vec<String>) {
+    /// The film's Profile, and every Profile's id, after a start.
+    async fn after_a_start(dir: &Path, title_id: &TitleId) -> (String, Vec<String>) {
         let app = crate::app_in(dir);
         let title = call(&app, "title_get", json!({"title_id": title_id})).await;
-        let listed = call(&app, "config_list", json!({"kind": "library"})).await;
-        let library = &listed["kinds"][0]["items"][0]["item"]["profile_for_files_found_on_disk"];
+        let library = call(&app, "config_list", json!({"kind": "library"})).await;
+        assert_eq!(
+            library["kinds"][0]["items"][0]["errors"],
+            json!([]),
+            "{library}"
+        );
         let listed = call(&app, "profile_list", json!({})).await;
         let ids = (listed["profiles"].as_array().expect("profiles").iter())
             .map(|profile| profile["id"].as_str().expect("id").to_owned())
             .collect();
-        let text = |id: &Value| id.as_str().expect("an id").to_owned();
-        (text(&title["title"]["profile_id"]), text(library), ids)
+        let profile_id = title["title"]["profile_id"].as_str().expect("an id");
+        (profile_id.to_owned(), ids)
     }
 
     const OLDER: [&str; 5] = ["1080p-bluray", "1080p-web", "4k-bluray", "4k-web", "any"];
     const EDITED: &str = "levels:\n- resolution: 1080p\n  target: 6GB/h\n";
 
-    /// The first start and the next one end the same: the film and the Library on `profile_id`,
+    /// The first start and the next one end the same: the film on `profile_id`,
     /// and the older Profiles and `more` listed, none of the new ones.
     async fn upgrades_to(dir: &Path, film: &TitleId, profile_id: &str, more: &[&str]) {
         let mut ids = [&OLDER[..], more].concat();
         ids.sort_unstable();
         for start in ["the first", "the next"] {
-            let (title, library, listed) = after_a_start(dir, film).await;
-            assert_eq!((&*title, &*library), (profile_id, profile_id), "{start}");
+            let (title, listed) = after_a_start(dir, film).await;
+            assert_eq!(title, profile_id, "{start}");
             assert_eq!(listed, ids, "{start}");
         }
     }

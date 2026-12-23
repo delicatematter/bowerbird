@@ -935,6 +935,15 @@ pub fn match_title_in(
         today,
     )?;
     let unlisted = warn_unlisted(transaction, &want.title.id, Some(id), &merged.unlisted)?;
+    let mut record = read_want(transaction, id)?;
+    if record.imported
+        && let Selection::Chosen {
+            seasonless: true, ..
+        } = want.scope.selection
+    {
+        want.scope = imported_scope(transaction, &title.title())?;
+        record.selection = want.scope.selection.clone();
+    }
     // Moved Parts may have a person's `file_gone` answer to keep, and joined ones a file;
     // settle_moved decides both.
     apply_scope(
@@ -948,7 +957,6 @@ pub fn match_title_in(
     if !want.scope.is_empty() {
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
-    let mut record = read_want(transaction, id)?;
     record.matched_at = Some(date::timestamp(now));
     if std::mem::take(&mut record.imported) && by.is_none() {
         found_missing(transaction, &missing_of(transaction, &want.title.id)?)?;
@@ -2574,39 +2582,6 @@ const MATCHED_TITLE: &str = matched_title!();
 /// not [`TitleRecord::matched`], whose match is the worker's other loop.
 const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_library_unwanted!());
 
-/// Gives every matched Title the Library holds that has no Want, no Profile and no
-/// `locked` its one Want over the Parts it holds, under `profile_id`; a show's
-/// `future` is `follow`. One `want_added` each, by no one, to publish after commit. A Want
-/// done at once is marked done without `want_fulfilled`: nothing was fetched. An unmatched or
-/// `needs_pick` Title is known only by a guessed name, so a Release for another film could
-/// fit it and replace the person's file: it waits until matched, and the next scan gives it
-/// its Want.
-pub fn give_profile_for_files_found_on_disk(
-    transaction: &Connection,
-    profile_id: &ProfileId,
-    follow: bool,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let ids = {
-        let mut statement = transaction.prepare(concat!(
-            "SELECT id FROM title WHERE json_extract(body, '$.profile_id') IS NULL
-                 AND json_extract(body, '$.never_upgrade') = 0
-                 AND json_extract(body, '$.needs_pick') = 0 AND ",
-            matched_title!(),
-            " AND ",
-            in_library_unwanted!()
-        ))?;
-        let rows = statement.query_map([], |row| row.get(0))?;
-        rows.collect::<Result<Vec<TitleId>, _>>()?
-    };
-    let mut logged = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Some((_, added)) = ask_held_in(transaction, &id, profile_id, follow, None)? {
-            logged.extend(added);
-        }
-    }
-    Ok(logged)
-}
-
 /// Gives a Title with no Want, or a canceled one, its Want over what it holds whole, under
 /// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
 /// it is the Title's one for life (1.4). A new one's `want_added` is to publish after commit.
@@ -2730,6 +2705,29 @@ pub(crate) fn held_scope(
         whole_seasons(listed, future, &date::today(), held)
     };
     Scope::seasons(whole, future)
+}
+
+/// What importing a Title's files asks for: the film, or each season the show has a file of,
+/// whole. Its specials and later seasons are not in it. Episodes a scan named by air date or
+/// Absolute number have no season yet: [`WantRecord::imported`] says what the match does.
+pub fn imported_scope(connection: &Connection, title: &Title) -> Result<Scope, StoreError> {
+    let selection = if title.kind.is_show() {
+        let mut held = parts(connection, &title.id)?;
+        held.retain(|part| part.state == PartState::Available);
+        Selection::Chosen {
+            seasons: (held.iter().filter_map(|part| part.season))
+                .filter(|season| *season > 0)
+                .collect(),
+            seasonless: held.iter().any(|part| part.season.is_none()),
+        }
+    } else {
+        Selection::All
+    };
+    Ok(Scope {
+        selection,
+        future: false,
+        specials: false,
+    })
 }
 
 /// What asking for `parts` of a Title asks for: the film, or those Parts' whole seasons.
@@ -6089,9 +6087,28 @@ pub fn part(connection: &Connection, id: &PartId) -> Result<Part, StoreError> {
     Ok(read_part(connection, id)?.part)
 }
 
-/// The Title [`is_same`] as the one named, or a new one; `true` when it was created. A
-/// matched show counts: its new episodes are adopted into it. `None` when that Title was
-/// removed: its files are left alone.
+/// The Title [`is_same`] as the one a file's names say, removed ones too. A matched show
+/// counts: its new episodes are adopted into it.
+pub fn title_named(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<Option<Title>, StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids,
+    };
+    (find_title(connection, &named, None, SameBy::IdOrName)?)
+        .map(|id| title(connection, &id))
+        .transpose()
+}
+
+/// The Title [`is_same`] as the one named, or a new one; `true` when it was created. `None`
+/// when that Title was removed: its files are left alone.
 pub fn title_for(
     connection: &Connection,
     kind: Kind,
@@ -6108,9 +6125,9 @@ pub fn title_for(
     found_or_new(connection, &named, SameBy::IdOrName)
 }
 
-/// [`title_for`] for ids read from a folder's name, which name the Title outright: only a
-/// Title carrying one of them is the same, never one that merely shares the name. A Title
-/// it creates is joined by name only once a search placed it first.
+/// [`title_for`] for ids read from a folder's name, as a scan of an older build made the
+/// Title: it is joined by name only once a search placed it first.
+#[cfg(any(test, feature = "testing"))]
 pub fn title_for_folder_id(
     connection: &Connection,
     kind: Kind,
@@ -7215,8 +7232,7 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced, and a scan's profile_for_files_found_on_disk passes it by. Stored
-    /// under its first name.
+    /// Its held files are never replaced. Stored under its first name.
     #[serde(rename = "never_upgrade")]
     pub locked: bool,
     /// A person set `locked`, on or off ([`set_title_in`]): an Import never sets it Locked.
@@ -7603,7 +7619,8 @@ pub(crate) struct WantRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_scope: bool,
     /// An import made it and its Title is not matched yet: what the match finds missing is
-    /// [`found_missing`]. A person's change of its Scope or match clears it.
+    /// [`found_missing`], and seasonless Parts in its Scope become the seasons the match puts
+    /// them in. A person's change of its Scope or match clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub imported: bool,
 }

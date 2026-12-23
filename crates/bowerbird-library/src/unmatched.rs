@@ -1,26 +1,31 @@
 //! A person settling what a scan left alone: `library_adopt` says which film or show a
 //! file is, `library_ignore` says a path is not media.
 
-use std::collections::HashSet;
-use std::path::{Component, Path};
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::id::{MediaFileId, MediaPathId, PartId};
+use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind,
-    LibraryPath, Operation, OperationError, PartNumber, Title,
+    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, TagOrigin, Title,
 };
-use bowerbird_wants::want;
+use bowerbird_profiles::Profiles;
+use bowerbird_wants::want::{self, NewWant};
+use bowerbird_wants::{tag, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::episode_matcher;
 use crate::film_matcher::is_main_video;
+use crate::found::StoredFound;
 use crate::library_config::LibraryConfig;
-use crate::library_scan::{no_library, no_media_path};
-use crate::media_file::{self, Adopted, NewMediaFile};
+use crate::library_scan::{
+    MediaPathUnmatched, no_library, no_media_path, read_unmatched, write_unmatched,
+};
+use crate::media_file::{self, Adopted, Joins, NewMediaFile};
 
 /// The Media path's ignored paths; a folder covers everything under it.
 pub(crate) struct Ignored(HashSet<String>);
@@ -89,8 +94,11 @@ fn media_path_dir(
 #[serde(deny_unknown_fields)]
 pub struct LibraryAdoptInput {
     pub media_path_id: MediaPathId,
-    /// Relative to the Media path, as library_unmatched lists it.
+    /// A video file, or the folder of a `not_imported` show, relative to the Media path as
+    /// library_unmatched lists it.
     pub path: LibraryPath,
+    /// What it is looked for and upgraded with. A Title already asked for keeps its own.
+    pub profile_id: ProfileId,
     pub kind: Kind,
     /// The film's or show's name.
     pub name: String,
@@ -100,7 +108,7 @@ pub struct LibraryAdoptInput {
     /// The Title with these ids is the one, whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// The episode the file holds. Default: what its name says.
+    /// The episode a file holds. Default: what its name says.
     #[serde(default)]
     pub episode: Option<PartNumber>,
 }
@@ -108,7 +116,8 @@ pub struct LibraryAdoptInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryAdoptOutput {
     pub title: Title,
-    /// One per Part the file holds.
+    /// One per Part a file holds. A file whose film or episode has another file already is
+    /// not in it: library_unmatched lists it `extra_video`.
     pub adopted: Vec<Adopted>,
 }
 
@@ -116,14 +125,16 @@ pub struct LibraryAdopt {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) library_config: LibraryConfig,
+    pub(crate) profiles: Profiles,
 }
 
 impl Operation for LibraryAdopt {
     const NAME: &'static str = "library_adopt";
-    const DESCRIPTION: &'static str = "Say which film or show a video file the scan could not \
-        match is: it becomes that Title's media file, creating the Title if the Library has none \
-        with these ids (or name and year). Pass the kind, name, year and ids of a title_search \
-        result. Never moves or renames the file. title_refresh then fetches its poster and Tags.";
+    const DESCRIPTION: &'static str = "Import a film or show a scan found, or say which one a \
+        video file it could not match is: the files become that Title's, creating the Title if \
+        the Library has none with these ids (or name and year). Pass the kind, name, year and ids \
+        of a title_search result. The Title is then wanted: a film, or each season of a show with \
+        a file here, whole. Never moves or renames a file, and searches for nothing.";
     type Input = LibraryAdoptInput;
     type Output = LibraryAdoptOutput;
 
@@ -145,7 +156,17 @@ impl Operation for LibraryAdopt {
                 "a film needs its year: remakes share names",
             ));
         }
+        self.profiles.get(&input.profile_id)?;
         let media_path = media_path_dir(&self.library_config, &input.media_path_id)?;
+        let (id, path) = (input.media_path_id.clone(), input.path.clone());
+        let stored = self
+            .store
+            .call(move |connection| stored_at(connection, &id, &path))
+            .await?;
+        // A film's file said to be an episode is read again, for the number its name gives.
+        if let Some(stored) = stored.filter(|stored| stored.kind() == input.kind) {
+            return self.import(context, input, media_path, stored).await;
+        }
         let file = media_path.join(input.path.as_str());
         let (found, outside) = tokio::task::spawn_blocking(move || {
             let outside = confined::leads_outside(&media_path, &file);
@@ -171,7 +192,10 @@ impl Operation for LibraryAdopt {
                 ErrorKind::InvalidInput,
                 format!("{} is not a video file", input.path),
             )
-            .with_hint("only a video file can be adopted; library_ignore the rest"));
+            .with_hint(
+                "only a video file, or the folder of a not_imported show as a show, can be \
+                    adopted; library_ignore the rest",
+            ));
         }
         let bytes = bytes.len();
         let file_name = input
@@ -194,19 +218,7 @@ impl Operation for LibraryAdopt {
                         input.path
                     )));
                 }
-                let Some((title_id, mut title_created)) = want::picked_title(
-                    &transaction,
-                    input.kind,
-                    input.name.trim(),
-                    input.year,
-                    &input.ids,
-                )?
-                else {
-                    return Err(StoreError::Conflict(format!(
-                        "{} was removed from the Library; want_add brings it back",
-                        input.name
-                    )));
-                };
+                let (title_id, mut title_created) = picked(&transaction, &input)?;
                 let title = want::title(&transaction, &title_id)?;
                 // The Title's Tags say whether a bare number is its Absolute number, so the
                 // name is read once the Title is known; a refusal drops the transaction.
@@ -269,22 +281,175 @@ impl Operation for LibraryAdopt {
                     });
                 }
                 settle(&transaction, media_path_id, &input.path)?;
-                let logged = event_log::append(
-                    &transaction,
-                    &Event::LibraryAdopted {
-                        by,
-                        media_path_id: media_path_id.clone(),
-                        path: input.path.to_string(),
-                        title: title.clone(),
-                    },
-                )?;
+                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
+                logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
-                bus.publish(logged);
+                for event in logged {
+                    bus.publish(event);
+                }
                 Ok(Ok(LibraryAdoptOutput { title, adopted }))
             })
             .await
             .map_err(OperationError::from)?
     }
+}
+
+impl LibraryAdopt {
+    /// Imports the film or show a scan listed at `input.path`, with the files of it still
+    /// there.
+    async fn import(
+        &self,
+        context: CallContext,
+        input: LibraryAdoptInput,
+        media_path: PathBuf,
+        mut stored: StoredFound,
+    ) -> Result<LibraryAdoptOutput, OperationError> {
+        let paths: Vec<LibraryPath> = stored.paths().cloned().collect();
+        let sizes: HashMap<LibraryPath, u64> = tokio::task::spawn_blocking(move || {
+            (paths.into_iter())
+                .filter_map(|path| {
+                    let file = media_path.join(path.as_str());
+                    let found = std::fs::metadata(&file).ok()?;
+                    let there = found.is_file() && !confined::leads_outside(&media_path, &file);
+                    there.then_some((path, found.len()))
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        stored.still_there(|path| sizes.get(path).copied());
+        if stored.paths().next().is_none() {
+            return Err(OperationError::new(
+                ErrorKind::NotFound,
+                format!("the files of {} are not there any more", input.path),
+            )
+            .with_hint("scan the Media path again; they may have moved"));
+        }
+        let by = context.caller.to_string();
+        let bus = self.bus.clone();
+        self.store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let media_path_id = &input.media_path_id;
+                let (title_id, created) = picked(&transaction, &input)?;
+                if let Some(numbering) = stored.numbering().tag().filter(|_| created) {
+                    tag::set(&transaction, &title_id, &numbering, TagOrigin::Added)?;
+                }
+                let (films, shows) = stored.into_found(&input.path);
+                let mut adoption = media_file::adopt(
+                    &transaction,
+                    media_path_id,
+                    films,
+                    shows,
+                    Joins::Picked(&title_id),
+                    &[],
+                )?;
+                if let Some(first) = adoption.adopted.first_mut() {
+                    first.title_created = created;
+                }
+                settle(&transaction, media_path_id, &input.path)?;
+                for left in adoption.unmatched {
+                    let mut row = MediaPathUnmatched::new(media_path_id, &left);
+                    row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
+                    write_unmatched(&transaction, &row)?;
+                }
+                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
+                logged.extend(warn_not_imported(&transaction)?);
+                transaction.commit()?;
+                for event in logged {
+                    bus.publish(event);
+                }
+                Ok(LibraryAdoptOutput {
+                    title,
+                    adopted: adoption.adopted,
+                })
+            })
+            .await
+            .map_err(OperationError::from)
+    }
+}
+
+/// The Title a person picked for a path, and whether it is new.
+fn picked(
+    connection: &Connection,
+    input: &LibraryAdoptInput,
+) -> Result<(TitleId, bool), StoreError> {
+    let name = input.name.trim();
+    want::picked_title(connection, input.kind, name, input.year, &input.ids)?.ok_or_else(|| {
+        StoreError::Conflict(format!(
+            "{name} was removed from the Library; want_add brings it back"
+        ))
+    })
+}
+
+/// Gives an imported Title nobody decided on yet its Want under the picked Profile, and logs the
+/// import. A show is wanted by season, each one it has a file of whole; its specials and later
+/// seasons are not. What is missing waits for a Feed or a person, as after any import.
+fn ask_for(
+    connection: &Connection,
+    input: &LibraryAdoptInput,
+    title_id: &TitleId,
+    by: String,
+) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
+    let title = want::title(connection, title_id)?;
+    let mut logged = vec![event_log::append(
+        connection,
+        &Event::LibraryAdopted {
+            by: by.clone(),
+            media_path_id: input.media_path_id.clone(),
+            path: input.path.to_string(),
+            title: title.clone(),
+        },
+    )?];
+    let decided = title.profile_id.is_some() || title.locked;
+    let scope = want::imported_scope(connection, &title)?;
+    if decided || scope.is_empty() {
+        return Ok((title, logged));
+    }
+    let new = NewWant {
+        kind: title.kind,
+        name: title.name,
+        year: title.year,
+        ids: title.ids,
+        scope,
+        profile_id: input.profile_id.clone(),
+    };
+    let id = Some(title_id.clone());
+    // `picked` refused a removed Title: nothing kept to adopt.
+    let adopts = want::adopts_nothing();
+    let (want_id, added) = want::add_in(connection, new, id, &[], &adopts, Some(&by))?;
+    want::set_imported(connection, &want_id)?;
+    logged.extend(added);
+    Ok((want::title(connection, title_id)?, logged))
+}
+
+/// Makes the one `not_imported` Warning name every film and show listed for import. Setup asks
+/// about them itself, so none opens until it ends.
+pub(crate) fn warn_not_imported(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+    if crate::onboarding::unfinished(connection, Some(1))? {
+        return Ok(Vec::new());
+    }
+    let mut statement = connection.prepare(&format!(
+        "SELECT path FROM library_unmatched
+         WHERE json_extract(body, '$.reason') = 'not_imported' AND {NOT_IGNORED}
+         ORDER BY media_path_id, path"
+    ))?;
+    let paths = statement.query_map([], |row| row.get(0))?;
+    warning::not_imported(connection, paths.collect::<Result<_, _>>()?)
+}
+
+/// What a scan stored of the film or show it listed at `path`.
+fn stored_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Option<StoredFound>, StoreError> {
+    let listed = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+        (media_path_id.as_str(), path.as_str()),
+    )?;
+    Ok(listed.into_iter().find_map(|row| row.stored))
 }
 
 /// Records a file whose Title and Parts are already known, as Radarr or Sonarr recorded
@@ -328,6 +493,7 @@ pub fn adopt_known(
     Ok(Some(recorded))
 }
 
+/// Takes `path` and all under it off the list, and out of the show listed over it.
 pub(crate) fn settle(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -338,6 +504,26 @@ pub(crate) fn settle(
          AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')",
         (media_path_id.as_str(), path.as_str()),
     )?;
+    let over = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1
+         AND substr(?2, 1, length(path) + 1) = path || '/'
+         AND json_extract(body, '$.reason') = 'not_imported'",
+        (media_path_id.as_str(), path.as_str()),
+    )?;
+    for mut row in over {
+        let Some(stored) = &mut row.stored else {
+            continue;
+        };
+        let empty = stored.take_out(path);
+        connection.execute(
+            "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+            (media_path_id.as_str(), row.path.as_str()),
+        )?;
+        if !empty {
+            write_unmatched(connection, &row)?;
+        }
+    }
     Ok(())
 }
 
@@ -442,9 +628,12 @@ impl Operation for LibraryIgnore {
                         path,
                     }
                 };
-                let logged = event_log::append(&transaction, &event)?;
+                let mut logged = vec![event_log::append(&transaction, &event)?];
+                logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
-                bus.publish(logged);
+                for event in logged {
+                    bus.publish(event);
+                }
                 Ok(output)
             })
             .await

@@ -16,14 +16,15 @@ use bowerbird_core::store::{StoreError, Tables};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     Announced, ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering,
-    Part, PartState, Quality, Release, Resolution, Revision, TagOrigin, date, text_enum,
+    Part, PartState, Quality, Release, Resolution, Revision, Title, date, text_enum,
 };
-use bowerbird_wants::{tag, want};
+use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, Params, Statement};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{Identified, Unmatchable};
+use crate::found::StoredFound;
 use crate::guard::{self, Guard};
 use crate::library_config::LibraryConfig;
 use crate::library_scan::Unmatched;
@@ -79,6 +80,19 @@ pub struct FoundShow {
     pub episodes: Vec<FoundEpisode>,
 }
 
+impl FoundShow {
+    pub(crate) fn without_episodes(&self) -> Self {
+        Self {
+            folder: self.folder.clone(),
+            numbering: self.numbering,
+            name: self.name.clone(),
+            year: self.year,
+            folder_ids: self.folder_ids.clone(),
+            episodes: Vec::new(),
+        }
+    }
+}
+
 /// A video in a show folder the Episode matcher named, ready to adopt.
 #[derive(Debug, Clone)]
 pub struct FoundEpisode {
@@ -109,16 +123,26 @@ pub struct Adoption {
     pub adopted: Vec<Adopted>,
     /// Already a media file of this Media path; left as it is.
     pub known: u32,
-    /// New files left alone: `add_files_found_on_disk` is off, or their Title was removed.
+    /// New files left alone, such as those of a removed Title.
     pub unmatched: Vec<Unmatched>,
+    /// Films and shows no Title has, by the path they are listed under.
+    pub found: BTreeMap<LibraryPath, StoredFound>,
     /// Each `extra_video` by the Parts already holding its film or episode.
     pub held_parts: HashMap<LibraryPath, Vec<PartId>>,
 }
 
-/// Records each file as a media file of an existing or new Title, and marks its Parts
-/// `available`; a multi-episode file is recorded once for each Part it holds. Without
-/// `add_files_found_on_disk`, only files known before come back. A new file of a Part that [`holds`]
-/// another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
+/// Which Title new files join.
+#[derive(Debug, Clone, Copy)]
+pub enum Joins<'a> {
+    /// The one their names say, if there is one; the rest are [`Adoption::found`].
+    Named,
+    /// The one a person picked.
+    Picked(&'a TitleId),
+}
+
+/// Records each file as a media file of the Title it joins, and marks its Parts
+/// `available`; a multi-episode file is recorded once for each Part it holds. A new file of a
+/// Part that [`holds`] another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
 /// from the Media path. Runs in the caller's transaction, so a file is adopted whole or not
 /// at all.
 pub fn adopt(
@@ -126,7 +150,7 @@ pub fn adopt(
     media_path_id: &MediaPathId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
-    add_files_found_on_disk: bool,
+    joins: Joins<'_>,
     gone: &[LibraryPath],
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
@@ -155,21 +179,19 @@ pub fn adopt(
             }
             continue;
         }
-        if !add_files_found_on_disk {
-            adoption.leave(file.path, Unmatchable::AutoAdoptOff);
-            continue;
-        }
-        let (name, year) = (&file.film.name, Some(file.film.year));
-        let found = match &file.folder_ids {
-            Some(ids) => want::title_for_folder_id(connection, Kind::Film, name, year, ids)?,
-            None => match film_folder_title(connection, media_path_id, &file.path, name, year)? {
-                Some(id) => Some((id, false)),
-                None => want::title_for(connection, Kind::Film, name, year, &file.ids)?,
+        let title_id = match joins {
+            Joins::Picked(id) => id.clone(),
+            Joins::Named => match film_title(connection, media_path_id, &file)? {
+                None => {
+                    adoption.find_film(file);
+                    continue;
+                }
+                Some(title) if title.removed => {
+                    adoption.leave(file.path, Unmatchable::Removed);
+                    continue;
+                }
+                Some(title) => title.id,
             },
-        };
-        let Some((title_id, title_created)) = found else {
-            adoption.leave(file.path, Unmatchable::Removed);
-            continue;
         };
         let part_id = want::film_part(connection, &title_id)?;
         let joined = file.pieces.is_some();
@@ -211,7 +233,7 @@ pub fn adopt(
                 title_id: title_id.clone(),
                 title_name: title_name.clone(),
                 part_id: part_id.clone(),
-                title_created: title_created && index == 0,
+                title_created: false,
             });
         }
     }
@@ -219,6 +241,8 @@ pub fn adopt(
         // Looked up at the first new episode: a rescan finds every file known.
         let mut title: Option<(TitleId, String, want::ShowParts)> = None;
         let mut removed = false;
+        let mut unknown = false;
+        let shell = show.without_episodes();
         for episode in show.episodes {
             if removed {
                 adoption.leave(episode.path, Unmatchable::Removed);
@@ -237,40 +261,32 @@ pub fn adopt(
                 adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
-            if !add_files_found_on_disk {
-                adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
+            if unknown {
+                adoption.find_episode(&shell, episode);
                 continue;
             }
-            let ((title_id, title_name, mut show_parts), mut title_created) = match title.take() {
-                Some(title) => (title, false),
+            let (title_id, title_name, mut show_parts) = match title.take() {
+                Some(title) => title,
                 None => {
-                    let (name, year) = (&show.name, show.year);
-                    let found = match folder_title(connection, media_path_id, &show.folder)? {
-                        Some(id) => Some((id, false)),
-                        None => match &show.folder_ids {
-                            Some(ids) => {
-                                want::title_for_folder_id(connection, Kind::Show, name, year, ids)?
+                    let id = match joins {
+                        Joins::Picked(id) => id.clone(),
+                        Joins::Named => match show_title(connection, media_path_id, &shell)? {
+                            None => {
+                                adoption.find_episode(&shell, episode);
+                                unknown = true;
+                                continue;
                             }
-                            None => want::title_for(
-                                connection,
-                                Kind::Show,
-                                name,
-                                year,
-                                &ExternalIds::default(),
-                            )?,
+                            Some(title) if title.removed => {
+                                adoption.leave(episode.path, Unmatchable::Removed);
+                                removed = true;
+                                continue;
+                            }
+                            Some(title) => title.id,
                         },
-                    };
-                    if let (Some((id, true)), Some(tag)) = (&found, show.numbering.tag()) {
-                        tag::set(connection, id, &tag, TagOrigin::Added)?;
-                    }
-                    let Some((id, created)) = found else {
-                        adoption.leave(episode.path, Unmatchable::Removed);
-                        removed = true;
-                        continue;
                     };
                     let name = want::title(connection, &id)?.name;
                     let parts = want::ShowParts::read(connection, &id)?;
-                    ((id, name, parts), created)
+                    (id, name, parts)
                 }
             };
             // A multi-episode file still holds the episodes that have no file.
@@ -313,12 +329,61 @@ pub fn adopt(
                     title_id: title_id.clone(),
                     title_name: title_name.clone(),
                     part_id,
-                    title_created: std::mem::take(&mut title_created),
+                    title_created: false,
                 });
             }
         }
     }
     Ok(adoption)
+}
+
+/// The Title a film's names, or the files beside it, say it is.
+fn film_title(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    file: &FoundFilm,
+) -> Result<Option<Title>, StoreError> {
+    let (name, year) = (&file.film.name, Some(file.film.year));
+    if let Some(ids) = &file.folder_ids {
+        return title_with_id(connection, Kind::Film, ids);
+    }
+    match film_folder_title(connection, media_path_id, &file.path, name, year)? {
+        Some(id) => Ok(Some(want::title(connection, &id)?)),
+        None => want::title_named(connection, Kind::Film, name, year, &file.ids),
+    }
+}
+
+/// The Title an id in a folder's name says: only one carrying it, never one that merely shares
+/// the name.
+fn title_with_id(
+    connection: &Connection,
+    kind: Kind,
+    ids: &ExternalIds,
+) -> Result<Option<Title>, StoreError> {
+    (want::title_of_ids(connection, kind, ids)?)
+        .map(|id| want::title(connection, &id))
+        .transpose()
+}
+
+/// The Title a show folder's files, or its name, say it is.
+fn show_title(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    show: &FoundShow,
+) -> Result<Option<Title>, StoreError> {
+    if let Some(id) = folder_title(connection, media_path_id, &show.folder)? {
+        return Ok(Some(want::title(connection, &id)?));
+    }
+    match &show.folder_ids {
+        Some(ids) => title_with_id(connection, Kind::Show, ids),
+        None => want::title_named(
+            connection,
+            Kind::Show,
+            &show.name,
+            show.year,
+            &ExternalIds::default(),
+        ),
+    }
 }
 
 /// The Title of a file already adopted from `folder`.
@@ -451,6 +516,25 @@ impl Adoption {
         self.adopted.extend(later.adopted);
         self.known += later.known;
         self.unmatched.extend(later.unmatched);
+        for (path, found) in later.found {
+            match self.found.entry(path) {
+                Entry::Vacant(entry) => {
+                    entry.insert(found);
+                }
+                Entry::Occupied(mut entry) => entry.get_mut().extend(found),
+            }
+        }
+    }
+
+    pub(crate) fn find_film(&mut self, film: FoundFilm) {
+        (self.found).insert(film.path.clone(), StoredFound::film(film));
+    }
+
+    /// Lists `episode` under its show, `shell`.
+    pub(crate) fn find_episode(&mut self, shell: &FoundShow, episode: FoundEpisode) {
+        (self.found.entry(shell.folder.clone()))
+            .or_insert_with(|| StoredFound::show(shell))
+            .add(episode);
     }
 
     /// A recorded file found again: known, or listed if it is a removed Title's.

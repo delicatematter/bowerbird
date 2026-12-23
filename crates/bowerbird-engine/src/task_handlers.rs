@@ -1015,8 +1015,10 @@ struct MediaPathScanChange {
     media_path_id: MediaPathId,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     confirm_gone: bool,
-    /// The scan's `add_files_found_on_disk`, under the name stored Tasks hold.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// In Tasks an older build queued.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[allow(dead_code, reason = "a stored Task still names it")]
     auto_adopt: Option<bool>,
     /// In Tasks an older build queued.
     #[serde(default, skip_serializing)]
@@ -1053,7 +1055,6 @@ impl TaskHandler for MediaPathScanTask {
             let input = LibraryScanInput {
                 media_path_id: Some(scanning.media_path_id),
                 confirm_gone: scanning.confirm_gone,
-                add_files_found_on_disk: scanning.auto_adopt,
             };
             let by = (task.by != OWN).then(|| task.by.clone());
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
@@ -1111,9 +1112,6 @@ impl Engine {
                     Map::from_iter([("media_path_id".into(), media_path_id.as_str().into())]);
                 if input.confirm_gone {
                     fields.insert("confirm_gone".into(), true.into());
-                }
-                if let Some(add_files_found_on_disk) = input.add_files_found_on_disk {
-                    fields.insert("auto_adopt".into(), add_files_found_on_disk.into());
                 }
                 let change = TaskChange {
                     kind: MEDIA_PATH_SCAN.into(),
@@ -1240,7 +1238,7 @@ impl Operation for LibraryScanOp {
         if media_paths.is_empty() && !configured.is_empty() {
             return Err(
                 OperationError::new(ErrorKind::Conflict, QUEUED_ALREADY).with_hint(
-                    "a waiting scan keeps its own confirm_gone and add_files_found_on_disk; call again once \
+                    "a waiting scan keeps its own confirm_gone; call again once \
                      media_path_list shows its last_scan",
                 ),
             );

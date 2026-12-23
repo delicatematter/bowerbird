@@ -46,7 +46,7 @@ pub enum Subject {
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
     /// A `no_media_path`'s: the Library's placement rules; its `reason` is `films` or `shows`.
-    /// A `metadata_expired`'s: the Library's Titles, no `reason`.
+    /// A `metadata_expired`'s or `not_imported`'s: the Library's, no `reason`.
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
@@ -1278,6 +1278,59 @@ pub fn metadata_expired(
     }
     let joined = ids.iter().any(|id| !record.title_ids.contains(id));
     record.title_ids = ids;
+    record.message = message;
+    if joined {
+        record.dismissed = None;
+    }
+    write(connection, &record)?;
+    if !joined {
+        return Ok(Vec::new());
+    }
+    let warning = get(connection, open)?;
+    Ok(vec![event_log::append(
+        connection,
+        &Event::WarningRaised { warning },
+    )?])
+}
+
+/// Makes the one `not_imported` name `paths`: raised when a scan finds one, raised again when
+/// another joins, closed when none is left. One leaving is taken off in place, with no Event and
+/// the dismissal kept. Logs in the caller's transaction.
+pub fn not_imported(
+    connection: &Connection,
+    paths: Vec<String>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::NotImported;
+    let message = format!("on disk and not imported: {}", paths.len());
+    let open = open_ids(connection, &Subject::Library, kind)?;
+    let Some(open) = open.first() else {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let new = NewWarning {
+            kind,
+            subject: Subject::Library,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths,
+            reason: None,
+            client: None,
+            release_id: None,
+            release_name: None,
+            message,
+        };
+        return Ok(vec![insert(connection, &new, Vec::new())?]);
+    };
+    if paths.is_empty() {
+        return Ok(vec![close(connection, open)?]);
+    }
+    let mut record = read(connection, open)?;
+    if record.paths == paths {
+        return Ok(Vec::new());
+    }
+    let had: BTreeSet<&String> = record.paths.iter().collect();
+    let joined = paths.iter().any(|path| !had.contains(path));
+    record.paths = paths;
     record.message = message;
     if joined {
         record.dismissed = None;

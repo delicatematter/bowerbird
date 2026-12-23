@@ -397,7 +397,7 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
   );
 }
 
-/** The pair's files, Keep this queuing `file.keep` at once, as the Unmatched tab does. */
+/** The pair's files, Keep this queuing `file.keep` at once, as the Import tab does. */
 function KeepOne({ files }: { files: FileCopy[] }) {
   const [kept, setKept] = useState<FileAt>();
   const keep = useAction();

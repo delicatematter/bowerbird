@@ -25,14 +25,11 @@ export type Draft = {
 };
 
 /** What is saved, as a Draft, and each Tracker and Profile as its file holds it: an edit is sent with the item it was made on (`was`). */
-export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; profileItems: Record<string, unknown>; library: Item | undefined };
-
-/** The Library's one key that names a Profile. */
-type NamesAProfile = { profile_for_files_found_on_disk?: string };
+export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; profileItems: Record<string, unknown> };
 
 type Points = { film_points?: number; show_points?: number };
 
-export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: SavedScoring, trackers: Item[], profiles: ProfileListOutput, profileItems: Item[], library: Item | undefined): Saved {
+export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: SavedScoring, trackers: Item[], profiles: ProfileListOutput, profileItems: Item[]): Saved {
   const draft: Draft = {
     engine,
     scoring: scoring as Scoring,
@@ -50,18 +47,12 @@ export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: S
     draft,
     trackerItems: Object.fromEntries(trackers.map(({ id, item }) => [id, item])),
     profileItems: Object.fromEntries(profileItems.map(({ id, item }) => [id, item])),
-    library,
   };
 }
 
-/** The save that renames a Profile, as it is saved: its unsaved edits stay on the page. The Library names a Profile too. */
+/** The save that renames a Profile, as it is saved: its unsaved edits stay on the page. */
 export function renameChanges(from: string, to: string, saved: Saved): Change[] {
-  const changes: Change[] = [{ kind: "profile", id: to, item: saved.profileItems[from] ?? saved.draft.profiles[from], renamed_from: from }];
-  const library = saved.library?.item as NamesAProfile | undefined;
-  if (saved.library && library?.profile_for_files_found_on_disk === from) {
-    changes.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: to }, was: library });
-  }
-  return changes;
+  return [{ kind: "profile", id: to, item: saved.profileItems[from] ?? saved.draft.profiles[from], renamed_from: from }];
 }
 
 /** The draft with its unsaved edits of `from` under `to`. */

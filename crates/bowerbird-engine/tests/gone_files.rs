@@ -20,11 +20,13 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    ExternalIds, Kind, Library, Nudge, PartState, Percent, Want, WantState, WarningKind,
+    ExternalIds, Kind, Library, Part, PartState, Percent, Want, WantState, WarningKind,
 };
 use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::{LibraryConfig, LibraryScanOutput};
+use bowerbird_library::gauges::Statting;
+use bowerbird_library::{LibraryConfig, LibraryScanInput, LibraryScanOutput};
 use bowerbird_wants::want;
 use common::{DAY, Rig, World, levels, now, release_gb as release};
 use serde_json::{Value, json};
@@ -82,13 +84,6 @@ impl Harness {
         };
         h.ask_when_missing_more_than(100);
         h
-    }
-
-    /// The Library's `profile_for_files_found_on_disk` from now on.
-    fn profile_for_files_found_on_disk(&self, profile: &str) {
-        change_library(&self.library, |library| {
-            library.profile_for_files_found_on_disk = Some(ProfileId::new(profile));
-        });
     }
 
     fn ask_when_missing_more_than(&self, percent: u8) {
@@ -301,26 +296,6 @@ impl Harness {
         ]
     }
 
-    /// `library_scan`, then every Task it leads to, with the worker's rounds once a second:
-    /// the newest run's Tasks as `kind state`, in the order queued.
-    async fn scan_tasks(&self) -> Vec<String> {
-        self.call("library_scan", json!({})).await;
-        let engine = self.engine.clone();
-        let worker = tokio::spawn(async move {
-            let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
-            loop {
-                every.tick().await;
-                engine.tick().await.unwrap();
-            }
-        });
-        self.engine.run_tasks().await;
-        worker.abort();
-        let listed = self.call("task_list", json!({})).await;
-        (common::queue_order(&listed).iter())
-            .map(|task| format!("{} {}", task["change"]["kind"], task["state"]).replace('"', ""))
-            .collect()
-    }
-
     async fn events(&self, name: &'static str) -> i64 {
         let count = self.store.call(move |c| {
             Ok(c.query_row(
@@ -331,11 +306,157 @@ impl Harness {
         });
         count.await.unwrap()
     }
+
+    /// `library_adopt` of the row a scan lists at `listed`, as `metadata`'s Title under `two`,
+    /// then the match the worker makes: its Parts.
+    async fn import(&self, listed: &str, metadata: TitleMetadata) -> Vec<Part> {
+        let scan = self.engine.library_scan();
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let mut registry = self.rig.registry();
+        bowerbird_library::register(
+            &mut registry,
+            &self.store,
+            &self.bus,
+            &self.library_config,
+            &self.profiles,
+            scan,
+            &Statting::default(),
+            &bowerbird_wants::testing::no_remove_refused(),
+            &self.engine.facts_of(),
+        )
+        .unwrap();
+        let input = json!({"media_path_id": "films", "path": listed, "kind": metadata.kind,
+            "name": metadata.name, "year": metadata.year, "ids": metadata.ids,
+            "profile_id": "two"});
+        common::call(&registry, "library_adopt", input).await;
+        let (bus, today) = (self.bus.clone(), bowerbird_core::date::today());
+        self.store
+            .call(move |c| {
+                let found = want::find(c, metadata.kind, &metadata.name, None, &metadata.ids)?;
+                let title = found.unwrap();
+                let want = want::of_title(c, &title.id)?.unwrap();
+                let (none, now) = (want::adopts_nothing(), now());
+                want::match_title(c, &bus, &want.id, &metadata, None, &today, now, &none, None)?;
+                want::parts(c, &title.id)
+            })
+            .await
+            .unwrap()
+    }
 }
 
-/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of
-/// rounds and a higher Level in the Feed fetch nothing, with no Profile, with one, and
-/// once its file is deleted.
+/// The metadata of a show whose Parts are `episodes`: season, number and air date.
+fn show_metadata(name: &str, year: u16, episodes: &[(u32, u32, &str)]) -> TitleMetadata {
+    let parts = episodes.iter().map(|&(season, number, air)| PartMetadata {
+        season: Some(season),
+        number: Some(number),
+        release_dates: ReleaseDates {
+            air: Some(air.to_owned()),
+            ..ReleaseDates::default()
+        },
+        running_minutes: Some(60),
+        ..PartMetadata::default()
+    });
+    TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: Some(common::matched_id()),
+            ..ExternalIds::default()
+        },
+        parts: parts.collect(),
+        ..TitleMetadata::new(Kind::Show, name, Some(year))
+    }
+}
+
+/// A film imported from disk is done at once: never searched, and a higher Level from a Feed is
+/// taken (BEHAVIORS.md 8.8).
+#[tokio::test(start_paused = true)]
+async fn an_imported_film_is_never_searched_and_a_feed_upgrades_it() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    h.write(FILM);
+    let film = TitleMetadata {
+        ids: ExternalIds {
+            tmdb_id: Some(common::matched_id()),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata {
+            running_minutes: Some(120),
+            ..PartMetadata::default()
+        }],
+        ..TitleMetadata::new(Kind::Film, "Arrow Lake", Some(2019))
+    };
+    let parts = h.import(FILM, film).await;
+    assert_eq!(
+        h.state(&parts[0].title_id).await,
+        Some(WantState::Available)
+    );
+
+    h.rounds_for_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0);
+    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
+    assert_eq!(h.taken(), [HIGHER]);
+}
+
+/// An imported show is wanted by season, each one it has a file of whole, whether the files are
+/// numbered or named by air date. Its specials and other seasons are not, and what is missing
+/// is not searched (BEHAVIORS.md 8.8).
+#[tokio::test(start_paused = true)]
+async fn an_imported_show_wants_whole_each_season_it_has_a_file_of() {
+    use PartState::{Available, Missing, Skipped};
+    let numbered = "Copper Street (2019)";
+    let dated = "Harbor Nightly (2019)";
+    let files = [
+        format!("{numbered}/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv"),
+        format!("{numbered}/Specials/Copper Street - S00E01 1080p WEB-DL.mkv"),
+        format!("{dated}/Season 2020/Harbor Nightly - 2020-03-05 1080p WEB-DL.mkv"),
+    ];
+    let numbered_episodes = [
+        (0, 1, "2019-01-01"),
+        (0, 2, "2019-01-01"),
+        (1, 1, "2019-01-01"),
+        (1, 2, "2019-01-08"),
+        (2, 1, "2020-01-01"),
+    ];
+    let dated_episodes = [
+        (2019, 1, "2019-03-04"),
+        (2020, 1, "2020-03-04"),
+        (2020, 2, "2020-03-05"),
+    ];
+    for (folder, name, episodes, wanted) in [
+        (
+            numbered,
+            "Copper Street",
+            &numbered_episodes[..],
+            vec![Skipped, Skipped, Available, Missing, Skipped],
+        ),
+        (
+            dated,
+            "Harbor Nightly",
+            &dated_episodes[..],
+            vec![Skipped, Missing, Available],
+        ),
+    ] {
+        let h = Harness::new();
+        let start = now();
+        h.engine.follow(start).await;
+        files.iter().for_each(|file| h.write(file));
+        let parts = h.import(folder, show_metadata(name, 2019, episodes)).await;
+        let mut states: Vec<_> = (parts.iter())
+            .map(|part| (part.season, part.number, part.state))
+            .collect();
+        states.sort_by_key(|&(season, number, _)| (season, number));
+        let expected: Vec<_> = (episodes.iter().zip(wanted))
+            .map(|(&(season, number, _), state)| (Some(season), Some(number), state))
+            .collect();
+        assert_eq!(states, expected, "{name}");
+
+        h.rounds_for_a_day(start).await;
+        assert_eq!(h.indexer.searches(), 0, "{name}");
+    }
+}
+/// A film an older build's scan took in has no Want: a day of rounds and a
+/// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
+/// deleted.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let h = Harness::new();
@@ -361,126 +482,6 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     h.fetches_nothing(start + 2 * DAY, higher(), "deleted")
         .await;
     assert_eq!(h.state(&title_id).await, None, "a scan asks for nothing");
-}
-
-/// The `profile_for_files_found_on_disk` scan gives a matched film its one Want, done at once: never
-/// searched, and a higher Level from a Feed is taken (BEHAVIORS.md 8.8).
-#[tokio::test(start_paused = true)]
-async fn profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let title_id = h.adopted_film().await;
-    h.profile_for_files_found_on_disk("two");
-    h.scan().await;
-    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
-
-    h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0);
-    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!(h.taken(), [HIGHER]);
-}
-
-/// The scan Task whose `profile_for_files_found_on_disk` gives an adopted, matched film its Want
-/// starts no search, and neither does the next.
-#[tokio::test(start_paused = true)]
-async fn a_scan_that_gives_an_adopted_film_its_want_searches_nothing() {
-    let h = Harness::new();
-    let title_id = h.adopted_film().await;
-    h.profile_for_files_found_on_disk("two");
-    for scan in 0..2 {
-        assert_eq!(h.scan_tasks().await, ["media_path.scan done"], "{scan}");
-    }
-    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
-    assert_eq!(h.indexer.searches(), 0);
-}
-
-/// BEHAVIORS.md 8.2: the scan of a Media path given another path gives the film its Want as any
-/// scan does, and queues no search for it.
-#[tokio::test(start_paused = true)]
-async fn the_scan_of_a_moved_media_path_requests_a_film_and_searches_nothing() {
-    let h = Harness::new();
-    let title_id = h.adopted_film().await;
-    h.profile_for_files_found_on_disk("two");
-    let moved = h.world.path("moved");
-    std::fs::rename(h.world.path("films"), &moved).unwrap();
-
-    let mut nudges = h.world.bus.subscribe_nudges();
-    h.engine.start();
-    h.library.send_modify(|libraries| {
-        let mut changed = (**libraries).clone();
-        for library in changed.values_mut() {
-            library.media_paths[0].path = moved.clone();
-        }
-        *libraries = Arc::new(changed);
-    });
-    let tasks = loop {
-        while !matches!(nudges.recv().await.unwrap(), Nudge::Task) {}
-        let listed = h.call("task_list", json!({})).await;
-        let tasks = common::queue_order(&listed);
-        if tasks.iter().any(|task| task["state"] == "done") {
-            break tasks
-                .iter()
-                .map(|task| task["change"]["kind"].clone())
-                .collect::<Vec<_>>();
-        }
-    };
-    assert_eq!(tasks, ["media_path.scan"], "no title.search");
-    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
-    assert_eq!(h.indexer.searches(), 0);
-}
-
-/// #2293: a save that clears `profile_for_files_found_on_disk`, so it may remove that Profile, while a scan
-/// runs leaves no film on it. The save is held on the store's connection, as a real one runs.
-#[tokio::test(start_paused = true)]
-async fn a_scan_gives_no_profile_for_files_found_on_disk_a_save_cleared_during_it() {
-    let h = Harness::new();
-    h.engine.follow(now()).await;
-    let title_id = h.adopted_film().await;
-    h.profile_for_files_found_on_disk("two");
-    let (held, holding) = tokio::sync::oneshot::channel();
-    let (go, wait) = std::sync::mpsc::channel::<()>();
-    let library = h.library.clone();
-    let save = tokio::spawn(h.store.call(move |_| {
-        held.send(()).unwrap();
-        wait.recv().unwrap();
-        change_library(&library, |library| {
-            library.profile_for_files_found_on_disk = None;
-        });
-        Ok(())
-    }));
-    holding.await.unwrap();
-
-    let mut scan = std::pin::pin!(h.engine.scan_library());
-    // One poll reads the Library, then waits on the connection the save holds.
-    let polled =
-        std::future::poll_fn(|cx| std::task::Poll::Ready(scan.as_mut().poll(cx).is_pending()));
-    assert!(polled.await);
-    go.send(()).unwrap();
-    save.await.unwrap().unwrap();
-    scan.await.unwrap().unwrap();
-
-    assert_eq!(h.state(&title_id).await, None);
-}
-
-/// A film set Locked keeps no Profile when `profile_for_files_found_on_disk` comes: no Want, no
-/// search, and the Feed's higher Level is not taken.
-#[tokio::test(start_paused = true)]
-async fn a_film_set_never_to_upgrade_gets_no_want_from_profile_for_files_found_on_disk() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let title_id = h.adopted_film().await;
-    let change = want::TitleChange {
-        locked: Some(true),
-        ..want::TitleChange::default()
-    };
-    h.change_title(&title_id, change).await;
-    h.profile_for_files_found_on_disk("two");
-    h.scan().await;
-    assert_eq!(h.state(&title_id).await, None);
-    h.fetches_nothing(start, vec![release(HIGHER, 20)], "Locked")
-        .await;
 }
 
 /// A done film whose file a person deleted: its Part goes `skipped`, the Want reads Missing

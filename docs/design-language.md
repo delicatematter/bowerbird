@@ -84,7 +84,7 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
   Code: `FeatureSwitch` in `SignInMethods`, `LetsEncrypt` (`pages/SettingsBlocks.tsx`) and a Tracker's `Seeding` (`pages/TrackerPage.tsx`). Checked but for the Tracker's, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Code: `Checkbox` with `disabled`, its `?` saying why.
-- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
+- **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.ask_when_missing_more_than`). A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
   Code: `FieldKey`, `StateMarks` (`fields.tsx`). A pinned key, one read from a file and one a save restarts for say so in the key's `?`.
@@ -363,7 +363,6 @@ What `design-check` lets through, each with its reason.
 | `fold` | `src/pages/TitleHistory.tsx` | A Title's old Jobs, as the agreed Title page has them |
 | `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |
-| `button` | `src/unmatched.tsx` | Stays pressed while its panel is open, which ButtonPrimary has no word for |
 | `heading` | `src/pages/SignIn.tsx` `src/title-head.tsx` | The sign-in card and a Title's page have no PageHead |
 | `enter` | `src/pages/SignIn.tsx (3)` | Signing in saves nothing |
 | `enter` | `src/editable-title.tsx` | One field is the whole edit (rule 62) |

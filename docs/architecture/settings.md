@@ -96,7 +96,7 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** one rule for every key is easy to guess from.
 
 ### A key's first word is a page or a group a person knows
-**Chose:** a key says what it does, under a word the pages use: `scoring.wait_for_better`, `pruning.keep_activity`, `storage.allow_unchecked_files`, `add_files_found_on_disk`.
+**Chose:** a key says what it does, under a word the pages use: `scoring.wait_for_better`, `pruning.keep_activity`, `storage.allow_unchecked_files`, `ask_when_missing_more_than`.
 **Over:** a key named after the area of the code that reads it (`engine.choose_after`).
 **Because:** a person looks for a setting by where it is shown and what it does.
 

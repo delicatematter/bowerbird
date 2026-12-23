@@ -10,7 +10,7 @@ use crate::common;
 
 use bowerbird_core::ErrorKind;
 use common::{Rig, World, hd};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The newest run's Tasks: `(kind, name, state)`, in the order queued.
 async fn tasks(rig: &Rig) -> Vec<(String, String, String)> {
@@ -60,8 +60,12 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         tasks(&rig).await,
         [row(scan, "films", "queued"), row(scan, "archive", "queued")]
     );
-    let held = async || -> Value { rig.call("title_list", json!({})).await["total"].clone() };
-    assert_eq!(held().await, 0, "nothing scanned before a Task runs");
+    let listed = async || -> i64 {
+        let sql = "SELECT count(*) FROM library_unmatched";
+        let count = |c: &mut rusqlite::Connection| Ok(c.query_row(sql, [], |row| row.get(0))?);
+        rig.store.call(count).await.unwrap()
+    };
+    assert_eq!(listed().await, 0, "nothing scanned before a Task runs");
 
     rig.engine.run_tasks().await;
 
@@ -69,7 +73,7 @@ async fn library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_ru
         tasks(&rig).await,
         [row(scan, "films", "done"), row(scan, "archive", "done")]
     );
-    assert_eq!(held().await, 1, "the films scan took the film in");
+    assert_eq!(listed().await, 1, "the films scan listed the film");
     let again = rig
         .call("library_scan", json!({"media_path_id": "films"}))
         .await;

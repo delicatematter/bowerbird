@@ -3,8 +3,10 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, name_and_year, split_qualifier};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, Namesakes, OperationError, Title};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Namesakes, OperationError, Title, text_enum};
 use bowerbird_library::FilesName;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::by_name;
 
@@ -43,13 +45,24 @@ pub enum Pick<'a> {
 /// it answers Money Heist and another show named so, and the name alone would take the
 /// other one.
 pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
-    let name = comparable(&title.name);
+    pick_named(title.kind, &title.name, title.year, found)
+}
+
+fn pick_named<'a>(
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    found: &'a [TitleMetadata],
+) -> Pick<'a> {
+    let name = comparable(name);
     let named: Vec<&TitleMetadata> = found.iter().filter(|t| agrees(&name, t)).collect();
-    let yearless_show = title.kind.is_show() && title.year.is_none();
+    let yearless_show = kind.is_show() && year.is_none();
     // #1181: an alias or a suffix never turns an exact match into a question.
-    let named = if named.iter().any(|t| exactly(&name, title, t)) {
+    let named = if named.iter().any(|t| exactly(&name, kind, year, t)) {
         (named.into_iter())
-            .filter(|t| exactly(&name, title, t) || (yearless_show && suffixed_namesake(&name, t)))
+            .filter(|t| {
+                exactly(&name, kind, year, t) || (yearless_show && suffixed_namesake(&name, t))
+            })
             .collect()
     } else {
         named
@@ -58,7 +71,7 @@ pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
         named
             .iter()
             .copied()
-            .filter(|t| match (title.year, t.year) {
+            .filter(|t| match (year, t.year) {
                 (None, _) => true,
                 (Some(year), Some(theirs)) => year.abs_diff(theirs) == off,
                 (Some(_), None) => false,
@@ -66,15 +79,15 @@ pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
             .collect()
     };
     let mut agree = years_off(0);
-    if agree.is_empty() && title.year.is_some() {
+    if agree.is_empty() && year.is_some() {
         agree = years_off(1);
     }
-    let fits = if title.year.is_some() {
+    let fits = if year.is_some() {
         "this name and year"
     } else {
         "this name"
     };
-    let tie = agree.iter().all(|t| exactly(&name, title, t));
+    let tie = agree.iter().all(|t| exactly(&name, kind, year, t));
     match agree.as_slice() {
         [one] if tie => Pick::One(one),
         [one] => Pick::Near(one),
@@ -85,6 +98,41 @@ pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
             reason: format!("{} results have {fits}", many.len()),
             agree,
         },
+    }
+}
+
+/// How a search's results fit the kind, name and year it asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Fit {
+    pub sure: Sure,
+    /// `yes`: the one. `no`: the closest one. `several`: those that fit alike. `none`: empty.
+    pub ids: Vec<ExternalIds>,
+}
+
+text_enum! {
+    pub enum Sure ("fit") {
+        /// Exactly one result has the name and year asked for.
+        Yes = "yes",
+        /// One fits, but by another name of its own or a year off.
+        No = "no",
+        /// More than one fits alike.
+        Several = "several",
+        /// None fits.
+        None = "none",
+    }
+}
+
+/// [`pick`] for a person to confirm: a tie is theirs to break.
+pub(crate) fn fit(kind: Kind, name: &str, year: Option<u16>, found: &[TitleMetadata]) -> Fit {
+    let (sure, picked) = match pick_named(kind, name, year, found) {
+        Pick::One(one) => (Sure::Yes, vec![one]),
+        Pick::Near(one) => (Sure::No, vec![one]),
+        Pick::Tie(several) | Pick::Several { agree: several, .. } => (Sure::Several, several),
+        Pick::Nothing(_) => (Sure::None, Vec::new()),
+    };
+    Fit {
+        sure,
+        ids: picked.into_iter().map(|one| one.ids.clone()).collect(),
     }
 }
 
@@ -107,17 +155,17 @@ fn names(result: &TitleMetadata) -> impl Iterator<Item = &str> {
         .chain(result.aliases.iter().map(String::as_str))
 }
 
-/// `result` has the Title's own name or original name, not a stripped or alias one, and
+/// `result` has the asked name as its own or original name, not a stripped or alias one, and
 /// its year; a show with no year needs only the name. A film with no year never does:
 /// remakes share names.
-fn exactly(name: &str, title: &Title, result: &TitleMetadata) -> bool {
+fn exactly(name: &str, kind: Kind, year: Option<u16>, result: &TitleMetadata) -> bool {
     let named = [Some(result.name.as_str()), result.original_name.as_deref()]
         .into_iter()
         .flatten()
         .any(|other| comparable(other) == name);
-    let dated = match title.year {
+    let dated = match year {
         Some(year) => result.year == Some(year),
-        None => title.kind.is_show(),
+        None => kind.is_show(),
     };
     named && dated
 }
@@ -774,6 +822,25 @@ mod tests {
             several(pick(&title("Halloween", Some(2007)), &aliased)),
             ["All Hallows", "Hallows Eve"]
         );
+    }
+
+    /// What a person confirms at the import: only an exact and single result is sure, and a tie
+    /// a Want would break itself is theirs.
+    #[test]
+    fn only_one_exact_result_fits_for_sure() {
+        let films = [
+            found("Halloween", 2007, 1),
+            found("Halloween", 2007, 2),
+            found("Dune", 2021, 3),
+        ];
+        let fits = |name, year| {
+            let Fit { sure, ids } = fit(Kind::Film, name, Some(year), &films);
+            (sure, ids.iter().filter_map(|ids| ids.tmdb_id).collect())
+        };
+        assert_eq!(fits("Dune", 2021), (Sure::Yes, vec![3]));
+        assert_eq!(fits("Dune", 2020), (Sure::No, vec![3]));
+        assert_eq!(fits("Halloween", 2007), (Sure::Several, vec![1, 2]));
+        assert_eq!(fits("Dune", 1984), (Sure::None, vec![]));
     }
 
     /// #1181: a result that agrees only by an alias or a suffix never turns an exact match

@@ -249,6 +249,7 @@ fn library_registry(world: &World) -> Registry {
         &world.store,
         &world.bus,
         &world.library_config,
+        &profiles(hd()),
         &bowerbird_library::LibraryScan::new(
             world.store.clone(),
             world.bus.clone(),

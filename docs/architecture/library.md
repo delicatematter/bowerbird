@@ -7,20 +7,20 @@ A scan decides what the Library holds. A wrong decision here has a price: a file
   <img src="../diagrams/library-light.svg" alt="A scan of a Media path. First its folder must be there, readable and apart from other folders, or the scan is refused with one Warning. Then records follow files that moved. Then every video is walked: a known file keeps its record, a new match is adopted, and a second copy or an unmatched file is only listed. A recorded file that is missing is gone and a Warning asks what to do, but more than 10% missing refuses the scan.">
 </picture>
 
-A scan walks one Media path at a time and never writes to it. It first moves records to files that were renamed or moved. Then it walks every folder and looks at each video. A new video becomes a Title's media file, or is listed as unmatched. Last, in one transaction, it marks what is gone, raises Warnings and stores its counts. Everything that could be a drive not mounted refuses the scan of that Media path and leaves the others alone.
+A scan walks one Media path at a time and never writes to it. It first moves records to files that were renamed or moved. Then it walks every folder and looks at each video. A new video of a Title the Library has becomes its media file. Any other is listed, to import or as unmatched. Last, in one transaction, it marks what is gone, raises Warnings and stores its counts. Everything that could be a drive not mounted refuses the scan of that Media path and leaves the others alone.
 
 ## How a scan runs
 
-### Scans run on a timer, and adopt what is new
-**Chose:** the `library_scan` Schedule scans every Media path, at first start and every 6 hours by default ([schedules.md](schedules.md)). A new file is adopted unless `library.add_files_found_on_disk` is off. Then it is listed `auto_adopt_off`, and `library_scan` with `add_files_found_on_disk: true` takes it in. A removed Title is never taken in again until it is asked for: its gone rows stay gone and its new files are listed `removed`.
-**Over:** a filesystem watcher; scanning only on request.
-**Because:** people add files by hand and expect them to show up (BEHAVIORS.md 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
+### Scans run on a timer, and create no Title
+**Chose:** the `library_scan` Schedule scans every Media path, at first start and every 6 hours by default ([schedules.md](schedules.md)). A new file of a Title the Library has is adopted. A film's file or a show's folder with no Title is listed `not_imported`, with what its names say, its size and its seasons. Only an import (`library_adopt`) makes its Title. A removed Title is never taken in again until it is asked for: its gone rows stay gone and its new files are listed `removed`.
+**Over:** a filesystem watcher; scanning only on request; a scan that makes a Title for everything it finds.
+**Because:** people add files by hand and expect them to show up (BEHAVIORS.md 8.2). A Title needs a Profile and a right match, which a person confirms. Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning disk takes long enough to matter every few hours.
 
 ### `library_scan` answers as the scan starts
 **Chose:** the call queues one `media_path.scan` Task per Media path and answers with those Media paths and `started_at`. A Media path whose scan already waits or runs is left out; when all do, the call is refused. The results are read afterwards: `last_scan` or `refused` in `media_path_list`, and what was found in `title_list`, `library_unmatched` and `warning_list`.
 **Over:** answering with the counts and the first adopted, unmatched and gone files once the scan ends.
-**Because:** a full scan can take minutes, longer than an MCP call waits (#1537). It is not a run of the `library_scan` Schedule, because a call takes `media_path_id`, `confirm_gone` and `add_files_found_on_disk`, which a Schedule run cannot pass. How the Tasks are ordered is in [tasks.md](tasks.md#bulk-work-is-tasks-of-bulk-kinds-which-run-after-the-rest).
+**Because:** a full scan can take minutes, longer than an MCP call waits (#1537). It is not a run of the `library_scan` Schedule, because a call takes `media_path_id` and `confirm_gone`, which a Schedule run cannot pass. How the Tasks are ordered is in [tasks.md](tasks.md#bulk-work-is-tasks-of-bulk-kinds-which-run-after-the-rest).
 **Revisit if:** a caller needs one scan's adopted paths rather than the Titles.
 
 ### The scan for moved files does not wait for a scan Task
@@ -123,7 +123,7 @@ A scan walks one Media path at a time and never writes to it. It first moves rec
 ### A Media path that takes only shows holds no film
 **Chose:** in a Media path whose placement rules all take shows, every video outside a show folder is `no_show_folder`, even one whose name, tags or `.nfo` name a film (#1085, #1104). Being the default for films counts as a rule taking films (#2127).
 **Over:** adopting the film and warning that it sits in the wrong Media path.
-**Because:** the rules say this path never takes films, so the file was put there by mistake. Unmatched, it shows on the Unmatched tab for a person to move.
+**Because:** the rules say this path never takes films, so the file was put there by mistake. Unmatched, it shows on the Import tab for a person to move.
 **Revisit if:** people keep films in a shows path on purpose and want them counted as held.
 
 ### A film in numbered pieces is one film with several files, only when certain
@@ -139,22 +139,16 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIORS.md 8.9). A wrong refusal only lists a piece as an extra. Films with other years or titles differ outside the number, so they never form a set. A length that cannot be read proves nothing. Place runs the same rule on a Download's videos ([placement.md](placement.md#a-download-in-numbered-pieces-places-every-piece-or-none)), so it never places a set the scan would split.
 **Revisit if:** a `part` set should join once the match's running time says it adds up; split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
-### What the Library holds gets a Want at each scan
-**Chose:** each scan gives one Want to every matched Title, in any Media path, that has a live file, no Want, no Profile and is not Locked. The Want is under `library.profile_for_files_found_on_disk` and covers the Parts the Title holds. A show's `future` is `library.get_new_episodes_of_shows_found_on_disk`. Each logs a `want_added` by no one, in the scan's transaction. A Want done at once is marked done without `want_fulfilled` (#1063).
-**Over:** a Profile on the Title with no Want, which a timed search upgraded with nobody asking (#1057); setting it only when a Title is created; an operation that applies it to earlier ones.
-**Because:**
-- One pass covers new and earlier Titles. `want_add`, `title_set` and an Import each set a Profile or Locked, so a person's choice is never replaced.
-- An unmatched or `needs_pick` Title has only a name guessed from its folder, so a Release for another film could fit it and replace the file. It waits until it is matched, and the scan after that gives it its Want.
-- An adopted film's Want is done at once, and only a Feed or an ask replaces its file. A show's stays open while more may come.
+### An import gives its Title a Want
+**Chose:** `library_adopt` takes a `profile_id` and gives the Title a Want under it, in the transaction that records the files. A film's covers the film. A show's covers each whole season with a file on disk, never the specials and with no Future (`want::imported_scope`). A Title that has a Want already keeps it as it is. A Want done at once is marked done without `want_fulfilled` (#1063), and nothing is searched.
+**Over:** a Library setting with one Profile for everything found on disk; a Want for only the episodes on disk.
+**Because:** a Title with no Profile takes no upgrade and no missing episode, which surprises a person who imported it. Seasons are what a Want's Scope counts in.
+**Revisit if:** people import shows they keep a few episodes of on purpose.
 
-A changed setting applies within one scan interval, or at once with `library_scan`. A Title that already got a Want keeps its Profile.
-**Revisit if:** people want a changed `profile_for_files_found_on_disk` to reach Titles an earlier one gave a Profile.
-
-### A `profile_for_files_found_on_disk` naming no Profile refuses the Library
-**Chose:** the whole Library is refused at start when a hand-edited file names a Profile that does not exist (#2286).
-**Over:** dropping the key and keeping the rest.
-**Because:** every Config item's reference to another works this way, like a Tracker's `adapter`. A missing Profile would fail every adopted Title's search. Only a hand-edited file can reach start this way, and its page says why.
-**Revisit if:** a Library ignored at start for this costs a scan people needed.
+### One Warning says what is not imported
+**Chose:** `not_imported` is one Warning for the whole Library, with every path. A new path raises it again after a Dismiss. A path that leaves changes it in place.
+**Over:** one per path; one per Media path.
+**Because:** a disk full of films would raise thousands, and one screen settles them all.
 
 ## Reading a file's headers
 
@@ -328,7 +322,7 @@ The check runs after adopting, and a refusal rolls the adoption back. Records th
 **Revisit if:** a Sink needs the skipped paths.
 
 ### A person settles an unmatched file by picking, not by renaming
-**Chose:** `library_adopt` records one video as the picked Title's file. The Title is found by the pick's ids, else by name and year, else created. `library_ignore` keeps a path and everything under it out of every scan. The row of an ignored path is still stored, and readers hide it through `unmatched::NOT_IGNORED`, so taking the ignore back lists it at once (#1979). An ignored film or episode keeps the reason a scan last gave it, else reads `unscanned` (#2172). Metadata comes after: the worker matches the Title in its turn, and the page calls `title_refresh` at once so the person sees the result.
+**Chose:** `library_adopt` records one video, or a show folder's episodes, as the picked Title's files. The Title is found by the pick's ids, else by name and year, else created. `library_ignore` keeps a path and everything under it out of every scan. The row of an ignored path is still stored, and readers hide it through `unmatched::NOT_IGNORED`, so taking the ignore back lists it at once (#1979). An ignored film or episode keeps the reason a scan last gave it, else reads `unscanned` (#2172). Metadata comes after: the worker matches the Title in its turn, and the page calls `title_refresh` at once so the person sees the result.
 **Over:** asking people to rename files; fetching metadata inside `library_adopt`.
 **Because:** Bowerbird never renames what exists (BEHAVIORS.md 8.11). `bowerbird-metadata` depends on the library crate, so the library crate cannot reach the source.
 **Revisit if:** the page's `title_refresh` call stops being worth its request, now that the worker matches within minutes (#255).

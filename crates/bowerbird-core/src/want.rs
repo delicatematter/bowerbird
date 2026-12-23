@@ -387,7 +387,8 @@ pub struct PartNumber {
 }
 
 /// Which Part of a show a file's name holds.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileNumbering {
     Numbered(PartNumber),
     /// A daily show's air date.

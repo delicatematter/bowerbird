@@ -37,8 +37,8 @@ test("a new item renamed as it is typed leaves nothing under its old name", () =
 });
 
 test("an item edit counts one change per row it marks; a new item counts one", () => {
-  const library = { add_files_found_on_disk: true, ask_when_missing_more_than: 10, media_paths: [] };
-  const two = draftItem({}, "library", "library", { ...library, add_files_found_on_disk: false, ask_when_missing_more_than: 15 }, library);
+  const library = { watch_for_changes: true, ask_when_missing_more_than: 10, media_paths: [] };
+  const two = draftItem({}, "library", "library", { ...library, watch_for_changes: false, ask_when_missing_more_than: 15 }, library);
   assert.equal(itemChanges(two["library/library"]), 2);
   assert.equal(itemChanges(draftItem({}, "tracker", "new", { adapter: "made-up" }, undefined)["tracker/new"]), 1);
 });

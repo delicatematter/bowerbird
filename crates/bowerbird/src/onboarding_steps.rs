@@ -63,6 +63,28 @@ async fn library(registry: &Registry) -> Vec<String> {
     names
 }
 
+/// What the last scan of each Media path found that no Title has.
+async fn found(registry: &Registry) -> Vec<Value> {
+    let listed = call(
+        registry,
+        "library_unmatched",
+        json!({"reasons": ["not_imported"]}),
+    )
+    .await;
+    listed["items"].as_array().unwrap().clone()
+}
+
+/// `library_adopt` of all of it, as the names on disk say.
+async fn import_found(registry: &Registry) {
+    for row in found(registry).await {
+        let read = &row["found"];
+        let input = json!({"media_path_id": row["media_path_id"], "path": row["path"],
+            "profile_id": "1080p-compressed", "kind": read["kind"], "name": read["name"],
+            "year": read["year"]});
+        call(registry, "library_adopt", input).await;
+    }
+}
+
 /// Each file under `folder` with its size and modified time; a folder's own time is left out,
 /// as a probe's file coming and going changes it.
 fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime)> {
@@ -124,11 +146,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
             .unwrap();
         app.engine.run_tasks().await;
 
-        assert_eq!(
-            library(registry).await,
-            ["Paper Lanterns"],
-            "{mode}: scanned"
-        );
+        assert_eq!(found(registry).await.len(), 1, "{mode}: scanned");
         assert_eq!(files_under(&media), before, "{mode}");
     }
 }
@@ -159,14 +177,10 @@ async fn the_library_is_scanned_when_onboarding_timed_it() {
     let now = date::now_seconds();
     app.schedules.run_due_at(now + 7_200 - 60).await.unwrap();
     app.engine.run_tasks().await;
-    assert_eq!(
-        library(registry).await,
-        Vec::<String>::new(),
-        "before it is due"
-    );
+    assert_eq!(found(registry).await.len(), 0, "before it is due");
     app.schedules.run_due_at(now + 7_200 + 60).await.unwrap();
     app.engine.run_tasks().await;
-    assert_eq!(library(registry).await, ["Paper Lanterns"]);
+    assert_eq!(found(registry).await.len(), 1);
 }
 
 /// #2024: with no Media path a skip is refused and onboarding stays unfinished; with
@@ -347,6 +361,7 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     let scan = json!({"schedule_id": "library_scan"});
     let started = call(registry, "schedule_run", scan.clone()).await;
     crate::ended(&app, &started).await;
+    import_found(registry).await;
     assert_eq!(library(registry).await, both);
 
     save_media_paths(registry, &[("films", &films)]).await;
@@ -390,6 +405,7 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     )
     .await;
     crate::ended(&app, &started).await;
+    import_found(registry).await;
 
     save_media_paths(registry, &[("films", &films)]).await;
     let tabs = call(registry, "title_list", json!({"limit": 1})).await;

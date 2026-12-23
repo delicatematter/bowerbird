@@ -101,6 +101,7 @@ impl Lib {
             &self.store,
             &self.bus,
             &self.library_config,
+            &self.profiles,
             self.engine.library_scan(),
             &Statting::default(),
             &bowerbird_wants::testing::no_remove_refused(),

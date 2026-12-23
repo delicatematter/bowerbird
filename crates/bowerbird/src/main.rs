@@ -250,11 +250,10 @@ fn app(
         bus.clone(),
         secrets.clone(),
     );
-    // Before the Library, whose `profile_for_files_found_on_disk` names one.
     let profiles = Profiles::new(config.kind()?)
         .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
     let libraries = config.kind_checked(
-        bowerbird_library::validate_library(&own_folders, profiles.clone()),
+        bowerbird_library::validate_library(&own_folders),
         bowerbird_library::library_on_save,
     )?;
     let files = config.clone();
@@ -437,6 +436,7 @@ fn app(
         &store,
         &bus,
         &library_config,
+        &profiles,
         engine.library_scan(),
         &statting,
         &media_path_remove_refused_of(config.clone(), library_config.clone()),

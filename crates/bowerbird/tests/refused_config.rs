@@ -53,10 +53,10 @@ fn config(dir: &Path, store: &Store) -> Config {
     );
     let own_folders =
         bowerbird_library::OwnFolders::state(dir).with("the Config folder", config_dir);
-    let profiles = bowerbird_profiles::Profiles::new(config.kind().unwrap());
+    config.kind::<bowerbird_core::Profile>().unwrap();
     config
         .kind_checked(
-            bowerbird_library::validate_library(&own_folders, profiles),
+            bowerbird_library::validate_library(&own_folders),
             bowerbird_library::library_on_save,
         )
         .unwrap();
@@ -149,22 +149,6 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "library",
             format!(
                 "{}ask_when_missing_more_than: {TYPED}\n",
-                library("[{id: a, path: /m}]")
-            ),
-        ),
-        (
-            "library",
-            "library",
-            format!(
-                "{}profile_for_files_found_on_disk: [{TYPED}]\n",
-                library("[{id: a, path: /m}]")
-            ),
-        ),
-        (
-            "library",
-            "library",
-            format!(
-                "{}profile_for_files_found_on_disk: {TYPED}\n",
                 library("[{id: a, path: /m}]")
             ),
         ),

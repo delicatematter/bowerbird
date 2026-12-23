@@ -122,11 +122,12 @@ export const HINTS: Record<string, string> = {
   "adapter.variables": "What each Tracker that uses it fills in.",
   "adapter.url": "The site's address, filled in for each new Tracker.",
 
+  // The Import screen
+  "import.match": "The film or show the files are taken as.",
+  "import.missing": "Searched for once a Tracker is on.",
+  "import.ignored": "Asked about again only once renamed or restored.",
+
   // The Library and its Media paths
-  "library.get_new_episodes_of_shows_found_on_disk": "Off: a show keeps the episodes it has.",
-  "library.new_episodes_need_a_profile": "Needs `profile_for_files_found_on_disk`.",
-  "library.profile_for_files_found_on_disk": "Empty: their files are never replaced.",
-  "library.add_files_found_on_disk": "Off: they wait on the Unmatched tab.",
   "library.default_for_films": "Where a film goes when no rule takes it.",
   "library.default_for_shows": "Where a show goes when no rule takes it.",
   "library.media_paths": "Where the Library lives on disk, top first.",

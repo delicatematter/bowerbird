@@ -38,6 +38,7 @@ path = "tests/tmdb_live.rs"
 workspace = true
 
 [dev-dependencies]
+bowerbird-library = { workspace = true, features = ["testing"] }
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
@@ -46,7 +47,6 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
-bowerbird-library.workspace = true
 bowerbird-profiles.workspace = true
 axum.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }

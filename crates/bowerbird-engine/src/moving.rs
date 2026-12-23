@@ -1547,9 +1547,6 @@ pub(crate) mod testing {
                 })
                 .collect(),
             ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
-            add_files_found_on_disk: true,
-            profile_for_files_found_on_disk: None,
-            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: Some(MediaPathId::new("films")),
             default_for_shows: Some(MediaPathId::new("films")),
         };

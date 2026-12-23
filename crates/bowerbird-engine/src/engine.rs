@@ -32,8 +32,8 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::{Header, PartOnDisk};
 use bowerbird_library::{
-    FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
-    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
+    FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
+    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
     media_path_storage, missing_from_disk, naming, onboarding,
 };
 use bowerbird_metadata::{Matched, NoMatch};
@@ -1199,18 +1199,19 @@ impl Engine {
         }
     }
 
-    /// Scans every Media path in this call, not as Tasks: for tests, which run no Task worker.
-    /// One refusing Media path is logged by the scan and does not stop the others. `None`
+    /// Scans every Media path in this call, not as Tasks, and makes a Title with no Want of what
+    /// it finds, as a Library from an older build has: for tests, which run no Task worker. One
+    /// refusing Media path is logged by the scan and does not stop the others. `None`
     /// while the Library has no Media path.
-    pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
+    #[cfg(feature = "testing")]
+    pub async fn scan_library(
+        &self,
+    ) -> Result<Option<bowerbird_library::LibraryScanOutput>, OperationError> {
         if self.inner.library_config.library().is_none() {
             return Ok(None);
         }
-        self.inner
-            .scan
-            .scan(LibraryScanInput::default())
-            .await
-            .map(Some)
+        let input = LibraryScanInput::default();
+        self.inner.scan.scan_taking(input).await.map(Some)
     }
 
     /// The process's one scan: every scan shares what `media_path_list` says is scanning.

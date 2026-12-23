@@ -82,7 +82,9 @@ text_enum! {
         Unreadable = "unreadable",
         /// A symlink out of the Media path: never followed.
         LeadsOutside = "leads_outside",
-        /// A new file, with the Library's `add_files_found_on_disk` off.
+        /// A film or show no Title has: `library_adopt` imports it.
+        NotImported = "not_imported",
+        /// A new file an older build left alone; the next scan lists it again.
         AutoAdoptOff = "auto_adopt_off",
         /// Ignored at the last scan, not since: the next scan takes it in or lists
         /// it.

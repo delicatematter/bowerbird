@@ -52,6 +52,7 @@ bowerbird-upstream.workspace = true
 rmcp.workspace = true
 
 [dev-dependencies]
+bowerbird-library = { workspace = true, features = ["testing"] }
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-indexers = { workspace = true, features = ["testing"] }

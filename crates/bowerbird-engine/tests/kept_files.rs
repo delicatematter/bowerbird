@@ -457,6 +457,7 @@ impl Harness {
             &self.rig.store,
             &self.rig.bus,
             &self.rig.library_config,
+            &self.rig.profiles,
             self.rig.engine.library_scan(),
             &Default::default(),
             &bowerbird_wants::testing::no_remove_refused(),

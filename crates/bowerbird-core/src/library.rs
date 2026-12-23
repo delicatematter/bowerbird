@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
-use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
+use crate::id::{ConfigItemId, LibraryId, MediaPathId};
 use crate::size::Percent;
 use crate::storage::Storage;
 use crate::tag::Tag;
@@ -41,7 +41,7 @@ impl fmt::Display for LibraryPath {
 // #1919: its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "add_files_found_on_disk", "profile_for_files_found_on_disk", "get_new_episodes_of_shows_found_on_disk", "ask_when_missing_more_than"]))]
+#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "ask_when_missing_more_than"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
@@ -54,22 +54,6 @@ pub struct Library {
     #[serde(default = "default_ask_when_missing_more_than")]
     #[schemars(extend("maximum" = 100))]
     pub ask_when_missing_more_than: Percent,
-    /// Add unknown files found on disk to the Library.
-    ///
-    /// When off, they wait on the Library's Unmatched tab until you say what each one is.
-    #[serde(default = "default_add_files_found_on_disk")]
-    pub add_files_found_on_disk: bool,
-    /// The Profile for films and shows found on disk.
-    ///
-    /// A scan makes a Want with it for each one nobody asked for, over the files it has. If
-    /// empty, nothing replaces their files. A Profile already given is never replaced.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_for_files_found_on_disk: Option<ProfileId>,
-    /// Also get new episodes of shows found on disk.
-    ///
-    /// Only with `profile_for_files_found_on_disk`. When off, a show found on disk gets only the episodes it has.
-    #[serde(default)]
-    pub get_new_episodes_of_shows_found_on_disk: bool,
     /// Where a film goes when no rule takes it.
     ///
     /// Needed once there is a Media path; it may also be the default for shows. Until both
@@ -145,10 +129,6 @@ fn default_ask_when_missing_more_than() -> Percent {
     Percent::whole(10)
 }
 
-fn default_add_files_found_on_disk() -> bool {
-    true
-}
-
 impl Library {
     /// The id of the one Library item.
     pub const ID: &'static str = "library";
@@ -218,6 +198,20 @@ impl ConfigKind for Library {
     const KEY: &'static str = "library";
     const FOLDER: &'static str = "library";
     type Id = LibraryId;
+
+    /// What a scan did with files of no Title: each is a person's to import now.
+    fn rename_old_keys(item: &mut Value) {
+        let Some(item) = item.as_object_mut() else {
+            return;
+        };
+        for gone in [
+            "add_files_found_on_disk",
+            "profile_for_files_found_on_disk",
+            "get_new_episodes_of_shows_found_on_disk",
+        ] {
+            item.remove(gone);
+        }
+    }
 
     /// invariant 1: one Library. Another id would load and then be ignored.
     fn refuse_id(id: &ConfigItemId) -> Option<String> {
@@ -327,9 +321,6 @@ mod tests {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
             ask_when_missing_more_than: Percent::whole(10),
-            add_files_found_on_disk: true,
-            profile_for_files_found_on_disk: None,
-            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: None,
             default_for_shows: None,
         }

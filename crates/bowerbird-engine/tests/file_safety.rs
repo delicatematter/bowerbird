@@ -1926,7 +1926,7 @@ async fn scan_confirmed(lib: &Lib) -> LibraryScanOutput {
         confirm_gone: true,
         ..Default::default()
     };
-    scan.scan(input).await.unwrap()
+    scan.scan_taking(input).await.unwrap()
 }
 
 /// Once the film's own file is gone, the scan that finds it gone takes in the video it had

@@ -1171,7 +1171,7 @@ main {
   white-space: nowrap;
 }
 
-/* The Unmatched tab's head holds only Scan; out of the flow so no gap, yet still a live region. */
+/* The Import tab's head holds only Scan; out of the flow so no gap, yet still a live region. */
 .library-scan-state:empty {
   position: absolute;
 }
@@ -8053,4 +8053,92 @@ button.bin-button:active {
 
 .found-open[aria-expanded="true"] .task-chevron {
   transform: rotate(180deg);
+}
+
+/* The Import screen and setup's steps around it. */
+.import-band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--control);
+  margin-bottom: var(--space-5);
+}
+.import-band > .import-bulk {
+  width: 210px;
+  margin-left: auto;
+}
+.import-progress {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-6);
+}
+.import-progress > .bar {
+  flex: 1;
+}
+.import-table :is(select, input) {
+  width: 100%;
+}
+.import-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.import-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--layer-raised);
+  align-items: center;
+  margin-top: 0;
+  padding: var(--space-6) 0;
+  background: var(--page);
+}
+.import-table td .cell-note code {
+  color: inherit;
+}
+.match-dialog .toolbar {
+  margin-bottom: 0;
+}
+.import-band > .organizer-count {
+  min-width: 4ch;
+}
+.import-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.import-screen .segmented {
+  flex-wrap: wrap;
+}
+@media (max-width: 40rem) {
+  .import-band {
+    flex-wrap: wrap;
+  }
+  .import-table tr[data-entry] {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 0;
+  }
+  .import-table tr[data-entry] > :nth-child(2) {
+    grid-column: 2 / -1;
+  }
+  .import-table tr[data-entry] > :is(:nth-child(6), :nth-child(7)) {
+    grid-column: 1 / -1;
+  }
+  .import-table tr[data-entry] > td {
+    padding-block: var(--space-2);
+  }
+  .import-table tr[data-entry] > td:not(:last-child, :nth-child(6)) {
+    padding-right: var(--space-6);
+  }
+  .import-table tr[data-entry] > td::before {
+    content: none;
+  }
+  .import-table tr[data-entry] > :nth-child(3)::before {
+    content: "Files";
+    flex: none;
+  }
+  .import-table .import-match {
+    flex: 1;
+  }
 }

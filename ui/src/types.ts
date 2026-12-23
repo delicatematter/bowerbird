@@ -600,7 +600,7 @@ export type Change = {
 /** A field a save changed, with its value before and after; null where it was or is unset. */
 export type ChangedValue = {
   from: unknown;
-  /** Dotted, whole: `get_new_episodes_of_shows_found_on_disk`, `engine.languages`. */
+  /** Dotted, whole: `ask_when_missing_more_than`, `engine.languages`. */
   key: string;
   /** A Secret field: `from` and `to` are null, and only the change is told. */
   secret?: boolean;
@@ -1296,6 +1296,13 @@ export type Finding = {
 /** What is wrong with a held file. */
 export type FindingKind = "short" | "long" | "unreadable" | "no_audio" | "duplicate";
 
+/** How a search's results fit the kind, name and year it asked for. */
+export type Fit = {
+  /** `yes`: the one. `no`: the closest one. `several`: those that fit alike. `none`: empty. */
+  ids: ExternalIds[];
+  sure: Sure;
+};
+
 /** Unset: no error, no failure thrown, and at most half a Listing page's Listings dropped. */
 export type FixtureExpect = {
   failure: string;
@@ -1329,6 +1336,22 @@ export type Found = {
    * own fields: no overview or original name.
    */
   title: TitleMetadata;
+};
+
+/** What the names on disk say a `not_imported` path is, as library_unmatched serves it. */
+export type FoundOnDisk = {
+  bytes: number;
+  files: number;
+  /** Read from the folder's name, or in or beside the file. */
+  ids: ExternalIds;
+  /** Film or show. */
+  kind: Kind;
+  name: string;
+  /** Those of its files, highest first. */
+  resolutions: Resolution[];
+  /** By season, 0 the specials. Episodes named by air date or Absolute number are not in it. */
+  seasons: Record<string, SeasonOnDisk>;
+  year: number | null;
 };
 
 export type FoundRelease = {
@@ -2479,7 +2502,7 @@ export type LoggedEvent = {
   known: number;
   media_path_id: MediaPathId;
   name: "library_scanned";
-  /** Titles given the Library's `profile_for_files_found_on_disk`, from any Media path. */
+  /** Titles an earlier version's scan gave a Profile; 0 since. */
   profiled: number;
   /**
    * Files found replaced at their own path, as they were recorded; what is there now
@@ -2759,6 +2782,11 @@ export type MediaPathUnmatched = {
    * Read when listed, never stored.
    */
   files?: FileCopy[];
+  /**
+   * For a `not_imported` path: what its names say it is, and what it holds. Read when
+   * listed, never stored.
+   */
+  found?: FoundOnDisk | null;
   media_path_id: MediaPathId;
   path: LibraryPath;
   reason: Unmatchable;
@@ -3754,6 +3782,13 @@ export type SeasonDeletion = {
   season: number;
 };
 
+export type SeasonOnDisk = {
+  bytes: number;
+  episodes: number;
+  /** Those of its files, highest first. */
+  resolutions: Resolution[];
+};
+
 export type SecretEntry = {
   /** Its last read for use since start, and what read it. Absent: none since start. */
   last_use?: LastUse | null;
@@ -4174,6 +4209,8 @@ export type SubtitleTrack = {
   name?: string | null;
 };
 
+export type Sure = "yes" | "no" | "several" | "none";
+
 /** Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`. */
 export type Tag = string;
 
@@ -4262,8 +4299,6 @@ export type TaskChange = {
   kind: "title.preview";
   title_id: TitleId;
 } | {
-  /** The scan's `add_files_found_on_disk`, under the name stored Tasks hold. */
-  auto_adopt?: boolean | null;
   confirm_gone?: boolean;
   kind: "media_path.scan";
   media_path_id: MediaPathId;
@@ -4359,8 +4394,7 @@ export type Title = {
   language_names?: LanguageName[];
   /**
    * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
-   * the rename holds it as `never_upgrade`.
+   * for. An Event stored before the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;
@@ -4793,7 +4827,7 @@ export type TwoHours = {
  */
 export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
-export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "auto_adopt_off" | "unscanned" | "removed";
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "leads_outside" | "not_imported" | "auto_adopt_off" | "unscanned" | "removed";
 
 export type User = {
   /** RFC 3339, UTC. */
@@ -5050,7 +5084,7 @@ export type Warning = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -5108,7 +5142,7 @@ export type WarningDetail = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -5144,7 +5178,7 @@ export type WarningDetail = {
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "oidc_allows_no_one" | "no_match" | "file_longer" | "media_path_full" | "not_imported";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5449,7 +5483,10 @@ export type JobListOutput = {
 };
 
 export type LibraryAdoptOutput = {
-  /** One per Part the file holds. */
+  /**
+   * One per Part a file holds. A file whose film or episode has another file already is
+   * not in it: library_unmatched lists it `extra_video`.
+   */
   adopted: Adopted[];
   title: Title;
 };
@@ -6008,8 +6045,7 @@ export type TagAddOutput = {
   language_names?: LanguageName[];
   /**
    * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
-   * the rename holds it as `never_upgrade`.
+   * for. An Event stored before the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;
@@ -6072,8 +6108,7 @@ export type TagRemoveOutput = {
   language_names?: LanguageName[];
   /**
    * Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-   * for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
-   * the rename holds it as `never_upgrade`.
+   * for. An Event stored before the rename holds it as `never_upgrade`.
    */
   locked: boolean;
   name: string;
@@ -6376,6 +6411,11 @@ export type TitleSaveOutput = {
 
 export type TitleSearchOutput = {
   /**
+   * Which of them a Title of this name and year on disk is. Null for a `local` search, an id,
+   * or no `kind`.
+   */
+  fit: Fit | null;
+  /**
    * Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
    * then the better known (the source's vote count; none counts as zero). Results that
    * do not fit the name are left out when any does. The same question gets the same
@@ -6658,7 +6698,7 @@ export type WarningGetOutput = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set, a `file_longer`'s file.
+   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -6912,7 +6952,7 @@ export type JobListInput = {
 };
 
 export type LibraryAdoptInput = {
-  /** The episode the file holds. Default: what its name says. */
+  /** The episode a file holds. Default: what its name says. */
   episode?: PartNumber | null;
   /** The Title with these ids is the one, whatever its name. */
   ids?: ExternalIdsInput;
@@ -6920,8 +6960,13 @@ export type LibraryAdoptInput = {
   media_path_id: MediaPathId;
   /** The film's or show's name. */
   name: string;
-  /** Relative to the Media path, as library_unmatched lists it. */
+  /**
+   * A video file, or the folder of a `not_imported` show, relative to the Media path as
+   * library_unmatched lists it.
+   */
   path: LibraryPath;
+  /** What it is looked for and upgraded with. A Title already asked for keeps its own. */
+  profile_id: ProfileId;
   /** Required for a film. */
   year?: number | null;
 };
@@ -6935,11 +6980,6 @@ export type LibraryIgnoreInput = {
 };
 
 export type LibraryScanInput = {
-  /**
-   * Adopt new files, or only list them, for this scan. Default: the Library's
-   * setting.
-   */
-  add_files_found_on_disk?: boolean | null;
   /**
    * Mark files gone even past `ask_when_missing_more_than` or in an empty Media
    * path. Check the Media paths are mounted first.

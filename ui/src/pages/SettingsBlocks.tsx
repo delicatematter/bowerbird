@@ -589,10 +589,6 @@ export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: 
   );
 }
 
-/** What only a Library that gives files found on disk a Profile does. */
-const NEW_EPISODES = "get_new_episodes_of_shows_found_on_disk";
-const FOUND_PROFILE = "profile_for_files_found_on_disk";
-
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
 function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; base?: string }) {
   const { kind, id, file, fields } = props;
@@ -604,7 +600,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
         <SecretNamesUnder value={`${kind}.${id}.`}>
           <HintScope value={`${kind}.`}>
             {fields.map((field) => (
-              <Locked key={field.key} field={field} access={access} lock={kind === LIBRARY && field.key === NEW_EPISODES && !access.read(FOUND_PROFILE).value ? tipText("library.new_episodes_need_a_profile") : undefined} />
+              <Locked key={field.key} field={field} access={access} />
             ))}
           </HintScope>
         </SecretNamesUnder>

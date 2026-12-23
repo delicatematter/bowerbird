@@ -80,13 +80,12 @@ const configApplied = (change: LiveMessage) => change.kind === "event" && change
 export function Tuner() {
   const settings = useSettings();
   const trackers = useLoad("config_list:tracker", () => call<ConfigListOutput>("config_list", { kind: "tracker" }), configApplied);
-  const library = useLoad("config_list:library", () => call<ConfigListOutput>("config_list", { kind: "library" }), configApplied);
   const profiles = useChoices();
   const profileItems = useLoad("config_list:profile", () => call<ConfigListOutput>("config_list", { kind: "profile" }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
-  const failed = [settings, trackers, library, profiles, profileItems, schema].find((loaded) => loaded.status === "failed");
+  const failed = [settings, trackers, profiles, profileItems, schema].find((loaded) => loaded.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || profileItems.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (settings.status !== "ready" || trackers.status !== "ready" || profiles.status !== "ready" || profileItems.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
     { languages: engine.languages },
@@ -94,7 +93,6 @@ export function Tuner() {
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
     profileItems.value.kinds[0]?.items ?? [],
-    library.value.kinds[0]?.items[0],
   );
   const band = fieldAt(schema.value.fields.profile ?? [], "tolerance");
   return <Board live={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} shipped={profiles.value.shipped} />;

@@ -36,7 +36,7 @@ pub struct Warning {
     pub parts: Vec<Part>,
     /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
     /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-    /// `release_name` is set, a `file_longer`'s file.
+    /// `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
@@ -214,6 +214,10 @@ text_enum! {
         /// that did not fit. It takes no answer: room for that file closes it, and so does the
         /// Media path leaving the Library.
         MediaPathFull = "media_path_full",
+        /// Scans found films or shows no Title has (`not_imported`): one for all of them, naming
+        /// them in `paths`. It takes no answer: each one imported or ignored leaves it, and the
+        /// last closes it.
+        NotImported = "not_imported",
     }
 }
 
@@ -262,7 +266,8 @@ impl WarningKind {
             | Self::OidcAllowsNoOne
             | Self::NoMatch
             | Self::FileLonger
-            | Self::MediaPathFull => &[],
+            | Self::MediaPathFull
+            | Self::NotImported => &[],
         }
     }
 }

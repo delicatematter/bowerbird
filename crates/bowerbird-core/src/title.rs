@@ -11,7 +11,8 @@ pub use bowerbird_upstream::metadata_types::title::{
 };
 
 /// How a show's Parts are searched and matched, from its Tags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Numbering {
     /// Season and number; several missing Parts of a season are searched as one pack.
     Seasons,
@@ -86,8 +87,7 @@ pub struct Title {
     /// is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
     /// Locked: no upgrades. A held file is not replaced, and what is missing is still searched
-    /// for. The Library's `profile_for_files_found_on_disk` passes it by. An Event stored before
-    /// the rename holds it as `never_upgrade`.
+    /// for. An Event stored before the rename holds it as `never_upgrade`.
     #[serde(alias = "never_upgrade")]
     pub locked: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.

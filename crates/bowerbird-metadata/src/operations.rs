@@ -27,7 +27,7 @@ use crate::attempt::leave_adopted_unmatched;
 use crate::by_id::{self, SearchedId};
 use crate::by_name;
 use crate::local::{Query, SearchedCache, found_of, local, rank_answer, remember, searched_cache};
-use crate::pick::{Matched, find_for_want, with_namesakes};
+use crate::pick::{self, Fit, Matched, find_for_want, with_namesakes};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -109,6 +109,9 @@ pub struct TitleSearchOutput {
     /// do not fit the name are left out when any does. The same question gets the same
     /// order.
     pub titles: Vec<Found>,
+    /// Which of them a Title of this name and year on disk is. Null for a `local` search, an id,
+    /// or no `kind`.
+    pub fit: Option<Fit>,
 }
 
 /// A metadata source's Title, and whether Bowerbird already has it.
@@ -194,7 +197,7 @@ impl Operation for TitleSearch {
     ) -> Result<TitleSearchOutput, OperationError> {
         if let Some(typed) = by_id::searched_id(&input.name) {
             let titles = self.by_id(typed, input.kind, input.local).await?;
-            return Ok(TitleSearchOutput { titles });
+            return Ok(TitleSearchOutput { titles, fit: None });
         }
         if input.local {
             let searched = self.searched.clone();
@@ -214,7 +217,7 @@ impl Operation for TitleSearch {
                     Ok(found)
                 })
                 .await?;
-            return Ok(TitleSearchOutput { titles });
+            return Ok(TitleSearchOutput { titles, fit: None });
         }
         let kinds = match input.kind {
             Some(kind) => vec![kind],
@@ -246,6 +249,7 @@ impl Operation for TitleSearch {
         if let (false, Some(error)) = (answered, failed) {
             return Err(error);
         }
+        let fit = (input.kind).map(|kind| pick::fit(kind, &input.name, input.year, &found));
         let served = self.served.clone();
         let (name, year) = (input.name, input.year);
         let mut titles = self
@@ -267,7 +271,7 @@ impl Operation for TitleSearch {
             self.with_running(&mut titles).await;
         }
         remember(&self.searched, &titles);
-        Ok(TitleSearchOutput { titles })
+        Ok(TitleSearchOutput { titles, fit })
     }
 }
 

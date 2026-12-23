@@ -51,6 +51,7 @@ import {
   warningAnswerLabel,
   warningWord,
   shownError,
+  countOf,
 } from "../words";
 
 const warningsChanged = (change: LiveMessage) =>
@@ -239,6 +240,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     );
   }
   if (warning.kind === "oidc_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{OIDC_SIGN_IN}</Link>;
+  if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
 
@@ -247,6 +249,14 @@ const OIDC_SIGN_IN = "OIDC sign-in";
 
 /** A `password_sign_in`'s subject: the switch it is about, in words. */
 const PASSWORD_SIGN_IN = "Password sign-in";
+
+/** A first scan of a large Library leaves thousands not imported. */
+const PATHS_SHOWN = 20;
+
+const IMPORT_TAB = "/?unmatched";
+
+/** A `not_imported`'s subject: how many paths wait. */
+const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "path");
 
 /** A `metadata_expired`'s subject: the Titles' stored metadata, named in its `titles`. */
 const EXPIRED_SUBJECT = "Metadata";
@@ -320,9 +330,10 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
           <>
             <dt>{warning.paths.length === 1 && pathsHead(warning) === "Paths" ? "Path" : pathsHead(warning)}</dt>
             <dd className="lines">
-              {warning.paths.map((path) => (
+              {warning.paths.slice(0, PATHS_SHOWN).map((path) => (
                 <code key={path}>{path}</code>
               ))}
+              {warning.paths.length > PATHS_SHOWN && <span className="tone-info">{warning.paths.length - PATHS_SHOWN} more</span>}
             </dd>
           </>
         )}
@@ -489,6 +500,7 @@ function pathsHead(warning: Warning): string {
 /** Where a Warning with no answer of its own is fixed, as a button. */
 function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "client_unavailable" && warning.client === "off") return { label: CLIENT_SET_UP, to: "/settings/downloads" };
+  if (warning.kind === "not_imported") return { label: "Import", to: IMPORT_TAB };
   if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
   if (warning.kind === "oidc_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
   return undefined;
@@ -687,6 +699,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
+  if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.kind === "oidc_allows_no_one") return OIDC_SIGN_IN;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);

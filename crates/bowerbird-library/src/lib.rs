@@ -9,6 +9,7 @@ pub mod file_longer;
 mod files_name;
 mod film_matcher;
 pub mod folder_id;
+mod found;
 pub mod gauges;
 pub mod guard;
 pub mod in_flight;
@@ -26,6 +27,8 @@ mod own_folders;
 mod re_added;
 mod recognize;
 mod scan_refusal;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 mod unmatched;
 
 pub use absent::{Absent, absent};
@@ -33,6 +36,7 @@ pub use bowerbird_wants::want::TitleSummary;
 pub use episode_matcher::file_numbers;
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
+pub use found::{FoundOnDisk, StoredFound};
 pub use library_config::LibraryConfig;
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,

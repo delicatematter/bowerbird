@@ -43,12 +43,12 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** on a phone the filters filled the first screen, with no poster in view (#2011).
 
 ### The scan lives in the Library
-**Chose:** Scan is in the Library's head. What waits for a person is the Unmatched tab. Neither has a Settings page (#967).
+**Chose:** Scan is in the Library's head. What waits for a person is the Import tab. Neither has a Settings page (#967).
 **Over:** Settings > On disk; a scan on a Media path's row in Storage.
 **Because:** a scan changes what the Library holds, so it belongs on that page.
 
 ### A removed Title's kept file links to its page
-**Chose:** in Unmatched, the reason of a `removed` row links to the Title it was kept from, whose page offers Add (BEHAVIORS.md 1.7, #2444).
+**Chose:** on the Import tab, the reason of a `removed` row links to the Title it was kept from, whose page offers Add (BEHAVIORS.md 1.7, #2444).
 **Over:** an Add dialog in the row.
 **Because:** `library_adopt` refuses a removed Title, so the row's own actions cannot take the file back. The Title's page already offers Add and counts the kept files.
 **Revisit if:** people miss the link.

@@ -408,7 +408,7 @@ pub enum Event {
         unmatched: u32,
         /// Media files found missing from disk and marked gone.
         gone: u32,
-        /// Titles given the Library's `profile_for_files_found_on_disk`, from any Media path.
+        /// Titles an earlier version's scan gave a Profile; 0 since.
         profiled: u32,
         /// Files found replaced at their own path, as they were recorded; what is there now
         /// counts in `adopted`.

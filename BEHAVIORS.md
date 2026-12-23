@@ -212,7 +212,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The name is for a season, an episode or an absolute episode number the show does not have.
   - Tests: `with_nothing_to_pick_a_named_release_is_added_on_best_release`; `a_film_not_out_lists_nothing_and_is_added_on_best_release`; `what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search`; `a_name_for_an_episode_not_out_yet_is_added_on_best_release` (`crates/bowerbird-engine/tests/picks.rs`); `ui/scripts/release-pick.test.ts`
   - Code: `any_out`, `any_pickable`, `named`, `Engine::listed` (`bowerbird-engine/src/pick.rs`); `pickAtOf`, `addedWith`, `canAdd` (`ui/src/release-pick.ts`)
-- **1.15** A long list loads more by itself as you scroll near its end. The Library, Wants, Downloads, Unmatched, Activity, Warnings and Compare work this way, with no Next or Show more button. A list with another list below it scrolls in its own box, so you can still reach the one below. Going back from a film's or show's page to the Library shows the same place in the list.
+- **1.15** A long list loads more by itself as you scroll near its end. The Library, Wants, Downloads, Import, Activity, Warnings and Compare work this way, with no Next or Show more button. A list with another list below it scrolls in its own box, so you can still reach the one below. Going back from a film's or show's page to the Library shows the same place in the list.
   - Waits on #456: a local run, by hand
   - Code: `usePagedList`, `MoreOnScroll`, `ScrollBox` (`ui/src/paged-list.tsx`); the Back scroll in `useLocation` (`ui/src/router.tsx`)
 - **1.16** A film or show keeps its main genre and its rating from the metadata source's last answer. The genre is the first one the source lists. The rating is the source's score out of 10. TMDB gives films a score, and TheTVDB gives none. When there is no rating, or nobody voted, none is shown. The genre, rating and tags are renewed each time the film or show is looked up again (6.15).
@@ -481,7 +481,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `want::set_title_in`; `Engine::set_title`, `Engine::locked_searches` (`bowerbird-engine/src/engine.rs`); `TitleSetLocked` (`bowerbird-engine/src/task_handlers.rs`); `TitleRecord::locked` (`bowerbird-wants/src/want.rs`); the Locked switch of `TitlePage` (`ui/src/pages/TitlePage.tsx`); `LOCKED_HELP` (`ui/src/words.ts`); `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`); `stop_reason`, `stops_now` (`bowerbird-engine/src/engine.rs`)
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it already holds, under that profile: the film, or each season of the show that is held whole. A show with no whole season is refused until you choose its seasons. Bowerbird then searches at once, as for any new profile (2.8).
 
-  You can also set the profile back to None. That cancels the request, so Bowerbird searches for nothing more. The film or show then reads as one never asked for (1.29). A scan that gives every film and show one profile (8.8) leaves it alone. If you give it a profile again, it is asked for again on the same request (1.4).
+  You can also set the profile back to None. That cancels the request, so Bowerbird searches for nothing more. The film or show then reads as one never asked for (1.29). If you give it a profile again, it is asked for again on the same request (1.4).
 
   A film or show with no file cannot be set to None. Cancel its request instead.
   - Tests: `a_profile_for_a_held_film_asks_for_it_and_none_puts_it_back` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`), `none_on_a_title_holding_no_file_is_refused` (`crates/bowerbird-engine/tests/held_picks.rs`)
@@ -491,7 +491,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
   Everything that uses the profile follows the new name:
   - every film and show on it
   - each user who has it as their default
-  - the Library's `profile_for_files_found_on_disk`, when you rename on the Tuner
 
   A rename changes no level, and Bowerbird does not judge running downloads again for it.
 
@@ -511,19 +510,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A restart judges no download again. A profile file changed by hand while Bowerbird was down is loaded like any other.
   - Tests: `a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known`; `a_change_that_still_takes_a_running_download_keeps_it`; `a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_brings_one`; `a_restart_judges_a_replacement_under_the_profile_its_release_never_fit` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart` (`crates/bowerbird-engine/tests/pick_scope.rs`); `a_profile_edit_keeps_a_running_pick`
   - Code: `Engine::ruled_out`, `Engine::replace_ruled_out` (`bowerbird-engine/src/engine.rs`), `Engine::ruled_out_by_edit`, `tuning_save::joint_check` (`bowerbird/src/tuning_save.rs`)
-- **2.14** A profile in use cannot be removed. A save refuses to remove:
-  - a profile a film or show has. The refusal gives their count and names up to five.
-  - the profile the Library names in `profile_for_files_found_on_disk`.
+- **2.14** A profile in use cannot be removed. A save refuses to remove a profile a film or show has. The refusal gives their count and names up to five.
 
   Every profile has a bin on the Tuner. For a profile in use the bin is off, and a help mark gives the save's own reason. The Tuner also turns the bin off for your default profile, though the save itself does not check that.
 
-  No film or show is left on a missing profile:
-  - A film or show given a profile while a save removes that profile is refused.
-  - A scan reads `profile_for_files_found_on_disk` when it writes, not when it began.
-  - A Library that names a missing profile there is refused at save. At start, Bowerbird ignores that Library.
+  No film or show is left on a missing profile. A film or show given a profile while a save removes that profile is refused.
 
   A profile file that Bowerbird cannot accept at start is no profile until it is fixed. The Tuner shows the reason at the wrong field.
-  - Tests: #2219: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, #2286: `profile_for_files_found_on_disk_never_names_a_removed_profile`, #2310: `profile_list_serves_the_refusal_the_save_gives` (`crates/bowerbird/src/settings_save.rs`); "a Profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); #2293: `want_add_lands_on_no_profile_removed_after_its_check` (`crates/bowerbird-wants/src/operations.rs`), `a_scan_gives_no_profile_for_files_found_on_disk_a_save_cleared_during_it` (`crates/bowerbird-engine/tests/gone_files.rs`)
+  - Tests: #2219: `removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it`, #2310: `profile_list_serves_the_refusal_the_save_gives` (`crates/bowerbird/src/settings_save.rs`); "a Profile offers Remove only where it works" (`ui/scripts/tuner.test.ts`); #2293: `want_add_lands_on_no_profile_removed_after_its_check` (`crates/bowerbird-wants/src/operations.rs`)
   - Code: `Config::refuse_delete_in_use`, `Config::delete_refused` (`bowerbird-settings/src/config/items.rs`); `profile_in_use` (`bowerbird-wants/src/want.rs`); `recheck_profile` (`bowerbird-wants/src/operations.rs`); `LibraryScan::scan_media_path` (`bowerbird-library/src/library_scan.rs`); `Profiles::unknown` (`bowerbird-profiles/src/profiles.rs`); `validate_library` (`bowerbird-library/src/media_path_choice.rs`); `RemoveItem`, `ItemErrors` (`ui/src/pages/SettingsBlocks.tsx`); `ProfileDialog` (`ui/src/pages/Tuner.tsx`); `changesOf` (`ui/src/tuner.ts`)
 - **2.18** Settings > Tuner is where you set the profiles, the points and each tracker's points. Its head shows how many films and shows in Fitting would get another pick (2.19), then Preview (2.20). Cancel appears once you change something. The page has these parts, in this order:
   - Scoring: each kind of points (4.3) and the two upgrade thresholds (2.3).
@@ -1730,7 +1724,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 8. Your existing library
 
-- **8.1** A scan reads what is on disk and records every film and show it can recognize (8.3). Each file gets the quality its name gives. Where the name gives none, the file gets its picture's resolution. Its HDR and its tracks come from its headers (8.36).
+- **8.1** A scan reads what is on disk and recognizes films and shows (8.3). It records the files of those in the library, and lists the rest for you to import (8.8). Each file gets the quality its name gives. Where the name gives none, the file gets its picture's resolution. Its HDR and its tracks come from its headers (8.36).
 
   A scan reads a held file's headers only when one of these is true:
   - They were never read.
@@ -1767,19 +1761,19 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A change to placement rules, a kind's default or the order of the media paths starts nothing. No change to the media paths starts a search or reads a feed. A request that no media path took until then may search as usual, now that one does.
 
-  A scan never writes to the library. It takes in new files, unless you turn off `library.add_files_found_on_disk`. New files then wait on the Unmatched tab (8.27).
+  A scan never writes to the library. A new file of a film or show in the library joins it. Any other waits on the Import tab (8.8).
 
   Each media path's scan is one Task (8.43). A scan you ask for answers at once and goes on in the background. Asked for again while it waits or runs, it starts nothing. Each media path shows its last scan when that scan ends.
 
   A scan that finds no file missing takes files in a few hundred at a time, so pages answer in between. A scan stopped part way keeps what it took in. The next scan takes in the rest.
-  - Tests: `run_now_does_the_work_each_schedule_names`; `library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_runs` (`crates/bowerbird-engine/tests/bulk_tasks.rs`); `the_library_is_scanned_when_onboarding_timed_it`; `what_a_person_settles_stays_settled`; `a_media_path_added_is_scanned_at_once`, `only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched` (`crates/bowerbird-engine/tests/library_changes.rs`); `adopts_film_folders_and_lists_the_rest`; `add_files_found_on_disk_off_lists_new_files_and_keeps_known_ones`; `a_scan_an_upgrade_and_a_removal_change_only_their_own_files`; #2472: `each_chunk_is_committed_before_the_next`, `a_scan_stopped_between_chunks_leaves_the_rest_to_the_next`, `a_file_an_upgrade_replaced_during_a_chunked_scan_is_not_adopted_again` (`crates/bowerbird-library/src/library_scan.rs`)
+  - Tests: `run_now_does_the_work_each_schedule_names`; `library_scan_queues_a_scan_task_per_media_path_and_answers_before_it_runs` (`crates/bowerbird-engine/tests/bulk_tasks.rs`); `the_library_is_scanned_when_onboarding_timed_it`; `what_a_person_settles_stays_settled`; `a_media_path_added_is_scanned_at_once`, `only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched` (`crates/bowerbird-engine/tests/library_changes.rs`); `adopts_film_folders_and_lists_the_rest`; `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`; `a_scan_an_upgrade_and_a_removal_change_only_their_own_files`; #2472: `each_chunk_is_committed_before_the_next`, `a_scan_stopped_between_chunks_leaves_the_rest_to_the_next`, `a_file_an_upgrade_replaced_during_a_chunked_scan_is_not_adopted_again` (`crates/bowerbird-library/src/library_scan.rs`)
 - **8.3** A scan recognizes a film from its folder and file names. If those are not enough, Bowerbird reads the tags inside the file, or a .nfo file beside it. A film needs a year from one of these. A metadata service's id in a folder's name names that film or show outright.
 
   A film is not taken in from a media path whose rules take only shows, unless that media path is the default for films (8.32).
 
-  A scan lists what it cannot recognize on the Unmatched tab, each with its reason (8.27). For example, a folder reads Titles below when it has no video of its own but its folders hold a video, a disc or a season. This happens when a media path is set one level too high.
+  A scan lists what it cannot recognize under Cannot import on the Import tab, each with its reason (8.27). For example, a folder reads Titles below when it has no video of its own but its folders hold a video, a disc or a season. This happens when a media path is set one level too high.
   - Tests: `identifies_films_on_disk`; `reads_show_folders`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; `a_film_its_name_cannot_place_is_placed_by_what_it_carries`; `adopts_film_folders_and_lists_the_rest`; `an_id_in_a_folder_name_is_its_own_title`; `a_plain_folder_never_joins_the_title_of_an_id_folder`; `a_named_or_tagged_film_in_a_shows_media_path_is_outside_a_show_folder`; `a_loose_video_in_a_shows_media_path_is_outside_a_show_folder`; `a_folder_of_title_folders_is_listed_as_titles_below`
-  - Code: the Unmatched tab (`ui/src/unmatched.tsx`) calls `library_adopt` and `library_ignore`; `holds_title_folders` (`crates/bowerbird-library/src/library_scan.rs`)
+  - Code: the Import tab (`ui/src/import-screen.tsx`) calls `library_adopt` and `library_ignore`; `holds_title_folders` (`crates/bowerbird-library/src/library_scan.rs`)
 - **8.4** When a scan finds a file gone, it asks if you want the file again or want the film or show removed. It is not downloaded again until you answer; 3.3 says what happens to the other files. Until then, a request that covers the file reads Missing instead of In Library.
 
   These files are not gone, or are new:
@@ -1814,11 +1808,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A removal does only what you were shown. If the setting changes before you confirm, nothing is removed and you are told. In Shadow, a removal that would delete videos is refused, and one that keeps them goes ahead.
   - Tests: every test in `crates/bowerbird-engine/tests/file_safety.rs`, among them `an_apply_refuses_when_deleting_changed_since_its_plan`; `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`; `a_film_in_pieces_that_went_comes_back_whole` and `a_piece_that_went_alone_comes_back` (`crates/bowerbird-library/src/library_scan.rs`); `a_rescan_keeps_sonarrs_word_on_a_double_episode` (`crates/bowerbird-compare/src/import/import_item.rs`); `canceling_leaves_the_library_alone`; `a_removed_titles_files_are_deleted_until_a_save_turns_it_off` (`crates/bowerbird-engine/tests/saved_settings.rs`); #2558: `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_video_dropped_beside_a_held_file_survives_its_upgrade`, `a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file`, `removing_a_title_deletes_only_its_videos_and_only_when_set_to` (`crates/bowerbird-engine/tests/file_safety.rs`); `in_shadow_only_a_removal_that_deletes_files_is_refused` (`crates/bowerbird-engine/tests/shadow_read_only.rs`)
   - Code: `Engine::remove_title` (`delete_files_of_removed_titles`), `want::cancel_in`, `media_file::holds`, `Adoption::revive` and `Adoption::fill_freed` (`bowerbird-library/src/media_file.rs`); `MEDIA_PATH_PROMISE` (`ui/src/words.ts`); `MediaPathPromise` (`ui/src/pages/SettingsBlocks.tsx`)
-- **8.6** Bowerbird looks up the films and shows a scan found on the metadata source, in the background. So they get tags and a poster without anyone asking. Requests go first.
+- **8.6** Bowerbird looks up the films and shows it holds on the metadata source, in the background. So they get tags and a poster without anyone asking. Requests go first.
 
   The lookup uses the folder's name. When that finds nothing, or only a near match, the lookup also tries the name the files give. An exact match by the files' name wins over a near match by the folder's.
 
-  Bowerbird waits for you to pick on the Unmatched tab when:
+  Bowerbird waits for you to pick on the Import tab when:
   - The name fits several films or shows.
   - A near match lacks episodes that are on disk. A few episodes from seasons after the last one it lists do not count. Those are pointed out instead.
   - The folder's near match and the files' near match differ.
@@ -1853,15 +1847,20 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A media path may look unmounted during an import: its folder is missing, unreadable or empty. The files Radarr or Sonarr list there then count as held, so the import requests none of them. It counts them as not mounted and raises the warning a scan raises (8.4). Once the media path is back, the next import takes the files in as usual.
   - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else`; the tests of crates/bowerbird-compare/src/import, among them `a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted`, `each_monitored_item_gets_its_one_want`, `an_import_names_the_title_a_scan_made_for_its_files`, `an_import_moves_files_a_scan_put_on_another_show`, `a_quality_profiles_name_says_its_profile`, `a_confirmed_profile_wins_over_the_name_while_it_exists`, `a_name_whose_profile_is_not_here_takes_the_default`, `a_film_in_a_root_folder_is_picked_for_its_media_path_and_gains_no_tag`, `an_import_widens_a_done_want_and_leaves_a_canceled_one` and `an_import_leaves_a_removed_title_removed`; `the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes`; `setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart`; `an_imported_ended_complete_show_reads_done_after_its_match`; `an_import_keeps_a_persons_locked`; `an_import_keeps_its_own_locked_when_the_source_starts_to_monitor`; `an_import_keeps_a_profile_a_person_gave_a_scanned_title`; `an_import_keeps_a_cancel_on_a_scanned_title`; `an_import_keeps_a_tag_removed_from_a_scanned_title`; `an_import_leaves_a_removed_scanned_title_removed`; `sonarrs_episode_wins_over_the_scans_on_the_same_show`; `two_files_the_scan_read_swapped_take_sonarrs_episodes`; `the_episode_a_scan_wrongly_held_reads_missing`; `a_want_the_move_completes_is_done`; `an_import_leaves_a_file_a_person_placed_by_hand`; `only_an_episode_a_person_names_is_by_hand`; `a_move_leaves_no_empty_seasonless_part`; `a_seasonless_part_that_still_holds_a_file_stays`; `only_a_seasonless_part_nothing_names_is_deleted` in crates/bowerbird-wants/src/want.rs; #2367: `an_ended_show_asking_only_new_episodes_with_no_file_is_skipped`, `an_ended_show_asking_nothing_reads_nothing_wanted`, `an_ended_show_asking_only_new_episodes_holding_files_reads_done`, `a_running_show_asking_only_new_episodes_with_no_file_is_imported`, `shows_map_to_scopes_and_files`; `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`; `an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`
   - Code: `import_item::want_scope`, `import_item::adopt` (`bowerbird_compare::import`), `want::widen_in`, `want::delete_seasonless_guess`; `MediaPaths::absent`, `Located::left_out`, `import_item` (`bowerbird_compare::import`); `Listed::profiles`, `SourceProfile::mapped`
-- **8.8** Films and shows found on disk are not requested, so nothing replaces their files. The exception is when you choose a profile for all of them, in `library.profile_for_files_found_on_disk`.
+- **8.8** A film or show found on disk joins the library only when you import it. Until then it waits on the Import tab, and one warning says how many wait. The warning comes back when more are found.
 
-  Bowerbird then requests each one under that profile, covering only what is on disk. With `library.get_new_episodes_of_shows_found_on_disk` on, a show also gets its later episodes. A film's request is done at once, unless its file is off target (3.3).
+  The Import tab lists each film's file and each show's folder, with the match Bowerbird suggests and a profile. The profile starts on your default. A sure match starts ticked: the only one with that name and year, or the one an id in the folder's name gives. For any other match, tick the row or choose the film or show yourself. A show opens to its seasons on disk.
 
-  A film or show that is not matched yet waits until it is, and the next scan requests it. One already requested, or Locked, is left as it is.
+  Import takes in every ticked row, and ignores the rest. You can import none. An ignored file or folder is listed again when it is renamed, or when you restore it (8.27). A row that fails stays, with the reason.
 
-  No scan starts a search. A feed can bring a better file.
-  - Tests: `the_profile_for_files_found_on_disk_goes_to_titles_without_one_and_no_other`; `a_film_with_no_want_is_never_searched_before_or_after_its_file_goes`; `a_film_set_never_to_upgrade_gets_no_want_from_profile_for_files_found_on_disk`; `profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_feed_upgrades`, `a_scan_that_gives_an_adopted_film_its_want_searches_nothing`, `the_scan_of_a_moved_media_path_requests_a_film_and_searches_nothing` (`crates/bowerbird-engine/tests/gone_files.rs`)
-  - Code: `want::give_profile_for_files_found_on_disk`; `MediaPathScanTask` (`bowerbird-engine/src/task_handlers.rs`)
+  An import requests what it takes in, under the row's profile:
+  - A film's request is done at once, unless its file is off target (3.3).
+  - A season with a file on disk is wanted whole, so its missing episodes are missing.
+  - A season with no file, the specials and new episodes are not wanted until you ask.
+
+  Neither a scan nor an import starts a search. A feed can bring what is missing, or a better file.
+  - Tests: `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`, `an_import_takes_its_files_off_the_list`, `one_warning_names_what_is_not_imported` (`crates/bowerbird-library/src/library_scan.rs`); `an_imported_film_is_never_searched_and_a_feed_upgrades_it`, `an_imported_show_wants_whole_each_season_it_has_a_file_of` (`crates/bowerbird-engine/tests/gone_files.rs`); `only_one_exact_result_fits_for_sure` (`crates/bowerbird-metadata/src/pick.rs`); "only a sure match starts ticked; an unsure one, several or none wait on a person" (`ui/scripts/import-rows.test.ts`)
+  - Code: `unmatched::warn_not_imported`; `want::imported_scope`; `pick::fit`; `ImportScreen` (`ui/src/import-screen.tsx`)
 - **8.9** A film stored as several numbered files (cd1, cd2) counts as one copy only when it is clearly one film cut in pieces. An upgrade then replaces all of them.
 
   New pieces that take the old pieces' names replace them all, or none. If one new piece cannot be placed, every old piece stays as it was. The same holds when an old piece changed or went since the check.
@@ -1980,23 +1979,27 @@ A pull request that changes a behavior edits its statement here. Under each stat
   An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did.
   - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_skip_says_why`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
   - Code: `import_item` (`bowerbird_compare::import`)
-- **8.27** The Library's Unmatched tab lists what waits on you: files a scan could not recognize (8.3), names that fit several films or shows, and films and shows with no match. The tab's count, its list and its filters count the same files.
+- **8.27** The Library's Import tab lists what waits on you, in four lists. Each list's count is what it lists:
+  - To import: what no film or show has yet (8.8).
+  - Needs a match: those of them with no sure match. Under them stand the films and shows in the library that have no match, or whose name fits several.
+  - Ignored.
+  - Cannot import: files a scan could not recognize (8.3), each with its reason.
 
-  For a file, you can pick the film or show it is. Or you can ignore it, so no scan lists it again.
+  You can say which film or show a video is, and for a show its season and episode. You can ignore a file, so no scan lists it again.
 
   Restore takes an Ignore back. The file is then listed again at once, as the last scan found it. If that scan passed the file over because it was ignored, the file keeps the reason of the scan before, or reads Unscanned. The next scan takes it in or lists it.
 
-  Some files wait on nobody, so only the Reason filter lists them. The tab stays while there are any:
-  - Ignored files are listed only under Ignored.
-  - The kept files of a removed film or show are listed only under Title removed. Each links to the film or show it was kept from. The next scan lists them, whether they stayed in the library or came back later. Requesting the film or show again takes them off the list.
+  Some files wait on nobody, so the tab's own count leaves them out. The tab stays while there are any:
+  - Ignored files.
+  - The kept files of a removed film or show, under Cannot import with the reason Title removed. Each links to the film or show it was kept from. The next scan lists them, whether they stayed in the library or came back later. Requesting the film or show again takes them off the list.
 
-  A film or show with no match says No match on its card in the Library, where other cards show their state. It still counts in Everything and in its media path's tab, and again under Unmatched.
+  A film or show with no match says No match on its card in the Library, where other cards show their state. It still counts in Everything and in its media path's tab, and again under Import.
 
   When you pick a match for a film, each entry shows its listed running time beside the file's, with Shorter or Longer as in 8.14.
   - Tests: `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `a_removed_title_stays_removed`; `a_removed_films_kept_file_is_listed_taken_back_and_ignored` (`crates/bowerbird-engine/tests/kept_files.rs`); `what_a_person_settles_stays_settled`; `a_person_picks_the_show_and_episode_a_file_holds`; `an_ignore_is_listed_repeated_without_a_change_and_taken_back`; `an_ignore_taken_back_lists_what_the_last_scan_found_at_once`; `an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once`
   - Waits on #456: a local run, by hand
-  - Code: `Unmatchable::waits`; `unmatched_page` (`bowerbird-library/src/library_scan.rs`); `of_removed`, `Adoption::known_at`, `adopt_kept` (`bowerbird-library/src/media_file.rs`); `media_file::removed_title_at`; `useUnmatched`, `Filters`, `Unrecognized`, `FileRow` (`ui/src/unmatched.tsx`); `useNoMatch`, `useHeldSeconds`, `TitleSearch` (`ui/src/unmatched.tsx`); `TitleCard` (`ui/src/title-card.tsx`)
-- **8.29** The top of the Library says what the last scan really did. A media path whose scan was refused reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide that. Its own tab says why. Everything and Unmatched name the media path.
+  - Code: `Unmatchable::waits`; `unmatched_page` (`bowerbird-library/src/library_scan.rs`); `of_removed`, `Adoption::known_at`, `adopt_kept` (`bowerbird-library/src/media_file.rs`); `media_file::removed_title_at`; `ImportScreen` (`ui/src/import-screen.tsx`); `useUnmatched`, `TitlesToMatch`, `useNoMatch`, `useHeldSeconds`, `TitleSearch` (`ui/src/unmatched.tsx`); `TitleCard` (`ui/src/title-card.tsx`)
+- **8.29** The top of the Library says what the last scan really did. A media path whose scan was refused reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide that. Its own tab says why. Everything and Import name the media path.
 
   Everything shows the oldest scan among the media paths, so it never reads just now over one that was left alone. The file count and size leave out files that a refused scan did not find. A page opened during a scan shows that the scan is running.
   - Tests: `a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found`, `media_path_list_says_a_media_path_is_scanning_until_its_scan_ends` (`crates/bowerbird-library/src/library_scan.rs`)
@@ -2264,7 +2267,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each is a mark like the Organizer's others. The line under the table counts them, and Apply queues one Task per mark.
 
-  The Unmatched tab lists a second video beside a held file in the same way. Keep this there queues the Task at once.
+  The Import tab lists a second video beside a held file in the same way. Keep this there queues the Task at once.
 
   Keep this makes the kept file the file of its film or episode. The other file leaves the Library. It is deleted while `storage.delete_files_of_removed_titles` is on. While that is off, it stays on disk and is ignored.
 
@@ -2276,7 +2279,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The other is not known as a copy of the same film or episode. So it never drops one piece of a film (cd1, cd2) for another.
   - Bowerbird runs in Shadow and the setting would delete the other file.
   - Tests: `a_scan_reads_a_film_short_long_or_unreadable_and_no_episode`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore`, `replace_on_a_locked_title_places_only_a_file_that_passes_the_checks`, `replacing_one_episode_plans_every_search_it_starts` (`crates/bowerbird-engine/tests/title_save.rs`), `replace_with_its_searches_off_waits_for_a_feed`, #3078: `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`, `a_keep_checks_the_file_again_when_its_task_runs`, `keeping_one_piece_of_a_film_never_drops_another` (`crates/bowerbird-engine/tests/library_doctor.rs`)
-  - Code: `doctor::findings`, `doctor::set_ignored`, `doctor::ask_replace` (`crates/bowerbird-library/src/doctor.rs`); `media_file::part_incomplete`; `warning::want_parts_again`, `warning::not_merged_pairs` (`crates/bowerbird-wants/src/warning.rs`); `Tracks::no_audio` (`crates/bowerbird-core/src/plugin/container_reader.rs`); `FileReplace`, `FileIgnore`, `FileKeep` (`crates/bowerbird-engine/src/task_handlers.rs`); `doctor::keep`, `FileCopy`; `Engine::keep_file`; `guard::clear_unrecorded`; `LibraryUnmatched::weigh_extras` (`crates/bowerbird-library/src/library_scan.rs`); `ListedTitle::findings`; `RunDoctor`, `Opened`, `FindingWord` (`ui/src/pages/Organizer.tsx`); `fileMarked`, `keepMarked`, `filesOf` (`ui/src/organizer.ts`); `FileCopies` (`ui/src/file-copies.tsx`), `keepChange` (`ui/src/file-keep.ts`); `DuplicateRow` (`ui/src/unmatched.tsx`); `FINDINGS_SORT` (`ui/src/library-filter.ts`)
+  - Code: `doctor::findings`, `doctor::set_ignored`, `doctor::ask_replace` (`crates/bowerbird-library/src/doctor.rs`); `media_file::part_incomplete`; `warning::want_parts_again`, `warning::not_merged_pairs` (`crates/bowerbird-wants/src/warning.rs`); `Tracks::no_audio` (`crates/bowerbird-core/src/plugin/container_reader.rs`); `FileReplace`, `FileIgnore`, `FileKeep` (`crates/bowerbird-engine/src/task_handlers.rs`); `doctor::keep`, `FileCopy`; `Engine::keep_file`; `guard::clear_unrecorded`; `LibraryUnmatched::weigh_extras` (`crates/bowerbird-library/src/library_scan.rs`); `ListedTitle::findings`; `RunDoctor`, `Opened`, `FindingWord` (`ui/src/pages/Organizer.tsx`); `fileMarked`, `keepMarked`, `filesOf` (`ui/src/organizer.ts`); `FileCopies` (`ui/src/file-copies.tsx`), `keepChange` (`ui/src/file-keep.ts`); `Copies` (`ui/src/import-screen.tsx`); `FINDINGS_SORT` (`ui/src/library-filter.ts`)
 - **8.49** Bowerbird never follows a symlink that leads out of a download or a media path. The folder itself may be a symlink you set up, and a link that stays inside is followed.
   - A download with a file that leads out is not placed, and its job stops. This is checked when the download is read, and again as each file is linked, copied or moved.
   - A scan lists a video or folder that leads out as Links outside. It does not read it or take it in. You cannot identify it by hand or keep it over another file.
@@ -2346,7 +2349,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Adding a film or show from search makes one line. The match made with it gets no line of its own.
   - A match reads Matched, not Updated.
   - Clearing refused releases says how many were cleared.
-  - Saving settings, a media path, a profile, a tracker or a server names each key that changed, with its value before and after. For example: `get_new_episodes_of_shows_found_on_disk` off → on.
+  - Saving settings, a media path, a profile, a tracker or a server names each key that changed, with its value before and after. For example: `ask_when_missing_more_than` 10 → 15.
   - A changed secret shows only its key, never a value. A changed group, or a list of groups, also shows only its key.
   - The Event filter lists the kinds of event in groups: Wants, Downloads, Library, Warnings, Trackers and Settings. Choosing a group shows every event in it.
   - Tests: `each_write_names_its_caller_by_session_and_by_token`; `adding_or_changing_a_user_logs_who_did_it`; `a_removed_user_and_their_token_keep_their_names`; `older_user_events_decode`; `names_read_the_events_of_each_name_given`; `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`; `an_update_tells_each_value_but_a_secrets_and_deletes_the_one_it_unnames`; `a_save_tells_each_keys_value_before_and_after`; `changed_values_tell_each_value_and_hide_a_secret_fields`

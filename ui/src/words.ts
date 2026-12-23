@@ -918,7 +918,7 @@ export function spanLabel(span: Span): string {
  * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, `no_audio · no audio track`. The two
  * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
  */
-/** Organize's duplicate and Unmatched's extra video: one case, one wording (#3078). */
+/** Organize's duplicate and the Import tab's extra video: one case, one wording (#3078). */
 export const DUPLICATE_FILE = "Found duplicate file";
 
 export function findingWords(finding: Finding): string {
@@ -1355,7 +1355,8 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   not_utf8: "Name not UTF-8",
   unreadable: "Unreadable",
   leads_outside: "Links outside",
-  auto_adopt_off: "New, not taken in",
+  not_imported: "Not imported",
+  auto_adopt_off: "Not imported",
   unscanned: "Unscanned",
   removed: "Title removed",
 };
@@ -1651,6 +1652,7 @@ export function sizeRange(min: number | null, max: number | null, per: "" | "/h"
 
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
+  not_imported: "Not imported",
   still_wanted: "Still wanted?",
   file_gone: "File gone",
   videos_beside: "Videos beside",
@@ -1691,6 +1693,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   no_media_path: "closed",
   file_incomplete: "closed",
   not_merged: "closed",
+  not_imported: "closed",
   tracker_unavailable: "closed",
   history_unreadable: "read again",
   unknown_key: "gone",

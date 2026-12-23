@@ -439,7 +439,7 @@ async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_th
 
     let config = call(&app, "config_list", json!({"kind": "library"})).await;
     let mut item = config["kinds"][0]["items"][0]["item"].clone();
-    item["add_files_found_on_disk"] = json!(false);
+    item["ask_when_missing_more_than"] = json!("20%");
     let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
     let saved = call(&app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -2107,72 +2107,6 @@ async fn a_renamed_profile_keeps_its_titles_and_the_default() {
     assert_eq!(found("mine").expect("renamed")["item"]["levels"], levels);
     let title = call(&app, "title_get", json!({"title_id": title_id})).await;
     assert_eq!(title["title"]["profile_id"], "mine", "{title}");
-}
-
-/// #2286: the Library's `profile_for_files_found_on_disk` always names a Profile. A save naming none is
-/// refused, so is removing the one it names, and a file naming none is refused at start.
-#[tokio::test]
-async fn profile_for_files_found_on_disk_never_names_a_removed_profile() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let films = dir.path().join("films");
-    std::fs::create_dir_all(&films).expect("folder");
-    let app = start(dir.path());
-    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
-    let library = |adopted: &str| {
-        json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}],
-            "default_for_films": "films", "default_for_shows": "films", "profile_for_files_found_on_disk": adopted})
-    };
-    let save = async |kind: &str, id: &str, item: Value| {
-        let change = json!({"kind": kind, "id": id, "item": item});
-        call(&app, "settings_save", json!({"config": [change]})).await
-    };
-    let no_profile = json!([{"kind": "library", "id": "library", "field": "profile_for_files_found_on_disk",
-        "message": "no such Profile"}]);
-
-    let answer = save("library", "library", library("made-up")).await;
-    assert_eq!(answer["errors"], no_profile, "{answer}");
-
-    assert_eq!(
-        save("profile", "kept", profile.clone()).await["errors"],
-        json!([])
-    );
-    let answer = save("library", "library", library("kept")).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let answer = save("profile", "kept", Value::Null).await;
-    let names_it = json!([{"kind": "library", "id": "library", "field": "profile_for_files_found_on_disk",
-        "message": "the Library's profile_for_files_found_on_disk names it"}]);
-    assert_eq!(answer["errors"], names_it, "{answer}");
-    let listed = call(&app, "profile_list", json!({})).await;
-    let ids: Vec<&Value> = (listed["profiles"].as_array().expect("profiles").iter())
-        .map(|profile| &profile["id"])
-        .collect();
-    assert!(ids.contains(&&json!("kept")), "{listed}");
-    let refused = json!({"kept": ["the Library's profile_for_files_found_on_disk names it"]});
-    assert_eq!(listed["remove_refused"], refused, "{listed}");
-
-    // Removed with the Library moved off it in the same save.
-    let both = json!({"config": [
-        {"kind": "profile", "id": "kept", "item": null},
-        {"kind": "library", "id": "library", "item": library("1080p-compressed")},
-    ]});
-    let answer = call(&app, "settings_save", both).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-
-    let restarted = tempfile::tempdir().expect("temp dir");
-    let yaml = format!(
-        "media_paths: [{{id: films, path: {}, placement: [{{kind: film}}]}}]\n\
-         default_for_films: films\ndefault_for_shows: films\nprofile_for_files_found_on_disk: made-up\n",
-        films.display()
-    );
-    hand_written(restarted.path(), "library", "library", &yaml);
-    let app = start(restarted.path());
-    let listed = call(&app, "config_list", json!({"kind": "library"})).await;
-    let errors = &listed["kinds"][0]["items"][0]["errors"];
-    assert_eq!(
-        errors,
-        &json!([{"field": "profile_for_files_found_on_disk", "message": "no such Profile"}]),
-        "{listed}"
-    );
 }
 
 /// #2310: profile_list says why removing a Profile is refused in the save's own words, and

@@ -372,8 +372,8 @@ mod tests {
         assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
-        let titles = call(registry, "title_list", json!({})).await;
-        assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
+        let found = call(registry, "library_unmatched", json!({})).await;
+        assert_eq!(found["total"], 1, "the scan listed it: {found}");
 
         let inside = library(json!([
             {"id": "media", "path": media},

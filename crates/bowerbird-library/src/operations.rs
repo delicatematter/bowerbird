@@ -6,6 +6,7 @@ use bowerbird_core::{
     CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Tag, TagOrigin,
     Title,
 };
+use bowerbird_profiles::Profiles;
 use bowerbird_wants::tag::{self, TitleTag};
 use bowerbird_wants::want;
 use schemars::JsonSchema;
@@ -25,6 +26,7 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     library_config: &LibraryConfig,
+    profiles: &Profiles,
     scan: &LibraryScan,
     statting: &Statting,
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<MediaPathId>,
@@ -43,6 +45,7 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
             library_config: library_config.clone(),
+            profiles: profiles.clone(),
         })?
         .register(LibraryIgnore {
             store: store.clone(),

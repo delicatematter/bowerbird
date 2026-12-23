@@ -6,7 +6,7 @@ import type { Profile } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
 const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
-const saved: Saved = { draft, trackerItems: {}, profileItems: {}, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
+const saved: Saved = { draft, trackerItems: {}, profileItems: {} };
 
 test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {
   const levels = draft.profiles.mine?.levels ?? [];
@@ -20,12 +20,10 @@ test("a Level moves one place, in any order of resolutions, and is a change like
   assert.deepEqual((changesOf(edited, saved).config[0].item as Profile).levels, edited.profiles.mine.levels);
 });
 
-test("a rename sends the Profile as it is saved, the Library follows it, and unsaved edits move", () => {
+test("a rename sends the Profile as it is saved, and unsaved edits move", () => {
   assert.deepEqual(renameChanges("mine", "ours", saved), [
     { kind: "profile", id: "ours", item: draft.profiles.mine, renamed_from: "mine" },
-    { kind: "library", id: "library", item: { profile_for_files_found_on_disk: "ours", paths: [] }, was: saved.library?.item },
   ]);
-  assert.equal(renameChanges("other", "ours", saved).length, 1, "the Library names another");
   const edited = renamed({ ...draft, profiles: { ...draft.profiles, mine: profile("sd") } }, "mine", "ours");
   assert.deepEqual(edited.profiles, { other: draft.profiles.other, ours: profile("sd") });
   assert.equal(edited.default, "ours");

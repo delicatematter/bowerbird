@@ -30,11 +30,6 @@
     "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down (#1517)."
   },
   {
-    "file": "src/unmatched.tsx",
-    "text": "Say what it is…",
-    "reason": "A button: an action, not an explanation."
-  },
-  {
     "file": "src/pages/Warnings.tsx",
     "text": "With nothing else on disk, the show goes.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."

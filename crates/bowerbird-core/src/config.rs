@@ -51,7 +51,7 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     }
 
     /// Gives an item read from disk the key names of now, where an older build wrote others,
-    /// before anything checks it. A save takes only those of now.
+    /// and drops those no build reads any more, before anything checks it. A save takes only those of now.
     fn rename_old_keys(_item: &mut serde_json::Value) {}
 
     /// Puts an item that parses into the one shape this kind keeps, on every load and save, so
@@ -196,7 +196,7 @@ pub struct ConfigChange {
 /// A field a save changed, with its value before and after; null where it was or is unset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChangedValue {
-    /// Dotted, whole: `get_new_episodes_of_shows_found_on_disk`, `engine.languages`.
+    /// Dotted, whole: `ask_when_missing_more_than`, `engine.languages`.
     pub key: String,
     pub from: serde_json::Value,
     pub to: serde_json::Value,

@@ -179,7 +179,7 @@ A download's size and its file's size may differ. The download counts the whole 
 | filters hide everything | `NoMatches`: "Nothing matches" and Clear filters |
 | a search with no answer | "Nothing found" |
 
-A list with nothing at all shows no filter, sort or tab (#2204). Two pages keep their tabs: the Library, where Unmatched is one (#2454), and Wants while a closed Want exists, whose empty tab reads "No open Wants" (#2468). `FilterChips` offers Clear filters for two chips or more, and only while the list has rows.
+A list with nothing at all shows no filter, sort or tab (#2204). Two pages keep their tabs: the Library, where Import is one (#2454), and Wants while a closed Want exists, whose empty tab reads "No open Wants" (#2468). `FilterChips` offers Clear filters for two chips or more, and only while the list has rows.
 **Over:** a line of each page's own; two Clear controls at once.
 **Because:** the pages read four ways, and a filter over an empty list has nothing to filter (#1891).
 

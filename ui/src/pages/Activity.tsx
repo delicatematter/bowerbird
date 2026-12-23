@@ -978,7 +978,7 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** "added Tracker Juniper Bay · changed Library: `get_new_episodes_of_shows_found_on_disk` off → on". */
+/** "added Tracker Juniper Bay · changed Library: `ask_when_missing_more_than` 10 → 15". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
   return changes.map((change, index) => {

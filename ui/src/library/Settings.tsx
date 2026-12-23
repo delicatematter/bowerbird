@@ -55,7 +55,7 @@ function Rows({ title, keys, edits = {}, refused = [] }: { title: string; keys: 
 }
 
 function ScoringSample() {
-  const saved = savedOf(VALUES.engine as Engine, VALUES.scoring as SavedScoring, [], PROFILES, [], undefined);
+  const saved = savedOf(VALUES.engine as Engine, VALUES.scoring as SavedScoring, [], PROFILES, []);
   const [draft, setDraft] = useState(saved.draft);
   const edit = (change: (next: typeof draft) => void) => {
     const next = structuredClone(draft);

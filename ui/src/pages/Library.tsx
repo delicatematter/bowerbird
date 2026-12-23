@@ -23,7 +23,8 @@ import {
 } from "../library-filter";
 import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
 import { TitleCard } from "../title-card";
-import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
+import { ImportScreen } from "../import-screen";
+import { TitlesToMatch, useNoMatch, useUnmatched } from "../unmatched";
 import { countOfWhole } from "../words";
 import { hasTag, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { ScanHead } from "../scan";
@@ -39,7 +40,7 @@ const PAGE = 60;
 /** Back to setup's Import from Radarr and Sonarr, at any time. */
 const ImportLink = () => (
   <Link className="button" to={IMPORT_STEP_PATH}>
-    Import
+    Radarr and Sonarr
   </Link>
 );
 
@@ -139,7 +140,7 @@ export function Library() {
       ))}
       {unmatched.shown && (
         <Segment on={onUnmatched} count={unmatched.total} onClick={() => redirect("/?unmatched")}>
-          Unmatched
+          Import
         </Segment>
       )}
     </Segmented>
@@ -163,7 +164,7 @@ export function Library() {
           }
           tabs={tabRow}
         />
-        <UnmatchedTab total={unmatched.total} />
+        <ImportScreen also={{ count: unmatched.picks + unmatched.notFound, list: <TitlesToMatch /> }} />
       </section>
     );
   }
