@@ -13,28 +13,25 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{TitleId, UserId};
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TitleFacts};
-use bowerbird_core::{CallContext, Caller, Language, PartState, Release, Tag, TagOrigin};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{Language, PartState, Release, Tag, TagOrigin};
 use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_wants::tag;
-use common::World;
-use serde_json::{Value, json};
+use common::{GB, Rig, World, levels};
+use serde_json::json;
 
-const GB: u64 = 1_000_000_000;
 /// 23.976 frames a second.
 const FRAME_NANOS: Option<u64> = Some(41_708_333);
 
 const DUB: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265-DUB";
 const GROUP: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265-GROUP";
 
-fn uhd() -> Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
-}
+const HUN: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-DUB";
 
 fn audio(language: &'static str) -> Track {
     Track {
@@ -68,6 +65,14 @@ fn listed(name: &str, seeders: u32, bytes: u64) -> Release {
     }
 }
 
+/// `name` as Tracker Three's Adapter lists it: there `HUN` marks a dub added to the original.
+fn added_dub(name: &str, seeders: u32) -> Release {
+    Release {
+        added_dub: Some(Language::Hungarian),
+        ..listed(name, seeders, 20 * GB)
+    }
+}
+
 struct Ran {
     /// The Releases sent to the client, in order.
     added: Vec<String>,
@@ -77,29 +82,36 @@ struct Ran {
 }
 
 struct Library {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     title: TitleId,
+}
+
+impl Deref for Library {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
+}
+
+/// A Tracker listing `releases`, and Downloads read for the audio they hold.
+fn rig(releases: Vec<Release>) -> Rig {
+    let uhd = json!({ "uhd": levels(&["2160p"]) });
+    Rig::with(World::new(), uhd, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+    })
 }
 
 /// Paper Lantern (2011), an English film of 120 minutes, wanted under the default
 /// `engine.languages` (`original`), whose Tracker lists `releases`.
 async fn english_film(releases: Vec<Release>) -> Library {
-    let world = World::new();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let config = world.library_config.clone();
-    let engine = world.engine_as(world.mode, world.settings(), plugins, config);
-    let (want, _) = world
+    let rig = rig(releases);
+    let (want, _) = rig
         .matched_film("Paper Lantern", 2011, "uhd", PartState::Missing, Some(120))
         .await;
     let id = want.title.id.clone();
-    world
-        .store
+    rig.store
         .call(move |c| {
             tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
             Ok(())
@@ -107,8 +119,7 @@ async fn english_film(releases: Vec<Release>) -> Library {
         .await
         .unwrap();
     Library {
-        world,
-        engine,
+        rig,
         title: want.title.id,
     }
 }
@@ -118,14 +129,14 @@ impl Library {
     /// by name in the Download's folder.
     async fn deliver(&self, downloads: Vec<Vec<(&str, Vec<u8>)>>) -> Ran {
         for (index, videos) in downloads.into_iter().enumerate() {
-            tick(&self.engine).await;
-            let Some(taken) = self.world.client.added().get(index).cloned() else {
+            self.tick().await;
+            let Some(taken) = self.client.added().get(index).cloned() else {
                 break;
             };
             let files = videos
                 .into_iter()
                 .map(|(name, bytes)| {
-                    let path = self.world.path("downloads").join(&taken.name).join(name);
+                    let path = self.path("downloads").join(&taken.name).join(name);
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                     std::fs::write(&path, bytes).unwrap();
                     let share = taken.bytes.unwrap();
@@ -133,20 +144,16 @@ impl Library {
                 })
                 .collect();
             let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-            self.world.client.complete(&id, files);
-            tick(&self.engine).await;
+            self.client.complete(&id, files);
+            self.tick().await;
         }
         // Rounds past the last placement: a refused Release is never sent again.
-        tick(&self.engine).await;
+        self.tick().await;
         self.ran().await
     }
 
     async fn ran(&self) -> Ran {
-        let added = (self.world.client.added().into_iter())
-            .map(|added| added.name)
-            .collect();
         let (refused, placed) = self
-            .world
             .store
             .call(|c| {
                 let rows = |sql: &str| -> Result<Vec<(String, String)>, rusqlite::Error> {
@@ -164,109 +171,87 @@ impl Library {
             .await
             .unwrap();
         Ran {
-            added,
+            added: self.taken(),
             refused,
             placed: placed.into_iter().map(|(path, _)| path).collect(),
         }
     }
-
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self
-            .world
-            .registry_with(&common::profiles(uhd()), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await.unwrap()
-    }
 }
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-}
-
-async fn search(library: &Library) {
-    let want_id = library
-        .world
-        .store
-        .call(|c| Ok(c.query_row("SELECT id FROM want", [], |row| row.get(0))?))
-        .await
-        .unwrap();
-    library.engine.search(want_id).await.unwrap();
-}
-
-/// The dub ranks first; the other Release brings the film's own language.
-async fn dub_then_group(dub_name: &str, dub_audio: &[Track]) -> (Library, Ran) {
-    let library = english_film(vec![
-        listed(dub_name, 50, 20 * GB),
-        listed(GROUP, 10, 20 * GB),
-    ])
-    .await;
-    search(&library).await;
-    let ran = library
-        .deliver(vec![
-            vec![(&*format!("{dub_name}.mkv"), film(dub_audio))],
-            vec![(&*format!("{GROUP}.mkv"), film(&[audio("eng")]))],
-        ])
-        .await;
+/// The film searched, its Downloads bringing `downloads`.
+async fn searched(releases: Vec<Release>, downloads: Vec<Vec<(&str, Vec<u8>)>>) -> (Library, Ran) {
+    let library = english_film(releases).await;
+    let input = json!({ "title_id": library.title });
+    library.call("want_search", input).await;
+    let ran = library.deliver(downloads).await;
     (library, ran)
-}
-
-/// The dub is the only Release: a file kept beside a second language may later be bettered
-/// by one in the film's own alone (2.9).
-async fn dub_alone(dub_audio: &[Track]) -> Ran {
-    let library = english_film(vec![listed(DUB, 50, 20 * GB)]).await;
-    search(&library).await;
-    library
-        .deliver(vec![vec![(&*format!("{DUB}.mkv"), film(dub_audio))]])
-        .await
 }
 
 const PLACED: &str = "Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-2160p].mkv";
 
-/// A dubbing studio's Release states no language in its name, and its
-/// one audio track is a dub.
+/// The file wins over the name: a dubbing studio's Release that states no language, one named
+/// English, and one whose Tracker adds dubs to the original, which only the file proves
+/// (BEHAVIORS.md 4.12, 5.40). Each heard only in Hungarian, it is refused, never taken again,
+/// and the next Release taken.
 #[tokio::test(start_paused = true)]
 async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_taken() {
-    let (library, ran) = dub_then_group(DUB, &[audio("hun")]).await;
-    let reason = format!("{DUB}.mkv: wrong_language · Hungarian audio · takes English");
-    assert_eq!(ran.refused, [("wrong_language".to_owned(), reason.clone())]);
-    assert_eq!(ran.added, [DUB, GROUP], "the dub is never taken again");
-    assert_eq!(ran.placed, [PLACED]);
-    let listed = library
-        .call("refusal_list", json!({ "title_id": library.title }))
-        .await;
-    assert_eq!(listed["refusals"][0]["release_name"], DUB, "{listed:#}");
-    assert_eq!(listed["refusals"][0]["reason"], reason, "{listed:#}");
-    assert_eq!(
-        listed["seeding"],
-        json!(["fake-1"]),
-        "it seeds out: {listed:#}"
-    );
-}
-
-/// Not known is not wrong: `und` states no language, so the name's reading stands.
-#[tokio::test(start_paused = true)]
-async fn a_download_with_a_wanted_or_unstated_track_among_several_is_kept() {
-    for second in ["eng", "und"] {
-        let ran = dub_alone(&[audio("hun"), audio(second)]).await;
-        assert_eq!(ran.refused, [], "{second}");
-        assert_eq!(ran.added, [DUB], "{second}");
-        assert_eq!(ran.placed, [PLACED], "{second}");
+    const NAMED: &str = "Paper.Lantern.2011.2160p.WEB-DL.ENG.H.265-DUB";
+    const HUN_NEXT: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-NEXT";
+    let plain = |name| [listed(name, 50, 20 * GB), listed(GROUP, 10, 20 * GB)];
+    let english = || vec![audio("eng")];
+    for (releases, next_audio) in [
+        (plain(DUB), english()),
+        (plain(NAMED), english()),
+        (
+            [added_dub(HUN, 500), added_dub(HUN_NEXT, 10)],
+            vec![audio("hun"), audio("eng")],
+        ),
+    ] {
+        let [dub, next] = releases.clone().map(|release| release.name);
+        let (dub_file, next_file) = (format!("{dub}.mkv"), format!("{next}.mkv"));
+        let downloads = vec![
+            vec![(&*dub_file, film(&[audio("hun")]))],
+            vec![(&*next_file, film(&next_audio))],
+        ];
+        let (library, ran) = searched(releases.into(), downloads).await;
+        let reason = format!("{dub_file}: wrong_language · Hungarian audio · takes English");
+        let refused = [("wrong_language".to_owned(), reason.clone())];
+        assert_eq!(ran.refused, refused, "{dub}");
+        assert_eq!(ran.added, [&*dub, &*next], "{dub}: never taken again");
+        assert_eq!(ran.placed, [PLACED], "{dub}");
+        let listed = library
+            .call("refusal_list", json!({ "title_id": library.title }))
+            .await;
+        assert_eq!(listed["refusals"][0]["release_name"], dub, "{listed:#}");
+        assert_eq!(listed["refusals"][0]["reason"], reason, "{listed:#}");
+        assert_eq!(
+            listed["seeding"],
+            json!(["fake-1"]),
+            "it seeds out: {listed:#}"
+        );
     }
 }
 
-/// The file wins over the name.
+/// Not known is not wrong: `und` states no language, so the name's reading stands. An Tracker Three
+/// name stating only Hungarian holds the original too, so `[original]` takes it, and its
+/// English track keeps it (BEHAVIORS.md 4.12).
 #[tokio::test(start_paused = true)]
-async fn a_download_named_english_heard_only_in_hungarian_is_refused() {
-    const NAMED: &str = "Paper.Lantern.2011.2160p.WEB-DL.ENG.H.265-DUB";
-    let (_, ran) = dub_then_group(NAMED, &[audio("hun")]).await;
-    let reason = format!("{NAMED}.mkv: wrong_language · Hungarian audio · takes English");
-    assert_eq!(ran.refused, [("wrong_language".to_owned(), reason)]);
-    assert_eq!(ran.added, [NAMED, GROUP]);
-    assert_eq!(ran.placed, [PLACED]);
+async fn a_download_with_a_wanted_or_unstated_track_among_several_is_kept() {
+    for (release, second) in [
+        (listed(DUB, 50, 20 * GB), "eng"),
+        (listed(DUB, 50, 20 * GB), "und"),
+        (added_dub(HUN, 50), "eng"),
+    ] {
+        // The only Release: a file kept beside a second language may later be bettered by one
+        // in the film's own alone (2.9).
+        let name = release.name.clone();
+        let file = format!("{name}.mkv");
+        let download = vec![(&*file, film(&[audio("hun"), audio(second)]))];
+        let (_, ran) = searched(vec![release], vec![download]).await;
+        assert_eq!(ran.refused, [], "{name}, {second}");
+        assert_eq!(ran.added, [&*name], "{name}, {second}");
+        assert_eq!(ran.placed, [PLACED], "{name}, {second}");
+    }
 }
 
 /// A pick is taken in any language (4.8).
@@ -289,32 +274,20 @@ async fn a_picked_download_heard_only_in_an_unwanted_language_is_placed() {
 async fn a_pack_with_one_episode_heard_in_an_unwanted_language_is_refused_whole() {
     const PACK_DUB: &str = "Quiet.Hollow.S01.2160p.WEB-DL.H.265-DUB";
     const PACK: &str = "Quiet.Hollow.S01.2160p.WEB-DL.H.265-GROUP";
-    let world = World::new();
-    let releases = vec![listed(PACK_DUB, 50, 18 * GB), listed(PACK, 10, 16 * GB)];
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    let rig = rig(vec![
+        listed(PACK_DUB, 50, 18 * GB),
+        listed(PACK, 10, 16 * GB),
+    ]);
     let facts = TitleFacts {
         original_language: Some("en".into()),
         ..TitleFacts::default()
     };
-    let want = world
-        .matched_show_with(
-            "Quiet Hollow",
-            2021,
-            "uhd",
-            &[(1, 1), (1, 2)],
-            Some(50),
-            facts,
-        )
+    let episodes = [(1, 1), (1, 2)];
+    let want = rig
+        .matched_show_with("Quiet Hollow", 2021, "uhd", &episodes, Some(50), facts)
         .await;
     let library = Library {
-        world,
-        engine,
+        rig,
         title: want.title.id,
     };
     library.engine.search(want.id).await.unwrap();
@@ -350,65 +323,10 @@ async fn a_pack_with_one_episode_heard_in_an_unwanted_language_is_refused_whole(
     );
 }
 
-const HUN: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-DUB";
-const HUN_NEXT: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-NEXT";
-
-/// [`HUN`] as Tracker Three's Adapter lists it: there `HUN` marks a dub added to the original.
-fn added_dub(seeders: u32) -> Release {
-    Release {
-        added_dub: Some(Language::Hungarian),
-        ..listed(HUN, seeders, 20 * GB)
-    }
-}
-
-async fn searched(releases: Vec<Release>, downloads: Vec<Vec<(&str, Vec<u8>)>>) -> Ran {
-    let library = english_film(releases).await;
-    search(&library).await;
-    library.deliver(downloads).await
-}
-
-/// BEHAVIORS.md 4.12: an Tracker Three name stating only Hungarian holds the original too, so
-/// `[original]` takes it, and its English track keeps it.
-#[tokio::test(start_paused = true)]
-async fn a_name_stating_only_the_trackers_added_dub_is_taken_as_the_original() {
-    let file = format!("{HUN}.mkv");
-    let both = film(&[audio("hun"), audio("eng")]);
-    let ran = searched(vec![added_dub(50)], vec![vec![(&*file, both)]]).await;
-    assert_eq!(ran.added, [HUN]);
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.placed, [PLACED]);
-}
-
 /// BEHAVIORS.md 4.12: on a Tracker whose Adapter marks no added dub, the same name is
 /// Hungarian alone.
 #[tokio::test(start_paused = true)]
 async fn the_same_name_on_another_tracker_is_refused() {
-    let ran = searched(vec![listed(HUN, 50, 20 * GB)], vec![]).await;
+    let (_, ran) = searched(vec![listed(HUN, 50, 20 * GB)], vec![]).await;
     assert_eq!(ran.added, [] as [&str; 0]);
-}
-
-/// BEHAVIORS.md 4.12, 5.40: the original an added dub stands for is proven by the file. Heard
-/// only in Hungarian, it is refused and the next Release taken.
-#[tokio::test(start_paused = true)]
-async fn an_added_dub_heard_without_the_original_is_refused_and_another_taken() {
-    let (dub, next) = (format!("{HUN}.mkv"), format!("{HUN_NEXT}.mkv"));
-    let ran = searched(
-        vec![
-            added_dub(500),
-            Release {
-                name: HUN_NEXT.to_owned(),
-                id: common::release_from("tracker", HUN_NEXT).id,
-                ..added_dub(10)
-            },
-        ],
-        vec![
-            vec![(&*dub, film(&[audio("hun")]))],
-            vec![(&*next, film(&[audio("hun"), audio("eng")]))],
-        ],
-    )
-    .await;
-    let reason = format!("{HUN}.mkv: wrong_language · Hungarian audio · takes English");
-    assert_eq!(ran.refused, [("wrong_language".to_owned(), reason)]);
-    assert_eq!(ran.added, [HUN, HUN_NEXT]);
-    assert_eq!(ran.placed, [PLACED]);
 }

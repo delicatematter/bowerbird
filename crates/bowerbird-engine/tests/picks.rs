@@ -8,23 +8,20 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::UserId;
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ReleaseDates, TitleMetadata};
-use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release};
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{DAY, Rig, World, levels, now, unsized_release as release};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
-const DAY: i64 = 24 * 60 * MINUTE;
 const TMDB: u64 = 700_001;
 const SHOW: u64 = 700_002;
 const OUT: &str = "2020-05-01";
@@ -35,20 +32,8 @@ const LOW: &str = "Larkspur.2020.720p.WEB-DL-GROUP";
 const OTHER: &str = "Brightwater.2020.1080p.WEB-DL-GROUP";
 
 /// `hd` takes 1080p only, at once; `any` takes 720p too.
-fn profiles() -> Profiles {
-    common::profiles(json!({
-        "hd": { "levels": [{ "resolution": "1080p" }] },
-        "any": {
-            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        },
-    }))
-}
-
-fn release(name: &str) -> Release {
-    Release {
-        bytes: None,
-        ..common::release_from("tracker", name)
-    }
+fn profiles() -> Value {
+    json!({ "hd": levels(&["1080p"]), "any": levels(&["1080p", "720p"]) })
 }
 
 /// Larkspur, out on `digital`, and a show with one season out.
@@ -109,57 +94,56 @@ fn tidewater() -> TitleMetadata {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
-    engine: Engine,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
-    fn new(mode: Mode) -> Self {
-        Self::with(mode, OUT, vec![release(BEST), release(LOW), release(OTHER)])
+    fn new() -> Self {
+        Self::with(OUT, vec![release(BEST), release(LOW), release(OTHER)])
     }
 
     /// Larkspur out on `digital`, and the tracker finding `found`.
-    fn with(mode: Mode, digital: &str, found: Vec<Release>) -> Self {
-        let world = World::new();
-        let tracker = FakeFeed::new(true);
-        tracker.find(found);
-        let plugins = Plugins {
-            metadata_source: larkspur(digital),
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine_as(
-            mode,
-            world.settings(),
-            plugins,
-            world.library_config.clone(),
-        );
-        Self {
-            world,
-            tracker,
-            engine,
-        }
+    fn with(digital: &str, found: Vec<Release>) -> Self {
+        Self::over(World::new(), digital, found)
     }
 
-    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await
+    fn over(world: World, digital: &str, found: Vec<Release>) -> Self {
+        let tracker = FakeFeed::new(true);
+        tracker.find(found);
+        let rig = Rig::with(world, profiles(), |plugins| {
+            plugins.metadata_source = larkspur(digital);
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        });
+        Self { rig, tracker }
     }
 
     async fn list(&self) -> Value {
         let input = json!({"kind": "film", "ids": {"tmdb_id": TMDB}, "profile_id": "hd"});
-        self.call("release_list", input).await.unwrap()
+        self.call("release_list", input).await
     }
 
     async fn add(&self, release_name: &str) -> Result<Value, OperationError> {
         let input = json!({
             "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
             "profile_id": "hd", "release_name": release_name,
+        });
+        self.try_call("want_add", input).await
+    }
+
+    /// Larkspur wanted under `profile`, Bowerbird to choose.
+    async fn add_best(&self, profile: &str) -> Value {
+        let input = json!({
+            "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+            "profile_id": profile,
         });
         self.call("want_add", input).await
     }
@@ -169,69 +153,132 @@ impl Harness {
             "kind": "show", "name": "Tidewater", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd", "release_name": release_name,
         });
-        self.call("want_add", input).await
+        self.try_call("want_add", input).await
     }
 
-    async fn run(&self, at: i64) {
-        self.engine.follow(at).await;
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
+    /// Rounds at each of `minutes` after `start`.
+    async fn minutes(&self, start: i64, minutes: std::ops::RangeInclusive<i64>) {
+        for minute in minutes {
+            self.run(start + minute * MINUTE).await;
+        }
     }
 
     /// Download `n` (from 1) completes with one video named for its Release.
     async fn finish(&self, n: usize, at: i64) {
-        let name = &self.world.client.added()[n - 1].name;
+        let name = &self.taken()[n - 1];
         let file = DownloadFile {
             path: PathBuf::from(format!("/downloads/{name}/{name}.mkv")),
             bytes: 1000,
         };
         let id = ClientDownloadId::new(format!("fake-{n}"));
-        self.world.client.complete(&id, vec![file]);
+        self.client.complete(&id, vec![file]);
         for _ in 0..3 {
             self.engine.tick_at(at).await.unwrap();
         }
     }
 
-    fn added(&self) -> Vec<String> {
-        self.world
-            .client
-            .added()
-            .into_iter()
-            .map(|r| r.name)
-            .collect()
+    async fn want(&self, want_id: &Value) -> Value {
+        self.call("want_get", json!({ "want_id": want_id })).await
     }
 
-    async fn want(&self, want_id: &Value) -> Value {
-        self.call("want_get", json!({ "want_id": want_id }))
+    async fn cancel_download(&self) {
+        let job_id: String = (self.store)
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        self.call("download_cancel", json!({ "job_id": job_id }))
+            .await;
+    }
+
+    /// What the last `title_changed` or `want_changed` says the change did.
+    async fn last_change(&self) -> String {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.change') FROM event
+                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
             .await
             .unwrap()
     }
 }
 
+fn row<'a>(listed: &'a Value, name: &str) -> &'a Value {
+    (listed["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == name)
+        .unwrap_or_else(|| panic!("{name} not listed: {listed:#}"))
+}
+
+/// The film's list, a pick from it of a Release the Profile rules out, its Download placed,
+/// a day in which nothing replaces it, and Search now, which forgets the pick.
 #[tokio::test(start_paused = true)]
-async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
-    let h = Harness::new(Mode::default());
+async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now() {
+    let h = Harness::new();
     let listed = h.list().await;
-    let rows = listed["releases"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
-    assert_eq!(rows[0]["name"], BEST, "{listed:#}");
-    assert_eq!(rows[0]["best"], true);
-    assert_eq!(rows[0]["ruled_out"], Value::Null);
-    assert_eq!(rows[0]["indexer_id"], "tracker");
-    assert_eq!(rows[0]["seeders"], 5);
+    let first = &listed["releases"][0];
+    assert_eq!(first["name"], BEST, "listed, best first: {listed:#}");
+    assert_eq!(first["best"], true, "listed");
+    assert_eq!(first["ruled_out"], Value::Null, "listed");
+    assert_eq!(first["indexer_id"], "tracker", "listed");
+    assert_eq!(first["seeders"], 5, "listed");
+    let low = row(&listed, LOW);
     assert_eq!(
-        (&row(LOW)["ruled_out"], &row(LOW)["pickable"]),
-        (&json!("Outside the Profile"), &json!(true))
+        (&low["ruled_out"], &low["pickable"], &low["best"]),
+        (&json!("Outside the Profile"), &json!(true), &json!(false)),
+        "listed"
     );
-    assert_eq!(row(LOW)["best"], false);
-    assert_eq!(row(LOW)["rule"], Value::Null, "the Profile is no Rule");
+    assert_eq!(low["rule"], Value::Null, "listed: the Profile is no Rule");
+    let other = row(&listed, OTHER);
     assert_eq!(
-        (&row(OTHER)["ruled_out"], &row(OTHER)["pickable"]),
+        (&other["ruled_out"], &other["pickable"]),
         (&json!("Other Title"), &json!(false)),
-        "a Release for another film is never taken"
+        "listed: a Release for another film is never taken"
     );
-    assert_eq!(h.tracker.searches(), 1);
-    assert!(h.added().is_empty(), "a list starts nothing");
+    assert_eq!(h.tracker.searches(), 1, "listed");
+    assert!(h.taken().is_empty(), "a list starts nothing");
+
+    let start = now();
+    let added = h.add(LOW).await.unwrap();
+    assert_eq!(added["picked"], true, "picked: {added:#}");
+    h.run(start).await;
+    assert_eq!(
+        h.tracker.searches(),
+        1,
+        "picked: the list's answers, no second search"
+    );
+    assert_eq!(h.taken(), [LOW], "picked");
+
+    h.finish(1, start).await;
+    let want_id = &added["id"];
+    let got = h.want(want_id).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "placed: {got:#}");
+    assert_eq!(
+        got["want"]["picked"].as_array().unwrap().len(),
+        1,
+        "placed: the person's choice"
+    );
+
+    h.tracker.publish(vec![release(BEST)]);
+    for at in (MINUTE..DAY).step_by(common::LOOK) {
+        h.run(start + at).await;
+    }
+    assert_eq!(h.taken(), [LOW], "kept: a better Release replaces no pick");
+    assert_eq!(h.tracker.searches(), 1, "kept: a done Want is not searched");
+
+    h.call("want_search", json!({ "want_id": want_id })).await;
+    h.run(start + DAY).await;
+    assert_eq!(h.taken(), [LOW, BEST], "Search now forgets the pick");
+    let got = h.want(want_id).await;
+    assert_eq!(got["want"]["picked"], json!([]), "Search now");
 }
 
 /// #1535, #2019: the list words a Rule's reject as `RuledOut::short` does, but names the audio language.
@@ -239,30 +286,17 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
 async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     const SUBBED: &str = "Larkspur.2020.1080p.WEB-DL.HC-GROUP";
     const FRENCH: &str = "Larkspur.2020.1080p.WEB-DL.FRENCH-GROUP";
-    let h = Harness::with(Mode::default(), OUT, vec![release(SUBBED), release(FRENCH)]);
+    let h = Harness::with(OUT, vec![release(SUBBED), release(FRENCH)]);
     let listed = h.list().await;
-    let rows: Vec<_> = (listed["releases"].as_array().into_iter().flatten())
-        .map(|row| {
-            (
-                row["name"].clone(),
-                row["ruled_out"].clone(),
-                row["rule"].clone(),
-            )
-        })
-        .collect();
     // #3033: `rule` names the Rule, so a page tells a reason with a number from one without.
-    assert!(
-        rows.contains(&(
-            json!(SUBBED),
-            json!("Hardcoded subs"),
-            json!("reject_hardcoded_subs")
-        )),
-        "{listed:#}"
-    );
-    assert!(
-        rows.contains(&(json!(FRENCH), json!("French audio"), json!("languages"))),
-        "{listed:#}"
-    );
+    for (name, ruled_out, rule) in [
+        (SUBBED, "Hardcoded subs", "reject_hardcoded_subs"),
+        (FRENCH, "French audio", "languages"),
+    ] {
+        let row = row(&listed, name);
+        assert_eq!(row["ruled_out"], ruled_out, "{name}: {listed:#}");
+        assert_eq!(row["rule"], rule, "{name}: {listed:#}");
+    }
 }
 
 /// #1896: a 3D Release of the plain one's Level, with more seeders, is never Best; the list
@@ -274,139 +308,73 @@ async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
         seeders: Some(500),
         ..release(THREE_D)
     };
-    let h = Harness::with(Mode::default(), OUT, vec![three_d, release(BEST)]);
+    let h = Harness::with(OUT, vec![three_d, release(BEST)]);
     let listed = h.list().await;
-    let rows = listed["releases"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
-    assert_eq!(rows[0]["name"], BEST, "{listed:#}");
-    assert_eq!(rows[0]["best"], true);
+    assert_eq!(listed["releases"][0]["name"], BEST, "{listed:#}");
+    assert_eq!(listed["releases"][0]["best"], true);
+    let row = row(&listed, THREE_D);
     assert_eq!(
-        (
-            &row(THREE_D)["ruled_out"],
-            &row(THREE_D)["pickable"],
-            &row(THREE_D)["best"]
-        ),
+        (&row["ruled_out"], &row["pickable"], &row["best"]),
         (&json!("3D"), &json!(true), &json!(false))
     );
 
     let added = h.add(THREE_D).await.unwrap();
     assert_eq!(added["picked"], true, "{added:#}");
     h.run(now()).await;
-    assert_eq!(h.added(), [THREE_D]);
+    assert_eq!(h.taken(), [THREE_D]);
 }
 
 /// #2248: a group's name is never read for burned-in subtitles, so its only Release is taken.
 #[tokio::test(start_paused = true)]
 async fn a_wanted_film_whose_only_release_is_from_a_group_ending_in_subs_is_taken() {
     const NORDSUBS: &str = "Larkspur.2020.1080p.WEB-DL.DDP5.1.H.264-NORDSUBS";
-    let h = Harness::with(Mode::default(), OUT, vec![release(NORDSUBS)]);
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "hd",
-    });
-    h.call("want_add", input).await.unwrap();
+    let h = Harness::with(OUT, vec![release(NORDSUBS)]);
+    h.add_best("hd").await;
     h.run(now()).await;
-    assert_eq!(h.added(), [NORDSUBS]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed() {
-    let h = Harness::new(Mode::default());
-    h.list().await;
-    let added = h.add(LOW).await.unwrap();
-    assert_eq!(added["picked"], true, "{added:#}");
-    h.run(now()).await;
-    assert_eq!(
-        h.tracker.searches(),
-        1,
-        "the list's answers, no second search"
-    );
-    assert_eq!(h.added(), [LOW]);
-
-    h.finish(1, now()).await;
-    let got = h.want(&added["id"]).await;
-    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
-    assert_eq!(
-        got["want"]["picked"].as_array().unwrap().len(),
-        1,
-        "kept as the person's choice"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_picked_file_is_kept_until_search_now() {
-    let h = Harness::new(Mode::default());
-    let start = now();
-    let added = h.add(LOW).await.unwrap();
-    h.run(start).await;
-    h.finish(1, start).await;
-
-    h.tracker.publish(vec![release(BEST)]);
-    let searches = h.tracker.searches();
-    for at in (MINUTE..DAY).step_by(common::LOOK) {
-        h.run(start + at).await;
-    }
-    assert_eq!(h.added(), [LOW], "a better Release does not replace a pick");
-    assert_eq!(h.tracker.searches(), searches, "no search for a done Want");
-
-    let want_id = &added["id"];
-    h.call("want_search", json!({ "want_id": want_id }))
-        .await
-        .unwrap();
-    h.run(start + DAY).await;
-    assert_eq!(h.added(), [LOW, BEST], "Search now forgets the pick");
-    assert_eq!(h.want(want_id).await["want"]["picked"], json!([]));
+    assert_eq!(h.taken(), [NORDSUBS]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_pick_the_client_refuses_gives_way_to_the_next_best() {
-    let h = Harness::new(Mode::default());
-    let start = now();
-    h.world.client.fail_adds_of(
+    let h = Harness::new();
+    h.client.fail_adds_of(
         LOW,
         OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
     );
     let added = h.add(LOW).await.unwrap();
-    for minute in 1..=30 {
-        h.run(start + minute * 60).await;
-    }
+    h.minutes(now(), 1..=30).await;
     let got = h.want(&added["id"]).await;
     let part = &got["seasons"][0]["parts"][0];
     assert_eq!(part["state"], "downloading", "{got:#}");
-    assert_eq!(h.added(), [LOW, BEST], "the refused add, then the best");
+    assert_eq!(h.taken(), [LOW, BEST], "the refused add, then the best");
     assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
 }
 
 #[tokio::test(start_paused = true)]
-async fn pick_release_with_no_release_or_one_not_listed_is_refused_before_adding() {
-    let h = Harness::new(Mode::default());
-    let blank = h.add(" ").await.unwrap_err();
-    assert_eq!(blank.kind, ErrorKind::InvalidInput, "{blank:?}");
-    let unlisted = h
-        .add("Larkspur.2020.2160p.WEB-DL-NOBODY")
-        .await
-        .unwrap_err();
-    assert_eq!(unlisted.kind, ErrorKind::NotFound, "{unlisted:?}");
-    let listed = h.call("want_list", json!({})).await.unwrap();
-    assert_eq!(listed["total"], 0, "nothing written: {listed}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_release_for_another_film_cannot_be_picked() {
-    let h = Harness::new(Mode::default());
-    let refused = h.add(OTHER).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-    assert!(refused.message.contains("Other Title"), "{refused:?}");
-    let listed = h.call("want_list", json!({})).await.unwrap();
-    assert_eq!(listed["total"], 0, "nothing written: {listed}");
-    h.run(now() + MINUTE).await;
-    assert!(h.added().is_empty(), "no fallback to Best Release");
+async fn a_pick_of_no_release_one_not_listed_or_another_films_is_refused_before_adding() {
+    let h = Harness::new();
+    for (name, kind, says) in [
+        (" ", ErrorKind::InvalidInput, ""),
+        ("Larkspur.2020.2160p.WEB-DL-NOBODY", ErrorKind::NotFound, ""),
+        (OTHER, ErrorKind::Conflict, "Other Title"),
+    ] {
+        let refused = h.add(name).await.unwrap_err();
+        assert_eq!(refused.kind, kind, "{name:?}: {refused:?}");
+        assert!(refused.message.contains(says), "{name:?}: {refused:?}");
+        let listed = h.call("want_list", json!({})).await;
+        assert_eq!(listed["total"], 0, "{name:?}: nothing written: {listed}");
+        h.run(now() + MINUTE).await;
+        assert!(
+            h.taken().is_empty(),
+            "{name:?}: no fallback to Best Release"
+        );
+    }
 }
 
 /// The worker, woken by the new Want, matches it and starts its search before the pick.
 #[tokio::test(start_paused = true)]
 async fn a_pick_wins_over_the_search_its_add_started() {
-    let h = Harness::new(Mode::default());
+    let h = Harness::new();
     let real = h.engine.pick_of();
     let (engine, take) = (h.engine.clone(), real.take.clone());
     let pick_of = want::PickOf {
@@ -419,41 +387,31 @@ async fn a_pick_wins_over_the_search_its_add_started() {
             })
         }),
     };
-    let registry = h.world.registry_picking(&profiles(), &h.engine, &pick_of);
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
+    let registry = h.registry_picking(&h.profiles, &h.engine, &pick_of);
     let input = json!({
         "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
         "profile_id": "hd", "release_name": LOW,
     });
-    registry.call(context, "want_add", input).await.unwrap();
-    let canceled = h
-        .world
-        .store
-        .call(|c| {
-            Ok(c.query_row(
-                "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'canceled'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )?)
-        })
-        .await
-        .unwrap();
-    assert_eq!(canceled, 1, "the worker's search started, then gave way");
+    common::call(&registry, "want_add", input).await;
+    let canceled = "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'canceled'";
+    assert_eq!(
+        h.count(canceled).await,
+        1,
+        "the worker's search started, then gave way"
+    );
     h.run(now()).await;
-    assert_eq!(h.added(), [LOW]);
+    assert_eq!(h.taken(), [LOW]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
-    let h = Harness::new(Mode::Shadow);
+    let mut world = World::new();
+    world.mode = Mode::Shadow;
+    let h = Harness::over(world, OUT, vec![release(BEST), release(LOW)]);
     h.add(LOW).await.unwrap();
-    h.run(now() + 60).await;
-    assert!(h.added().is_empty());
-    let shadowed = h
-        .world
-        .store
+    h.run(now() + MINUTE).await;
+    assert!(h.taken().is_empty());
+    let shadowed = (h.store)
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(payload, '$.release_name') FROM event
@@ -470,236 +428,168 @@ async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
 #[tokio::test(start_paused = true)]
 async fn with_nothing_to_pick_a_named_release_is_added_on_best_release() {
     for found in [vec![], vec![release(OTHER)]] {
-        let h = Harness::with(Mode::default(), OUT, found);
+        let h = Harness::with(OUT, found);
         let added = h.add("Larkspur.2020.2160p.WEB-DL-NOBODY").await.unwrap();
         assert_eq!(added["picked"], false, "{added:#}");
         h.tracker.find(vec![release(BEST)]);
-        for minute in 1..=3 {
-            h.run(now() + minute * MINUTE).await;
-        }
-        assert_eq!(h.added(), [BEST], "Bowerbird chooses");
+        h.minutes(now(), 1..=3).await;
+        assert_eq!(h.taken(), [BEST], "Bowerbird chooses");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_film_not_out_lists_nothing_and_is_added_on_best_release() {
-    let h = Harness::with(Mode::default(), NOT_OUT, vec![release(BEST)]);
+    let h = Harness::with(NOT_OUT, vec![release(BEST)]);
     let listed = h.list().await;
     assert_eq!(listed["releases"], json!([]), "{listed:#}");
     assert_eq!(listed["out"], false);
     let added = h.add(BEST).await.unwrap();
     assert_eq!(added["picked"], false, "{added:#}");
-    for minute in 1..=3 {
-        h.run(now() + minute * MINUTE).await;
-    }
+    h.minutes(now(), 1..=3).await;
     assert_eq!(h.want(&added["id"]).await["want"]["state"], "unreleased");
     assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
-    assert!(h.added().is_empty());
+    assert!(h.taken().is_empty());
 }
 
+/// #1576, #1613: a season the source lists nothing of lists nothing, a name for a season or
+/// episode the show lacks is refused, and once the show is wanted `want_search` refuses it too.
 #[tokio::test(start_paused = true)]
-async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
-    let h = Harness::new(Mode::default());
+async fn what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search() {
+    let h = Harness::with(OUT, Vec::new());
     let input = json!({"kind": "show", "ids": {"tmdb_id": SHOW}, "profile_id": "hd", "season": 2});
-    let listed = h.call("release_list", input).await.unwrap();
-    assert_eq!(listed["releases"], json!([]), "{listed:#}");
-    assert_eq!(listed["out"], false);
-    assert_eq!(h.tracker.searches(), 0);
-}
+    let listed = h.call("release_list", input).await;
+    assert_eq!(listed["releases"], json!([]), "season 2: {listed:#}");
+    assert_eq!(listed["out"], false, "season 2");
 
-/// #1576.
-#[tokio::test(start_paused = true)]
-async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
-    let h = Harness::new(Mode::default());
-    for name in [
-        "Tidewater.S07.1080p.WEB-DL-GROUP",
-        "Tidewater.S01E09.1080p.WEB-DL-GROUP",
+    for (name, says) in [
+        ("Tidewater.S07.1080p.WEB-DL-GROUP", "Tidewater"),
+        ("Tidewater.S01E09.1080p.WEB-DL-GROUP", "Tidewater"),
+        ("Tidewater - 07 [1080p]", "names no season"),
     ] {
         let refused = h.add_show(name).await.unwrap_err();
-        assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
-        assert!(refused.message.contains("Tidewater"), "{refused:?}");
+        assert_eq!(refused.kind, ErrorKind::NotFound, "{name}: {refused:?}");
+        assert!(refused.message.contains(says), "{name}: {refused:?}");
     }
-    let listed = h.call("want_list", json!({})).await.unwrap();
-    assert_eq!(listed["total"], 0, "nothing written: {listed}");
-    assert_eq!(h.tracker.searches(), 0);
-}
+    let listed = h.call("want_list", json!({})).await;
+    assert_eq!(listed["total"], 0, "refused: nothing written: {listed}");
+    assert_eq!(h.tracker.searches(), 0, "listed and refused");
 
-/// #1613.
-#[tokio::test(start_paused = true)]
-async fn a_name_by_absolute_number_names_its_one_episode() {
-    let h = Harness::new(Mode::default());
-    let refused = h.add_show("Tidewater - 07 [1080p]").await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
-    assert!(refused.message.contains("names no season"), "{refused:?}");
-
-    let added = h.add_show("Tidewater - 03 [1080p]").await.unwrap();
-    assert_eq!(added["picked"], false, "episode 3 is not out: {added:#}");
-    assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
-    let h = Harness::new(Mode::default());
-    let added = h
-        .add_show("Tidewater.S01E03.1080p.WEB-DL-GROUP")
-        .await
-        .unwrap();
-    assert_eq!(added["picked"], false, "{added:#}");
-    assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
-}
-
-#[tokio::test(start_paused = true)]
-async fn want_search_with_a_name_for_a_season_the_show_lacks_is_refused() {
-    let h = Harness::with(Mode::default(), OUT, Vec::new());
     let input = json!({
         "kind": "show", "name": "Tidewater", "year": 2021, "ids": {"tmdb_id": SHOW},
         "profile_id": "hd",
     });
-    let added = h.call("want_add", input).await.unwrap();
-    for minute in 1..=3 {
-        h.run(now() + minute * MINUTE).await;
-    }
+    let added = h.call("want_add", input).await;
+    h.minutes(now(), 1..=3).await;
     let searched = h.tracker.searches();
     let input = json!({"want_id": added["id"], "release_name": "Tidewater.S07.1080p.WEB-DL-GROUP"});
-    let refused = h.call("want_search", input).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
+    let refused = h.try_call("want_search", input).await.unwrap_err();
     assert_eq!(
-        h.tracker.searches(),
-        searched,
-        "no search for a season it lacks"
+        refused.kind,
+        ErrorKind::NotFound,
+        "want_search: {refused:?}"
     );
+    assert_eq!(h.tracker.searches(), searched, "want_search");
 }
 
-impl Harness {
-    /// The Want's Title's running Job.
-    async fn running_job(&self) -> String {
-        self.world
-            .store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'",
-                    [],
-                    |row| row.get(0),
-                )?)
-            })
-            .await
-            .unwrap()
-    }
-
-    async fn cancel_download(&self) {
-        let job_id = self.running_job().await;
-        self.call("download_cancel", json!({ "job_id": job_id }))
-            .await
-            .unwrap();
-    }
-}
-
-/// BEHAVIORS.md 5.15: nothing takes the canceled Download's place at once, and no Release is
-/// blocked: the next backlog search takes the same one again.
+/// #1613: an absolute number names its one episode, as `S01E03` does.
 #[tokio::test(start_paused = true)]
-async fn a_canceled_downloads_release_is_taken_again_by_the_next_search() {
-    let h = Harness::new(Mode::default());
+async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
+    for name in [
+        "Tidewater.S01E03.1080p.WEB-DL-GROUP",
+        "Tidewater - 03 [1080p]",
+    ] {
+        let h = Harness::new();
+        let added = h.add_show(name).await.unwrap();
+        assert_eq!(added["picked"], false, "{name}: {added:#}");
+        assert_eq!(h.tracker.searches(), 0, "{name}: nothing out");
+    }
+}
+
+/// BEHAVIORS.md 5.15: nothing takes a canceled Download's place at once, and no Release is
+/// blocked: a Feed takes the same one again, the backlog search too, and with the Want
+/// canceled nothing does.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_downloads_release_is_taken_again_until_its_want_is_canceled() {
+    let h = Harness::new();
+    // Each with an id of its own, so the Feed reads it as new.
+    let posted = |post: &str| Release {
+        id: common::release_from("tracker", post).id,
+        ..release(BEST)
+    };
     let start = now();
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "hd",
-    });
-    let added = h.call("want_add", input).await.unwrap();
+    let added = h.add_best("hd").await;
     h.run(start).await;
-    assert_eq!(h.added(), [BEST]);
+    assert_eq!(h.taken(), [BEST], "wanted");
 
     h.cancel_download().await;
-    for minute in 1..=3 {
-        h.run(start + minute * MINUTE).await;
-    }
-    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-1")]);
-    assert_eq!(h.added(), [BEST], "nothing at once");
+    h.minutes(start, 1..=3).await;
+    assert_eq!(
+        h.client.removed(),
+        [ClientDownloadId::new("fake-1")],
+        "canceled"
+    );
+    assert_eq!(h.taken(), [BEST], "canceled: nothing at once");
     let got = h.want(&added["id"]).await;
-    assert_eq!(got["want"]["state"], "missing", "{got:#}");
-    let jobs = h.call("job_list", json!({})).await.unwrap();
+    assert_eq!(got["want"]["state"], "missing", "canceled: {got:#}");
+    let jobs = h.call("job_list", json!({})).await;
     let job = &jobs["items"][0];
-    assert_eq!(job["state"], "failed", "{jobs:#}");
+    assert_eq!(job["state"], "failed", "canceled: {jobs:#}");
     assert!(job["canceled"].is_object(), "who canceled: {jobs:#}");
-
     let listed = h.list().await;
-    let rows = listed["releases"].as_array().unwrap();
-    let best = rows.iter().find(|row| row["name"] == BEST).unwrap();
+    let best = row(&listed, BEST);
     assert_eq!(
         (&best["ruled_out"], &best["best"]),
         (&Value::Null, &json!(true)),
-        "{listed:#}"
+        "canceled: {listed:#}"
     );
 
+    let searches = h.tracker.searches();
+    h.tracker.publish([posted("first post")]);
+    for at in (0..DAY / 2).step_by(common::LOOK) {
+        h.run(start + 4 * MINUTE + at).await;
+    }
+    assert_eq!(h.taken(), [BEST; 2], "the Feed takes it again");
+    assert_eq!(h.tracker.searches(), searches, "from the Feed alone");
+
+    h.cancel_download().await;
+    let start = start + DAY / 2;
     for at in (0..2 * DAY).step_by(common::LOOK) {
         h.run(start + 4 * MINUTE + at).await;
         h.engine.search_missing(start + at, false).await.unwrap();
     }
-    assert_eq!(h.added(), [BEST, BEST], "the backlog search takes it again");
-}
+    assert_eq!(h.taken(), [BEST; 3], "the backlog search takes it again");
 
-/// BEHAVIORS.md 5.15: a Feed takes it again too.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_downloads_release_is_taken_again_from_a_feed() {
-    let h = Harness::new(Mode::default());
-    let start = now();
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "hd",
-    });
-    h.call("want_add", input).await.unwrap();
-    h.run(start).await;
     h.cancel_download().await;
-    h.run(start + MINUTE).await;
-    h.tracker.publish(vec![release(BEST)]);
-    for at in (0..DAY / 2).step_by(common::LOOK) {
-        h.run(start + 2 * MINUTE + at).await;
-    }
-    assert_eq!(h.added(), [BEST, BEST]);
-}
-
-/// BEHAVIORS.md 5.15: with the Want canceled too, nothing takes it again.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_download_of_a_canceled_want_is_not_taken_again() {
-    let h = Harness::new(Mode::default());
-    let start = now();
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "hd",
-    });
-    let added = h.call("want_add", input).await.unwrap();
-    h.run(start).await;
-    h.cancel_download().await;
-    h.run(start + MINUTE).await;
+    let start = start + 2 * DAY;
+    h.run(start + 5 * MINUTE).await;
+    let taken = h.taken().len();
     h.call("want_cancel", json!({ "want_id": added["id"] }))
-        .await
-        .unwrap();
-    h.tracker.publish(vec![release(BEST)]);
+        .await;
+    h.tracker.publish([posted("second post")]);
     for at in (0..2 * DAY).step_by(common::LOOK) {
-        h.run(start + 2 * MINUTE + at).await;
+        h.run(start + 6 * MINUTE + at).await;
         h.engine.search_missing(start + at, false).await.unwrap();
     }
-    assert_eq!(h.added(), [BEST]);
+    assert_eq!(h.taken().len(), taken, "the Want canceled");
 }
 
 /// A canceled pick is no longer the person's choice: their Best Release takes the best, and
 /// its file is not marked picked.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_pick_goes_on_to_best_release() {
-    let h = Harness::new(Mode::default());
+    let h = Harness::new();
     let start = now();
     let added = h.add(LOW).await.unwrap();
     h.run(start).await;
-    assert_eq!(h.added(), [LOW]);
+    assert_eq!(h.taken(), [LOW]);
 
     h.cancel_download().await;
-    for minute in 1..=3 {
-        h.run(start + minute * MINUTE).await;
-    }
-    assert_eq!(h.added(), [LOW], "nothing in its place by itself");
-    let input = json!({ "want_id": added["id"] });
-    h.call("want_search", input).await.unwrap();
+    h.minutes(start, 1..=3).await;
+    assert_eq!(h.taken(), [LOW], "nothing in its place by itself");
+    h.call("want_search", json!({ "want_id": added["id"] }))
+        .await;
     h.run(start + 4 * MINUTE).await;
-    assert_eq!(h.added(), [LOW, BEST]);
+    assert_eq!(h.taken(), [LOW, BEST]);
     h.finish(2, start + 4 * MINUTE).await;
     let got = h.want(&added["id"]).await;
     assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
@@ -710,25 +600,17 @@ async fn a_canceled_pick_goes_on_to_best_release() {
 /// upgrade is taken again when a Feed offers it.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
-    let h = Harness::with(Mode::default(), OUT, vec![release(LOW)]);
+    let h = Harness::with(OUT, vec![release(LOW)]);
     let start = now();
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "any",
-    });
-    let added = h.call("want_add", input).await.unwrap();
+    let added = h.add_best("any").await;
     h.run(start).await;
     h.finish(1, start + MINUTE).await;
     h.tracker.publish(vec![release(BEST)]);
-    for minute in 2..=4 {
-        h.run(start + minute * MINUTE).await;
-    }
-    assert_eq!(h.added(), [LOW, BEST], "the upgrade");
+    h.minutes(start, 2..=4).await;
+    assert_eq!(h.taken(), [LOW, BEST], "the upgrade");
     h.cancel_download().await;
-    for minute in 5..=7 {
-        h.run(start + minute * MINUTE).await;
-    }
-    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-2")]);
+    h.minutes(start, 5..=7).await;
+    assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-2")]);
     let got = h.want(&added["id"]).await;
     assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
 
@@ -741,7 +623,7 @@ async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
     for at in (0..DAY / 2).step_by(common::LOOK) {
         h.run(start + 8 * MINUTE + at).await;
     }
-    assert_eq!(h.added(), [LOW, BEST, BEST]);
+    assert_eq!(h.taken(), [LOW, BEST, BEST]);
 }
 
 /// BEHAVIORS.md 1.24: a list for what a running Download holds lists what the Trackers have,
@@ -749,161 +631,100 @@ async fn a_canceled_upgrade_keeps_the_held_file_and_is_taken_again() {
 /// its Release is blocked, and the pick downloads in its place.
 #[tokio::test(start_paused = true)]
 async fn a_pick_replaces_the_running_download() {
-    let h = Harness::new(Mode::default());
+    let h = Harness::new();
     let start = now();
-    let input = json!({
-        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
-        "profile_id": "hd",
-    });
-    let added = h.call("want_add", input).await.unwrap();
+    let added = h.add_best("hd").await;
     h.run(start).await;
-    assert_eq!(h.added(), [BEST]);
+    assert_eq!(h.taken(), [BEST]);
 
     let listed = h.list().await;
     assert_eq!(listed["running_release"], BEST, "{listed:#}");
-    let rows = listed["releases"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
+    let best = row(&listed, BEST);
     assert_eq!(
-        (&row(BEST)["ruled_out"], &row(BEST)["pickable"]),
+        (&best["ruled_out"], &best["pickable"]),
         (&json!("Running"), &json!(false)),
         "{listed:#}"
     );
-    assert_eq!(row(LOW)["pickable"], true, "{listed:#}");
+    assert_eq!(row(&listed, LOW)["pickable"], true, "{listed:#}");
 
     let input = json!({ "want_id": added["id"], "release_name": BEST });
-    let same = h.call("want_search", input).await.unwrap_err();
+    let same = h.try_call("want_search", input).await.unwrap_err();
     assert_eq!(same.kind, ErrorKind::Conflict, "{same:?}");
 
     let input = json!({ "want_id": added["id"], "release_name": LOW });
-    h.call("want_search", input).await.unwrap();
-    for minute in 1..=3 {
-        h.run(start + minute * MINUTE).await;
-    }
-    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-1")]);
-    assert_eq!(h.added(), [BEST, LOW], "the pick, not the next best");
+    h.call("want_search", input).await;
+    h.minutes(start, 1..=3).await;
+    assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
+    assert_eq!(h.taken(), [BEST, LOW], "the pick, not the next best");
     h.finish(2, start + 4 * MINUTE).await;
     let got = h.want(&added["id"]).await;
     assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
-    assert_eq!(
-        got["want"]["picked"].as_array().unwrap().len(),
-        1,
-        "{got:#}"
-    );
+    let picked = got["want"]["picked"].as_array().unwrap();
+    assert_eq!(picked.len(), 1, "{got:#}");
 
     let listed = h.list().await;
-    let rows = listed["releases"].as_array().unwrap();
-    let best = rows.iter().find(|row| row["name"] == BEST).unwrap();
-    assert_eq!(best["ruled_out"], "Blocked", "{listed:#}");
+    assert_eq!(row(&listed, BEST)["ruled_out"], "Blocked", "{listed:#}");
 }
 
-impl Harness {
-    /// What the last `title_changed` or `want_changed` says the change did.
-    async fn last_change(&self) -> Option<String> {
-        self.world
-            .store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT json_extract(payload, '$.change') FROM event
-                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .await
-            .unwrap()
-    }
-}
-
-/// #1904, BEHAVIORS.md 4.9: a Profile change keeps a running pick's mark, which its Job
-/// sets again when it places, and says so.
+/// #1904, BEHAVIORS.md 4.9: Search now and a Profile change each keep a running pick's mark,
+/// which its Job sets again when it places. The Profile change says so.
 #[tokio::test(start_paused = true)]
-async fn a_profile_change_keeps_a_running_pick() {
-    let h = Harness::new(Mode::default());
+async fn search_now_and_a_profile_change_keep_a_running_pick() {
+    let h = Harness::new();
     let start = now();
     let added = h.add(LOW).await.unwrap();
     h.run(start).await;
-    assert_eq!(h.added(), [LOW]);
-    let picked = h.want(&added["id"]).await["want"]["picked"].clone();
+    assert_eq!(h.taken(), [LOW], "picked");
+    let got = h.want(&added["id"]).await;
+    let picked = got["want"]["picked"].clone();
     assert_eq!(picked.as_array().map(Vec::len), Some(1), "{picked}");
 
-    let title_id = h.want(&added["id"]).await["want"]["title"]["id"].clone();
-    let input = json!({ "title_id": title_id, "profile_id": "any" });
-    h.call("title_set", input).await.unwrap();
-    assert_eq!(h.want(&added["id"]).await["want"]["picked"], picked);
-    let change = h.last_change().await.unwrap_or_default();
+    h.call("want_search", json!({ "want_id": added["id"] }))
+        .await;
+    let after = h.want(&added["id"]).await["want"]["picked"].clone();
+    assert_eq!(after, picked, "Search now");
+    h.run(start + MINUTE).await;
+    assert_eq!(h.taken(), [LOW], "Search now replaced nothing");
+
+    let input = json!({ "title_id": got["want"]["title"]["id"], "profile_id": "any" });
+    h.call("title_set", input).await;
+    let after = h.want(&added["id"]).await["want"]["picked"].clone();
+    assert_eq!(after, picked, "the Profile change");
+    let change = h.last_change().await;
     assert!(change.contains("1 downloading, pick kept"), "{change}");
 
-    h.finish(1, start + MINUTE).await;
+    h.finish(1, start + 2 * MINUTE).await;
     let got = h.want(&added["id"]).await;
-    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
-    assert_eq!(
-        got["want"]["picked"], picked,
-        "the same pick after it places"
-    );
-    assert_eq!(h.added(), [LOW], "nothing replaced it");
+    assert_eq!(got["want"]["progress"]["available"], 1, "placed: {got:#}");
+    assert_eq!(got["want"]["picked"], picked, "placed: the same pick");
+    assert_eq!(h.taken(), [LOW], "placed: nothing replaced it");
 }
 
 /// #2777, BEHAVIORS.md 2.13: an edit to the Profile's Levels judges no running pick again.
 #[tokio::test(start_paused = true)]
 async fn a_profile_edit_keeps_a_running_pick() {
-    let (save, read) = tokio::sync::watch::channel(Arc::new(
-        serde_json::from_value(json!({
-            "hd": { "levels": [{ "resolution": "1080p" }] },
-        }))
-        .unwrap(),
-    ));
-    let mut h = Harness::new(Mode::default());
-    let plugins = Plugins {
-        metadata_source: larkspur(OUT),
-        indexers: common::indexers(vec![("tracker", h.tracker.clone())]),
-        profiles: Profiles::new(read),
-        ..h.world.plugins()
-    };
-    h.engine = h.world.engine(h.world.settings(), plugins);
+    let read_from = |saved: Value| Arc::new(serde_json::from_value(saved).unwrap());
+    let (save, read) = tokio::sync::watch::channel(read_from(common::hd()));
+    let mut h = Harness::new();
+    h.rig.plugins.profiles = Profiles::new(read);
+    h.rig.restart();
     let start = now();
     h.add(LOW).await.unwrap();
     h.run(start).await;
-    assert_eq!(h.added(), [LOW]);
+    assert_eq!(h.taken(), [LOW]);
 
     let edited = json!({
         "hd": { "levels": [{ "resolution": "1080p", "prefer_hdr": true }] },
     });
-    save.send(Arc::new(serde_json::from_value(edited).unwrap()))
-        .unwrap();
+    save.send(read_from(edited)).unwrap();
     h.run(start + MINUTE).await;
     h.run(start + 2 * DAY).await;
-    assert_eq!(h.added(), [LOW], "nothing replaced it");
-}
-
-/// #1904, BEHAVIORS.md 4.9: Search now keeps a running pick's mark.
-#[tokio::test(start_paused = true)]
-async fn search_now_keeps_a_running_pick() {
-    let h = Harness::new(Mode::default());
-    let start = now();
-    let added = h.add(LOW).await.unwrap();
-    h.run(start).await;
-    let picked = h.want(&added["id"]).await["want"]["picked"].clone();
-    assert_eq!(picked.as_array().map(Vec::len), Some(1), "{picked}");
-
-    h.call("want_search", json!({ "want_id": added["id"] }))
-        .await
-        .unwrap();
-    assert_eq!(h.want(&added["id"]).await["want"]["picked"], picked);
-
-    h.run(start + MINUTE).await;
-    h.finish(1, start + MINUTE).await;
-    let got = h.want(&added["id"]).await;
-    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
-    assert_eq!(
-        got["want"]["picked"], picked,
-        "the same pick after it places"
-    );
-    assert_eq!(h.added(), [LOW], "nothing replaced it");
+    assert_eq!(h.taken(), [LOW], "nothing replaced it");
 }
 
 /// 4k-bluray's Levels, choosing at once.
-fn bluray() -> Profiles {
-    common::profiles(json!({"4k-bluray": {
+fn bluray() -> Value {
+    json!({"4k-bluray": {
         "levels": [
             {"resolution": "2160p", "min": "18GB/h", "max": "45GB/h", "target": "30GB/h",
              "prefer_hdr": true},
@@ -911,7 +732,7 @@ fn bluray() -> Profiles {
              "prefer_hdr": true},
             {"resolution": "1080p", "min": "1GB/h", "max": "11GB/h", "target": "8GB/h"},
         ],
-    }}))
+    }})
 }
 
 const ODYSSEY_DISC: &str = "The.Odyssey.2026.COMPLETE.UHD.BLURAY-SURCODE";
@@ -925,9 +746,16 @@ const DISC_REFUSED: &str = "disc image, not placed";
 /// A two-hour film under `4k-bluray`, out, with `storage.allow_unchecked_files` as given, its one
 /// Tracker finding each name at its GB/h.
 struct Discs {
-    world: World,
-    engine: Engine,
-    title_id: Value,
+    rig: Rig,
+    title_id: TitleId,
+}
+
+impl Deref for Discs {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Discs {
@@ -937,6 +765,7 @@ impl Discs {
         found: &[(&str, f64)],
     ) -> Self {
         let mut world = World::new();
+        world.storage.allow_unchecked_files = allow_unchecked_files;
         let found = (found.iter())
             .map(|(name, per_hour)| Release {
                 bytes: Some((per_hour * 2.0 * 1e9) as u64),
@@ -944,19 +773,13 @@ impl Discs {
                 ..common::release_from("tracker", name)
             })
             .collect();
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", FakeFeed::finding(found))]),
-            profiles: bluray(),
-            ..world.plugins()
-        };
-        world.storage.allow_unchecked_files = allow_unchecked_files;
-        let settings = world.settings();
-        let engine = world.engine(settings, plugins);
-        let (want, part_id) = world
+        let rig = Rig::with(world, bluray(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        });
+        let (want, part_id) = rig
             .matched_film(name, year, "4k-bluray", PartState::Missing, Some(120))
             .await;
-        world
-            .store
+        rig.store
             .call(move |c| {
                 c.execute(
                     "UPDATE part SET body = json_set(body, '$.release_dates.digital', ?2)
@@ -968,37 +791,21 @@ impl Discs {
             .await
             .unwrap();
         Self {
-            world,
-            engine,
-            title_id: json!(want.title.id),
+            rig,
+            title_id: want.title.id,
         }
     }
 
     /// One search and its Fetch: each name's judged step.
     async fn search(&self) -> Vec<Value> {
-        let title_id = serde_json::from_value(self.title_id.clone()).unwrap();
-        let jobs = self.engine.search_title(title_id).await.unwrap();
+        let jobs = (self.engine.search_title(self.title_id.clone()).await).unwrap();
         for _ in 0..3 {
             self.engine.tick_at(now()).await.unwrap();
         }
-        let steps = self.world.job_output(&self.engine, &jobs[0]).await["steps"].clone();
+        let steps = self.job_output(&self.engine, &jobs[0]).await["steps"].clone();
         (steps.as_array().unwrap().iter())
             .filter(|step| step["detail"]["name"] == "judged")
             .cloned()
-            .collect()
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
-        let registry = self.world.registry_with(&bluray(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await
-    }
-
-    fn added(&self) -> Vec<String> {
-        (self.world.client.added().into_iter())
-            .map(|r| r.name)
             .collect()
     }
 }
@@ -1010,9 +817,10 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
 }
 
 /// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
-/// `storage.allow_unchecked_files` is off, so Decide never fetches one, whatever its resolution.
+/// `storage.allow_unchecked_files` is off, so Decide never fetches one, whatever its
+/// resolution, and a pick of one is refused before any fetch, with the search's words.
 #[tokio::test(start_paused = true)]
-async fn a_disc_image_is_never_chosen_while_allow_unchecked_files_is_off() {
+async fn a_disc_image_is_never_chosen_or_picked_while_allow_unchecked_files_is_off() {
     let odyssey = [
         (ODYSSEY_DISC, 33.8),
         (ODYSSEY_REMUX, 30.8),
@@ -1020,7 +828,7 @@ async fn a_disc_image_is_never_chosen_while_allow_unchecked_files_is_off() {
     ];
     let discs = Discs::new(false, ("The Odyssey", 2026), &odyssey).await;
     let steps = discs.search().await;
-    assert_eq!(discs.added(), [ODYSSEY_REMUX], "{steps:#?}");
+    assert_eq!(discs.taken(), [ODYSSEY_REMUX], "{steps:#?}");
     for name in [ODYSSEY_DISC, ODYSSEY_BD50] {
         let step = judged(&steps, name);
         assert_eq!(step["detail"]["ruled_out"], "rules", "{name}: {step:#}");
@@ -1032,11 +840,31 @@ async fn a_disc_image_is_never_chosen_while_allow_unchecked_files_is_off() {
     let obsession = [(OBSESSION_DISC, 36.5), (OBSESSION_UNTOUCHED, 20.0)];
     let discs = Discs::new(false, ("Obsession", 2025), &obsession).await;
     let steps = discs.search().await;
-    assert!(discs.added().is_empty(), "{steps:#?}");
+    assert!(discs.taken().is_empty(), "{steps:#?}");
     for name in [OBSESSION_DISC, OBSESSION_UNTOUCHED] {
         let step = judged(&steps, name);
         assert_eq!(step["reason"], DISC_REFUSED, "{name}: {step:#}");
     }
+
+    let input = json!({ "title_id": discs.title_id });
+    let listed = discs.call("release_list", input).await;
+    let row = row(&listed, OBSESSION_DISC);
+    assert_eq!(
+        (&row["ruled_out"], &row["pickable"], &row["reason"]),
+        (&json!("Disc image"), &json!(false), &json!(DISC_REFUSED)),
+        "listed: {listed:#}"
+    );
+    let input = json!({ "title_id": discs.title_id, "release_name": OBSESSION_DISC });
+    let refused = discs.try_call("want_search", input).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "picked: {refused:?}");
+    assert!(
+        refused.message.contains(DISC_REFUSED),
+        "picked: {refused:?}"
+    );
+    for _ in 0..3 {
+        discs.engine.tick_at(now()).await.unwrap();
+    }
+    assert!(discs.taken().is_empty(), "picked");
 }
 
 /// #2887: with `storage.allow_unchecked_files` on, a disc image is judged by its size like any
@@ -1048,40 +876,5 @@ async fn a_disc_image_is_judged_by_size_once_allow_unchecked_files_is_on() {
     let steps = discs.search().await;
     let step = judged(&steps, ODYSSEY_DISC);
     assert!(step["detail"]["ruled_out"].is_null(), "{step:#}");
-    assert_eq!(discs.added().len(), 1, "{steps:#?}");
-}
-
-/// #2887: a pick of a disc image is refused before any fetch while placement would refuse
-/// it, with the search's words.
-#[tokio::test(start_paused = true)]
-async fn a_picked_disc_image_is_refused_before_fetch_while_allow_unchecked_files_is_off() {
-    let discs = Discs::new(false, ("Obsession", 2025), &[(OBSESSION_DISC, 36.5)]).await;
-    let listed = (discs
-        .call("release_list", json!({ "title_id": discs.title_id }))
-        .await)
-        .unwrap();
-    let row = &listed["releases"][0];
-    assert_eq!(
-        (
-            &row["name"],
-            &row["ruled_out"],
-            &row["pickable"],
-            &row["reason"]
-        ),
-        (
-            &json!(OBSESSION_DISC),
-            &json!("Disc image"),
-            &json!(false),
-            &json!(DISC_REFUSED)
-        ),
-        "{listed:#}"
-    );
-    let input = json!({ "title_id": discs.title_id, "release_name": OBSESSION_DISC });
-    let refused = discs.call("want_search", input).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-    assert!(refused.message.contains(DISC_REFUSED), "{refused:?}");
-    for _ in 0..3 {
-        discs.engine.tick_at(now()).await.unwrap();
-    }
-    assert!(discs.added().is_empty());
+    assert_eq!(discs.taken().len(), 1, "{steps:#?}");
 }

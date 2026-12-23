@@ -15,9 +15,9 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber, WantState};
-use bowerbird_engine::Plugins;
 use bowerbird_wants::want;
-use common::World;
+use common::{Rig, World, levels};
+use serde_json::json;
 
 const TVDB: u64 = 900_021;
 
@@ -117,20 +117,12 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
         .unwrap();
     assert_eq!(brought.counts.wants_added, 1);
 
-    let plugins = Plugins {
-        metadata_source: ended(),
-        profiles: common::profiles(serde_json::json!({
-            "top": {
-                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            },
-        })),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    engine.pace().await;
-    engine.tick().await.unwrap();
+    let top = json!({ "top": levels(&["1080p", "720p"]) });
+    let rig = Rig::with(world, top, |plugins| plugins.metadata_source = ended());
+    rig.engine.pace().await;
+    rig.engine.tick().await.unwrap();
 
-    let (wants, events) = world
+    let (wants, events) = rig
         .store
         .call(|connection| {
             let ids = ExternalIds {
@@ -152,5 +144,5 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
     assert!(held.matched);
     assert_eq!(held.state, WantState::Available, "{held:?}");
     assert_eq!(events, ["want_added", "want_matched", "want_fulfilled"]);
-    assert!(world.client.added().is_empty(), "nothing searched");
+    assert!(rig.taken().is_empty(), "nothing searched");
 }

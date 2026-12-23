@@ -1,5 +1,5 @@
-//! #2690: a `media_path.scan` Task quits by its own rule. Alone in its test binary: the rule
-//! reads a count every scan in the process adds to.
+//! #2690: a `media_path.scan` Task quits by its own rule. The rule reads a count every scan
+//! in the process adds to, so another test's scan only delays it.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -17,9 +17,10 @@ use std::time::Duration;
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
 use bowerbird_core::{Limit, Offset};
-use bowerbird_engine::{OWN, Plugins, TaskState};
+use bowerbird_engine::{OWN, TaskState};
 use bowerbird_library::LibraryScanInput;
-use common::World;
+use common::{Rig, World};
+use serde_json::json;
 
 /// A file whose header read never ends, as on a stuck mount.
 struct Hangs;
@@ -36,26 +37,26 @@ impl ContainerReader for Hangs {
 /// A scan stuck on a header read for 10 minutes quits, fails saying so, and frees the queue.
 #[tokio::test(start_paused = true)]
 async fn a_scan_that_reads_nothing_for_10_minutes_quits() {
-    let world = World::with_media_paths(|dir| vec![("films", dir.join("films"))]);
+    let world = World::new();
     let film = world.path("films/Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
     std::fs::write(&film, b"a film").unwrap();
-    let plugins = Plugins {
-        container_reader: Arc::new(Hangs),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    let rig = Rig::with(world, json!({}), |plugins| {
+        plugins.container_reader = Arc::new(Hangs);
+    });
     let input = LibraryScanInput {
         media_path_id: Some(MediaPathId::new("films")),
         ..LibraryScanInput::default()
     };
-    engine.queue_scans(input, OWN).await.unwrap();
+    rig.engine.queue_scans(input, OWN).await.unwrap();
 
-    tokio::time::timeout(Duration::from_secs(60 * 60), engine.run_tasks())
+    tokio::time::timeout(Duration::from_secs(60 * 60), rig.engine.run_tasks())
         .await
         .expect("the scan quit on its own");
 
-    let listed = engine.list_tasks(Offset::default(), Limit::default(), false);
+    let listed = rig
+        .engine
+        .list_tasks(Offset::default(), Limit::default(), false);
     let task = listed.await.unwrap().page.items.pop().unwrap();
     assert_eq!(
         (task.state, task.reason.as_deref()),

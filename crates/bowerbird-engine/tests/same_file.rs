@@ -10,19 +10,21 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, PartId, ReleaseId, UserId};
+use bowerbird_core::id::{IndexerId, PartId, ReleaseId};
 use bowerbird_core::plugin::TorrentFile;
-use bowerbird_core::{CallContext, Caller, PartState, Release};
-use bowerbird_engine::Plugins;
+use bowerbird_core::{PartState, Release, Want};
 use bowerbird_library::MediaFile;
 use bowerbird_library::media_file::{self, RecognizedBy};
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{DAY, Rig, now, release_from};
 use serde_json::json;
 
 const NAME: &str = "Glass.Orchard.2019.1080p.BluRay.x264-OFT";
 /// Off the 16 GB target, so the Want keeps looking.
 const HELD: u64 = 10_000_000_000;
+
+const PATH: &str = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
+const QUALITY: &str = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
 
 /// A torrent of videos as long as `videos` and a .nfo.
 fn torrent(videos: &[u64]) -> TorrentFile {
@@ -39,11 +41,29 @@ fn torrent(videos: &[u64]) -> TorrentFile {
     )
 }
 
+/// One Tracker, and a 1080p Profile `p` with a target.
+fn rig(tracker: &Arc<FakeFeed>) -> Rig {
+    let p = json!({"p": { "levels": [{ "resolution": "1080p", "target": "8GB/h" }] }});
+    Rig::new(p, tracker)
+}
+
+/// Glass Orchard (2019) held at [`HELD`] bytes, an adopted file.
+async fn adopted_film(rig: &Rig) -> (Want, PartId) {
+    let (want, part_id) = rig
+        .matched_film("Glass Orchard", 2019, "p", PartState::Available, Some(120))
+        .await;
+    let held = part_id.clone();
+    (rig.store)
+        .call(move |c| common::hold(c, &held, "films", PATH, HELD, QUALITY))
+        .await
+        .unwrap();
+    (want, part_id)
+}
+
 /// Two days of searches over an adopted file, the Tracker offering [`NAME`] whose torrent
-/// holds a film of `video` bytes, by its Feed alone when `feed`: the file, how often the torrent was fetched, and what the
-/// client was given.
+/// holds a film of `video` bytes, by its Feed alone when `feed`: the file, how often the
+/// torrent was fetched, and what the client was given.
 async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
-    let world = World::new();
     let tracker = FakeFeed::new(true);
     (tracker.torrents.lock().unwrap()).insert(NAME.into(), torrent(&[video]));
     let release = Release {
@@ -51,123 +71,87 @@ async fn searched(video: u64, feed: bool) -> (MediaFile, usize, usize) {
         seeders: Some(50),
         info_url: Some("https://tracker.example/details/42".into()),
         site_id: Some("42".into()),
-        ..common::release_from("t", NAME)
+        ..release_from("tracker", NAME)
     };
     if !feed {
         tracker.find(vec![release.clone()]);
     }
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
-        profiles: common::profiles(json!({"p": {
-            "levels": [{ "resolution": "1080p", "target": "8GB/h" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (_, part_id) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Available, Some(120))
-        .await;
-    let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
-    let on_disk = world.path("films").join(path);
+    let rig = rig(&tracker);
+    let on_disk = rig.path("films").join(PATH);
     std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
     std::fs::write(&on_disk, b"").unwrap();
-    let held = part_id.clone();
-    (world.store)
-        .call(move |c| {
-            let quality = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
-            common::hold(c, &held, "films", path, HELD, quality)
-        })
-        .await
-        .unwrap();
+    let (_, part_id) = adopted_film(&rig).await;
     let start = now();
-    for at in (0..2 * 24 * 3600 + 1).step_by(common::LOOK) {
-        if feed && at == 24 * 3600 {
+    for at in (0..=2 * DAY).step_by(common::LOOK) {
+        if feed && at == DAY {
             tracker.publish([release.clone()]);
-            engine.follow(start + at).await;
+            rig.engine.follow(start + at).await;
         }
-        engine.pace_at(start + at).await;
-        engine.tick_at(start + at).await.unwrap();
+        rig.pace(start + at).await;
     }
     assert!(feed || tracker.searches() > 1, "searched again");
     let fetched = tracker.fetched.lock().unwrap().len();
-    (
-        live(&world, part_id).await,
-        fetched,
-        world.client.added().len(),
-    )
-}
-
-async fn live(world: &World, part_id: PartId) -> MediaFile {
-    (world.store)
+    let file = (rig.store)
         .call(move |c| Ok(media_file::live(c, &part_id)?.remove(0)))
         .await
-        .unwrap()
+        .unwrap();
+    (file, fetched, rig.taken().len())
 }
 
+/// Found by a search, or brought by a Feed alone. A byte longer than the file, the torrent's
+/// film is another.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_read() {
-    let (file, fetched, added) = searched(HELD, false).await;
-    assert_eq!((fetched, added), (1, 0), "read once, and never downloaded");
-    let recognized = file.recognized.unwrap();
-    assert_eq!(recognized.by, RecognizedBy::FileList);
-    assert_eq!(recognized.release_name, NAME);
-    assert_eq!(recognized.indexer_id.as_str(), "t");
-    assert_eq!(recognized.site_id.as_deref(), Some("42"));
-    assert_eq!(file.release_name, None, "inferred, not what a Job recorded");
-    assert_eq!(
-        serde_json::to_value(file.quality).unwrap()["source"],
-        "blu_ray",
-        "a fact the file did not have"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_adopted_file_a_byte_shorter_than_the_torrents_film_stays_unknown() {
-    let (file, fetched, added) = searched(HELD + 1, false).await;
-    assert_eq!((fetched, added), (1, 0));
-    assert_eq!(file.recognized, None);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_release_only_a_feed_brings_has_its_list_read_too() {
-    let (file, fetched, added) = searched(HELD, true).await;
-    assert_eq!((fetched, added), (1, 0));
-    assert_eq!(
-        file.recognized.map(|one| one.release_name),
-        Some(NAME.into())
-    );
+    for (case, video, feed, found) in [
+        ("a search", HELD, false, true),
+        ("a Feed", HELD, true, true),
+        ("a byte longer", HELD + 1, false, false),
+    ] {
+        let (file, fetched, added) = searched(video, feed).await;
+        assert_eq!(fetched, 1, "{case}: read once");
+        assert_eq!(added, 0, "{case}: never downloaded");
+        if !found {
+            assert_eq!(file.recognized, None, "{case}");
+            continue;
+        }
+        let recognized = file.recognized.unwrap();
+        assert_eq!(recognized.by, RecognizedBy::FileList, "{case}");
+        assert_eq!(recognized.release_name, NAME, "{case}");
+        assert_eq!(recognized.indexer_id.as_str(), "tracker", "{case}");
+        assert_eq!(recognized.site_id.as_deref(), Some("42"), "{case}");
+        assert_eq!(
+            file.release_name, None,
+            "{case}: inferred, not what a Job recorded"
+        );
+        assert_eq!(
+            serde_json::to_value(file.quality).unwrap()["source"],
+            "blu_ray",
+            "{case}: a fact the file did not have"
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_season_pack_names_each_adopted_episode_it_holds() {
     const PACK: &str = "Glass.Orchard.S01.1080p.BluRay.x264-OFT";
-    let world = World::new();
     let videos = [5_000_000_000, 5_100_000_000];
     let tracker = FakeFeed::new(true);
     (tracker.torrents.lock().unwrap()).insert(PACK.into(), torrent(&videos));
     tracker.find(vec![Release {
         bytes: Some(videos.iter().sum::<u64>() + 5000),
         seeders: Some(50),
-        ..common::release_from("t", PACK)
+        ..release_from("tracker", PACK)
     }]);
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
-        profiles: common::profiles(json!({"p": {
-            "levels": [{ "resolution": "1080p", "target": "8GB/h" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let show = world
+    let rig = rig(&tracker);
+    let show = rig
         .matched_show("Glass Orchard", 2019, "p", &[(1, 1), (1, 2)], Some(60))
         .await;
     let title_id = show.title.id.clone();
-    (world.store)
+    (rig.store)
         .call(move |c| {
             for (part, bytes) in want::parts(c, &title_id)?.iter().zip(videos) {
                 let path = format!("Glass Orchard/{bytes}.mkv");
-                let quality = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
-                common::hold(c, &part.id, "shows", &path, bytes, quality)?;
+                common::hold(c, &part.id, "shows", &path, bytes, QUALITY)?;
                 want::set_part_state(c, &part.id, PartState::Available)?;
             }
             Ok(())
@@ -175,12 +159,11 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
         .await
         .unwrap();
     let start = now();
-    for at in (0..2 * 24 * 3600 + 1).step_by(common::LOOK) {
-        engine.pace_at(start + at).await;
-        engine.tick_at(start + at).await.unwrap();
+    for at in (0..=2 * DAY).step_by(common::LOOK) {
+        rig.pace(start + at).await;
     }
-    let title_id = show.title.id.clone();
-    let files = (world.store)
+    let title_id = show.title.id;
+    let files = (rig.store)
         .call(move |c| media_file::live_of_title(c, &title_id))
         .await
         .unwrap();
@@ -194,62 +177,33 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
 /// #3199.
 #[tokio::test]
 async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() {
-    let world = World::new();
     let tracker = FakeFeed::new(true);
     // Archives: no video tells, so it is judged by its score.
     let archives = torrent(&[]);
     (tracker.torrents.lock().unwrap()).insert(NAME.into(), archives);
-    let indexer_id = IndexerId::new("t");
-    let release_id = ReleaseId::with_site_id(&indexer_id, NAME, Some("42"));
+    let release_id = ReleaseId::with_site_id(&IndexerId::new("tracker"), NAME, Some("42"));
     tracker.find(vec![Release {
         id: release_id.clone(),
         bytes: Some(HELD + 5000),
         seeders: Some(50),
         site_id: Some("42".into()),
-        ..common::release_from("t", NAME)
+        ..release_from("tracker", NAME)
     }]);
-    let profiles = common::profiles(json!({"p": {
-        "levels": [{ "resolution": "1080p", "target": "8GB/h" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, part_id) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Available, Some(120))
-        .await;
-    (world.store)
-        .call(move |c| {
-            let quality = r#"{"source":null,"resolution":"1080p","modifier":null}"#;
-            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
-            common::hold(c, &part_id, "films", path, HELD, quality)
-        })
-        .await
-        .unwrap();
+    let rig = rig(&tracker);
+    let (want, _) = adopted_film(&rig).await;
     let title_id = want.title.id;
-    engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick_at(now()).await.unwrap();
+    rig.engine.search_title(title_id.clone()).await.unwrap();
+    rig.engine.tick_at(now()).await.unwrap();
 
-    let registry = world.registry_with(&profiles, &engine);
-    let ask = |operation: &'static str, input: serde_json::Value| {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let answer = registry.call(context, operation, input);
-        async move { answer.await.unwrap() }
-    };
-    let got = ask(
-        "title_get",
-        json!({"title_id": title_id, "file_lists": true}),
-    )
-    .await;
+    let input = json!({ "title_id": title_id, "file_lists": true });
+    let got = rig.call("title_get", input).await;
     assert_eq!(
         got["file_lists"],
         json!([{"release_id": release_id, "files": [{"path": "Film/film.nfo", "bytes": 5000}]}])
     );
-    let ranked = ask("release_rank", json!({"title_id": title_id})).await;
+    let ranked = rig
+        .call("release_rank", json!({ "title_id": title_id }))
+        .await;
     let row = (ranked["releases"].as_array().unwrap().iter())
         .find(|row| row["name"] == NAME)
         .unwrap();

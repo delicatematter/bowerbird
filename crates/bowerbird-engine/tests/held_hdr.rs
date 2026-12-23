@@ -16,41 +16,35 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Parser as _, Unchecked};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_files::process::testing::{self, Video};
+use bowerbird_core::{LibraryPath, PartState, Release};
+use bowerbird_files::process::testing::{self, FrameColor, Video, sequence_header::Hevc};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_profiles::parser::FilmParser;
 use bowerbird_wants::want;
-use common::World;
+use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 
-const GB: u64 = 1_000_000_000;
-
-fn uhd() -> serde_json::Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
+/// 2160p wanted, its Tracker finding `found`, files read with `HeaderReader`.
+fn rig(found: Vec<Release>) -> Rig {
+    let profile = json!({ "uhd": levels(&["2160p"]) });
+    Rig::with(World::new(), profile, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+    })
 }
 
-/// Each held file of `title` as `title_get` serves it: its path and HDR.
-async fn served(world: &World, engine: &Engine, title: &TitleId) -> Vec<(String, Value)> {
-    let registry = world.registry_with(&common::profiles(uhd()), engine);
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    let got = registry
-        .call(
-            context,
-            "title_get",
-            json!({ "title_id": title, "held_or_wanted": true }),
-        )
-        .await
-        .unwrap();
-    let mut files: Vec<(String, Value)> = got["media_files"]
-        .as_array()
-        .unwrap()
-        .iter()
+/// Each held file of `title` as `title_get` serves it.
+async fn held(rig: &Rig, title: &TitleId) -> Vec<Value> {
+    let input = json!({ "title_id": title, "held_or_wanted": true });
+    let got = rig.call("title_get", input).await;
+    got["media_files"].as_array().unwrap().clone()
+}
+
+/// Each held file's name and HDR, by name.
+async fn served(rig: &Rig, title: &TitleId) -> Vec<(String, Value)> {
+    let mut files: Vec<(String, Value)> = (held(rig, title).await.iter())
         .map(|file| {
             let path = file["path"].as_str().unwrap();
             let name = path.rsplit('/').next().unwrap().to_owned();
@@ -61,285 +55,196 @@ async fn served(world: &World, engine: &Engine, title: &TitleId) -> Vec<(String,
     files
 }
 
-async fn scan(engine: &Engine) {
-    let scanned = engine.scan_library().await.unwrap().unwrap();
+/// Writes an episode of Copper Kettle, named `S01E01 ...`.
+fn write_episode(rig: &Rig, name: &str, bytes: &[u8]) {
+    let folder = rig.path("films/Copper Kettle (2024)/Season 01");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(format!("Copper Kettle - {name}")), bytes).unwrap();
+}
+
+async fn scan(rig: &Rig) {
+    let scanned = rig.engine.scan_library().await.unwrap().unwrap();
     let films = &scanned.media_paths[&MediaPathId::new("films")];
     assert_eq!(films.refused, None, "{scanned:#?}");
 }
 
-/// A streaming drama's 4K episodes, some named by an earlier tool with only the source and
-/// resolution. Each records the HDR its headers give; where they give none, its name's.
-#[tokio::test(start_paused = true)]
-async fn a_scan_takes_an_episodes_hdr_from_its_headers_else_from_its_name() {
-    let world = World::new();
-    let plugins = Plugins {
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let episodes = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7)];
-    let want = world
-        .matched_show("Copper Kettle", 2024, "uhd", &episodes, Some(50))
-        .await;
-    let video = |transfer, dolby_vision| Video {
+/// Fifty minutes of 4K whose headers state `transfer` and `dolby_vision`.
+fn video(transfer: Option<u16>, dolby_vision: Option<u8>) -> Video {
+    Video {
         seconds: 50 * 60,
         transfer,
         dolby_vision,
         ..Video::uhd()
+    }
+}
+
+/// [`video`] with the sequence header `hevc` and the first frame's color.
+fn framed(video: Video, hevc: Hevc, frame: FrameColor) -> Video {
+    Video {
+        hevc: Some(hevc),
+        frame,
+        ..video
+    }
+}
+
+/// A 10-bit sequence header stating no transfer.
+fn unstated() -> Hevc {
+    Hevc {
+        transfer: None,
+        ..Hevc::pq()
+    }
+}
+
+/// A streaming drama's 4K episodes, some named by an earlier tool with only the source and
+/// resolution. Each records the HDR its headers or its first frame (#2410) give; where they
+/// give none, its name's.
+#[tokio::test(start_paused = true)]
+async fn a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from_its_name() {
+    use testing::{matroska, mp4};
+
+    let rig = rig(Vec::new());
+    let episodes: Vec<_> = (1..=13).map(|number| (1, number)).collect();
+    let want = rig
+        .matched_show("Copper Kettle", 2024, "uhd", &episodes, Some(50))
+        .await;
+    let hlg_over_bt2020 = Hevc {
+        transfer: Some(14),
+        ..Hevc::pq()
+    };
+    let nothing = FrameColor::default();
+    let plus = FrameColor {
+        hdr10_plus: true,
+        ..nothing
+    };
+    let hlg = FrameColor {
+        alternative_transfer: Some(18),
+        ..nothing
+    };
+    let dolby_vision = FrameColor {
+        dolby_vision: true,
+        ..nothing
     };
     let files = [
         // Named by an earlier tool; the headers say HDR10.
         (
             "S01E01 WEBDL-2160p.mkv",
-            testing::matroska(video(Some(16), None)),
+            matroska(video(Some(16), None)),
+            json!("hdr10"),
         ),
         // Named the same; Dolby Vision over an HDR10 base, in MP4.
         (
             "S01E02 WEBDL-2160p.mp4",
-            testing::mp4(video(Some(16), Some(1))),
+            mp4(video(Some(16), Some(1))),
+            json!("dolby_vision_hdr10"),
         ),
         // Its name has the HDR words; its headers carry no color.
         (
             "S01E03 WEBDL-2160p DV HDR10.mkv",
-            testing::matroska(video(None, None)),
+            matroska(video(None, None)),
+            json!("dolby_vision_hdr10"),
         ),
         // A name that says HDR on a picture whose headers say SDR: the headers win.
         (
             "S01E04 WEBDL-2160p HDR.mkv",
-            testing::matroska(video(Some(1), None)),
+            matroska(video(Some(1), None)),
+            Value::Null,
         ),
         // HDR10+ lives in the frames: on a PQ picture the name's word stays.
         (
             "S01E05 WEBDL-2160p HDR10+.mkv",
-            testing::matroska(video(Some(16), None)),
+            matroska(video(Some(16), None)),
+            json!("hdr10_plus"),
         ),
         // Nothing says: unknown, never guessed.
         (
             "S01E06 WEBDL-2160p.mkv",
-            testing::matroska(video(None, None)),
+            matroska(video(None, None)),
+            Value::Null,
         ),
         // Dolby Vision muxed before Matroska's mapping: only the frames carry it, the
         // headers say PQ. The name's DV stays.
         (
             "S01E07 WEBDL-2160p DV.mkv",
-            testing::matroska(video(Some(16), None)),
-        ),
-    ];
-    for (name, bytes) in &files {
-        let path = world.path("films").join(format!(
-            "Copper Kettle (2024)/Season 01/Copper Kettle - {name}"
-        ));
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bytes).unwrap();
-    }
-    scan(&engine).await;
-    let want_served = [
-        ("S01E01 WEBDL-2160p.mkv", json!("hdr10")),
-        ("S01E02 WEBDL-2160p.mp4", json!("dolby_vision_hdr10")),
-        (
-            "S01E03 WEBDL-2160p DV HDR10.mkv",
+            matroska(video(Some(16), None)),
             json!("dolby_vision_hdr10"),
         ),
-        ("S01E04 WEBDL-2160p HDR.mkv", Value::Null),
-        ("S01E05 WEBDL-2160p HDR10+.mkv", json!("hdr10_plus")),
-        ("S01E06 WEBDL-2160p.mkv", Value::Null),
-        ("S01E07 WEBDL-2160p DV.mkv", json!("dolby_vision_hdr10")),
-    ]
-    .map(|(name, hdr)| (format!("Copper Kettle - {name}"), hdr));
-    assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
-    // A later scan reads none of them again and changes nothing.
-    scan(&engine).await;
-    assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
-}
-
-/// #2410: a signal in the first frame wins over the name; where the frame shows none, the
-/// name's HDR10+ and Dolby Vision stay.
-#[tokio::test(start_paused = true)]
-async fn a_scan_takes_the_first_frames_hdr_and_keeps_the_names_where_it_shows_none() {
-    use testing::FrameColor;
-    use testing::sequence_header::Hevc;
-
-    let world = World::new();
-    let plugins = Plugins {
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let episodes = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6)];
-    let want = world
-        .matched_show("Copper Kettle", 2024, "uhd", &episodes, Some(50))
-        .await;
-    let video = |transfer, sps: Hevc, dolby_vision, frame| Video {
-        seconds: 50 * 60,
-        transfer,
-        dolby_vision,
-        hevc: Some(sps),
-        frame,
-        ..Video::uhd()
-    };
-    let hlg_over_bt2020 = Hevc {
-        transfer: Some(14),
-        ..Hevc::pq()
-    };
-    let unstated = Hevc {
-        transfer: None,
-        ..Hevc::pq()
-    };
-    let plus = FrameColor {
-        hdr10_plus: true,
-        ..FrameColor::default()
-    };
-    let nothing = FrameColor::default();
-    let files = [
+        // The first frame's signal wins over the name.
         (
-            "S01E01 WEBDL-2160p.mkv",
-            testing::matroska(video(Some(16), Hevc::pq(), Some(1), plus)),
+            "S01E08 WEBDL-2160p.mkv",
+            matroska(framed(video(Some(16), Some(1)), Hevc::pq(), plus)),
+            json!("dolby_vision_hdr10_plus"),
         ),
         (
-            "S01E02 WEBDL-2160p HDR10.mkv",
-            testing::matroska(video(Some(16), Hevc::pq(), None, plus)),
+            "S01E09 WEBDL-2160p HDR10.mkv",
+            matroska(framed(video(Some(16), None), Hevc::pq(), plus)),
+            json!("hdr10_plus"),
         ),
         (
-            "S01E03 WEBDL-2160p.mkv",
-            testing::matroska(video(
-                Some(14),
-                hlg_over_bt2020,
-                None,
-                FrameColor {
-                    alternative_transfer: Some(18),
-                    ..nothing
-                },
-            )),
+            "S01E10 WEBDL-2160p.mkv",
+            matroska(framed(video(Some(14), None), hlg_over_bt2020, hlg)),
+            json!("hlg"),
         ),
         (
-            "S01E04 WEBDL-2160p.mp4",
-            testing::mp4(video(
-                None,
-                unstated,
-                None,
-                FrameColor {
-                    dolby_vision: true,
-                    ..nothing
-                },
-            )),
+            "S01E11 WEBDL-2160p.mp4",
+            mp4(framed(video(None, None), unstated(), dolby_vision)),
+            json!("dolby_vision"),
+        ),
+        // The first frame shows none: the name's HDR10+ and Dolby Vision stay.
+        (
+            "S01E12 WEBDL-2160p HDR10+.mkv",
+            matroska(framed(video(Some(16), None), Hevc::pq(), nothing)),
+            json!("hdr10_plus"),
         ),
         (
-            "S01E05 WEBDL-2160p HDR10+.mkv",
-            testing::matroska(video(Some(16), Hevc::pq(), None, nothing)),
-        ),
-        (
-            "S01E06 WEBDL-2160p DV.mp4",
-            testing::mp4(video(Some(16), Hevc::pq(), None, nothing)),
+            "S01E13 WEBDL-2160p DV.mp4",
+            mp4(framed(video(Some(16), None), Hevc::pq(), nothing)),
+            json!("dolby_vision_hdr10"),
         ),
     ];
-    for (name, bytes) in &files {
-        let path = world.path("films").join(format!(
-            "Copper Kettle (2024)/Season 01/Copper Kettle - {name}"
-        ));
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bytes).unwrap();
+    for (name, bytes, _) in &files {
+        write_episode(&rig, name, bytes);
     }
-    scan(&engine).await;
-    let want_served = [
-        ("S01E01 WEBDL-2160p.mkv", json!("dolby_vision_hdr10_plus")),
-        ("S01E02 WEBDL-2160p HDR10.mkv", json!("hdr10_plus")),
-        ("S01E03 WEBDL-2160p.mkv", json!("hlg")),
-        ("S01E04 WEBDL-2160p.mp4", json!("dolby_vision")),
-        ("S01E05 WEBDL-2160p HDR10+.mkv", json!("hdr10_plus")),
-        ("S01E06 WEBDL-2160p DV.mp4", json!("dolby_vision_hdr10")),
-    ]
-    .map(|(name, hdr)| (format!("Copper Kettle - {name}"), hdr));
-    assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
-}
+    let read = files.map(|(name, _, hdr)| (format!("Copper Kettle - {name}"), hdr));
+    scan(&rig).await;
+    assert_eq!(served(&rig, &want.title.id).await, read, "scanned");
+    // A later scan reads none of them again.
+    scan(&rig).await;
+    assert_eq!(served(&rig, &want.title.id).await, read, "scanned again");
 
-/// #2267: episodes held before scans read HDR, named with none, gain their headers' HDR at
-/// the next scan.
-#[tokio::test(start_paused = true)]
-async fn episodes_held_before_scans_read_hdr_gain_it_at_the_next_scan() {
-    let world = World::new();
-    let plugins = Plugins {
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let want = world
-        .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1), (1, 2)], Some(50))
-        .await;
-    let video = |transfer, dolby_vision| Video {
-        seconds: 50 * 60,
-        transfer,
-        dolby_vision,
-        ..Video::uhd()
-    };
-    let files = [
-        (
-            "S01E01 WEBDL-2160p.mkv",
-            testing::matroska(video(Some(16), None)),
-        ),
-        (
-            "S01E02 WEBDL-2160p.mp4",
-            testing::mp4(video(Some(16), Some(1))),
-        ),
-    ];
-    for (name, bytes) in &files {
-        let path = world.path("films").join(format!(
-            "Copper Kettle (2024)/Season 01/Copper Kettle - {name}"
-        ));
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bytes).unwrap();
-    }
-    scan(&engine).await;
-    // As held before #2250: a Header, the name's HDR, no mark of an HDR read.
-    world
-        .store
+    // #2267: the first two as held before scans read HDR: a Header, the name's HDR, no mark
+    // of an HDR read.
+    rig.store
         .call(|c| {
             c.execute(
-                "UPDATE media_file SET body = json_remove(body, '$.headers_read', '$.quality.hdr')",
+                "UPDATE media_file SET body = json_remove(body, '$.headers_read', '$.quality.hdr')
+                 WHERE path LIKE '%S01E01 %' OR path LIKE '%S01E02 %'",
                 [],
             )?;
             Ok(())
         })
         .await
         .unwrap();
-    let names = |hdr: [Value; 2]| {
-        let names = ["S01E01 WEBDL-2160p.mkv", "S01E02 WEBDL-2160p.mp4"];
-        let named = names.map(|name| format!("Copper Kettle - {name}"));
-        named.into_iter().zip(hdr).collect::<Vec<_>>()
-    };
-    let before = names([Value::Null, Value::Null]);
-    assert_eq!(served(&world, &engine, &want.title.id).await, before);
-    scan(&engine).await;
-    let after = names([json!("hdr10"), json!("dolby_vision_hdr10")]);
-    assert_eq!(served(&world, &engine, &want.title.id).await, after);
+    let before = served(&rig, &want.title.id).await;
+    let hdr = [&before[0].1, &before[1].1];
+    assert_eq!(hdr, [&Value::Null; 2], "held before HDR was read");
+    scan(&rig).await;
+    let after = served(&rig, &want.title.id).await;
+    assert_eq!(after, read, "held before HDR was read, scanned");
 }
 
 /// A film taken as a Dolby Vision web Release, whose headers carry no color: it is placed
 /// under a name that says DV, records Dolby Vision, and still does after a scan.
 #[tokio::test(start_paused = true)]
 async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record() {
-    let world = World::new();
-    let name = "Paper.Lantern.2011.2160p.WEB-DL.DV.H.265-GROUP";
-    let release = Release {
-        bytes: Some(20 * GB),
-        ..common::release_from("tracker", name)
-    };
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]),
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
+    let release = release_gb("Paper.Lantern.2011.2160p.WEB-DL.DV.H.265-GROUP", 20);
+    let rig = rig(vec![release]);
+    let (want, _) = rig
         .matched_film("Paper Lantern", 2011, "uhd", PartState::Missing, Some(120))
         .await;
-    engine.search(want.id).await.unwrap();
-    tick(&engine).await;
-    let taken = world.client.added()[0].clone();
-    let path = world
+    rig.engine.search(want.id).await.unwrap();
+    rig.tick().await;
+    let taken = rig.client.added()[0].clone();
+    let path = rig
         .path("downloads")
         .join(&taken.name)
         .join(format!("{}.mkv", taken.name));
@@ -351,60 +256,31 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     let film = testing::matroska_tracks(Video::uhd(), None, &[sound]);
     std::fs::write(&path, film).unwrap();
     let bytes = taken.bytes.unwrap();
-    world.client.complete(
+    rig.client.complete(
         &ClientDownloadId::new("fake-1"),
         vec![DownloadFile { path, bytes }],
     );
-    tick(&engine).await;
+    rig.tick().await;
     let placed = vec![(
         "Paper Lantern (2011) [WEBDL-2160p][DV].mkv".to_owned(),
         json!("dolby_vision"),
     )];
-    assert_eq!(served(&world, &engine, &want.title.id).await, placed);
-    scan(&engine).await;
-    assert_eq!(served(&world, &engine, &want.title.id).await, placed);
+    assert_eq!(served(&rig, &want.title.id).await, placed, "placed");
+    scan(&rig).await;
+    assert_eq!(served(&rig, &want.title.id).await, placed, "scanned");
 }
-
-/// #2408: one held episode named `S01E01 {named}.mkv` whose Matroska headers state
-/// `transfer`, after a scan: its HDR and `hdr_unread` as `title_get` serves them. With
-/// `stored_before`, that scan's record is then left as stored before #2408 and scanned
-/// again.
-async fn scanned_reading(
-    named: &str,
-    transfer: Option<u16>,
-    stored_before: bool,
-) -> (Value, Value) {
-    let video = Video {
-        seconds: 50 * 60,
-        transfer,
-        ..Video::uhd()
-    };
-    let file = scanned(named, testing::matroska(video), stored_before).await;
-    (file["quality"]["hdr"].clone(), file["hdr_unread"].clone())
-}
-
 /// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_get` serves it after a
-/// scan, read again as `scanned_reading` says.
+/// scan. With `stored_before`, that scan's record is then left as stored before #2408 and
+/// scanned again.
 async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
-    let world = World::new();
-    let plugins = Plugins {
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let want = world
+    let rig = rig(Vec::new());
+    let want = rig
         .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1)], Some(50))
         .await;
-    let path = world.path("films").join(format!(
-        "Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 {named}.mkv"
-    ));
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, bytes).unwrap();
-    scan(&engine).await;
+    write_episode(&rig, &format!("S01E01 {named}.mkv"), &bytes);
+    scan(&rig).await;
     if stored_before {
-        world
-            .store
+        rig.store
             .call(|c| {
                 c.execute(
                     "UPDATE media_file SET body = json_remove(body, '$.headers_read.color_stated')",
@@ -414,97 +290,57 @@ async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
             })
             .await
             .unwrap();
-        scan(&engine).await;
+        scan(&rig).await;
     }
-    let registry = world.registry_with(&common::profiles(uhd()), &engine);
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    let got = registry
-        .call(
-            context,
-            "title_get",
-            json!({ "title_id": want.title.id, "held_or_wanted": true }),
-        )
-        .await
-        .unwrap();
-    got["media_files"][0].clone()
+    held(&rig, &want.title.id).await.remove(0)
 }
 
-/// #2494: a held file that never finished still states the Dolby Vision record at its start
-/// (no compatible base, as profile 5 writes): it reads Dolby Vision, and cut short.
-#[tokio::test(start_paused = true)]
-async fn a_cut_short_file_reads_the_dolby_vision_its_record_states() {
-    let video = Video {
-        seconds: 50 * 60,
-        dolby_vision: Some(0),
-        ..Video::uhd()
-    };
-    let bytes = testing::cut_short_matroska(testing::matroska(video));
-    let file = scanned("WEBDL-2160p", bytes, false).await;
-    assert_eq!(file["quality"]["hdr"], json!("dolby_vision"));
-    assert_eq!(file["hdr_unread"], json!(false));
-    assert_eq!(file["unchecked"], json!("cut_short"));
-}
-
-/// #2408: headers read that state no color fact prove nothing: the name's HDR word stands, and
-/// with none the file's HDR is not known, never SDR.
+/// #2408: headers read that state no color fact prove nothing: the name's HDR word stands (8.1),
+/// and with none the file's HDR is not known, never SDR. `hdr_unread` says which.
 #[tokio::test(start_paused = true)]
 async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
-    for (named, transfer, stored_before, hdr, unread) in [
-        ("WEBDL-2160p", None, false, Value::Null, true),
-        ("WEBDL-2160p HDR10", None, false, json!("hdr10"), false),
-        // BT.709 proves the file is not HDR.
-        ("WEBDL-2160p", Some(1), false, Value::Null, false),
+    use testing::{cut_short_matroska, matroska};
+
+    let silent = || matroska(video(None, None));
+    let bt_709 = || matroska(video(Some(1), None));
+    // #2625: the container, sequence header and first frame of 10-bit HEVC state no color.
+    let silent_10_bit = || matroska(framed(video(None, None), unstated(), FrameColor::default()));
+    // #2494: a file that never finished still states the Dolby Vision record at its start (no
+    // compatible base, as profile 5 writes).
+    let cut_short = cut_short_matroska(matroska(video(None, Some(0))));
+    let (plain, hdr10) = ("WEBDL-2160p", "WEBDL-2160p HDR10");
+    for (case, named, bytes, stored_before, hdr, unread, unchecked) in [
+        ("silent", plain, silent(), false, None, true, None),
+        ("silent", hdr10, silent(), false, Some("hdr10"), false, None),
+        ("BT.709, not HDR", plain, bt_709(), false, None, false, None),
         // Read before `color_stated` was stored: read again at the next scan.
-        ("WEBDL-2160p", Some(1), true, Value::Null, false),
+        ("stored before", plain, bt_709(), true, None, false, None),
+        // A player shows it as SDR.
+        ("10-bit", plain, silent_10_bit(), false, None, false, None),
+        (
+            "10-bit",
+            hdr10,
+            silent_10_bit(),
+            false,
+            Some("hdr10"),
+            false,
+            None,
+        ),
+        (
+            "cut short",
+            plain,
+            cut_short,
+            false,
+            Some("dolby_vision"),
+            false,
+            Some("cut_short"),
+        ),
     ] {
-        assert_eq!(
-            scanned_reading(named, transfer, stored_before).await,
-            (hdr, json!(unread)),
-            "{named} {transfer:?}, stored before: {stored_before}"
-        );
-    }
-}
-
-/// #2625: a 10-bit HEVC Matroska file whose container, sequence header and first frame
-/// state no color is not HDR: a player shows it as SDR.
-#[tokio::test(start_paused = true)]
-async fn a_fully_read_10_bit_file_stating_no_color_reads_not_hdr() {
-    let file = scanned("WEBDL-2160p", testing::matroska(silent_10_bit()), false).await;
-    assert_eq!(file["quality"]["hdr"], Value::Null);
-    assert_eq!(file["hdr_unread"], json!(false));
-}
-
-/// #2625: the same file named with `HDR10` keeps HDR10: a name's HDR word stands over
-/// silent headers (8.1).
-#[tokio::test(start_paused = true)]
-async fn a_fully_read_10_bit_file_stating_no_color_keeps_its_names_hdr10() {
-    let file = scanned(
-        "WEBDL-2160p HDR10",
-        testing::matroska(silent_10_bit()),
-        false,
-    )
-    .await;
-    assert_eq!(file["quality"]["hdr"], json!("hdr10"));
-    assert_eq!(file["hdr_unread"], json!(false));
-}
-
-/// An episode's 10-bit HEVC whose record and first frame state no color.
-fn silent_10_bit() -> Video {
-    Video {
-        seconds: 50 * 60,
-        hevc: Some(testing::sequence_header::Hevc {
-            transfer: None,
-            ..testing::sequence_header::Hevc::pq()
-        }),
-        ..Video::uhd()
-    }
-}
-
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
+        let file = scanned(named, bytes, stored_before).await;
+        let case = format!("{case}, {named}: {file:#}");
+        assert_eq!(file["quality"]["hdr"], json!(hdr), "{case}");
+        assert_eq!(file["hdr_unread"], json!(unread), "{case}");
+        assert_eq!(file["unchecked"], json!(unchecked), "{case}");
     }
 }
 
@@ -514,14 +350,8 @@ async fn tick(engine: &Engine) {
 /// stands in for the stream.
 #[tokio::test(start_paused = true)]
 async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads_them() {
-    let world = World::new();
-    let plugins = Plugins {
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, part_id) = world
+    let rig = rig(Vec::new());
+    let (want, part_id) = rig
         .matched_film("Glass Orchard", 2019, "uhd", PartState::Missing, Some(120))
         .await;
     let relative = "Glass Orchard (2019)/Glass Orchard (2019) [Bluray-2160p].mkv";
@@ -530,13 +360,12 @@ async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads
         ..Video::uhd()
     };
     let bytes = testing::matroska(video);
-    let path = world.path("films").join(relative);
+    let path = rig.path("films").join(relative);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
     let release = common::release_from("fake", "Glass.Orchard.2019.COMPLETE.UHD.BLURAY-GRP");
     let size = u64::try_from(bytes.len()).unwrap();
-    world
-        .store
+    rig.store
         .call(move |c| {
             want::set_part_state(c, &part_id, PartState::Available)?;
             let file = NewMediaFile {
@@ -554,8 +383,8 @@ async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads
         })
         .await
         .unwrap();
-    let hdr = async || served(&world, &engine, &want.title.id).await[0].1.clone();
-    assert_eq!(hdr().await, json!("hdr10"));
-    scan(&engine).await;
-    assert_eq!(hdr().await, Value::Null);
+    let hdr = async || served(&rig, &want.title.id).await[0].1.clone();
+    assert_eq!(hdr().await, json!("hdr10"), "placed");
+    scan(&rig).await;
+    assert_eq!(hdr().await, Value::Null, "scanned");
 }

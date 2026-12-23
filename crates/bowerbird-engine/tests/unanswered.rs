@@ -8,13 +8,14 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::{Event, LoggedEvent, PartState, WarningKind};
-use bowerbird_engine::{Engine, Feed, Plugins};
-use common::{World, now};
+use bowerbird_engine::{Feed, Plugins};
+use common::{Rig, levels, now};
 use serde_json::json;
 use tokio::sync::broadcast;
 
@@ -23,31 +24,29 @@ const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
-    engine: Engine,
     events: broadcast::Receiver<LoggedEvent>,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     /// The one Tracker, `has_feed` or not, down.
     fn down(has_feed: bool) -> Self {
-        let world = World::new();
         let tracker = FakeFeed::new(has_feed);
         *tracker.down.lock().unwrap() = true;
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "any" }],
-            }})),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        let events = world.bus.subscribe();
+        let rig = Rig::new(json!({ "hd": levels(&["any"]) }), &tracker);
+        let events = rig.bus.subscribe();
         Self {
-            world,
+            rig,
             tracker,
-            engine,
             events,
         }
     }
@@ -64,7 +63,7 @@ impl Harness {
 
     /// The open `tracker_unavailable`s' Trackers.
     async fn open(&self) -> Vec<Option<IndexerId>> {
-        let open = self.world.open_warnings(WarningKind::TrackerUnavailable);
+        let open = self.open_warnings(WarningKind::TrackerUnavailable);
         open.await.into_iter().map(|open| open.indexer_id).collect()
     }
 
@@ -87,11 +86,6 @@ impl Harness {
             }
         }
         (raised, closed)
-    }
-
-    async fn run(&self, now: i64) {
-        self.engine.pace_at(now).await;
-        self.engine.tick_at(now).await.unwrap();
     }
 }
 
@@ -133,11 +127,11 @@ async fn a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_cl
 #[tokio::test]
 async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     let mut h = Harness::down(false);
-    let (want, _) = (h.world)
+    let (want, _) = h
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
     let start = now();
-    h.run(start).await;
+    h.pace(start).await;
     assert_eq!(h.tracker.searches(), 1, "searched once when wanted");
     let feed = h.feed().await;
     assert!(!feed.has_feed);
@@ -148,13 +142,13 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     assert_eq!(h.raised_and_closed(), (0, 0));
 
     h.engine.search(want.id.clone()).await.unwrap();
-    h.run(start + DAY + MINUTE).await;
+    h.pace(start + DAY + MINUTE).await;
     assert_eq!(h.tracker.searches(), 2, "asked again");
     assert_eq!(h.raised_and_closed(), (1, 0));
 
     h.answer();
     h.engine.search(want.id).await.unwrap();
-    h.run(start + 2 * DAY + 2 * MINUTE).await;
+    h.pace(start + 2 * DAY + 2 * MINUTE).await;
     assert_eq!(h.tracker.searches(), 3);
     assert_eq!(h.raised_and_closed(), (0, 1));
     assert_eq!(h.feed().await.unanswered_since, None);
@@ -238,11 +232,11 @@ async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
 #[tokio::test]
 async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     let h = Harness::down(false);
-    let (want, _) = (h.world)
+    let (want, _) = h
         .matched_film("Quiet Harbor", 2021, "hd", PartState::Missing, None)
         .await;
     let start = now();
-    h.run(start).await;
+    h.pace(start).await;
     assert_eq!(h.tracker.searches(), 1);
     assert_eq!(
         h.feed().await.worked_at,
@@ -252,14 +246,14 @@ async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
 
     h.answer();
     h.engine.search(want.id).await.unwrap();
-    h.run(start + DAY + MINUTE).await;
+    h.pace(start + DAY + MINUTE).await;
     assert_eq!(h.tracker.searches(), 2);
     let worked = Some(bowerbird_core::date::timestamp(start + DAY + MINUTE));
     assert_eq!(h.feed().await.worked_at, worked);
 
     let with_tracker = || Plugins {
         indexers: common::indexers(vec![("tracker", h.tracker.clone())]),
-        ..h.world.plugins()
+        ..h.plugins()
     };
     let tracker_feed = |feeds: Vec<Feed>| {
         feeds
@@ -267,17 +261,17 @@ async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
             .find(|f| f.indexer_id.as_str() == "tracker")
             .expect("tracker's feed")
     };
-    let restarted = h.world.engine(h.world.settings(), with_tracker());
+    let restarted = h.engine(h.settings(), with_tracker());
     let feed = tracker_feed(restarted.feeds().await.unwrap());
     assert_eq!(feed.worked_at, worked, "a restart keeps it");
 
     let without = Plugins {
         indexers: common::indexers(vec![]),
-        ..h.world.plugins()
+        ..h.plugins()
     };
-    let removed = h.world.engine(h.world.settings(), without);
+    let removed = h.engine(h.settings(), without);
     removed.tick_at(start + 2 * DAY).await.unwrap();
-    let added_again = h.world.engine(h.world.settings(), with_tracker());
+    let added_again = h.engine(h.settings(), with_tracker());
     let feed = tracker_feed(added_again.feeds().await.unwrap());
     assert_eq!(feed.worked_at, None, "removing it clears it");
 }

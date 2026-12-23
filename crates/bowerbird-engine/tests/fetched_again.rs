@@ -12,22 +12,22 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ShowStatus};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WarningKind};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Release, WarningKind,
+};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::LibraryConfig;
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::World;
+use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-const GB: u64 = 1_000_000_000;
 const MINUTE: u32 = 60;
 
 /// A 1920x1080 Matroska header running `seconds`: the recorded sample with its Duration and
@@ -55,25 +55,18 @@ fn cut_short(seconds: u32) -> Vec<u8> {
     bytes
 }
 
-fn release(name: &str) -> Release {
-    Release {
-        bytes: Some(4 * GB),
-        ..common::release_from("tracker", name)
-    }
-}
-
-/// One 1080p Level and a 2160p one above it: a held 1080p file has something to upgrade to.
-fn profiles() -> Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-    }}))
-}
-
 struct Library {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     /// The person who answers, their New Want Profile `hd`.
     owner: Caller,
+}
+
+impl Deref for Library {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Library {
@@ -86,25 +79,23 @@ impl Library {
             library.ask_when_missing_more_than = bowerbird_core::Percent::whole(100);
         }
         world.library_config = LibraryConfig::new(watch::channel(Arc::new(libraries)).1);
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
-            profiles: profiles(),
-            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
+        // A held 1080p file has something to upgrade to.
+        let profile = json!({ "hd": levels(&["2160p", "1080p"]) });
+        let rig = Rig::with(world, profile, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.placer = Arc::new(FilePlacer);
+        });
         for (relative, bytes) in files {
-            let path = world.path("films").join(relative);
+            let path = rig.path("films").join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, bytes).unwrap();
         }
-        let owner = world.person("Owner").await;
+        let owner = rig.person("Owner").await;
         let Caller::User(user_id) = owner.clone() else {
             unreachable!("a person is a User")
         };
-        world
-            .store
+        rig.store
             .call(move |c| {
                 c.execute(
                     "UPDATE user SET body = json_set(body, '$.new_want_profile_id', 'hd')
@@ -115,13 +106,44 @@ impl Library {
             })
             .await
             .unwrap();
-        let library = Self {
-            world,
-            engine,
-            owner,
-        };
+        let library = Self { rig, owner };
         library.scan().await;
         library
+    }
+
+    /// The film whose download never finished, and one Release of it.
+    async fn broken_film() -> Self {
+        let files = [(SHORT_FILM, cut_short(98 * MINUTE))];
+        Self::new(&files, vec![release_gb(FILM, 4)]).await
+    }
+
+    /// [`Self::broken_film`] as an Import leaves it.
+    async fn imported_film(profile: Option<&str>) -> (Self, TitleId) {
+        let library = Self::broken_film().await;
+        let title_id = library
+            .imported(Kind::Film, "Paper Lantern", 2011, profile)
+            .await;
+        (library, title_id)
+    }
+
+    /// The film's Download completes whole: the new file alone is held, and the Warning closed.
+    async fn film_arrives(&self) {
+        self.download(0, &format!("{FILM}.mkv"), mkv(98 * MINUTE))
+            .await;
+        assert_eq!(
+            self.live().await,
+            ["films:Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-1080p].mkv"],
+            "the new file alone"
+        );
+        let short = self.path("films").join(SHORT_FILM);
+        assert!(!short.exists(), "replaced once the new file was placed");
+        assert!(self.closed().await, "the placement closed it");
+    }
+
+    /// No `file_incomplete` is open.
+    async fn closed(&self) -> bool {
+        let open = self.open_warnings(WarningKind::FileIncomplete).await;
+        open.is_empty()
     }
 
     async fn scan(&self) {
@@ -134,8 +156,7 @@ impl Library {
     /// with `profile` when given.
     async fn imported(&self, kind: Kind, name: &str, year: u16, profile: Option<&str>) -> TitleId {
         let (name, profile) = (name.to_owned(), profile.map(str::to_owned));
-        self.world
-            .store
+        self.store
             .call(move |c| {
                 let ids = ExternalIds::default();
                 let (title_id, _) = want::title_for(c, kind, &name, Some(year), &ids)?.unwrap();
@@ -157,7 +178,7 @@ impl Library {
     /// worker does.
     async fn matched(&self, title_id: &TitleId) {
         let id = title_id.clone();
-        let want = (self.world.store)
+        let want = (self.store)
             .call(move |c| want::of_title(c, &id))
             .await
             .unwrap()
@@ -169,16 +190,20 @@ impl Library {
             &[(1, 1, "2024-01-01"), (1, 2, "2024-01-08")],
         );
         let both = [(1, 1), (1, 2)];
-        self.world.match_keeping(&want.id, metadata, &both).await;
+        self.match_keeping(&want.id, metadata, &both).await;
         self.engine.search_title(title_id.clone()).await.unwrap();
     }
 
+    /// As the owner calls it.
     async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
+        self.try_call(operation, input).await.unwrap()
+    }
+
+    async fn try_call(&self, operation: &str, input: Value) -> Result<Value, OperationError> {
         let context = CallContext {
             caller: self.owner.clone(),
         };
-        registry.call(context, operation, input).await.unwrap()
+        self.registry().call(context, operation, input).await
     }
 
     /// The one open `file_incomplete`, as `warning_list` serves it.
@@ -229,8 +254,7 @@ impl Library {
     }
 
     async fn event_names(&self) -> Vec<String> {
-        self.world
-            .store
+        self.store
             .call(|c| {
                 let mut statement = c.prepare("SELECT name FROM event ORDER BY seq")?;
                 let names = statement.query_map([], |row| row.get(0))?;
@@ -242,23 +266,16 @@ impl Library {
 
     /// The Download of the `index`th Release taken completes with `video` as `file`.
     async fn download(&self, index: usize, file: &str, video: Vec<u8>) {
-        tick(&self.engine).await;
-        let taken = self.world.client.added()[index].clone();
-        let path = self.world.path("downloads").join(&taken.name).join(file);
+        self.tick().await;
+        let taken = self.client.added()[index].clone();
+        let path = self.path("downloads").join(&taken.name).join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
         let bytes = taken.bytes.unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-        self.world
-            .client
+        self.client
             .complete(&id, vec![DownloadFile { path, bytes }]);
-        tick(&self.engine).await;
-    }
-
-    fn taken(&self) -> Vec<String> {
-        (self.world.client.added().into_iter())
-            .map(|release| release.name)
-            .collect()
+        self.tick().await;
     }
 
     /// Its Locked and Profile, as `title_get` serves them.
@@ -273,109 +290,53 @@ impl Library {
     }
 }
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-}
-
 const SHORT_FILM: &str = "Paper Lantern (2011)/Paper Lantern (2011) 1080p WEB-DL.mkv";
+const FILM: &str = "Paper.Lantern.2011.1080p.WEB-DL-GROUP";
 
 /// An animated film whose download never finished: 770 MB of 6 GB, Locked by the
-/// Import, with no Want. Answering its Warning fetches it under `profile`, or the user's New
+/// Import, with no Want. Answering its Warning fetches it under its Profile, or the user's New
 /// Want Profile when the Title has none, and replaces the broken file once the new one is in.
-async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
-    let library = Library::new(
-        &[(SHORT_FILM, cut_short(98 * MINUTE))],
-        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
-    )
-    .await;
-    let title_id = library
-        .imported(Kind::Film, "Paper Lantern", 2011, profile)
-        .await;
-    library.scan().await;
-    assert!(
-        library.taken().is_empty(),
-        "nobody wants it: nothing fetched"
-    );
-
-    let answered = library.want_it_again().await;
-    assert!(answered["want_id"].is_string(), "{answered:#}");
-    assert_eq!(
-        answered["jobs"].as_array().unwrap().len(),
-        1,
-        "{answered:#}"
-    );
-    let warning = library.incomplete().await;
-    assert_eq!(
-        (
-            warning["answers"].clone(),
-            warning["title_want"]["id"].clone()
-        ),
-        (json!([]), answered["want_id"].clone()),
-        "open until the new file is in, its Want shown"
-    );
-    let short = library.world.path("films").join(SHORT_FILM);
-    library
-        .download(
-            0,
-            "Paper.Lantern.2011.1080p.WEB-DL-GROUP.mkv",
-            mkv(98 * MINUTE),
-        )
-        .await;
-    assert_eq!(
-        library.taken(),
-        ["Paper.Lantern.2011.1080p.WEB-DL-GROUP"],
-        "fetched once"
-    );
-    assert_eq!(
-        library.world.live().await,
-        ["films:Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-1080p].mkv"],
-        "the new file alone"
-    );
-    assert!(!short.exists(), "replaced once the new file was placed");
-    assert!(
-        library
-            .world
-            .open_warnings(WarningKind::FileIncomplete)
-            .await
-            .is_empty(),
-        "the placement closed it"
-    );
-    assert_eq!(
-        library.title(&title_id).await,
-        (true, json!("hd")),
-        "still Locked"
-    );
-}
-
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile_or_the_askers() {
-    a_broken_film_is_fetched_again(Some("hd")).await;
-    a_broken_film_is_fetched_again(None).await;
-}
+    for profile in [Some("hd"), None] {
+        let (library, title_id) = Library::imported_film(profile).await;
+        library.scan().await;
+        let taken = library.taken();
+        assert!(taken.is_empty(), "{profile:?}: nobody wants it: {taken:?}");
 
-/// While the new file downloads, the broken one stays and a scan raises nothing new.
-#[tokio::test(start_paused = true)]
-async fn the_broken_file_stays_until_the_new_one_is_placed() {
-    let library = Library::new(
-        &[(SHORT_FILM, cut_short(98 * MINUTE))],
-        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
-    )
-    .await;
-    library
-        .imported(Kind::Film, "Paper Lantern", 2011, Some("hd"))
-        .await;
-    library.want_it_again().await;
-    tick(&library.engine).await;
-    library.scan().await;
-    assert_eq!(library.taken().len(), 1);
-    assert!(library.world.path("films").join(SHORT_FILM).exists());
-    assert_eq!(
-        library.incomplete().await["answers"],
-        json!([]),
-        "a scan meanwhile raises nothing new"
-    );
+        let answered = library.want_it_again().await;
+        assert!(answered["want_id"].is_string(), "{answered:#}");
+        let jobs = answered["jobs"].as_array().unwrap();
+        assert_eq!(jobs.len(), 1, "{profile:?}: answered: {answered:#}");
+        let warning = library.incomplete().await;
+        assert_eq!(
+            (&warning["answers"], &warning["title_want"]["id"]),
+            (&json!([]), &answered["want_id"]),
+            "{profile:?}: open until the new file is in, its Want shown"
+        );
+
+        library.tick().await;
+        library.scan().await;
+        assert_eq!(library.taken(), [FILM], "{profile:?}: downloading");
+        let short = library.path("films").join(SHORT_FILM);
+        assert!(
+            short.exists(),
+            "{profile:?}: kept while the new one downloads"
+        );
+        assert_eq!(
+            library.incomplete().await["answers"],
+            json!([]),
+            "{profile:?}: a scan meanwhile raises nothing new"
+        );
+
+        library.film_arrives().await;
+        assert_eq!(library.taken(), [FILM], "{profile:?}: fetched once");
+        assert_eq!(
+            library.title(&title_id).await,
+            (true, json!("hd")),
+            "{profile:?}: still Locked"
+        );
+    }
 }
 
 const SHOW: &str = "Copper Kettle (2024)/Season 01";
@@ -393,8 +354,8 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
             (second.as_str(), cut_short(24 * MINUTE)),
         ],
         vec![
-            release("Copper.Kettle.2024.S01E01.2160p.WEB-DL-GROUP"),
-            release("Copper.Kettle.2024.S01E02.1080p.WEB-DL-GROUP"),
+            release_gb("Copper.Kettle.2024.S01E01.2160p.WEB-DL-GROUP", 4),
+            release_gb("Copper.Kettle.2024.S01E02.1080p.WEB-DL-GROUP", 4),
         ],
     )
     .await;
@@ -410,18 +371,17 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
             mkv(24 * MINUTE),
         )
         .await;
-    tick(&library.engine).await;
+    library.tick().await;
     assert_eq!(
         library.taken(),
         ["Copper.Kettle.2024.S01E02.1080p.WEB-DL-GROUP"]
     );
-    let live = library.world.live().await;
+    let live = library.live().await;
     assert_eq!(live.len(), 2, "{live:?}");
     assert!(live.contains(&format!("films:{first}")), "{live:?}");
-    assert!(!library.world.path("films").join(&second).exists());
+    assert!(!library.path("films").join(&second).exists());
     assert_eq!(library.title(&title_id).await, (true, json!("hd")));
     let parts = library
-        .world
         .store
         .call(move |c| want::parts(c, &title_id))
         .await
@@ -435,81 +395,35 @@ async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
 }
 
 /// #2273: a canceled Want leaves its broken file's Warning open, offering `want` again at
-/// once; wanting it again fetches the file, and the placement closes the Warning.
+/// once. It closes when the file is wanted again and placed, or at the next scan once the
+/// file is gone or reads whole.
 #[tokio::test(start_paused = true)]
-async fn a_canceled_want_leaves_the_broken_files_warning_to_want_again() {
-    let library = Library::new(
-        &[(SHORT_FILM, cut_short(98 * MINUTE))],
-        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
-    )
-    .await;
-    library
-        .imported(Kind::Film, "Paper Lantern", 2011, Some("hd"))
-        .await;
-    let first = library.want_it_again().await;
-    library.cancel(&first).await;
-    assert_eq!(
-        library.offered().await,
-        (json!(["want"]), Value::Null, json!("canceled")),
-        "open with no Want, want offered"
-    );
-    library.scan().await;
-    assert_eq!(library.offered().await.0, json!(["want"]), "raised once");
-
-    // The canceled Want reopens.
-    library.answer_want("want_changed").await;
-    library
-        .download(
-            0,
-            "Paper.Lantern.2011.1080p.WEB-DL-GROUP.mkv",
-            mkv(98 * MINUTE),
-        )
-        .await;
-    assert_eq!(
-        library.world.live().await,
-        ["films:Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-1080p].mkv"]
-    );
-    assert!(
-        library
-            .world
-            .open_warnings(WarningKind::FileIncomplete)
-            .await
-            .is_empty(),
-        "the placement closed it"
-    );
-}
-
-/// #2273: after a canceled Want, the Warning closes at the next scan once its file is gone
-/// or reads whole.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_whole() {
-    for gone in [true, false] {
-        let library = Library::new(
-            &[(SHORT_FILM, cut_short(98 * MINUTE))],
-            vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
-        )
-        .await;
-        library
-            .imported(Kind::Film, "Paper Lantern", 2011, Some("hd"))
-            .await;
+async fn a_canceled_want_leaves_the_broken_files_warning_until_fetched_gone_or_whole() {
+    for end in ["wanted again", "gone", "whole"] {
+        let (library, _) = Library::imported_film(Some("hd")).await;
         let answered = library.want_it_again().await;
         library.cancel(&answered).await;
-        library.incomplete().await;
-        let short = library.world.path("films").join(SHORT_FILM);
-        if gone {
-            std::fs::remove_file(&short).unwrap();
-        } else {
-            std::fs::write(&short, mkv(98 * MINUTE)).unwrap();
+        assert_eq!(
+            library.offered().await,
+            (json!(["want"]), Value::Null, json!("canceled")),
+            "{end}: canceled: open with no Want, want offered"
+        );
+        let short = library.path("films").join(SHORT_FILM);
+        match end {
+            "wanted again" => {
+                library.scan().await;
+                let offered = library.offered().await.0;
+                assert_eq!(offered, json!(["want"]), "scanned: raised once");
+                // The canceled Want reopens.
+                library.answer_want("want_changed").await;
+                library.film_arrives().await;
+                continue;
+            }
+            "gone" => std::fs::remove_file(&short).unwrap(),
+            _ => std::fs::write(&short, mkv(98 * MINUTE)).unwrap(),
         }
         library.scan().await;
-        assert!(
-            library
-                .world
-                .open_warnings(WarningKind::FileIncomplete)
-                .await
-                .is_empty(),
-            "gone: {gone}"
-        );
+        assert!(library.closed().await, "{end}");
     }
 }
 
@@ -517,19 +431,11 @@ async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_wh
 /// there is nothing to search for, and `warning_answer` refuses it.
 #[tokio::test]
 async fn a_broken_file_on_a_title_with_no_match_offers_no_want_it_again() {
-    let library = Library::new(
-        &[(SHORT_FILM, cut_short(98 * MINUTE))],
-        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
-    )
-    .await;
+    let library = Library::broken_film().await;
     let warning = library.incomplete().await;
     assert_eq!(warning["answers"], json!([]), "{warning:#}");
-    let registry = library.world.registry_with(&profiles(), &library.engine);
-    let context = CallContext {
-        caller: library.owner.clone(),
-    };
     let input = json!({ "warning_id": warning["id"], "answer": "want" });
-    let refused = registry.call(context, "warning_answer", input).await;
+    let refused = library.try_call("warning_answer", input).await;
     assert!(refused.is_err(), "{refused:?}");
     assert!(library.taken().is_empty());
 }

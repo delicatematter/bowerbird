@@ -18,10 +18,10 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, split_qualifier};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Title, WarningKind};
-use bowerbird_engine::Plugins;
 use bowerbird_wants::{want, warning};
-use common::{World, now};
+use common::{Rig, World, now};
 use futures::future::{self, BoxFuture, FutureExt};
+use serde_json::json;
 
 /// Answers a search with every Title of its Kind one of whose names contains the query,
 /// whatever the year, as TheTVDB does; looks up by TMDB id.
@@ -247,27 +247,25 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
             std::fs::write(&path, b"video").unwrap();
         }
     }
-    let plugins = Plugins {
-        metadata_source: Arc::new(catalog()),
-        download_client: Arc::new(|| None),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    engine.scan_library().await.unwrap().unwrap();
+    let rig = Rig::with(world, json!({}), |plugins| {
+        plugins.metadata_source = Arc::new(catalog());
+        plugins.download_client = Arc::new(|| None);
+    });
+    rig.engine.scan_library().await.unwrap().unwrap();
 
     let glass_city = "Glass City 2099/Season 01/Glass City 2099 - S01E01 - Pilot.mkv";
-    let glass_city = title_at(&world, glass_city.into()).await;
+    let glass_city = title_at(&rig, glass_city.into()).await;
     assert_eq!(
         (glass_city.name.as_str(), glass_city.year),
         ("Glass City 2099", None),
         "#1184: the scan reads no year"
     );
 
-    engine.match_adopted_at(now()).await.unwrap();
+    rig.engine.match_adopted_at(now()).await.unwrap();
 
     let mut outcomes = Vec::new();
     for (folder, files, _) in &library {
-        let title = title_at(&world, format!("{folder}/{}", files[0])).await;
+        let title = title_at(&rig, format!("{folder}/{}", files[0])).await;
         let matched = (!title.needs_pick).then_some(title.ids.tmdb_id).flatten();
         outcomes.push((*folder, matched));
     }
@@ -277,7 +275,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
         .collect();
     assert_eq!(outcomes, expected);
 
-    let warnings = world.store.call(|c| warning::list(c)).await.unwrap();
+    let warnings = rig.store.call(|c| warning::list(c)).await.unwrap();
     let unlisted: Vec<&str> = (warnings.iter())
         .filter(|w| w.kind == WarningKind::PartsUnlisted)
         .map(|w| w.message.as_str())

@@ -17,9 +17,8 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, Release, Scope};
-use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Rig, World, levels};
 use serde_json::{Value, json};
 
 const MB: u64 = 1_000_000;
@@ -83,38 +82,32 @@ async fn run(
         }],
         ..TitleMetadata::new(Kind::Show, "Quiet Acre", Some(2024))
     };
-    let indexer = FakeFeed::finding(releases);
-    let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource {
+    let rig = Rig::with(world, json!({ "hd": levels }), |plugins| {
+        plugins.metadata_source = Arc::new(FakeMetadataSource {
             titles: vec![metadata],
-        }),
-        indexers: common::indexers(vec![("tracker", indexer)]),
-        profiles: common::profiles(json!({"hd": {"levels": levels}})),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let want_id = add_want(&world).await;
-    engine.pace_at(bowerbird_core::date::now_seconds()).await;
-    tick(&engine).await;
-    engine.search(want_id).await.unwrap();
+        });
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+    });
+    let want_id = add_want(&rig).await;
+    rig.engine.pace_at(common::now()).await;
+    rig.tick().await;
+    rig.engine.search(want_id).await.unwrap();
     for (index, video) in videos.iter().enumerate() {
-        tick(&engine).await;
-        let added = world.client.added();
+        rig.tick().await;
+        let added = rig.client.added();
         let Some(taken) = added.get(index) else {
             break;
         };
-        let path = world.path("downloads").join(&taken.name).join(video.name);
+        let path = rig.path("downloads").join(&taken.name).join(video.name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &video.header).unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", index + 1));
         let bytes = taken.bytes.unwrap();
-        world
-            .client
-            .complete(&id, vec![DownloadFile { path, bytes }]);
-        tick(&engine).await;
+        rig.client.complete(&id, vec![DownloadFile { path, bytes }]);
+        rig.tick().await;
     }
-    let refused = world
+    let refused = rig
         .store
         .call(|c| {
             let mut statement = c.prepare(
@@ -126,7 +119,7 @@ async fn run(
         })
         .await
         .unwrap();
-    let placed = world
+    let placed = rig
         .store
         .call(|c| {
             let mut statement = c.prepare("SELECT path FROM media_file")?;
@@ -156,14 +149,8 @@ async fn add_want(world: &World) -> WantId {
         .unwrap()
 }
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-}
-
 fn any() -> Value {
-    json!([{ "resolution": "1080p" }, { "resolution": "720p" }])
+    levels(&["1080p", "720p"])
 }
 
 /// The 1080p Release brings `bad`; the 720p one after it a right 21-minute episode.
@@ -192,90 +179,72 @@ async fn refused_then_placed(levels: Value, bad: Video) -> (String, String) {
     refusal
 }
 
-/// #1783: a source may list the show's usual time for an episode of a show of shorts.
+/// #1783: a source may list the show's usual time for an episode of a show of shorts. A name
+/// that says nothing is no other episode's.
 #[tokio::test]
-async fn a_right_episode_is_placed_though_under_half_its_listed_time() {
-    for (mb, minutes) in [(600, 21), (300, 7)] {
+async fn a_right_episode_is_placed_though_under_half_its_listed_time_or_unnamed() {
+    const NAMED: &str = "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv";
+    for (mb, minutes, name) in [(600, 21, NAMED), (300, 7, NAMED), (600, 22, "a1b2c3.mkv")] {
         let (refused, placed) = run(
             any(),
             vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", mb * MB)],
             vec![Video {
-                name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
+                name,
                 header: mkv(minutes * 60, 1920, 1080),
             }],
         )
         .await;
-        assert_eq!(refused, [], "{minutes} minutes");
+        assert_eq!(refused, [], "{name}, {minutes} minutes");
         assert_eq!(
             placed,
             ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-1080p].mkv"],
-            "{minutes} minutes"
+            "{name}, {minutes} minutes"
         );
     }
 }
 
 #[tokio::test]
-async fn a_sample_or_a_video_named_for_another_episode_or_show_is_refused() {
-    for (name, minutes, cause, reason) in [
+async fn a_sample_another_episode_or_show_or_one_under_its_levels_size_is_refused() {
+    let sized = json!({ "levels": [
+        { "resolution": "1080p", "min": "1.5GB/h" },
+        { "resolution": "720p" },
+    ]});
+    for (levels, name, minutes, cause, reason) in [
         (
+            any(),
             "quiet.acre.mkv",
             2,
             "sample",
             "sample · runs 2 mins · shortest 3 mins",
         ),
         (
+            any(),
             "Quiet.Acre.S01E04.1080p.WEB-DL-A.mkv",
             22,
             "wrong_video",
             "names S01E04, not S01E03",
         ),
         (
+            any(),
             "Loud.Meadow.S01E03.1080p.WEB-DL-A.mkv",
             22,
             "wrong_video",
             "names the show \"Loud Meadow\", not \"Quiet Acre\"",
         ),
+        // 600MB over the 22 minutes Decide measured is 1.64GB/h, above 1080p's floor; over the
+        // 44 minutes the file runs it is 818MB/h.
+        (
+            sized,
+            "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
+            44,
+            "verify",
+            "44 mins, 1920x1080: WEB-DL 1080p, 600MB meets no Level of hd: 818MB/h, min 1.5GB/h",
+        ),
     ] {
         let header = mkv(minutes * 60, 1920, 1080);
         assert_eq!(
-            refused_then_placed(any(), Video { name, header }).await,
+            refused_then_placed(levels, Video { name, header }).await,
             (cause.to_owned(), format!("{name}: {reason}"))
         );
     }
-}
-
-/// 600MB over the 22 minutes Decide measured is 1.64GB/h, above 1080p's 1.5GB/h
-/// floor; over the 44 minutes the file runs it is 818MB/h.
-#[tokio::test]
-async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
-    let levels = json!([{ "resolution": "1080p", "min": "1.5GB/h" }, { "resolution": "720p" }]);
-    let refusal = refused_then_placed(
-        levels,
-        Video {
-            name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
-            header: mkv(44 * 60, 1920, 1080),
-        },
-    )
-    .await;
-    assert_eq!(refusal.0, "verify");
-    assert_eq!(
-        refusal.1,
-        "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv: 44 mins, 1920x1080: \
-         WEB-DL 1080p, 600MB meets no Level of hd: 818MB/h, min 1.5GB/h"
-    );
-}
-
-#[tokio::test]
-async fn an_unparseable_name_is_taken() {
-    let (refused, placed) = run(
-        any(),
-        vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", 600 * MB)],
-        vec![Video {
-            name: "a1b2c3.mkv",
-            header: mkv(22 * 60, 1920, 1080),
-        }],
-    )
-    .await;
-    assert_eq!(refused, []);
-    assert_eq!(placed.len(), 1);
 }

@@ -8,16 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bowerbird_core::Mode;
-use bowerbird_core::OperationError;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
+use bowerbird_core::{Mode, OperationError};
 use bowerbird_files::placer::FilePlacer;
-use common::World;
+use common::{Rig, World};
 use futures::future::BoxFuture;
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The real Placer on a filesystem `statfs` would name `name`, counting its probes.
 struct Naming {
@@ -47,51 +46,32 @@ impl Placer for Naming {
     }
 }
 
-async fn check(mode: Mode, name: &'static str) -> (Value, usize, Vec<PathBuf>) {
-    let world = World::new();
-    let naming = Arc::new(Naming {
-        name,
-        probes: AtomicUsize::new(0),
-    });
-    let mut plugins = world.plugins();
-    plugins.placer = naming.clone();
-    let engine = world.engine_as(
-        mode,
-        world.settings(),
-        plugins,
-        world.library_config.clone(),
-    );
-    let folder = world.path("typed");
-    std::fs::create_dir_all(&folder).unwrap();
-    let checked = engine.check_folder(folder.clone(), None).await;
-    let left = std::fs::read_dir(&folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    (
-        serde_json::to_value(checked).unwrap(),
-        naming.probes.load(Ordering::Relaxed),
-        left,
-    )
-}
-
 #[tokio::test]
-async fn in_shadow_the_folder_check_names_the_filesystem_and_writes_nothing() {
-    let (checked, probes, left) = check(Mode::Shadow, "zfs").await;
-    assert_eq!(
-        checked["filesystem"],
-        json!({"kind": "zfs", "unsure": false})
-    );
-    assert_eq!(checked.get("found"), None);
-    assert_eq!(probes, 0);
-    assert_eq!(left, Vec::<PathBuf>::new());
-}
-
-#[tokio::test]
-async fn a_filesystem_it_cannot_tell_answers_plain_and_says_so() {
-    let (checked, _, _) = check(Mode::Active, "nfs").await;
-    assert_eq!(
-        checked["filesystem"],
-        json!({"kind": "plain", "unsure": true})
-    );
+async fn the_folder_check_names_the_filesystem_and_in_shadow_writes_nothing() {
+    for (mode, name, kind, unsure) in [
+        (Mode::Shadow, "zfs", "zfs", false),
+        (Mode::Active, "nfs", "plain", true),
+    ] {
+        let mut world = World::new();
+        world.mode = mode;
+        let naming = Arc::new(Naming {
+            name,
+            probes: AtomicUsize::new(0),
+        });
+        let rig = Rig::with(world, json!({}), |plugins| plugins.placer = naming.clone());
+        let folder = rig.path("typed");
+        std::fs::create_dir_all(&folder).unwrap();
+        let checked = rig.engine.check_folder(folder.clone(), None).await;
+        let checked = serde_json::to_value(checked).unwrap();
+        assert_eq!(
+            checked["filesystem"],
+            json!({"kind": kind, "unsure": unsure}),
+            "{name}"
+        );
+        if mode == Mode::Shadow {
+            assert_eq!(checked.get("found"), None);
+            assert_eq!(naming.probes.load(Ordering::Relaxed), 0);
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        }
+    }
 }

@@ -1,10 +1,11 @@
 //! Each capability is defined once as an [`Operation`] and every surface (REST, MCP)
 //! dispatches through [`Registry::call`].
 
+use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
@@ -270,9 +271,10 @@ impl Registry {
         if self.operations.contains_key(O::NAME) {
             return Err(RegistryError::Duplicate(O::NAME));
         }
-        let input_schema =
-            input_schema::<O::Input>().map_err(|e| RegistryError::Schema(O::NAME, e))?;
-        let output_schema = output_schema::<O::Output>();
+        let input_schema = made_once::<O::Input>(true, input_schema::<O::Input>)
+            .map_err(|e| RegistryError::Schema(O::NAME, e))?;
+        let output_schema = made_once::<O::Output>(false, || Ok(output_schema::<O::Output>()))
+            .map_err(|e| RegistryError::Schema(O::NAME, e))?;
         let operation = Arc::new(operation);
         let handler: Handler = Arc::new(move |context, args| {
             let operation = Arc::clone(&operation);
@@ -369,6 +371,23 @@ fn record(operation: &'static str, result: &Result<Reply, OperationError>, elaps
     metrics::counter!("bowerbird_operation_calls_total", "operation" => operation, "outcome" => outcome)
         .increment(1);
     metrics::histogram!("bowerbird_operation_duration_seconds").record(elapsed);
+}
+
+/// `T`'s schema, `make` run once per process: tests build hundreds of Registries, and their
+/// schemas were a fifth of the time.
+fn made_once<T: 'static>(
+    input: bool,
+    make: impl FnOnce() -> Result<Arc<JsonObject>, String>,
+) -> Result<Arc<JsonObject>, String> {
+    static MADE: Mutex<BTreeMap<(TypeId, bool), Arc<JsonObject>>> = Mutex::new(BTreeMap::new());
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = (TypeId::of::<T>(), input);
+    if let Some(schema) = made.get(&key) {
+        return Ok(Arc::clone(schema));
+    }
+    let schema = make()?;
+    made.insert(key, Arc::clone(&schema));
+    Ok(schema)
 }
 
 // Draft 2020-12, as MCP requires. The top-level title and description are the Rust type's
@@ -515,6 +534,34 @@ mod tests {
         CallContext {
             caller: Caller::User(UserId::generate()),
         }
+    }
+
+    /// One type read and written: its optional field may be left out of the input only.
+    #[test]
+    fn a_type_that_is_input_and_output_has_a_schema_for_each() {
+        #[derive(Serialize, Deserialize, JsonSchema)]
+        struct Both {
+            word: Option<String>,
+        }
+
+        struct Same;
+
+        impl Operation for Same {
+            const NAME: &'static str = "same";
+            const DESCRIPTION: &'static str = "Answers its input.";
+            type Input = Both;
+            type Output = Both;
+
+            async fn call(&self, _: CallContext, input: Both) -> Result<Both, OperationError> {
+                Ok(input)
+            }
+        }
+
+        let mut registry = Registry::default();
+        registry.register(Same).unwrap();
+        let same = registry.get("same").unwrap();
+        assert_eq!(same.input_schema.get("required"), None);
+        assert_eq!(same.output_schema.get("required"), Some(&json!(["word"])));
     }
 
     #[tokio::test]

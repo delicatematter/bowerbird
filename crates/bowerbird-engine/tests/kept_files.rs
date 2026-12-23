@@ -13,27 +13,23 @@
 mod common;
 
 use std::io::{Read, Write};
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{MediaPathId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, LibraryPath, PartState, Registry, Release,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartState, Registry};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{media_file, media_path_storage};
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
-const GB: u64 = 1_000_000_000;
 const PLACED: &str = "Moss Lane (2019)/Season 01/Moss Lane - S01E01 [WEBDL-1080p].mkv";
 /// Below the Level's target.
 const FIRST: &str = "Moss.Lane.S01E01.1080p.WEB-DL-GROUP";
@@ -43,11 +39,11 @@ const AGAIN: &str = "Moss.Lane.S01E01.1080p.WEB-DL-THIRD";
 const ON_TARGET: &str = "Moss.Lane.S01E01.1080p.WEB-DL-ELITE";
 
 /// One 1080p Level, 1 to 10 GB an hour, 5 on target.
-fn profiles() -> Profiles {
-    common::profiles(json!({"top": {
+fn top() -> Value {
+    json!({"top": {
         "levels": [{ "resolution": "1080p", "min": "1GB/h", "max": "10GB/h",
                      "target": "5GB/h" }],
-    }}))
+    }})
 }
 
 /// A sparse video of `gb` GB starting `mark`: a Level measures a placed file's size.
@@ -57,21 +53,13 @@ fn write(path: &Path, mark: &str, gb: u64) {
     file.set_len(gb * GB).unwrap();
 }
 
-fn release(name: &str, gb: u64) -> Release {
-    Release {
-        bytes: Some(gb * GB),
-        ..common::release_from("tracker", name)
-    }
-}
-
 /// One test at a time: each copies videos of several GB, in full where the disk shares no
 /// blocks, and together they fill CI's. Why this file is its own program too.
 static DISK: Mutex<()> = Mutex::new(());
 
 struct Harness {
-    world: World,
+    rig: Rig,
     indexer: Arc<FakeFeed>,
-    engine: Engine,
     registry: Registry,
     now: i64,
     title_id: Option<TitleId>,
@@ -79,24 +67,28 @@ struct Harness {
     _disk: MutexGuard<'static, ()>,
 }
 
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
+}
+
 impl Harness {
     fn new() -> Self {
         let disk = DISK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut world = World::new();
         let indexer = FakeFeed::new(true);
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", indexer.clone())]),
-            profiles: profiles(),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
         world.storage.delete_files_of_removed_titles = false;
-        let engine = world.engine(world.settings(), plugins);
-        let registry = world.registry_with(&profiles(), &engine);
+        let rig = Rig::with(world, top(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.placer = Arc::new(FilePlacer);
+        });
+        let registry = rig.registry();
         Self {
-            world,
+            rig,
             indexer,
-            engine,
             registry,
             now: now(),
             title_id: None,
@@ -105,10 +97,7 @@ impl Harness {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        self.registry.call(context, name, input).await.unwrap()
+        common::call(&self.registry, name, input).await
     }
 
     async fn tick(&self) {
@@ -120,16 +109,16 @@ impl Harness {
     /// `name` of `gb` GB appears in the Feed; if it is taken, its Download completes with
     /// one video that size, starting `mark`.
     async fn feed(&mut self, name: &str, gb: u64, mark: &str) {
-        let before = self.world.client.added().len();
-        self.indexer.publish([release(name, gb)]);
+        let before = self.client.added().len();
+        self.indexer.publish([release_gb(name, gb)]);
         self.now += 16 * MINUTE;
         self.engine.follow(self.now).await;
         self.tick().await;
-        let added = self.world.client.added().len();
+        let added = self.client.added().len();
         if added == before {
             return;
         }
-        let file = self.world.path(format!("downloads/{name}/{name}.mkv"));
+        let file = self.path(format!("downloads/{name}/{name}.mkv"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         write(&file, mark, gb);
         let files = vec![DownloadFile {
@@ -137,19 +126,14 @@ impl Harness {
             bytes: gb * GB,
         }];
         let id = ClientDownloadId::new(format!("fake-{added}"));
-        self.world.client.complete(&id, files);
+        self.client.complete(&id, files);
         self.tick().await;
-    }
-
-    fn taken(&self) -> Vec<String> {
-        let added = self.world.client.added().into_iter();
-        added.map(|release| release.name).collect()
     }
 
     /// The mark the file at `relative` in `films` starts with.
     fn on_disk(&self, relative: &str) -> String {
         let mut start = [0; 64];
-        let path = self.world.path("films").join(relative);
+        let path = self.path("films").join(relative);
         let read = std::fs::File::open(&path)
             .unwrap()
             .read(&mut start)
@@ -161,14 +145,13 @@ impl Harness {
 
     async fn state(&self) -> PartState {
         let title_id = self.title_id.clone().unwrap();
-        let parts = self.world.store.call(move |c| want::parts(c, &title_id));
+        let parts = self.store.call(move |c| want::parts(c, &title_id));
         parts.await.unwrap()[0].state
     }
 
     /// `library_unmatched`'s paths and reasons.
     async fn unmatched(&self) -> Vec<(String, String)> {
-        self.world
-            .store
+        self.store
             .call(|c| {
                 let mut statement = c.prepare(
                     "SELECT path, json_extract(body, '$.reason') FROM library_unmatched",
@@ -185,7 +168,7 @@ impl Harness {
     /// failed): its row gone, its Part skipped. A scan then lists the file `removed`.
     async fn removed_with_its_file_kept(&mut self) {
         self.engine.follow(self.now).await;
-        let want = (self.world)
+        let want = self
             .matched_show("Moss Lane", 2019, "top", &[(1, 1)], Some(60))
             .await;
         let title_id = want.title.id.clone();
@@ -201,8 +184,7 @@ impl Harness {
         self.call("title_remove", json!({"title_id": title_id}))
             .await;
         let id = title_id.clone();
-        self.world
-            .store
+        self.store
             .call(move |c| {
                 let films = MediaPathId::new("films");
                 media_file::mark_gone(c, &films, &[LibraryPath::new(PLACED)])?;
@@ -225,35 +207,47 @@ impl Harness {
     }
 }
 
-/// Asked for again, the kept file is the Title's at once, with no scan: its Part is held,
-/// nothing lists it unmatched, and another copy in the Feed is not fetched.
+/// A removed Title's kept file is counted by no scan, yet listed `removed`; a file nothing
+/// recognizes still counts (#2735). Asked for again, the kept file is the Title's at once, with no
+/// scan: its Part is held and another copy in the Feed is not fetched. An on-target Release then
+/// replaces it under its name; the Part never needs help.
 #[tokio::test(start_paused = true)]
-async fn a_removed_title_asked_again_adopts_its_kept_file_at_once() {
+async fn a_removed_title_asked_again_adopts_its_kept_file_and_a_better_one_replaces_it() {
     let mut h = Harness::new();
     h.removed_with_its_file_kept().await;
+    let removed = (PLACED.to_owned(), "removed".to_owned());
+
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!((films.known, films.unmatched), (0, 0), "removed");
+    assert_eq!(
+        h.unmatched().await,
+        std::slice::from_ref(&removed),
+        "removed"
+    );
+
+    let stray = "Stray Clip.mkv";
+    write(&h.path("films").join(stray), "nothing recognizes this", 2);
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(films.unmatched, 1, "a stray file");
+    assert!(h.unmatched().await.contains(&removed), "a stray file");
 
     h.ask_again().await;
-    assert_eq!(h.state().await, PartState::Available);
-    assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
-    assert_eq!(h.unmatched().await, []);
+    let held = [format!("films:{PLACED}")];
+    assert_eq!(h.state().await, PartState::Available, "asked again");
+    assert_eq!(h.live().await, held, "asked again");
+    let unmatched = h.unmatched().await.into_iter().map(|(path, _)| path);
+    assert_eq!(unmatched.collect::<Vec<_>>(), [stray], "asked again");
 
     h.feed(AGAIN, 2, "another copy").await;
-    assert_eq!(h.taken(), [FIRST], "held: nothing fetched");
-}
-
-/// An on-target Release then replaces the kept file under its name; the Part never needs
-/// help.
-#[tokio::test(start_paused = true)]
-async fn an_on_target_release_replaces_the_kept_file() {
-    let mut h = Harness::new();
-    h.removed_with_its_file_kept().await;
-    h.ask_again().await;
+    assert_eq!(h.taken(), [FIRST], "another copy: nothing fetched");
 
     h.feed(ON_TARGET, 5, "on target").await;
-    assert_eq!(h.taken(), [FIRST, ON_TARGET]);
+    assert_eq!(h.taken(), [FIRST, ON_TARGET], "on target");
     assert_eq!(h.on_disk(PLACED), "on target");
-    assert_eq!(h.state().await, PartState::Available);
-    assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
+    assert_eq!(h.state().await, PartState::Available, "on target");
+    assert_eq!(h.live().await, held, "on target");
 }
 
 /// Another file put at the kept file's path since is a stranger's: it is not adopted, and
@@ -262,21 +256,17 @@ async fn an_on_target_release_replaces_the_kept_file() {
 async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced() {
     let mut h = Harness::new();
     h.removed_with_its_file_kept().await;
-    write(
-        &h.world.path("films").join(PLACED),
-        "a person's own video",
-        3,
-    );
+    write(&h.path("films").join(PLACED), "a person's own video", 3);
 
     h.ask_again().await;
-    assert_eq!(h.state().await, PartState::Missing);
-    assert_eq!(h.world.live().await, Vec::<String>::new());
+    assert_eq!(h.state().await, PartState::Missing, "asked again");
+    assert_eq!(h.live().await, Vec::<String>::new(), "asked again");
 
     h.feed(AGAIN, 2, "the first copy again").await;
-    assert_eq!(h.taken(), [FIRST, AGAIN]);
+    assert_eq!(h.taken(), [FIRST, AGAIN], "fed");
     assert_eq!(h.on_disk(PLACED), "a person's own video");
-    assert_eq!(h.state().await, PartState::Missing);
-    let refused = h.world.store.call(|c| {
+    assert_eq!(h.state().await, PartState::Missing, "fed");
+    let refused = h.store.call(|c| {
         let reason = c.query_row(
             "SELECT json_extract(body, '$.reason') FROM step_result
              WHERE json_extract(body, '$.step') = 'guard'",
@@ -295,7 +285,7 @@ async fn a_strangers_file_at_the_kept_files_path_is_neither_adopted_nor_replaced
 impl Harness {
     /// [`PLACED`] on disk, adopted by a scan: a Title with no Want.
     async fn adopted(&mut self) {
-        let path = self.world.path("films").join(PLACED);
+        let path = self.path("films").join(PLACED);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         write(&path, "found on disk", 2);
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
@@ -304,37 +294,30 @@ impl Harness {
     }
 }
 
-/// A Title a scan adopted has no Want; asked for after its removal, it adopts its kept file
-/// all the same.
+/// A Title a scan adopted has no Want. Removed, it adopts its kept file all the same when it is
+/// asked for by name, and when a Want of another name is matched to it.
 #[tokio::test(start_paused = true)]
-async fn an_adopted_title_asked_for_after_its_removal_adopts_its_kept_file() {
-    let mut h = Harness::new();
-    h.adopted().await;
-    h.remove_keeping_the_file().await;
-
-    h.ask_again().await;
-    assert_eq!(h.state().await, PartState::Available);
-    assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
-    assert_eq!(h.unmatched().await, []);
-}
-
-/// A Want matched to a removed Title takes it back with its kept file.
-#[tokio::test(start_paused = true)]
-async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
-    let mut h = Harness::new();
-    h.adopted().await;
-    h.remove_keeping_the_file().await;
-    h.metadata(moss_lane());
-
-    // Misspelled, so it names a Title of its own until the match.
-    let asked = json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
-    let want = h.call("want_add", asked).await;
-    let matched = json!({"want_id": want["id"], "tmdb_id": 7});
-    let matched = h.call("want_match", matched).await;
-    assert_eq!(matched["want"]["title"]["id"], json!(h.title_id));
-    assert_eq!(h.state().await, PartState::Available);
-    assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
-    assert_eq!(h.unmatched().await, []);
+async fn an_adopted_title_removed_takes_its_kept_file_back_by_an_add_and_by_a_match() {
+    for case in ["asked", "matched"] {
+        let mut h = Harness::new();
+        h.adopted().await;
+        h.remove_keeping_the_file().await;
+        if case == "asked" {
+            h.ask_again().await;
+        } else {
+            h.metadata(moss_lane());
+            // Misspelled, so it names a Title of its own until the match.
+            let asked =
+                json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
+            let want = h.call("want_add", asked).await;
+            let matched = json!({"want_id": want["id"], "tmdb_id": 7});
+            let matched = h.call("want_match", matched).await;
+            assert_eq!(matched["want"]["title"]["id"], json!(h.title_id), "{case}");
+        }
+        assert_eq!(h.state().await, PartState::Available, "{case}");
+        assert_eq!(h.live().await, [format!("films:{PLACED}")], "{case}");
+        assert_eq!(h.unmatched().await, [], "{case}");
+    }
 }
 
 impl Harness {
@@ -345,21 +328,21 @@ impl Harness {
         });
         let served = want::Served {
             unplaceable_of: media_path_storage::unplaceable_of(
-                self.world.library_config.clone(),
+                self.library_config.clone(),
                 self.world.mode,
             ),
             has_indexer: Arc::new(|_| true),
-            judged_of: bowerbird_engine::judged_of(profiles()),
+            judged_of: bowerbird_engine::judged_of(self.profiles.clone()),
         };
         bowerbird_metadata::register(
             &mut self.registry,
             &source,
-            &self.world.store,
-            &self.world.bus,
-            &self.world.library_config,
-            &bowerbird_http::cache::Caches::new(self.world.path("cache")),
+            &self.rig.store,
+            &self.rig.bus,
+            &self.rig.library_config,
+            &bowerbird_http::cache::Caches::new(self.rig.path("cache")),
             &served,
-            self.world.mode,
+            self.rig.world.mode,
             &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
@@ -367,55 +350,28 @@ impl Harness {
 }
 
 /// #2221: a film removed with its file kept (deleting off) lists that file under Removed at
-/// the next scan, and its Add says one file comes back. Asked again, the file leaves the list.
+/// the next scan, naming the removed Title, whose page offers the Add that takes it back
+/// (#2444, BEHAVIORS.md 1.7); a file no Title held names none. Its Add says one file comes back,
+/// and once asked again the file leaves the list. Removed once more, it can be ignored, the one
+/// action Removed offers: no Title in the Library holds it, so it is not refused as a media file.
 #[tokio::test(start_paused = true)]
-async fn a_removed_films_kept_file_is_listed_under_removed() {
+async fn a_removed_films_kept_file_is_listed_taken_back_and_ignored() {
     let mut h = Harness::new();
     let title_id = h.removed_film().await;
-
     let removed = json!({"reasons": ["removed"]});
+    let kept = json!([{"media_path_id": "films", "path": FILM, "reason": "removed",
+                       "title_id": title_id}]);
     let listed = h.call("library_unmatched", removed.clone()).await;
-    let paths: Vec<&Value> = listed["items"].as_array().unwrap().iter().collect();
-    assert_eq!(
-        paths,
-        [
-            &json!({"media_path_id": "films", "path": FILM, "reason": "removed",
-                 "title_id": title_id})
-        ]
-    );
-    let looked = h
-        .call("title_lookup", json!({"kind": "film", "tmdb_id": 8}))
-        .await;
-    assert_eq!(looked["known"]["kept"], 1);
+    assert_eq!(listed["items"], kept, "removed");
+    let title = h.call("title_get", json!({"title_id": title_id})).await;
+    assert_eq!(title["title"]["removed"], true, "removed");
 
-    let asked = json!({"kind": "film", "name": "Quillmere", "year": 2019,
-                       "ids": {"tmdb_id": 8}, "profile_id": "top"});
-    h.call("want_add", asked).await;
-    let listed = h.call("library_unmatched", removed).await;
-    assert_eq!(listed["items"], json!([]));
-    assert_eq!(h.world.live().await, [format!("films:{FILM}")]);
-}
-
-/// #2444: a kept file names the removed Title it was kept from, whose page offers the Add
-/// that takes it back (BEHAVIORS.md 1.7); a file no Title held names none.
-#[tokio::test(start_paused = true)]
-async fn a_removed_films_kept_file_names_the_title_it_was_kept_from() {
-    let mut h = Harness::new();
-    let title_id = h.removed_film().await;
-    let stray = h.world.path("films").join("stray.mkv");
+    let stray = h.path("films").join("stray.mkv");
     write(&stray, "found on disk", 2);
     h.engine.scan_library().await.unwrap().unwrap();
-
-    let listed = h
-        .call(
-            "library_unmatched",
-            json!({"reasons": ["removed", "no_year"]}),
-        )
-        .await;
-    let named: Vec<(&Value, &Value)> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let both = json!({"reasons": ["removed", "no_year"]});
+    let listed = h.call("library_unmatched", both).await;
+    let named: Vec<(&Value, &Value)> = (listed["items"].as_array().unwrap().iter())
         .map(|item| (&item["path"], &item["title_id"]))
         .collect();
     assert_eq!(
@@ -423,24 +379,29 @@ async fn a_removed_films_kept_file_names_the_title_it_was_kept_from() {
         [
             (&json!(FILM), &json!(title_id)),
             (&json!("stray.mkv"), &Value::Null)
-        ]
+        ],
+        "a stray file"
     );
-    let title = h.call("title_get", json!({"title_id": title_id})).await;
-    assert_eq!(title["title"]["removed"], true);
-}
 
-/// Ignore is the one action Removed offers: no Title in the Library holds the kept file, so it
-/// is not refused as a media file.
-#[tokio::test(start_paused = true)]
-async fn a_removed_films_kept_file_can_be_ignored() {
-    let mut h = Harness::new();
-    h.removed_film().await;
+    let film = json!({"kind": "film", "tmdb_id": 8});
+    let looked = h.call("title_lookup", film).await;
+    assert_eq!(looked["known"]["kept"], 1, "looked up");
+    let asked = json!({"kind": "film", "name": "Quillmere", "year": 2019,
+                       "ids": {"tmdb_id": 8}, "profile_id": "top"});
+    h.call("want_add", asked).await;
+    let listed = h.call("library_unmatched", removed.clone()).await;
+    assert_eq!(listed["items"], json!([]), "asked again");
+    assert_eq!(h.live().await, [format!("films:{FILM}")], "asked again");
 
+    h.call("title_remove", json!({"title_id": title_id})).await;
+    h.engine.scan_library().await.unwrap().unwrap();
+    let listed = h.call("library_unmatched", removed).await;
+    assert_eq!(listed["items"], kept, "removed again");
     let ignore = json!({"media_path_id": "films", "path": FILM});
     let ignored = h.call("library_ignore", ignore).await;
-    assert_eq!(ignored["ignored"], true);
+    assert_eq!(ignored["ignored"], true, "ignored");
     let listed = h.call("library_unmatched", json!({})).await;
-    assert_eq!(listed["ignored"], json!({"films": [FILM]}));
+    assert_eq!(listed["ignored"], json!({"films": [FILM]}), "ignored");
 }
 
 impl Harness {
@@ -450,16 +411,16 @@ impl Harness {
         self.metadata(film_entry());
         bowerbird_library::register(
             &mut self.registry,
-            &self.world.store,
-            &self.world.bus,
-            &self.world.library_config,
-            self.engine.library_scan(),
+            &self.rig.store,
+            &self.rig.bus,
+            &self.rig.library_config,
+            self.rig.engine.library_scan(),
             &Default::default(),
             &bowerbird_wants::testing::no_remove_refused(),
-            &self.engine.facts_of(),
+            &self.rig.engine.facts_of(),
         )
         .unwrap();
-        let path = self.world.path("films").join(FILM);
+        let path = self.path("films").join(FILM);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         write(&path, "found on disk", 2);
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
@@ -519,25 +480,4 @@ fn moss_lane() -> TitleMetadata {
         }],
         ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2019))
     }
-}
-
-/// A removed Title's kept file is counted by no scan, yet listed `removed`; a file nothing
-/// recognizes still counts (#2735).
-#[tokio::test(start_paused = true)]
-async fn a_scan_does_not_count_a_removed_titles_kept_file() {
-    let mut h = Harness::new();
-    h.removed_with_its_file_kept().await;
-
-    let scanned = h.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!((films.known, films.unmatched), (0, 0));
-    assert_eq!(
-        h.unmatched().await,
-        [(PLACED.to_owned(), "removed".to_owned())]
-    );
-
-    let stray = h.world.path("films").join("Stray Clip.mkv");
-    write(&stray, "nothing recognizes this", 2);
-    let scanned = h.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(scanned.media_paths[&MediaPathId::new("films")].unmatched, 1);
 }

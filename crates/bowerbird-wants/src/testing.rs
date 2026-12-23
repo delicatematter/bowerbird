@@ -10,7 +10,7 @@ use bowerbird_core::{Event, date};
 #[cfg(test)]
 use rusqlite::Connection;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::warning::KeepReadOnly;
 use bowerbird_core::store::{Store, Tables};
@@ -121,7 +121,29 @@ pub const AREAS: &[Tables] = &[
     reason = "for tests: a store that does not open fails one"
 )]
 pub fn store(dir: impl AsRef<Path>) -> Store {
-    Store::open(dir.as_ref().join("bowerbird.db"), AREAS).expect("the test store opens")
+    /// A new store's file, the first one made. Making and checking every table was a quarter
+    /// of a test's time.
+    static NEW: OnceLock<Vec<u8>> = OnceLock::new();
+    let path = dir.as_ref().join("bowerbird.db");
+    if path.exists() {
+        return Store::open(path, AREAS).expect("the test store opens");
+    }
+    let new = NEW.get_or_init(|| {
+        let store = Store::open(path.clone(), AREAS).expect("the new store opens");
+        store
+            .call_at_start(|connection| {
+                // Out of the WAL and into the file.
+                Ok(connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?)
+            })
+            .expect("the new store is written");
+        drop(store);
+        std::fs::read(&path).expect("the new store is read")
+    });
+    if !path.exists() {
+        std::fs::create_dir_all(dir).expect("the test folder is made");
+        std::fs::write(&path, new).expect("the test store is written");
+    }
+    Store::open_copy(&path).expect("the test store opens")
 }
 
 #[cfg(test)]

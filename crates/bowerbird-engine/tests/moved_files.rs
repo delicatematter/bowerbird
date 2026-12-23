@@ -13,20 +13,20 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::id::{MediaPathId, TitleId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release, WarningKind};
-use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{
     LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathScan, OwnFolders,
     ScanRefusalCause,
 };
-use common::World;
+use common::{Rig, World, hd};
 use serde_json::json;
 use tokio::sync::watch;
 
@@ -70,17 +70,16 @@ struct Kept {
 }
 
 struct Lib {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     /// Where the placed film and episode, then the adopted ones, are now: `(media path, path)`.
     at: Vec<(&'static str, String)>,
 }
 
-impl std::ops::Deref for Lib {
-    type Target = World;
+impl Deref for Lib {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -110,23 +109,13 @@ impl Lib {
                 ..common::release_from("tracker", name)
             })
             .collect();
-        let indexers: Arc<Indexers> = Arc::new(move || {
-            let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
-            BTreeMap::from([(IndexerId::new("tracker"), indexer)])
+        let rig = Rig::with(world, hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.placer = Arc::new(FilePlacer);
         });
-        let plugins = Plugins {
-            indexers,
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "1080p" }],
-            }})),
-            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        let lib = Self {
-            world,
-            engine,
+        let mut lib = Self {
+            rig,
             at: Vec::new(),
         };
         let (film, _) = lib
@@ -150,7 +139,6 @@ impl Lib {
         lib.write("films", STAYS, &video(90.0, 15));
         let first = lib.scan().await;
         assert_eq!(first["films"].adopted, 3, "{first:#?}");
-        let mut lib = lib;
         let live = lib.live().await;
         lib.at = ["Arrow Lake", "Glass Harbour", "Brass Kite", "Copper Fields"]
             .iter()
@@ -180,9 +168,7 @@ impl Lib {
             bytes: bytes.len() as u64,
         };
         self.client.complete(&ClientDownloadId::new(id), vec![file]);
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
+        self.tick().await;
         let (job, _) = self.job(&self.engine, &jobs[0]).await;
         assert_eq!(job.state, bowerbird_engine::JobState::Succeeded, "{name}");
     }
@@ -284,12 +270,7 @@ impl Lib {
             })
             .await
             .unwrap();
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let listed = registry.call(context, "job_list", json!({})).await.unwrap();
+        let listed = self.call("job_list", json!({})).await;
         let placed = listed["items"]
             .as_array()
             .unwrap()
@@ -673,66 +654,33 @@ async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
 /// The Brass Kite upgrade of [`an_outside_upgrade_is_not_refused_as_unmounted`].
 const UPGRADE: &str = "Brass Kite (2011)/Brass.Kite.2011.1080p.BluRay.x264-NEW.mkv";
 
-/// #1451: Radarr upgrades a film in place: the old file is deleted, and the new one arrives
-/// under a new name and size in the same folder. The default ask_when_missing_more_than applies, in a Media
-/// path of 5 files. The old file is gone, and its Part has the new one: no Warning.
+/// #1451: Radarr upgrades a film in place: the old file is deleted, and the new one arrives under
+/// a new name and size in the same folder. In Shadow the hourly Import may adopt the new file
+/// before the scan finds the old one gone. Either way, in a Media path of 5 files, the scan is not
+/// refused as unmounted: the old file is gone, its Part has the new one, and no Warning.
 #[tokio::test(start_paused = true)]
 async fn an_outside_upgrade_is_not_refused_as_unmounted() {
-    let lib = Lib::new(10).await;
-    let old = lib.path("films").join(&lib.at[2].1);
-    std::fs::remove_file(&old).unwrap();
-    lib.write("films", UPGRADE, &video(100.0, 999));
-    let scanned = lib.scan().await;
-    assert!(
-        scanned["films"].refused.is_none(),
-        "{:#?}",
-        scanned["films"]
-    );
-    assert_eq!(scanned["films"].adopted, 1, "{:#?}", scanned["films"]);
-    assert_eq!(scanned["films"].gone, 1, "{:#?}", scanned["films"]);
-    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
-    let live = lib.live().await;
-    assert!(live.contains(&format!("films:{UPGRADE}")), "{live:#?}");
-    assert!(
-        !live.contains(&format!("films:{}", lib.at[2].1)),
-        "{live:#?}"
-    );
-}
-
-/// In Shadow the hourly Import reads Radarr's upgrade first and adopts the new file;
-/// the next scan finds the old one gone. That is the same outside upgrade, and the Media path
-/// is not refused as unmounted.
-#[tokio::test(start_paused = true)]
-async fn an_outside_upgrade_the_import_took_in_first_is_not_refused_as_unmounted() {
-    let lib = Lib::new(10).await;
-    std::fs::remove_file(lib.path("films").join(&lib.at[2].1)).unwrap();
-    import_upgrade(&lib).await;
-    let scanned = lib.scan().await;
-    assert!(
-        scanned["films"].refused.is_none(),
-        "{:#?}",
-        scanned["films"]
-    );
-    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
-}
-
-/// #1673's neighbor: the upgrade an Import took in excuses its own file only, so an emptied
-/// Media path is still refused.
-#[tokio::test(start_paused = true)]
-async fn an_imported_upgrade_does_not_excuse_an_emptied_media_path() {
-    let lib = Lib::new(10).await;
-    for which in 0..4 {
-        std::fs::remove_file(lib.path("films").join(&lib.at[which].1)).unwrap();
+    for (case, imported) in [("scanned", false), ("imported first", true)] {
+        let lib = Lib::new(10).await;
+        std::fs::remove_file(lib.path("films").join(&lib.at[2].1)).unwrap();
+        if imported {
+            import_upgrade(&lib).await;
+        } else {
+            lib.write("films", UPGRADE, &video(100.0, 999));
+        }
+        let scanned = lib.scan().await;
+        let films = &scanned["films"];
+        assert!(films.refused.is_none(), "{case}: {films:#?}");
+        assert_eq!(films.adopted, u32::from(!imported), "{case}: {films:#?}");
+        assert_eq!(films.gone, 1, "{case}: {films:#?}");
+        assert_eq!(lib.open_warnings(WarningKind::FileGone).await, [], "{case}");
+        let live = lib.live().await;
+        let old = format!("films:{}", lib.at[2].1);
+        assert!(
+            live.contains(&format!("films:{UPGRADE}")) && !live.contains(&old),
+            "{case}: {live:#?}"
+        );
     }
-    import_upgrade(&lib).await;
-    let live = lib.live().await;
-    let scanned = lib.scan().await;
-    let refused = scanned["films"].refused.as_ref();
-    let Some(ScanRefusalCause::TooManyGone(counts)) = refused.map(|r| &r.cause) else {
-        panic!("{:#?}", scanned["films"]);
-    };
-    assert_eq!((counts.gone, counts.recorded), (3, 6));
-    assert_eq!(lib.live().await, live, "nothing marked gone");
 }
 
 /// As the Import takes in Radarr's upgrade of Brass Kite, with no scan: [`UPGRADE`] written
@@ -795,41 +743,49 @@ async fn import_upgrade(lib: &Lib) {
     );
 }
 
-/// #1451: only a new file for the same Part excuses a gone one. Each case deletes files and
-/// writes one new file: the scan still refuses, adopting nothing and marking nothing gone.
+/// #1451: only a new file for the same Part excuses a gone one, and an upgrade its own file only,
+/// an imported one too (#1673's neighbor). Each case deletes files and writes one new file: the
+/// scan still refuses, adopting nothing and marking nothing gone.
 #[tokio::test(start_paused = true)]
 async fn a_new_file_for_another_part_does_not_excuse_a_gone_one() {
-    let cases: [(&str, &[usize], &str, u32); 3] = [
+    let cases = [
         // A film of another Title.
         (
             "unrelated",
-            &[2],
+            &[2][..],
             "Iron Meadow (2015)/Iron.Meadow.2015.1080p.BluRay.x264-NEW.mkv",
-            1,
+            false,
+            (1, 5),
         ),
         // The next episode of the same show, in the same folder.
         (
             "next episode",
             &[3],
             "Copper Fields/Season 01/Copper.Fields.S01E02.720p.HDTV.x264-NEW.mkv",
-            1,
+            false,
+            (1, 5),
         ),
-        // Most of the Media path lost: the upgrade excuses its own file only.
-        ("emptied", &[0, 1, 2, 3], UPGRADE, 3),
+        // Most of the Media path lost.
+        ("emptied", &[0, 1, 2, 3], UPGRADE, false, (3, 5)),
+        ("emptied, imported", &[0, 1, 2, 3], UPGRADE, true, (3, 6)),
     ];
-    for (case, deleted, new, gone) in cases {
+    for (case, deleted, new, imported, counted) in cases {
         let lib = Lib::new(10).await;
         for &which in deleted {
             std::fs::remove_file(lib.path("films").join(&lib.at[which].1)).unwrap();
         }
-        lib.write("films", new, &video(100.0, 999));
+        if imported {
+            import_upgrade(&lib).await;
+        } else {
+            lib.write("films", new, &video(100.0, 999));
+        }
         let live = lib.live().await;
         let scanned = lib.scan().await;
         let refused = scanned["films"].refused.as_ref();
         let Some(ScanRefusalCause::TooManyGone(counts)) = refused.map(|r| &r.cause) else {
             panic!("{case}: {:#?}", scanned["films"]);
         };
-        assert_eq!((counts.gone, counts.recorded), (gone, 5), "{case}");
+        assert_eq!((counts.gone, counts.recorded), counted, "{case}");
         assert_eq!(
             lib.live().await,
             live,

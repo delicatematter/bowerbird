@@ -9,14 +9,14 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{PartId, UserId};
-use bowerbird_core::{CallContext, Caller, PartState, Registry, Release, Want, date};
-use bowerbird_engine::{Engine, JobState, OWN, Plugins};
-use common::{World, now, release_from};
+use bowerbird_core::{PartState, Registry, Release, Want, date};
+use bowerbird_engine::{JobState, OWN};
+use common::{Rig, World, levels, now, release_from};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
@@ -38,10 +38,17 @@ impl Limit {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     trackers: Vec<Arc<FakeFeed>>,
-    engine: Engine,
     registry: Registry,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
@@ -51,19 +58,28 @@ impl Harness {
     }
 
     fn of(trackers: Vec<Arc<FakeFeed>>) -> Self {
-        let world = World::new();
-        let (engine, registry) = start(&world, &trackers);
+        let named: Vec<String> = (0..trackers.len())
+            .map(|n| format!("tracker-{n}"))
+            .collect();
+        let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
+            plugins.indexers = common::indexers(
+                (named.iter().map(String::as_str))
+                    .zip(trackers.iter().map(|tracker| tracker.clone() as _))
+                    .collect(),
+            );
+        });
+        let registry = rig.registry();
         Self {
-            world,
+            rig,
             trackers,
-            engine,
             registry,
         }
     }
 
     /// Another Engine over the same store.
     async fn restart(&mut self) {
-        (self.engine, self.registry) = start(&self.world, &self.trackers);
+        self.rig.restart();
+        self.registry = self.rig.registry();
         self.engine.requeue_cut_short_tasks().await;
     }
 
@@ -76,18 +92,13 @@ impl Harness {
         *held.lock().unwrap() = until;
     }
 
-    async fn film(&self, name: &str) -> (Want, PartId) {
-        (self.world)
-            .matched_film(name, 2021, "hd", PartState::Missing, None)
-            .await
+    async fn film(&self, name: &str) -> Want {
+        let missing = PartState::Missing;
+        self.matched_film(name, 2021, "hd", missing, None).await.0
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let caller = Caller::User(UserId::generate());
-        self.registry
-            .call(CallContext { caller }, name, input)
-            .await
-            .unwrap()
+        common::call(&self.registry, name, input).await
     }
 
     async fn want(&self, want: &Want) -> Value {
@@ -102,13 +113,6 @@ impl Harness {
         (self.tasks().await.iter())
             .map(|task| task["state"].as_str().unwrap().to_owned())
             .collect()
-    }
-
-    async fn jobs(&self) -> i64 {
-        (self.world.store)
-            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |row| row.get(0))?))
-            .await
-            .unwrap()
     }
 
     /// The Job and Task workers' rounds, once a second, for `seconds`.
@@ -150,26 +154,6 @@ impl Harness {
     }
 }
 
-fn start(world: &World, trackers: &[Arc<FakeFeed>]) -> (Engine, Registry) {
-    let named: Vec<String> = (0..trackers.len())
-        .map(|n| format!("tracker-{n}"))
-        .collect();
-    let plugins = Plugins {
-        indexers: common::indexers(
-            (named.iter().map(String::as_str))
-                .zip(trackers.iter().map(|t| t.clone() as _))
-                .collect(),
-        ),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "any" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins.clone());
-    let registry = world.registry_with(&plugins.profiles, &engine);
-    (engine, registry)
-}
-
 fn dune(tracker: &str) -> Release {
     release_from(tracker, RELEASE)
 }
@@ -183,7 +167,7 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
         let mut h = Harness::new(1);
         let mut films = Vec::new();
         for n in 0..5 {
-            films.push(h.film(&format!("Film {n}")).await.0);
+            films.push(h.film(&format!("Film {n}")).await);
         }
         // The worker's look at start finds nothing held: the Tasks meet it as they run.
         h.work(10).await;
@@ -199,7 +183,7 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
         for task in h.tasks().await {
             assert_eq!((&task["state"], &task["waits"]), (&json!("queued"), &waits));
         }
-        assert_eq!(h.jobs().await, 0, "{limit:?}: no Job");
+        assert_eq!(h.jobs_made().await, 0, "{limit:?}: no Job");
         let want = h.want(&films[0]).await;
         assert_eq!(want["not_searched"], limit.why());
         assert_eq!(want["search_at"], date::timestamp(until));
@@ -218,13 +202,13 @@ async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
 #[tokio::test(start_paused = true)]
 async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     let mut h = Harness::new(1);
-    let (want, _) = h.film("Dune").await;
+    let want = h.film("Dune").await;
     let jobs = h.engine.search(want.id.clone()).await.unwrap();
     let until = now() + HOUR;
     h.hold(Limit::Pause, 0, Some(until));
     h.engine.tick().await.unwrap();
 
-    let (job, steps) = h.world.job(&h.engine, &jobs[0]).await;
+    let (job, steps) = h.job(&h.engine, &jobs[0]).await;
     assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
     let last = steps.last().unwrap();
     assert_eq!(
@@ -239,7 +223,7 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     h.restart().await;
     h.work(120).await;
     assert_eq!(
-        (h.states().await, h.jobs().await),
+        (h.states().await, h.jobs_made().await),
         (vec!["queued".into()], 1)
     );
     h.no_failure().await;
@@ -280,11 +264,11 @@ async fn a_backlog_search_held_back_never_asks_a_tracker_with_its_feed_off() {
 async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
     for finds in [false, true] {
         let mut h = Harness::new(2);
-        let (want, _) = h.film("Dune").await;
+        let want = h.film("Dune").await;
         h.hold(Limit::Pause, 1, Some(now() + HOUR));
         let jobs = h.engine.search(want.id.clone()).await.unwrap();
         h.engine.tick().await.unwrap();
-        let (job, steps) = h.world.job(&h.engine, &jobs[0]).await;
+        let (job, steps) = h.job(&h.engine, &jobs[0]).await;
         assert_eq!(job.state, JobState::Failed, "{steps:#?}");
         let got = h.want(&want).await;
         assert_eq!(got["missed"][0]["unsearched"], json!(["tracker-1"]));
@@ -303,10 +287,10 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
         assert_eq!(asked, [1, 1], "each asked once");
         let got = h.want(&want).await;
         if finds {
-            assert_eq!(h.jobs().await, 2);
+            assert_eq!(h.jobs_made().await, 2);
             assert!(h.downloads().await);
         } else {
-            assert_eq!(h.jobs().await, 1, "nothing to judge");
+            assert_eq!(h.jobs_made().await, 1, "nothing to judge");
             assert_eq!(got["missed"][0]["unsearched"], json!([]));
         }
     }
@@ -317,7 +301,7 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
 #[tokio::test(start_paused = true)]
 async fn a_late_answer_joins_the_job_that_downloads() {
     let h = Harness::new(2);
-    let (want, _) = h.film("Dune").await;
+    let want = h.film("Dune").await;
     *h.trackers[0].found.lock().unwrap() = vec![dune("tracker-0")];
     let late = release_from("tracker-1", "Dune.2021.2160p.WEB-DL.H.265-NTb");
     *h.trackers[1].found.lock().unwrap() = vec![late.clone()];
@@ -329,8 +313,11 @@ async fn a_late_answer_joins_the_job_that_downloads() {
 
     h.hold(Limit::Quota, 1, None);
     h.work(120).await;
-    assert_eq!((h.states().await, h.jobs().await), (vec!["done".into()], 1));
-    let kept: String = (h.world.store)
+    assert_eq!(
+        (h.states().await, h.jobs_made().await),
+        (vec!["done".into()], 1)
+    );
+    let kept: String = (h.store)
         .call(|c| {
             Ok(c.query_row(
                 "SELECT json_extract(body, '$.alternatives') FROM job",
@@ -348,7 +335,7 @@ async fn a_late_answer_joins_the_job_that_downloads() {
 #[tokio::test(start_paused = true)]
 async fn a_persons_search_waits_for_a_held_tracker() {
     let h = Harness::new(1);
-    let (want, _) = h.film("Dune").await;
+    let want = h.film("Dune").await;
     h.hold(Limit::Pause, 0, Some(now() + HOUR));
     for _ in 0..2 {
         let asked = h.call("want_search", json!({"want_id": want.id})).await;
@@ -357,12 +344,15 @@ async fn a_persons_search_waits_for_a_held_tracker() {
     }
     h.work(60).await;
     assert_eq!(
-        (h.states().await, h.jobs().await),
+        (h.states().await, h.jobs_made().await),
         (vec!["queued".into()], 0)
     );
     h.hold(Limit::Pause, 0, None);
     h.work(120).await;
-    assert_eq!((h.states().await, h.jobs().await), (vec!["done".into()], 1));
+    assert_eq!(
+        (h.states().await, h.jobs_made().await),
+        (vec!["done".into()], 1)
+    );
     assert_eq!(h.trackers[0].searches(), 1);
 }
 
@@ -371,11 +361,11 @@ async fn a_persons_search_waits_for_a_held_tracker() {
 #[tokio::test(start_paused = true)]
 async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     let h = Harness::new(1);
-    let (want, _) = h.film("Dune").await;
+    let want = h.film("Dune").await;
     h.hold(Limit::Quota, 0, Some(now() + HOUR));
     h.call("want_search", json!({"want_id": want.id})).await;
     // The store's clock is the real one, which does not move here.
-    (h.world.store)
+    (h.store)
         .call(|c| {
             c.execute(
                 "UPDATE task SET body = json_set(body, '$.owed[0].since', ?1)",

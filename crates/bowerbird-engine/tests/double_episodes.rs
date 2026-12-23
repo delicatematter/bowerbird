@@ -12,6 +12,7 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
@@ -19,31 +20,33 @@ use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{ExternalIds, Kind, Release, Scope};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ExternalIds, Kind, Scope};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Rig, World, levels, release_from};
 use serde_json::json;
 
 const SEASON: &str = "shows/Moss Lane (2021)/Season 02";
 
 struct Show {
-    world: World,
+    rig: Rig,
     indexer: Arc<FakeFeed>,
-    engine: Engine,
     now: i64,
     finished: usize,
 }
 
-impl Show {
-    /// Moss Lane, season 2 episodes 5 and 6, wanted under 1080p web then 720p web.
-    async fn new() -> Self {
-        Self::with(&[5, 6]).await
-    }
+impl Deref for Show {
+    type Target = Rig;
 
-    async fn with(numbers: &[u32]) -> Self {
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
+}
+
+impl Show {
+    /// Moss Lane, `numbers` of season 2, wanted under 2160p, 1080p then 720p.
+    async fn new(numbers: &[u32]) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
@@ -69,18 +72,14 @@ impl Show {
             ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2021))
         };
         let indexer = FakeFeed::new(true);
-        let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
+        let hd = json!({ "hd": levels(&["2160p", "1080p", "720p"]) });
+        let rig = Rig::with(world, hd, |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata],
-            }),
-            indexers: common::indexers(vec![("tracker", indexer.clone())]),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            }})),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
+            });
+            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.placer = Arc::new(FilePlacer);
+        });
         let input = NewWant {
             kind: Kind::Show,
             name: "Moss Lane".into(),
@@ -89,51 +88,37 @@ impl Show {
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
         };
-        let bus = world.bus.clone();
-        (world.store)
+        let bus = rig.bus.clone();
+        (rig.store)
             .call(move |c| want::add(c, &bus, input, "local"))
             .await
             .unwrap();
         let now = common::now();
-        engine.pace_at(now).await;
-        let show = Self {
-            world,
+        rig.engine.pace_at(now).await;
+        rig.tick().await;
+        Self {
+            rig,
             indexer,
-            engine,
             now,
             finished: 0,
-        };
-        show.tick().await;
-        show
-    }
-
-    async fn tick(&self) {
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
         }
     }
 
     /// The Feed brings `Moss.Lane.<short>.WEB-DL-GROUP`, and its Download completes with a
-    /// video per entry of `videos` (`S02E05`); one with none brings `<short>` alone.
+    /// video per entry of `videos` (`S02E05.1080p`); one with none brings `<short>` alone.
     async fn grab(&mut self, short: &str, videos: &[&str]) {
-        let name = format!("Moss.Lane.{short}.WEB-DL-GROUP");
-        self.indexer.publish([release(&name)]);
+        let named = |short: &str| format!("Moss.Lane.{short}.WEB-DL-GROUP");
+        let name = named(short);
+        self.indexer.publish([release_from("tracker", &name)]);
         self.now += 16 * 60;
         self.engine.follow(self.now).await;
         self.tick().await;
-        let added = self.world.client.added();
+        let added = self.client.added();
         assert_eq!(added.len(), self.finished + 1, "{name} is taken");
-        let videos: Vec<String> = match videos {
-            [] => vec![name.clone()],
-            codes => codes
-                .iter()
-                .map(|code| format!("Moss.Lane.{code}.1080p.WEB-DL-GROUP"))
-                .collect(),
-        };
-        let files = videos
-            .iter()
+        let videos = if videos.is_empty() { &[short] } else { videos };
+        let files = (videos.iter().map(|video| named(video)))
             .map(|video| {
-                let path = self.world.path(format!("downloads/{name}/{video}.mkv"));
+                let path = self.path(format!("downloads/{name}/{video}.mkv"));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(&path, video.as_bytes()).unwrap();
                 let bytes = u64::try_from(video.len()).unwrap();
@@ -141,14 +126,14 @@ impl Show {
             })
             .collect();
         let id = ClientDownloadId::new(format!("fake-{}", added.len()));
-        self.world.client.complete(&id, files);
+        self.client.complete(&id, files);
         self.finished = added.len();
         self.tick().await;
     }
 
     /// The videos in the season's folder, by name.
     fn season(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(self.world.path(SEASON))
+        let mut names: Vec<String> = std::fs::read_dir(self.path(SEASON))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .collect();
@@ -158,7 +143,7 @@ impl Show {
 
     /// The live media files' paths, one per Part.
     async fn live(&self) -> Vec<String> {
-        self.world
+        self.rig
             .store
             .call(|c| {
                 let mut statement = c.prepare(
@@ -175,16 +160,11 @@ impl Show {
     }
 }
 
-fn release(name: &str) -> Release {
-    common::release_from("tracker", name)
-}
-
-const DOUBLE_720: &str = "Moss Lane - S02E05-E06 [WEBDL-720p].mkv";
 const DOUBLE_1080: &str = "Moss Lane - S02E05-E06 [WEBDL-1080p].mkv";
 const E05_720: &str = "Moss Lane - S02E05 [WEBDL-720p].mkv";
 const E06_720: &str = "Moss Lane - S02E06 [WEBDL-720p].mkv";
-const E05_1080: &str = "Moss Lane - S02E05 [WEBDL-1080p].mkv";
-const E06_1080: &str = "Moss Lane - S02E06 [WEBDL-1080p].mkv";
+const E05_2160: &str = "Moss Lane - S02E05 [WEBDL-2160p].mkv";
+const E06_2160: &str = "Moss Lane - S02E06 [WEBDL-2160p].mkv";
 
 fn in_season(name: &str) -> String {
     format!("Moss Lane (2021)/Season 02/{name}")
@@ -193,36 +173,22 @@ fn in_season(name: &str) -> String {
 /// An upgrade of a multi-episode file must hold both episodes (engine.md): here a pack
 /// of two single files.
 #[tokio::test]
-async fn two_singles_replace_a_double_episode_file() {
-    let mut show = Show::new().await;
-    show.grab("S02E05E06.720p", &[]).await;
-    assert_eq!(show.season(), [DOUBLE_720]);
-    assert_eq!(
-        show.live().await,
-        [in_season(DOUBLE_720), in_season(DOUBLE_720)]
-    );
-
-    show.grab("S02.1080p", &["S02E05", "S02E06"]).await;
-    assert_eq!(show.season(), [E05_1080, E06_1080]);
-    assert_eq!(
-        show.live().await,
-        [in_season(E05_1080), in_season(E06_1080)]
-    );
-}
-
-#[tokio::test]
-async fn a_double_episode_file_replaces_both_singles() {
-    let mut show = Show::new().await;
+async fn a_double_episode_file_replaces_both_singles_and_two_singles_replace_it() {
+    let mut show = Show::new(&[5, 6]).await;
     show.grab("S02E05.720p", &[]).await;
     show.grab("S02E06.720p", &[]).await;
-    assert_eq!(show.season(), [E05_720, E06_720]);
+    assert_eq!(show.season(), [E05_720, E06_720], "two singles");
 
     show.grab("S02E05E06.1080p", &[]).await;
-    assert_eq!(show.season(), [DOUBLE_1080]);
-    assert_eq!(
-        show.live().await,
-        [in_season(DOUBLE_1080), in_season(DOUBLE_1080)]
-    );
+    assert_eq!(show.season(), [DOUBLE_1080], "the double");
+    let both = [in_season(DOUBLE_1080), in_season(DOUBLE_1080)];
+    assert_eq!(show.live().await, both, "the double");
+
+    show.grab("S02.2160p", &["S02E05.2160p", "S02E06.2160p"])
+        .await;
+    assert_eq!(show.season(), [E05_2160, E06_2160], "singles again");
+    let singles = [in_season(E05_2160), in_season(E06_2160)];
+    assert_eq!(show.live().await, singles, "singles again");
 }
 
 /// The name has no room for 60 episodes with gaps; the rows hold them all, and a scan after
@@ -230,7 +196,7 @@ async fn a_double_episode_file_replaces_both_singles() {
 #[tokio::test]
 async fn a_file_whose_name_leaves_episodes_out_holds_them_all_after_a_scan() {
     let numbers: Vec<u32> = (0..60).map(|n| n * 2 + 1).collect();
-    let mut show = Show::with(&numbers).await;
+    let mut show = Show::new(&numbers).await;
     let codes: String = numbers.iter().map(|n| format!("E{n:02}")).collect();
     show.grab(&format!("S02{codes}.1080p"), &[]).await;
     let [name] = &show.season()[..] else {

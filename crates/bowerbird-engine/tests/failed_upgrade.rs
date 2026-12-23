@@ -12,19 +12,18 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
+use bowerbird_core::id::{JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, DownloadState, IndexerProtocol, Placed,
-    PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, DownloadState, Placed, PlacementMethod,
+    Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Release, Scope};
-use bowerbird_engine::{DownloadSettings, Engine, Indexers, Job, JobState, Plugins, StepResult};
+use bowerbird_engine::{DownloadSettings, Engine, Job, JobState, Plugins, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::OwnFolders;
 use bowerbird_settings::Live;
@@ -155,12 +154,8 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         },
         release_from("fake", &format!("{}.1080p.WEB-DL-OTHER", holder.name())),
     ];
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
-        BTreeMap::from([(IndexerId::new("fake"), indexer)])
-    });
     let plugins = Plugins {
-        indexers,
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(found))]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
         }})),
@@ -398,7 +393,7 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
             );
 
             lib.engine.tick().await.unwrap();
-            let taken: Vec<String> = lib.client.added().into_iter().map(|r| r.name).collect();
+            let taken = lib.taken();
             let mut expected = vec![format!("{}.1080p.WEB-DL-GROUP", holder.name())];
             match failure {
                 // Not the refused Release again: the next.

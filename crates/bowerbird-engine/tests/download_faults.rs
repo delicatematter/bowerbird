@@ -10,27 +10,27 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{ProfileId, TitleId, UserId, WarningId};
+use bowerbird_core::id::{ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, PartMetadata,
     ReleaseDates, TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, PartState,
-    Profile, RefusalCause, Registry, Release, Scope, Scoring, TorrentHashes, WarningKind,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
+    PartState, Profile, RefusalCause, Release, Scope, Scoring, TorrentHashes, WarningKind,
 };
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::Plugins;
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{GB, Rig, World, user};
+use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
-
-const GB: u64 = 1_000_000_000;
 
 #[derive(Debug, Clone, Copy)]
 enum Of {
@@ -76,16 +76,13 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
             },
             parts: (1..=episodes)
                 .map(|number| PartMetadata {
-                    absolute: None,
-                    running_minutes: None,
                     season: Some(1),
                     number: Some(number),
-                    name: None,
                     release_dates: ReleaseDates {
                         air: Some("2021-03-04".into()),
                         ..ReleaseDates::default()
                     },
-                    tvdb_id: None,
+                    ..PartMetadata::default()
                 })
                 .collect(),
             ..TitleMetadata::new(Kind::Show, "Ferrowind", Some(2021))
@@ -94,17 +91,23 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
 }
 
 struct Offered {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     title_id: TitleId,
     names: [&'static str; 2],
     feed: Arc<FakeFeed>,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
-    plugins: Plugins,
     /// Saves the Profiles, as a Config save does.
     save: watch::Sender<Arc<BTreeMap<ProfileId, Profile>>>,
     /// `scoring` as saved now.
     scoring: Arc<Mutex<Scoring>>,
+}
+
+impl Deref for Offered {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 /// A missing film or episode offered both of [`names`], each listed with `info_hash`;
@@ -122,7 +125,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
     let names = names(of);
     let feed = FakeFeed::finding(found);
     let (save, read) = watch::channel(Arc::new(
-        serde_json::from_value(serde_json::json!({
+        serde_json::from_value(json!({
             "up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
             },
@@ -135,28 +138,31 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         .unwrap(),
     ));
     let scoring = Arc::new(Mutex::new(Scoring::default()));
-    let plugins = Plugins {
-        metadata_source: ferrowind(of),
-        indexers: common::indexers(vec![("fake", feed.clone())]),
-        profiles: Profiles::new(read).with_scoring(Arc::new({
-            let scoring = Arc::clone(&scoring);
-            move || *scoring.lock().unwrap()
-        })),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins.clone());
-    let events = world.bus.subscribe();
+    let profiles = Profiles::new(read).with_scoring(Arc::new({
+        let scoring = Arc::clone(&scoring);
+        move || *scoring.lock().unwrap()
+    }));
+    let mut rig = Rig::with(world, json!({}), |plugins| {
+        plugins.metadata_source = ferrowind(of);
+        plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
+        plugins.profiles = profiles.clone();
+    });
+    rig.profiles = profiles;
+    let events = rig.bus.subscribe();
     let title_id = match of {
         Of::Film => {
-            let (want, _) = world
+            let (want, _) = rig
                 .matched_film("Quillon", 2019, "up", PartState::Missing, None)
                 .await;
-            engine.search_title(want.title.id.clone()).await.unwrap();
+            rig.engine
+                .search_title(want.title.id.clone())
+                .await
+                .unwrap();
             want.title.id
         }
         Of::Episode | Of::Season => {
-            let bus = world.bus.clone();
-            let want = world
+            let bus = rig.bus.clone();
+            let want = rig
                 .store
                 .call(move |c| {
                     let new = NewWant {
@@ -171,18 +177,16 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
                 })
                 .await
                 .unwrap();
-            engine.pace().await;
+            rig.engine.pace().await;
             want.title.id
         }
     };
     Offered {
-        world,
-        engine,
+        rig,
         title_id,
         names,
         feed,
         events,
-        plugins,
         save,
         scoring,
     }
@@ -193,17 +197,13 @@ fn id(n: usize) -> ClientDownloadId {
 }
 
 impl Offered {
-    fn added(&self) -> Vec<String> {
-        let added = self.world.client.added();
-        added.into_iter().map(|release| release.name).collect()
-    }
-
-    async fn tick(&self) {
+    /// One round of the worker.
+    async fn round(&self) {
         self.engine.tick().await.unwrap();
     }
 
-    /// A tick `seconds` on the wall clock from now: the daily search reads that clock.
-    async fn tick_after(&self, seconds: i64) {
+    /// A round `seconds` on the wall clock from now: the daily search reads that clock.
+    async fn round_after(&self, seconds: i64) {
         self.engine.tick_at(common::now() + seconds).await.unwrap();
     }
 
@@ -219,386 +219,405 @@ impl Offered {
             bytes_done: Some(bytes_done),
             ..DownloadFigures::default()
         };
-        self.world.client.set_status(&id(n), state, 0.0, figures);
+        self.client.set_status(&id(n), state, 0.0, figures);
+    }
+
+    /// Every Event since the last call.
+    fn logged(&mut self) -> Vec<Event> {
+        let mut logged = Vec::new();
+        while let Ok(event) = self.events.try_recv() {
+            logged.push(event.event);
+        }
+        logged
     }
 
     /// Each `download_replaced` since the last call: what, by what, cause and reason.
     fn replaced(&mut self) -> Vec<(String, String, RefusalCause, String)> {
-        let mut replaced = Vec::new();
-        while let Ok(logged) = self.events.try_recv() {
-            if let Event::DownloadReplaced {
+        let replaced = |event| match event {
+            Event::DownloadReplaced {
                 release_name,
                 replacement,
                 cause,
                 reason,
                 ..
-            } = logged.event
-            {
-                replaced.push((release_name, replacement, cause, reason));
-            }
-        }
-        replaced
+            } => Some((release_name, replacement, cause, reason)),
+            _ => None,
+        };
+        self.logged().into_iter().filter_map(replaced).collect()
+    }
+
+    /// Each `download_replaced` since the last call: what, by what and cause.
+    fn replaced_by(&mut self) -> Vec<(String, String, RefusalCause)> {
+        (self.replaced().into_iter())
+            .map(|(what, by, cause, _)| (what, by, cause))
+            .collect()
+    }
+
+    /// The first Release replaced by the second for `cause`, as [`Self::replaced_by`] gives it.
+    fn first_by_second(&self, cause: RefusalCause) -> [(String, String, RefusalCause); 1] {
+        let [first, second] = self.names.map(str::to_owned);
+        [(first, second, cause)]
     }
 
     /// Each `release_refused` since the last call: Release name, cause and reason.
     fn refused(&mut self) -> Vec<(String, RefusalCause, String)> {
-        let mut refused = Vec::new();
-        while let Ok(logged) = self.events.try_recv() {
-            if let Event::ReleaseRefused {
-                release_name,
-                cause,
-                reason,
-                ..
-            } = logged.event
-            {
-                refused.push((release_name, cause, reason));
-            }
-        }
-        refused
+        refused(self.logged())
     }
 
     /// What `refusal_list` serves for the Title: Release name and reason, newest first.
     async fn refusal_list(&self) -> Vec<(String, String)> {
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let listed = registry
-            .call(
-                context,
-                "refusal_list",
-                serde_json::json!({ "title_id": self.title_id }),
-            )
-            .await
-            .unwrap();
-        listed["refusals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|refusal| {
-                (
-                    refusal["release_name"].as_str().unwrap().to_owned(),
-                    refusal["reason"].as_str().unwrap().to_owned(),
-                )
-            })
+        let listed = self
+            .call("refusal_list", json!({ "title_id": self.title_id }))
+            .await;
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        (listed["refusals"].as_array().unwrap().iter())
+            .map(|refusal| (text(&refusal["release_name"]), text(&refusal["reason"])))
             .collect()
     }
 
-    async fn part_state(&self) -> PartState {
+    async fn part(&self) -> Part {
         let title_id = self.title_id.clone();
-        let parts = self
-            .world
-            .store
-            .call(move |c| want::parts(c, &title_id))
-            .await
-            .unwrap();
-        parts[0].state
+        let parts = self.store.call(move |c| want::parts(c, &title_id)).await;
+        parts.unwrap().remove(0)
+    }
+
+    async fn part_state(&self) -> PartState {
+        self.part().await.state
+    }
+
+    async fn search(&self) {
+        let search = self.engine.search_title(self.title_id.clone());
+        search.await.unwrap();
+    }
+
+    /// Both Releases of [`names`] now found.
+    fn find_both(&self) {
+        let both = self.names.map(|name| release(name, None));
+        self.feed.find(both.to_vec());
     }
 
     /// The first Release was refused for `cause` with `reason`, served as such, and the
     /// second is downloading in its place. The second then vanishes too, and a fresh search
     /// adds neither again.
-    async fn assert_next_tried(&mut self, cause: RefusalCause, reason: &str) {
+    async fn assert_next_tried(&mut self, case: &str, cause: RefusalCause, reason: &str) {
         let [first, second] = self.names;
         assert_eq!(
             self.refused(),
             [(first.to_owned(), cause, reason.to_owned())],
-            "release_refused"
+            "{case}: release_refused"
         );
         assert_eq!(
             self.refusal_list().await,
             [(first.to_owned(), reason.to_owned())],
-            "refusal_list"
+            "{case}: refusal_list"
         );
-        assert_eq!(self.added(), [first, second], "the next tried at once");
-        assert_eq!(self.part_state().await, PartState::Downloading, "the next");
+        assert_eq!(
+            self.taken(),
+            [first, second],
+            "{case}: the next tried at once"
+        );
+        let state = self.part_state().await;
+        assert_eq!(state, PartState::Downloading, "{case}: the next");
 
-        let second_id = id(self.world.client.added().len());
-        self.world.client.forget(&second_id);
-        self.tick().await;
+        self.client.forget(&id(self.taken().len()));
+        self.round().await;
         let refused: Vec<_> = self.refused().into_iter().map(|(name, ..)| name).collect();
-        assert_eq!(refused, [second], "the next failed too");
-        self.engine
-            .search_title(self.title_id.clone())
-            .await
-            .unwrap();
-        self.tick().await;
-        assert_eq!(self.added(), [first, second], "neither added again");
+        assert_eq!(refused, [second], "{case}: the next failed too");
+        self.search().await;
+        self.round().await;
+        assert_eq!(self.taken(), [first, second], "{case}: neither added again");
     }
 }
 
+/// Each `release_refused`: Release name, cause and reason.
+fn refused(events: Vec<Event>) -> Vec<(String, RefusalCause, String)> {
+    let refused = |event| match event {
+        Event::ReleaseRefused {
+            release_name,
+            cause,
+            reason,
+            ..
+        } => Some((release_name, cause, reason)),
+        _ => None,
+    };
+    events.into_iter().filter_map(refused).collect()
+}
+
 const BOTH: [Of; 2] = [Of::Film, Of::Episode];
+const HOUR: Duration = Duration::from_secs(3_600);
+const VANISHED: &str = "the Download is gone from the client";
+
+/// How the first Release fails.
+#[derive(Debug, Clone, Copy)]
+enum Fault {
+    NotAdded,
+    Vanished,
+    /// qBittorrent answers an add before it lists the torrent: a Download not listed yet has
+    /// not vanished until a minute has passed.
+    NeverListed,
+    /// Listed after half a minute, then gone.
+    ListedLateThenGone,
+    FarSmaller,
+}
 
 #[tokio::test]
-async fn an_add_the_client_refuses_tries_the_next() {
+async fn a_release_not_added_vanished_or_far_too_small_is_refused_and_the_next_tried() {
     for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.world.client.fail_adds_of(
-            offered.names[0],
-            OperationError::new(
-                ErrorKind::InvalidInput,
-                "qBittorrent cannot read the torrent file",
-            ),
-        );
-        offered.tick().await;
-        assert_eq!(offered.world.client.removed(), [], "{of:?}: never added");
-        offered
-            .assert_next_tried(
-                RefusalCause::NotAdded,
-                "qBittorrent cannot read the torrent file",
-            )
-            .await;
+        for fault in [
+            Fault::NotAdded,
+            Fault::Vanished,
+            Fault::NeverListed,
+            Fault::ListedLateThenGone,
+            Fault::FarSmaller,
+        ] {
+            let case = format!("{of:?}, {fault:?}");
+            let mut offered = offered(of, World::new(), None).await;
+            let client = offered.client.clone();
+            let (cause, reason) = match fault {
+                Fault::NotAdded => {
+                    let reason = "qBittorrent cannot read the torrent file";
+                    let error = OperationError::new(ErrorKind::InvalidInput, reason);
+                    client.fail_adds_of(offered.names[0], error);
+                    offered.round().await;
+                    (RefusalCause::NotAdded, reason)
+                }
+                Fault::Vanished => {
+                    offered.round().await;
+                    client.forget(&id(1));
+                    offered.round().await;
+                    (RefusalCause::Vanished, VANISHED)
+                }
+                Fault::NeverListed => {
+                    tokio::time::pause();
+                    client.add_unlisted(true);
+                    offered.round().await;
+                    tokio::time::advance(Duration::from_secs(59)).await;
+                    offered.round().await;
+                    assert_eq!(offered.refused(), [], "{case}: 59 s unlisted");
+
+                    client.add_unlisted(false);
+                    tokio::time::advance(Duration::from_secs(1)).await;
+                    offered.round().await;
+                    (RefusalCause::Vanished, VANISHED)
+                }
+                Fault::ListedLateThenGone => {
+                    tokio::time::pause();
+                    client.add_unlisted(true);
+                    offered.round().await;
+                    tokio::time::advance(Duration::from_secs(30)).await;
+                    offered.round().await;
+                    assert_eq!(offered.refused(), [], "{case}: 30 s unlisted");
+                    assert_eq!(offered.taken(), [offered.names[0]], "{case}: 30 s unlisted");
+
+                    let none = DownloadFigures::default();
+                    client.set_status(&id(1), DownloadState::Downloading, 0.1, none);
+                    tokio::time::advance(Duration::from_secs(60)).await;
+                    offered.round().await;
+                    assert_eq!(offered.refused(), [], "{case}: listed, so downloading");
+                    let state = offered.part_state().await;
+                    assert_eq!(state, PartState::Downloading, "{case}: listed");
+
+                    client.forget(&id(1));
+                    client.add_unlisted(false);
+                    offered.round().await;
+                    (RefusalCause::Vanished, VANISHED)
+                }
+                Fault::FarSmaller => {
+                    offered.round().await;
+                    // Under a quarter of the 4 GB promised.
+                    offered.complete(1, 900_000_000);
+                    offered.round().await;
+                    (RefusalCause::Short, "900MB of 4GB")
+                }
+            };
+            // Never added, gone, or complete with its Tracker Unmanaged, so left to seed (#1228).
+            assert_eq!(client.removed(), [], "{case}");
+            offered.assert_next_tried(&case, cause, reason).await;
+            if matches!(fault, Fault::NeverListed | Fault::ListedLateThenGone) {
+                tokio::time::resume();
+            }
+        }
     }
 }
 
 /// BEHAVIORS.md 7.4: a client that does not answer is shown as a problem, and the chosen Release
-/// waits for it, refused for nothing and with no other taken, until it answers (#1003).
+/// waits for it, refused for nothing and with no other taken, until it answers (#1003). A Job
+/// that chose while the client was known to be down fetches the torrent file only once it
+/// answers (#1157).
 #[tokio::test]
 async fn a_release_waits_out_a_client_that_does_not_answer() {
     for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
-        offered.world.client.fail_adds(Some(down.clone()));
-        offered.world.client.fail_lists(Some(down));
-        for _ in 0..3 {
-            offered.tick().await;
+        for known in [false, true] {
+            let case = format!("{of:?}, known down: {known}");
+            let world = World::new();
+            let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+            world.client.fail_adds(Some(down.clone()));
+            world.client.fail_lists(Some(down));
+            if known {
+                let earlier = world.engine(world.settings(), world.plugins());
+                earlier.tick().await.unwrap();
+            }
+            let mut offered = offered(of, world, None).await;
+            for _ in 0..3 {
+                offered.round().await;
+            }
+            let first = offered.names[0];
+            let tries = offered.taken();
+            if known {
+                assert_eq!(tries, Vec::<String>::new(), "{case}: down, not asked");
+                assert_eq!(offered.fetched(), Vec::<String>::new(), "{case}: down");
+            } else {
+                assert!(!tries.is_empty(), "{case}: down, the add was tried");
+                assert!(tries.iter().all(|name| name == first), "{case}: {tries:?}");
+            }
+            let (_, _, reason) = offered.client_warning().await.unwrap();
+            assert_eq!(reason, "connection refused", "{case}: down");
+            let state = offered.part_state().await;
+            assert_ne!(state, PartState::Downloading, "{case}: down");
+
+            offered.client.fail_adds(None);
+            offered.client.fail_lists(None);
+            offered.round().await;
+            offered.round().await;
+            let mut once = tries;
+            once.push(first.to_owned());
+            assert_eq!(offered.taken(), once, "{case}: added once it answers");
+            if known {
+                assert_eq!(offered.fetched(), [first], "{case}: fetched once, then");
+            }
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}: answered");
+            assert_eq!(offered.client_warning().await, None, "{case}: answered");
+            assert_eq!(offered.refused(), [], "{case}: answered");
+            assert_eq!(offered.refusal_list().await, [], "{case}: answered");
         }
-        let first = offered.names[0];
-        let tries = offered.added();
-        assert!(!tries.is_empty(), "{of:?}: the add was tried");
-        assert!(tries.iter().all(|name| name == first), "{of:?}: {tries:?}");
-        let open = offered
-            .world
-            .open_warnings(WarningKind::ClientUnavailable)
-            .await;
-        let reasons: Vec<_> = open.into_iter().map(|open| open.reason).collect();
-        assert_eq!(reasons, [Some("connection refused".to_owned())], "{of:?}");
-        assert_ne!(offered.part_state().await, PartState::Downloading, "{of:?}");
-
-        offered.world.client.fail_adds(None);
-        offered.world.client.fail_lists(None);
-        offered.tick().await;
-        offered.tick().await;
-        let mut once = tries;
-        once.push(first.to_owned());
-        assert_eq!(offered.added(), once, "{of:?}: added once it answers");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-        let open = offered
-            .world
-            .open_warnings(WarningKind::ClientUnavailable)
-            .await;
-        assert!(open.is_empty(), "{of:?}: {open:?}");
-        assert_eq!(offered.refused(), [], "{of:?}");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}");
     }
 }
 
+/// A Download that never got a byte in a day, or part way and still for seven, is replaced by
+/// another fitting Release known from its search, and refused. Time queued or paused in the
+/// client does not count; a restart keeps how long it has been stuck.
 #[tokio::test]
-async fn a_download_vanished_from_the_client_tries_the_next() {
+async fn a_stuck_download_is_replaced_at_its_limit_by_one_known() {
+    let part_way = [GB, 16 * GB / 10];
     for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.tick().await;
-        offered.world.client.forget(&id(1));
-        offered.tick().await;
-        offered
-            .assert_next_tried(
-                RefusalCause::Vanished,
-                "the Download is gone from the client",
-            )
-            .await;
-    }
-}
-
-#[tokio::test]
-async fn a_download_far_smaller_than_promised_tries_the_next() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.tick().await;
-        // Under a quarter of the 4 GB promised.
-        let file = DownloadFile {
-            path: PathBuf::from(format!("/downloads/{}.mkv", offered.names[0])),
-            bytes: 900_000_000,
-        };
-        offered.world.client.complete(&id(1), vec![file]);
-        offered.tick().await;
-        // Complete, and its Tracker Unmanaged: left in the client to seed (#1228).
-        assert_eq!(offered.world.client.removed(), [], "{of:?}");
-        offered
-            .assert_next_tried(RefusalCause::Short, "900MB of 4GB")
-            .await;
-    }
-}
-
-const HOUR: Duration = Duration::from_secs(3_600);
-
-/// A Download never got a byte in a day, another fitting Release known from its search:
-/// that one replaces it, and the first is refused as not started. Time queued or paused in
-/// the client does not count.
-#[tokio::test]
-async fn a_download_with_no_byte_in_a_day_is_replaced_by_one_known() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        tokio::time::pause();
-        offered.tick().await;
-        // Polled through two days paused and two queued.
-        for state in [DownloadState::Paused, DownloadState::Queued] {
-            offered.status(state, 0);
-            offered.tick().await;
-            tokio::time::advance(48 * HOUR).await;
-            offered.tick().await;
-        }
-        offered.status(DownloadState::Downloading, 0);
-        offered.tick().await;
-        tokio::time::advance(23 * HOUR).await;
-        offered.tick().await;
-        assert_eq!(offered.replaced(), [], "{of:?}: 23 hours downloading");
-        assert_eq!(offered.added(), [first]);
-        assert_eq!(offered.part_state().await, PartState::Downloading);
-
-        tokio::time::advance(HOUR).await;
-        offered.tick().await;
-        assert_eq!(
-            offered.replaced(),
-            [(
-                first.to_owned(),
-                second.to_owned(),
+        for (cause, restart, got, limit, reason) in [
+            (
                 RefusalCause::NotStarted,
-                "did not start in 24 hrs".to_owned()
-            )],
-            "{of:?}"
-        );
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        assert_eq!(
-            offered.refusal_list().await,
-            [(first.to_owned(), "did not start in 24 hrs".to_owned())]
-        );
-        assert_eq!(offered.part_state().await, PartState::Downloading);
-        tokio::time::resume();
-    }
-}
-
-/// Nothing else anywhere: the stuck Download stays and nothing is refused. Its daily search
-/// looks again, and once that finds another, it is replaced.
-#[tokio::test]
-async fn a_download_stuck_with_nothing_else_stays_until_a_search_finds_one() {
-    for of in BOTH {
-        let only = vec![release(names(of)[0], None)];
-        let mut offered = offered_with(of, World::new(), only).await;
-        let [first, second] = offered.names;
-        tokio::time::pause();
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, 0);
-        offered.tick().await;
-        tokio::time::advance(30 * HOUR).await;
-        offered.tick().await;
-        let searches = offered.feed.searches();
-        assert_eq!(searches, 1, "{of:?}: searched today already");
-
-        offered.tick_after(25 * 3_600).await;
-        assert_eq!(offered.feed.searches(), 2, "{of:?}: the next day's search");
-        assert_eq!(offered.replaced(), [], "{of:?}");
-        assert_eq!(offered.world.client.removed(), [], "{of:?}");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}");
-        assert_eq!(offered.added(), [first]);
-
-        offered
-            .feed
-            .find(vec![release(first, None), release(second, None)]);
-        offered.tick_after(30 * 3_600).await;
-        assert_eq!(offered.feed.searches(), 2, "{of:?}: once a day");
-        assert_eq!(offered.added(), [first]);
-
-        offered.tick_after(50 * 3_600).await;
-        assert_eq!(offered.feed.searches(), 3, "{of:?}");
-        let replaced: Vec<_> = (offered.replaced().into_iter())
-            .map(|(what, by, cause, _)| (what, by, cause))
-            .collect();
-        assert_eq!(
-            replaced,
-            [(
-                first.to_owned(),
-                second.to_owned(),
-                RefusalCause::NotStarted
-            )],
-            "{of:?}"
-        );
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        tokio::time::resume();
-    }
-}
-
-/// A Download 40% of the way with no progress since waits seven days, not six.
-#[tokio::test]
-async fn a_download_stalled_part_way_is_replaced_after_seven_days() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        tokio::time::pause();
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, 16 * GB / 10);
-        offered.tick().await;
-        tokio::time::advance(6 * 24 * HOUR).await;
-        offered.tick().await;
-        assert_eq!(offered.replaced(), [], "{of:?}: 6 days");
-        assert_eq!(offered.world.client.removed(), []);
-
-        tokio::time::advance(24 * HOUR).await;
-        offered.tick().await;
-        assert_eq!(
-            offered.replaced(),
-            [(
-                first.to_owned(),
-                second.to_owned(),
+                false,
+                &[0][..],
+                24,
+                "did not start in 24 hrs",
+            ),
+            (
+                RefusalCause::NotStarted,
+                true,
+                &[0][..],
+                24,
+                "did not start in 24 hrs",
+            ),
+            (
                 RefusalCause::Stalled,
-                "stalled for 7 days".to_owned()
-            )],
-            "{of:?}"
-        );
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        assert_eq!(offered.added(), [first, second]);
-        tokio::time::resume();
+                false,
+                &part_way[..],
+                7 * 24,
+                "stalled for 7 days",
+            ),
+        ] {
+            let case = format!("{of:?}, {cause:?}, restart: {restart}");
+            let mut offered = offered(of, World::new(), None).await;
+            let [first, second] = offered.names;
+            tokio::time::pause();
+            offered.round().await;
+            // Polled through two days paused and two queued.
+            for state in [DownloadState::Paused, DownloadState::Queued] {
+                offered.status(state, got[0]);
+                offered.round().await;
+                tokio::time::advance(48 * HOUR).await;
+                offered.round().await;
+            }
+            for bytes in got {
+                offered.status(DownloadState::Downloading, *bytes);
+                offered.round().await;
+            }
+            tokio::time::advance((limit - 1) * HOUR).await;
+            offered.round().await;
+            assert_eq!(offered.replaced(), [], "{case}: an hour short");
+            assert_eq!(offered.client.removed(), [], "{case}: an hour short");
+            assert_eq!(offered.taken(), [first], "{case}: an hour short");
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}: an hour short");
+
+            if restart {
+                offered.rig.restart();
+            }
+            tokio::time::advance(HOUR).await;
+            offered.round_after(3_600).await;
+            assert_eq!(
+                offered.replaced(),
+                [(
+                    first.to_owned(),
+                    second.to_owned(),
+                    cause,
+                    reason.to_owned()
+                )],
+                "{case}: at its limit"
+            );
+            assert_eq!(offered.client.removed(), [id(1)], "{case}: at its limit");
+            assert_eq!(offered.taken(), [first, second], "{case}: at its limit");
+            assert_eq!(
+                offered.refusal_list().await,
+                [(first.to_owned(), reason.to_owned())],
+                "{case}: at its limit"
+            );
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}: the next");
+            tokio::time::resume();
+        }
     }
 }
 
-/// Stalled part way with nothing else anywhere, a Download keeps going past its seven days.
-/// Once a search finds another, it is replaced.
+/// Nothing else anywhere: the stuck Download stays past its limit and nothing is refused. Its
+/// daily search looks again, and once that finds another, it is replaced.
 #[tokio::test]
-async fn a_download_stalled_part_way_with_nothing_else_stays_until_a_search_finds_one() {
+async fn a_stuck_download_with_nothing_else_stays_until_a_search_finds_one() {
     for of in BOTH {
-        let only = vec![release(names(of)[0], None)];
-        let mut offered = offered_with(of, World::new(), only).await;
-        let [first, second] = offered.names;
-        tokio::time::pause();
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        tokio::time::advance(8 * 24 * HOUR).await;
-        offered.tick_after(25 * 3_600).await;
-        assert_eq!(offered.feed.searches(), 2, "{of:?}: the next day's search");
-        assert_eq!(offered.replaced(), [], "{of:?}");
-        assert_eq!(offered.world.client.removed(), [], "{of:?}");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+        for (cause, bytes, stuck) in [
+            (RefusalCause::NotStarted, 0, 30 * HOUR),
+            (RefusalCause::Stalled, GB, 8 * 24 * HOUR),
+        ] {
+            let case = format!("{of:?}, {cause:?}");
+            let only = vec![release(names(of)[0], None)];
+            let mut offered = offered_with(of, World::new(), only).await;
+            let [first, second] = offered.names;
+            tokio::time::pause();
+            offered.round().await;
+            offered.status(DownloadState::Downloading, bytes);
+            offered.round().await;
+            tokio::time::advance(stuck).await;
+            offered.round().await;
+            assert_eq!(offered.feed.searches(), 1, "{case}: searched today already");
 
-        offered
-            .feed
-            .find(vec![release(first, None), release(second, None)]);
-        offered.tick_after(50 * 3_600).await;
-        let replaced: Vec<_> = (offered.replaced().into_iter())
-            .map(|(what, by, cause, _)| (what, by, cause))
-            .collect();
-        assert_eq!(
-            replaced,
-            [(first.to_owned(), second.to_owned(), RefusalCause::Stalled)],
-            "{of:?}"
-        );
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        tokio::time::resume();
+            offered.round_after(25 * 3_600).await;
+            assert_eq!(offered.feed.searches(), 2, "{case}: the next day's search");
+            assert_eq!(offered.replaced(), [], "{case}: nothing else");
+            assert_eq!(offered.client.removed(), [], "{case}: nothing else");
+            assert_eq!(offered.refusal_list().await, [], "{case}: nothing else");
+            assert_eq!(offered.taken(), [first], "{case}: nothing else");
+
+            offered.find_both();
+            offered.round_after(30 * 3_600).await;
+            assert_eq!(offered.feed.searches(), 2, "{case}: once a day");
+            assert_eq!(offered.taken(), [first], "{case}: once a day");
+
+            offered.round_after(50 * 3_600).await;
+            assert_eq!(offered.feed.searches(), 3, "{case}: the third day");
+            let replaced = offered.replaced_by();
+            assert_eq!(replaced, offered.first_by_second(cause), "{case}: found");
+            assert_eq!(offered.client.removed(), [id(1)], "{case}: found");
+            assert_eq!(offered.taken(), [first, second], "{case}: found");
+            tokio::time::resume();
+        }
     }
 }
 
@@ -609,16 +628,13 @@ async fn a_release_given_up_on_is_not_taken_from_a_feed() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         let [first, second] = offered.names;
-        offered.tick().await;
-        offered.world.client.forget(&id(1));
-        offered.tick().await;
-        offered.world.client.forget(&id(2));
-        offered.tick().await;
-        let refused: Vec<_> = offered
-            .refused()
-            .into_iter()
-            .map(|(name, ..)| name)
-            .collect();
+        offered.round().await;
+        offered.client.forget(&id(1));
+        offered.round().await;
+        offered.client.forget(&id(2));
+        offered.round().await;
+        let refused = offered.refused().into_iter();
+        let refused: Vec<_> = refused.map(|(name, ..)| name).collect();
         assert_eq!(refused, [first, second], "{of:?}");
 
         let feed = FakeFeed::new(true);
@@ -640,166 +656,105 @@ async fn a_release_given_up_on_is_not_taken_from_a_feed() {
             vec![release(first, None), release(second, None)],
         )
         .await;
-        assert_eq!(offered.added(), [first, second], "{of:?}: neither again");
+        assert_eq!(offered.taken(), [first, second], "{of:?}: neither again");
         let fresh = first.replace("-GROUP", "-OTHER");
         poll(start + 120, vec![release(&fresh, None)]).await;
-        assert_eq!(offered.added(), [first, second, &fresh], "{of:?}");
+        assert_eq!(offered.taken(), [first, second, &fresh], "{of:?}");
+    }
+}
+
+impl Offered {
+    /// `want_get`'s word for the Want, whose one Part counts under that word alone, and the
+    /// Download's `stuck` kind and state as `download_list` serves them.
+    async fn reads(&self, of: Of, word: &str, stuck: Option<&str>, listed_state: &str) {
+        let title_id = self.title_id.clone();
+        let want = self.store.call(move |c| want::of_title(c, &title_id)).await;
+        let input = json!({ "want_id": want.unwrap().unwrap().id });
+        let got = self.call("want_get", input).await;
+        assert_eq!(got["want"]["state"], word, "{of:?}");
+        for counted in ["downloading", "not_started", "stalled", "paused", "error"] {
+            assert_eq!(
+                got["want"]["progress"][counted],
+                u64::from(counted == word),
+                "{of:?} {word}: {counted}"
+            );
+        }
+        let listed = self.call("download_list", json!({})).await;
+        let download = &listed["items"][0];
+        let kind = download["stuck"]["kind"].as_str();
+        assert_eq!(kind, stuck, "{of:?} {word}");
+        assert_eq!(download["state"], listed_state, "{of:?} {word}");
     }
 }
 
 /// #1878: a Download with no byte for over an hour reads `not_started`, and `stalled` once it
 /// got some bytes and stopped again: on its Want, whose Parts count under that word and never
-/// as downloading, and in `download_list`'s `stuck`.
+/// as downloading, and in `download_list`'s `stuck`. #1989: one paused or in error in the
+/// client reads that word.
 #[tokio::test]
-async fn a_stuck_downloads_want_and_parts_read_its_word_and_download_list_serves_it() {
+async fn a_downloads_want_and_parts_read_its_word_as_download_list_serves_it() {
     for of in BOTH {
         let offered = offered(of, World::new(), None).await;
-        let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
-        let title_id = offered.title_id.clone();
-        let want = (offered.world.store)
-            .call(move |c| want::of_title(c, &title_id))
-            .await
-            .unwrap()
-            .unwrap();
-        let call = async |name: &str, input: serde_json::Value| {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            registry.call(context, name, input).await.unwrap()
-        };
-        let reads = async |word: &str, stuck: Option<&str>| {
-            let got = call("want_get", serde_json::json!({ "want_id": want.id })).await;
-            assert_eq!(got["want"]["state"], word, "{of:?}");
-            for counted in ["downloading", "not_started", "stalled"] {
-                let count = &got["want"]["progress"][counted];
-                assert_eq!(
-                    *count,
-                    u64::from(counted == word),
-                    "{of:?} {word}: {counted}"
-                );
-            }
-            let listed = call("download_list", serde_json::json!({})).await;
-            let kind = listed["items"][0]["stuck"]["kind"].as_str();
-            assert_eq!(kind, stuck, "{of:?} {word}");
-        };
         tokio::time::pause();
-        offered.tick().await;
+        offered.round().await;
         offered.status(DownloadState::Downloading, 0);
-        offered.tick().await;
-        reads("downloading", None).await;
+        offered.round().await;
+        (offered.reads(of, "downloading", None, "downloading")).await;
         tokio::time::advance(HOUR + HOUR / 2).await;
-        offered.tick().await;
-        reads("not_started", Some("not_started")).await;
+        offered.round().await;
+        (offered.reads(of, "not_started", Some("not_started"), "downloading")).await;
 
         offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        reads("downloading", None).await;
+        offered.round().await;
+        (offered.reads(of, "downloading", None, "downloading")).await;
         tokio::time::advance(2 * HOUR).await;
-        offered.tick().await;
-        reads("stalled", Some("stalled")).await;
-        tokio::time::resume();
-    }
-}
+        offered.round().await;
+        (offered.reads(of, "stalled", Some("stalled"), "downloading")).await;
 
-/// #1989: a Download paused or in error in the client reads that word on its Want, and its
-/// Parts count under it, as `download_list` serves the Download.
-#[tokio::test]
-async fn a_paused_or_failed_downloads_want_reads_its_word() {
-    for of in BOTH {
-        let offered = offered(of, World::new(), None).await;
-        let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
-        let title_id = offered.title_id.clone();
-        let want = (offered.world.store)
-            .call(move |c| want::of_title(c, &title_id))
-            .await
-            .unwrap()
-            .unwrap();
-        let call = async |name: &str, input: serde_json::Value| {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            registry.call(context, name, input).await.unwrap()
-        };
-        let read = async || {
-            let got = call("want_get", serde_json::json!({ "want_id": want.id })).await;
-            let progress = &got["want"]["progress"];
-            let listed = call("download_list", serde_json::json!({})).await;
-            (
-                got["want"]["state"].as_str().map(str::to_owned),
-                progress["downloading"].as_u64(),
-                progress["paused"].as_u64(),
-                progress["error"].as_u64(),
-                listed["items"][0]["state"].as_str().map(str::to_owned),
-            )
-        };
-        let word = |word: &str| Some(word.to_owned());
-        tokio::time::pause();
-        offered.tick().await;
         offered.status(DownloadState::Paused, GB);
-        offered.tick().await;
-        let paused = (word("paused"), Some(0), Some(1), Some(0), word("paused"));
-        assert_eq!(read().await, paused, "{of:?}");
-
+        offered.round().await;
+        offered.reads(of, "paused", None, "paused").await;
         offered.status(DownloadState::Error, GB);
-        offered.tick().await;
-        let error = (word("error"), Some(0), Some(0), Some(1), word("error"));
-        assert_eq!(read().await, error, "{of:?}");
-
+        offered.round().await;
+        offered.reads(of, "error", None, "error").await;
         offered.status(DownloadState::Downloading, 2 * GB);
-        offered.tick().await;
-        let running = (
-            word("downloading"),
-            Some(1),
-            Some(0),
-            Some(0),
-            word("downloading"),
-        );
-        assert_eq!(read().await, running, "{of:?}");
+        offered.round().await;
+        (offered.reads(of, "downloading", None, "downloading")).await;
         tokio::time::resume();
     }
 }
 
-/// #2047: one Download in error opens the client's Warning, yet only its own Want reads
-/// Error. The client answers, so another Want downloading reads Downloading, not Client down.
+/// A Download the client stopped on its own error opens the client's Warning, yet holds back no
+/// other Job (#1157), and only its own Want reads Error: the client answers, so another Want
+/// downloading reads Downloading, not Client down (#2047).
 #[tokio::test]
-async fn one_download_in_error_leaves_every_other_want_its_own_word() {
+async fn one_download_in_error_leaves_every_other_job_and_want_alone() {
     let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
     let mut found: Vec<Release> = names(Of::Film).iter().map(|n| release(n, None)).collect();
     found.push(release(other, None));
     let offered = offered_with(Of::Film, World::new(), found).await;
-    offered.tick().await;
+    offered.round().await;
     offered.status(DownloadState::Error, GB);
-    offered.tick().await;
+    offered.round().await;
+    let (_, state, _) = offered.client_warning().await.unwrap();
+    assert_eq!(state, Some(ClientState::Error), "stopped");
+
     let (want, _) = offered
-        .world
         .matched_film("Brasswick", 2020, "up", PartState::Missing, None)
         .await;
     offered.engine.search_title(want.title.id).await.unwrap();
-    offered.tick().await;
-    assert_eq!(offered.added(), [offered.names[0], other]);
-    let figures = DownloadFigures {
-        bytes: Some(4 * GB),
-        bytes_done: Some(GB),
-        ..DownloadFigures::default()
-    };
-    (offered.world.client).set_status(&id(2), DownloadState::Downloading, 0.25, figures);
-    offered.tick().await;
-    let (_, state, _) = offered.client_warning().await.unwrap();
-    assert_eq!(state, Some(ClientState::Error));
+    offered.round().await;
+    assert_eq!(offered.fetched(), [offered.names[0], other], "the other");
+    assert_eq!(offered.taken(), [offered.names[0], other], "the other");
 
-    let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "want_list", serde_json::json!({}))
-        .await
-        .unwrap();
+    offered.status_of(2, DownloadState::Downloading, GB);
+    offered.round().await;
+    let (_, state, _) = offered.client_warning().await.unwrap();
+    assert_eq!(state, Some(ClientState::Error), "both in the client");
+    let listed = offered.call("want_list", json!({})).await;
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
     let mut states: Vec<_> = (listed["items"].as_array().unwrap().iter())
-        .map(|item| {
-            let name = item["title"]["name"].as_str().unwrap().to_owned();
-            (name, item["state"].as_str().unwrap().to_owned())
-        })
+        .map(|item| (text(&item["title"]["name"]), text(&item["state"])))
         .collect();
     states.sort();
     assert_eq!(
@@ -807,7 +762,8 @@ async fn one_download_in_error_leaves_every_other_want_its_own_word() {
         [
             ("Brasswick".to_owned(), "downloading".to_owned()),
             ("Quillon".to_owned(), "error".to_owned()),
-        ]
+        ],
+        "both in the client"
     );
 }
 
@@ -817,37 +773,30 @@ async fn one_download_in_error_leaves_every_other_want_its_own_word() {
 #[tokio::test]
 async fn a_stuck_download_serves_the_clients_why_asked_once_a_poll() {
     let offered = offered(Of::Film, World::new(), None).await;
-    let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
-    let client = &offered.world.client;
+    let client = &offered.client;
     let listed = async || {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let got = (registry
-            .call(context, "download_list", serde_json::json!({}))
-            .await)
-            .unwrap();
+        let got = offered.call("download_list", json!({})).await;
         got["items"][0]["stuck"]["reason"]
             .as_str()
             .map(str::to_owned)
     };
     client.set_stuck_reason(&id(1), "Tracker: Host is unreachable");
     tokio::time::pause();
-    offered.tick().await;
+    offered.round().await;
     offered.status(DownloadState::Downloading, 0);
-    offered.tick().await;
-    offered.tick().await;
+    offered.round().await;
+    offered.round().await;
     assert_eq!(client.why_stuck_asked(), [], "not stuck yet");
 
     tokio::time::advance(HOUR + HOUR / 2).await;
-    offered.tick().await;
+    offered.round().await;
     assert_eq!(
         listed().await,
         None,
         "shown Stuck this poll: asked at the next"
     );
-    offered.tick().await;
-    offered.tick().await;
+    offered.round().await;
+    offered.round().await;
     assert_eq!(client.why_stuck_asked(), [id(1), id(1)], "once a poll");
     let why = Some("Tracker: Host is unreachable".to_owned());
     assert_eq!(listed().await, why);
@@ -858,41 +807,18 @@ async fn a_stuck_download_serves_the_clients_why_asked_once_a_poll() {
     );
 
     client.set_down(Some(OperationError::new(ErrorKind::Unavailable, "down")));
-    offered.tick().await;
+    offered.round().await;
     client.set_down(None);
     assert_eq!(listed().await, why, "kept while the client does not answer");
 
     offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
-    offered.tick().await;
+    offered.round().await;
+    offered.round().await;
     assert_eq!(listed().await, None, "bytes came");
     let asked = client.why_stuck_asked().len();
-    offered.tick().await;
+    offered.round().await;
     assert_eq!(client.why_stuck_asked().len(), asked, "no longer asked");
     tokio::time::resume();
-}
-
-/// A restart keeps the time a Download has been stuck: it is read back from the store.
-#[tokio::test]
-async fn a_restart_keeps_how_long_a_download_has_been_stuck() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        tokio::time::pause();
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, 0);
-        offered.tick().await;
-        tokio::time::advance(20 * HOUR).await;
-        offered.tick().await;
-        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-        tokio::time::advance(4 * HOUR).await;
-        offered.tick_after(4 * 3_600).await;
-        let replaced: Vec<_> = (offered.replaced().into_iter())
-            .map(|(what, by, ..)| (what, by))
-            .collect();
-        assert_eq!(replaced, [(first.to_owned(), second.to_owned())], "{of:?}");
-        tokio::time::resume();
-    }
 }
 
 /// Ten Releases refused in a row stop nothing: the Part is searched again each time, and
@@ -907,82 +833,19 @@ async fn ten_refusals_in_a_row_and_the_eleventh_is_taken() {
         let found = all.iter().map(|name| release(name, None)).collect();
         let offered = offered_with(of, World::new(), found).await;
         for name in &all[..10] {
-            offered.world.client.fail_adds_of(
+            offered.client.fail_adds_of(
                 name,
                 OperationError::new(ErrorKind::InvalidInput, "qBittorrent refused it"),
             );
         }
         for _ in 0..11 {
-            offered.tick().await;
+            offered.round().await;
         }
-        let added = offered.added();
+        let added = offered.taken();
         assert_eq!(added.len(), 11, "{of:?}: each tried once: {added:?}");
         assert_eq!(added.last(), all.last(), "{of:?}");
         assert_eq!(offered.refusal_list().await.len(), 10, "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-    }
-}
-
-/// qBittorrent answers an add before it lists the torrent; a status call in between finds
-/// nothing. That Download has not vanished.
-#[tokio::test]
-async fn a_download_not_yet_listed_after_its_add_has_not_vanished() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        tokio::time::pause();
-        offered.world.client.add_unlisted(true);
-        offered.tick().await;
-        tokio::time::advance(Duration::from_secs(30)).await;
-        offered.tick().await;
-        assert_eq!(offered.refused(), [], "{of:?}: 30 s unlisted");
-        assert_eq!(offered.added(), [offered.names[0]]);
-
-        offered.world.client.set_status(
-            &id(1),
-            DownloadState::Downloading,
-            0.1,
-            DownloadFigures::default(),
-        );
-        tokio::time::advance(Duration::from_secs(60)).await;
-        offered.tick().await;
-        assert_eq!(offered.refused(), [], "{of:?}: listed, so downloading");
-        assert_eq!(offered.part_state().await, PartState::Downloading);
-
-        // Listed once, then missing: vanished at once.
-        offered.world.client.forget(&id(1));
-        offered.world.client.add_unlisted(false);
-        offered.tick().await;
-        offered
-            .assert_next_tried(
-                RefusalCause::Vanished,
-                "the Download is gone from the client",
-            )
-            .await;
-        tokio::time::resume();
-    }
-}
-
-#[tokio::test]
-async fn a_download_never_listed_for_a_minute_has_vanished() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        tokio::time::pause();
-        offered.world.client.add_unlisted(true);
-        offered.tick().await;
-        tokio::time::advance(Duration::from_secs(59)).await;
-        offered.tick().await;
-        assert_eq!(offered.refused(), [], "{of:?}: 59 s unlisted");
-
-        offered.world.client.add_unlisted(false);
-        tokio::time::advance(Duration::from_secs(1)).await;
-        offered.tick().await;
-        offered
-            .assert_next_tried(
-                RefusalCause::Vanished,
-                "the Download is gone from the client",
-            )
-            .await;
-        tokio::time::resume();
     }
 }
 
@@ -994,54 +857,41 @@ fn torrent_file() -> TorrentFile {
     TorrentFile(file)
 }
 
+/// A torrent file is added only when it is the torrent that was listed; another is never sent,
+/// its Release refused and the next tried.
 #[tokio::test]
-async fn a_torrent_file_other_than_the_listed_one_tries_the_next() {
+async fn a_torrent_file_is_added_only_when_it_is_the_one_listed() {
+    let file = torrent_file();
+    let same = TorrentHashes::of(&file.0).unwrap().best().clone();
     let other: InfoHash = "000102030405060708090a0b0c0d0e0f10111213".parse().unwrap();
     for of in BOTH {
-        let mut offered = offered(of, World::new(), Some(&other)).await;
-        let [first, second] = offered.names;
-        offered
-            .feed
-            .torrents
-            .lock()
-            .unwrap()
-            .insert(first.to_owned(), torrent_file());
-        offered.tick().await;
-        let reason = "the file is not the torrent that was listed";
-        assert_eq!(
-            offered.refused(),
-            [(
-                first.to_owned(),
-                RefusalCause::WrongTorrent,
-                reason.to_owned()
-            )],
-            "{of:?}: one release_refused"
-        );
-        assert_eq!(
-            offered.added(),
-            [second],
-            "{of:?}: never sent, the next tried"
-        );
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-    }
-}
-
-#[tokio::test]
-async fn a_torrent_file_matching_the_listed_hash_is_added() {
-    let file = torrent_file();
-    let listed = TorrentHashes::of(&file.0).unwrap().best().clone();
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), Some(&listed)).await;
-        let first = offered.names[0];
-        offered
-            .feed
-            .torrents
-            .lock()
-            .unwrap()
-            .insert(first.to_owned(), file.clone());
-        offered.tick().await;
-        assert_eq!(offered.refused(), [], "{of:?}");
-        assert_eq!(offered.added(), [first], "{of:?}");
+        for listed in [&same, &other] {
+            let case = format!("{of:?}, the listed one: {}", listed == &same);
+            let mut offered = offered(of, World::new(), Some(listed)).await;
+            let [first, second] = offered.names;
+            let torrent = (first.to_owned(), file.clone());
+            offered.feed.torrents.lock().unwrap().extend([torrent]);
+            offered.round().await;
+            let refused = offered.refused();
+            if listed == &same {
+                assert_eq!(refused, [], "{case}");
+                assert_eq!(offered.taken(), [first], "{case}");
+                continue;
+            }
+            let reason = "the file is not the torrent that was listed".to_owned();
+            assert_eq!(
+                refused,
+                [(first.to_owned(), RefusalCause::WrongTorrent, reason)],
+                "{case}: one release_refused"
+            );
+            assert_eq!(
+                offered.taken(),
+                [second],
+                "{case}: never sent, the next tried"
+            );
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}");
+        }
     }
 }
 
@@ -1050,15 +900,16 @@ async fn a_torrent_file_matching_the_listed_hash_is_added() {
 #[tokio::test]
 async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
     for of in BOTH {
-        let offered = offered(of, World::new(), None).await;
+        let mut offered = offered(of, World::new(), None).await;
         for name in offered.names {
             let error = OperationError::new(ErrorKind::InvalidInput, "qBittorrent refused it");
-            offered.world.client.fail_adds_of(name, error);
+            offered.client.fail_adds_of(name, error);
         }
-        offered.tick().await;
+        offered.round().await;
         assert_eq!(offered.refusal_list().await.len(), 2, "{of:?}");
         let title_id = offered.title_id.clone();
-        (offered.world.store)
+        offered
+            .store
             .call(move |c| {
                 let sql = "UPDATE part SET body = json_set(body, '$.state', 'needs_help')
                     WHERE title_id = ?1";
@@ -1067,17 +918,14 @@ async fn a_part_an_old_build_stopped_after_refusals_goes_back_to_work() {
             .await
             .unwrap();
 
-        let restarted = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-        restarted.tick().await.unwrap();
+        offered.rig.restart();
+        offered.round().await;
         assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
         let fresh = format!("{}-FRESH", names(of)[0]);
         offered.feed.find(vec![release(&fresh, None)]);
-        restarted
-            .search_title(offered.title_id.clone())
-            .await
-            .unwrap();
-        restarted.tick().await.unwrap();
-        assert_eq!(offered.added().last(), Some(&fresh), "{of:?}");
+        offered.search().await;
+        offered.round().await;
+        assert_eq!(offered.taken().last(), Some(&fresh), "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading);
     }
 }
@@ -1096,34 +944,33 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
     ];
     let mut offered = offered_with(Of::Season, World::new(), two.to_vec()).await;
     tokio::time::pause();
-    offered.tick().await;
-    assert_eq!(offered.added(), [pack], "a full season wins");
+    offered.round().await;
+    assert_eq!(offered.taken(), [pack], "a full season wins");
     offered.status(DownloadState::Downloading, 0);
-    offered.tick().await;
+    offered.round().await;
     tokio::time::advance(30 * HOUR).await;
-    offered.tick_after(25 * 3_600).await;
+    offered.round_after(25 * 3_600).await;
     assert_eq!(offered.feed.searches(), 2, "the next day's search");
     assert_eq!(offered.replaced(), [], "two of three");
-    assert_eq!(offered.world.client.removed(), []);
+    assert_eq!(offered.client.removed(), []);
     assert_eq!(offered.refusal_list().await, []);
 
     let mut three = two.to_vec();
     three.push(release(&single(3), None));
     offered.feed.find(three);
-    offered.tick_after(50 * 3_600).await;
+    offered.round_after(50 * 3_600).await;
     let replaced: Vec<_> = (offered.replaced().into_iter())
         .map(|(what, _, cause, _)| (what, cause))
         .collect();
     assert_eq!(replaced, [(pack.to_owned(), RefusalCause::NotStarted)]);
-    assert_eq!(offered.world.client.removed(), [id(1)]);
+    assert_eq!(offered.client.removed(), [id(1)]);
     // The episodes the replacement does not hold start in Jobs of their own, next round.
-    offered.tick().await;
-    let mut added = offered.added();
+    offered.round().await;
+    let mut added = offered.taken();
     added.sort();
     assert_eq!(added, [pack.to_owned(), single(1), single(2), single(3)]);
     // They judged what the replaced Job found, and say so, not the Feed (#1339).
     let searched: Vec<(String, String, bool)> = offered
-        .world
         .store
         .call(|c| {
             let mut statement = c.prepare(
@@ -1146,6 +993,13 @@ async fn a_stuck_pack_is_replaced_once_singles_cover_every_episode() {
 }
 
 impl Offered {
+    /// The `n`th Download has all of the first Release's file, `bytes` long.
+    fn complete(&self, n: usize, bytes: u64) {
+        let path = PathBuf::from(format!("/downloads/{}.mkv", self.names[0]));
+        self.client
+            .complete(&id(n), vec![DownloadFile { path, bytes }]);
+    }
+
     /// Each Release whose link the Indexer was asked for, in order.
     fn fetched(&self) -> Vec<String> {
         self.feed.fetched.lock().unwrap().clone()
@@ -1154,7 +1008,6 @@ impl Offered {
     /// The open `client_unavailable`: its id, Client state and reason.
     async fn client_warning(&self) -> Option<(WarningId, Option<ClientState>, String)> {
         let mut open = self
-            .world
             .open_warnings(WarningKind::ClientUnavailable)
             .await
             .into_iter();
@@ -1162,154 +1015,6 @@ impl Offered {
         assert!(open.next().is_none(), "one at most");
         found.map(|w| (w.id, w.client, w.reason.unwrap_or_default()))
     }
-}
-
-/// #1115: a client that will not add is at fault, not the Release. Nothing is refused, one
-/// Warning stays open while it lasts, and once the client adds again the same Release goes
-/// in. #1157: only the add that found it refusing fetched the file before ten minutes passed.
-#[tokio::test]
-async fn a_client_that_will_not_add_refuses_no_release() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        tokio::time::pause();
-        let not_added = OperationError::new(
-            ErrorKind::Unavailable,
-            "qBittorrent did not add the torrent",
-        )
-        .client_state(ClientState::Error);
-        offered.world.client.fail_adds(Some(not_added));
-        offered.tick().await;
-        let (raised, state, reason) = offered.client_warning().await.unwrap();
-        assert_eq!(state, Some(ClientState::Error), "{of:?}");
-        assert_eq!(reason, "qBittorrent did not add the torrent", "{of:?}");
-        for _ in 0..5 {
-            tokio::time::advance(Duration::from_secs(30)).await;
-            offered.tick().await;
-        }
-        assert_eq!(offered.refused(), [], "{of:?}");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}");
-        let (open, ..) = offered.client_warning().await.unwrap();
-        assert_eq!(open, raised, "{of:?}: never closed between rounds");
-
-        assert_eq!(offered.fetched(), [offered.names[0]], "{of:?}");
-
-        offered.world.client.fail_adds(None);
-        offered.tick().await;
-        assert_eq!(
-            offered.fetched().len(),
-            1,
-            "{of:?}: waits out the ten minutes"
-        );
-        offered.tick_after(601).await;
-        offered.tick_after(602).await;
-        let added = offered.added();
-        assert_eq!(added.len(), 2, "{of:?}: refused once, then added");
-        assert!(added.iter().all(|name| name == offered.names[0]), "{of:?}");
-        assert_eq!(offered.fetched().len(), 2, "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-        assert_eq!(offered.client_warning().await, None, "{of:?}");
-        assert_eq!(offered.refused(), [], "{of:?}");
-        tokio::time::resume();
-    }
-}
-
-/// #1157: a Job that chose its Release while the client was down fetches the torrent file
-/// only once the client answers again, and adds it.
-#[tokio::test]
-async fn a_waiting_job_fetches_nothing_while_the_client_is_down() {
-    for of in BOTH {
-        let world = World::new();
-        let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
-        world.client.fail_adds(Some(down.clone()));
-        world.client.fail_lists(Some(down));
-        // An earlier round found the client down.
-        let earlier = world.engine(world.settings(), world.plugins());
-        earlier.tick().await.unwrap();
-        let offered = offered(of, world, None).await;
-        assert!(offered.client_warning().await.is_some(), "{of:?}");
-        for _ in 0..3 {
-            offered.tick().await;
-        }
-        assert_eq!(offered.fetched(), Vec::<String>::new(), "{of:?}");
-        assert_eq!(offered.added(), Vec::<String>::new(), "{of:?}");
-
-        offered.world.client.fail_adds(None);
-        offered.world.client.fail_lists(None);
-        offered.tick().await;
-        offered.tick().await;
-        let first = offered.names[0];
-        assert_eq!(
-            offered.fetched(),
-            [first],
-            "{of:?}: once, after it answered"
-        );
-        assert_eq!(offered.added(), [first], "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-        assert_eq!(offered.client_warning().await, None, "{of:?}");
-    }
-}
-
-/// #1157: a client that turns down adds (`error`) is not asked again, nor the Indexer for
-/// the file, every round: the Job waits ten minutes, then fetches once and adds.
-#[tokio::test]
-async fn a_waiting_job_fetches_once_after_the_client_adds_again() {
-    for of in BOTH {
-        let offered = offered(of, World::new(), None).await;
-        let not_added = OperationError::new(
-            ErrorKind::Unavailable,
-            "qBittorrent did not add the torrent",
-        )
-        .client_state(ClientState::Error);
-        offered.world.client.fail_adds(Some(not_added));
-        offered.tick().await;
-        let first = offered.names[0];
-        assert_eq!(offered.fetched(), [first], "{of:?}: the add that found it");
-        for _ in 0..3 {
-            offered.tick().await;
-        }
-        assert_eq!(
-            offered.fetched(),
-            [first],
-            "{of:?}: no fetch while it refuses"
-        );
-        assert_eq!(offered.added(), [first], "{of:?}");
-
-        offered.world.client.fail_adds(None);
-        offered.tick_after(601).await;
-        offered.tick_after(602).await;
-        assert_eq!(
-            offered.fetched(),
-            [first, first],
-            "{of:?}: once more, after"
-        );
-        assert_eq!(offered.added(), [first, first], "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-        assert_eq!(offered.client_warning().await, None, "{of:?}");
-    }
-}
-
-/// #1157: a Download the client stopped on its own error holds back no other Job: only a
-/// client that is down or turning down adds does.
-#[tokio::test]
-async fn a_stopped_download_holds_back_no_other_job() {
-    let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
-    let mut found: Vec<Release> = names(Of::Film).iter().map(|n| release(n, None)).collect();
-    found.push(release(other, None));
-    let offered = offered_with(Of::Film, World::new(), found).await;
-    offered.tick().await;
-    offered.status(DownloadState::Error, GB);
-    offered.tick().await;
-    let (_, state, _) = offered.client_warning().await.unwrap();
-    assert_eq!(state, Some(ClientState::Error));
-
-    let (want, _) = offered
-        .world
-        .matched_film("Brasswick", 2020, "up", PartState::Missing, None)
-        .await;
-    offered.engine.search_title(want.title.id).await.unwrap();
-    offered.tick().await;
-    assert_eq!(offered.fetched(), [offered.names[0], other]);
-    assert_eq!(offered.added(), [offered.names[0], other]);
 }
 
 /// #1115: a Download the client stops on its own error (a full disk, a save path it cannot
@@ -1320,26 +1025,26 @@ async fn a_download_the_client_stops_on_its_own_error_waits() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         tokio::time::pause();
-        offered.tick().await;
+        offered.round().await;
         offered.status(DownloadState::Error, GB);
-        offered.tick().await;
+        offered.round().await;
         let (raised, state, reason) = offered.client_warning().await.unwrap();
         assert_eq!(state, Some(ClientState::Error), "{of:?}");
         assert!(reason.contains(offered.names[0]), "{of:?}: {reason}");
         // Far past both replace limits: time stopped in the client is not stuck.
         for _ in 0..3 {
             tokio::time::advance(10 * 24 * HOUR).await;
-            offered.tick().await;
+            offered.round().await;
         }
         assert_eq!(offered.refused(), [], "{of:?}");
-        assert_eq!(offered.world.client.removed(), [], "{of:?}");
-        assert_eq!(offered.added(), [offered.names[0]], "{of:?}");
+        assert_eq!(offered.client.removed(), [], "{of:?}");
+        assert_eq!(offered.taken(), [offered.names[0]], "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
         let (open, ..) = offered.client_warning().await.unwrap();
         assert_eq!(open, raised, "{of:?}: never closed between rounds");
 
         offered.status(DownloadState::Downloading, 2 * GB);
-        offered.tick().await;
+        offered.round().await;
         assert_eq!(offered.client_warning().await, None, "{of:?}");
         tokio::time::resume();
     }
@@ -1347,36 +1052,14 @@ async fn a_download_the_client_stops_on_its_own_error_waits() {
 
 impl Offered {
     /// A round `minutes` after `start`.
-    async fn tick_minutes_after(&self, start: i64, minutes: i64) {
+    async fn round_at_minute(&self, start: i64, minutes: i64) {
         tokio::time::advance(Duration::from_secs(60)).await;
         self.engine.tick_at(start + minutes * 60).await.unwrap();
     }
 
-    /// How many `client_unavailable` were raised and closed since the last call.
-    fn client_warnings(&mut self) -> (usize, usize) {
-        let (mut raised, mut closed) = (0, 0);
-        while let Ok(logged) = self.events.try_recv() {
-            match logged.event {
-                Event::WarningRaised { warning }
-                    if warning.kind == WarningKind::ClientUnavailable =>
-                {
-                    raised += 1;
-                }
-                Event::WarningClosed { warning }
-                    if warning.kind == WarningKind::ClientUnavailable =>
-                {
-                    closed += 1;
-                }
-                _ => {}
-            }
-        }
-        (raised, closed)
-    }
-
     async fn cancel(&self) {
-        let (bus, title_id) = (self.world.bus.clone(), self.title_id.clone());
-        self.world
-            .store
+        let (bus, title_id) = (self.bus.clone(), self.title_id.clone());
+        self.store
             .call(move |c| {
                 let want = want::of_title(c, &title_id)?.unwrap();
                 want::cancel(c, &bus, &want.id, "local")
@@ -1384,6 +1067,23 @@ impl Offered {
             .await
             .unwrap();
     }
+}
+
+/// How many `client_unavailable` were raised and closed.
+fn client_warnings(events: &[Event]) -> (usize, usize) {
+    let (mut raised, mut closed) = (0, 0);
+    for event in events {
+        match event {
+            Event::WarningRaised { warning } if warning.kind == WarningKind::ClientUnavailable => {
+                raised += 1;
+            }
+            Event::WarningClosed { warning } if warning.kind == WarningKind::ClientUnavailable => {
+                closed += 1;
+            }
+            _ => {}
+        }
+    }
+    (raised, closed)
 }
 
 fn adds_turned_down() -> OperationError {
@@ -1394,33 +1094,76 @@ fn adds_turned_down() -> OperationError {
     .client_state(ClientState::Error)
 }
 
-/// #1174: an hour of turned-down adds is one Warning, never closed in between; the Job
-/// tries every ten minutes, and the add that works closes the Warning once.
+/// #1115: a client that will not add is at fault, not the Release: nothing is refused, and one
+/// Warning stays open while it lasts, never closed in between (#1174). The Job asks the client,
+/// and the Indexer for the file, every ten minutes and not every round (#1157). A restart
+/// forgets the turned-down add: it tries once at once, and the ten minutes count from there.
+/// The add that works closes the Warning once.
 #[tokio::test]
-async fn one_warning_while_the_client_turns_down_adds_for_an_hour() {
+async fn a_client_that_turns_down_adds_is_asked_every_ten_minutes_under_one_warning() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
+        let first = offered.names[0];
         tokio::time::pause();
-        offered.world.client.fail_adds(Some(adds_turned_down()));
+        offered.client.fail_adds(Some(adds_turned_down()));
         let start = common::now();
-        for minute in 0..=60 {
-            offered.tick_minutes_after(start, minute).await;
-        }
-        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
+        offered.round_at_minute(start, 0).await;
+        offered.round_at_minute(start, 1).await;
+        let (raised, state, reason) = offered.client_warning().await.unwrap();
+        assert_eq!(state, Some(ClientState::Error), "{of:?}: turned down");
+        assert_eq!(
+            reason, "qBittorrent did not add the torrent",
+            "{of:?}: turned down"
+        );
+        assert_eq!(offered.fetched(), [first], "{of:?}: turned down");
+
+        offered.rig.restart();
+        offered.round_at_minute(start, 2).await;
         assert_eq!(
             offered.fetched().len(),
-            7,
-            "{of:?}: at 0, 10, .. 60 minutes"
+            2,
+            "{of:?}: restarted, once at once"
         );
-
-        offered.world.client.fail_adds(None);
-        for minute in 61..=71 {
-            offered.tick_minutes_after(start, minute).await;
+        for minute in 3..=11 {
+            offered.round_at_minute(start, minute).await;
         }
-        assert_eq!(offered.fetched().len(), 8, "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-        assert_eq!(offered.client_warnings(), (0, 1), "{of:?}");
-        assert_eq!(offered.client_warning().await, None, "{of:?}");
+        assert_eq!(offered.fetched().len(), 2, "{of:?}: nine minutes on");
+        offered.round_at_minute(start, 12).await;
+        assert_eq!(offered.fetched().len(), 3, "{of:?}: ten minutes on");
+
+        for minute in 13..=62 {
+            offered.round_at_minute(start, minute).await;
+        }
+        assert_eq!(
+            offered.fetched().len(),
+            8,
+            "{of:?}: an hour, at 12, 22, .. 62 minutes"
+        );
+        assert_eq!(offered.taken().len(), 8, "{of:?}: an hour, each asked");
+        let (open, ..) = offered.client_warning().await.unwrap();
+        assert_eq!(open, raised, "{of:?}: an hour, the same Warning");
+        let logged = offered.logged();
+        assert_eq!(client_warnings(&logged), (1, 0), "{of:?}: an hour");
+        assert_eq!(refused(logged), [], "{of:?}: an hour");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}: an hour");
+
+        offered.client.fail_adds(None);
+        for minute in 63..=71 {
+            offered.round_at_minute(start, minute).await;
+        }
+        let fetched = offered.fetched().len();
+        assert_eq!(fetched, 8, "{of:?}: adds again, waits out the ten minutes");
+        for minute in 72..=73 {
+            offered.round_at_minute(start, minute).await;
+        }
+        assert_eq!(offered.fetched(), [first; 9], "{of:?}: added");
+        assert_eq!(offered.taken(), [first; 9], "{of:?}: added");
+        let state = offered.part_state().await;
+        assert_eq!(state, PartState::Downloading, "{of:?}: added");
+        assert_eq!(offered.client_warning().await, None, "{of:?}: added");
+        let logged = offered.logged();
+        assert_eq!(client_warnings(&logged), (0, 1), "{of:?}: added");
+        assert_eq!(refused(logged), [], "{of:?}: added");
         tokio::time::resume();
     }
 }
@@ -1431,67 +1174,26 @@ async fn the_warning_closes_once_no_job_waits_on_the_client() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         tokio::time::pause();
-        offered.world.client.fail_adds(Some(adds_turned_down()));
+        offered.client.fail_adds(Some(adds_turned_down()));
         let start = common::now();
         for minute in 0..=25 {
-            offered.tick_minutes_after(start, minute).await;
+            offered.round_at_minute(start, minute).await;
         }
-        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
+        assert_eq!(client_warnings(&offered.logged()), (1, 0), "{of:?}");
         offered.cancel().await;
-        offered.tick_minutes_after(start, 26).await;
-        assert_eq!(offered.client_warnings(), (0, 1), "{of:?}");
+        offered.round_at_minute(start, 26).await;
+        assert_eq!(client_warnings(&offered.logged()), (0, 1), "{of:?}");
         assert_eq!(offered.client_warning().await, None, "{of:?}");
         assert_eq!(offered.fetched().len(), 3, "{of:?}");
         tokio::time::resume();
     }
 }
 
-/// #1174: a restart forgets the turned-down add. Its first round tries once at once, the
-/// Warning stays the same one, and the ten minutes count from that try.
-#[tokio::test]
-async fn a_restart_tries_once_and_keeps_the_warning() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        tokio::time::pause();
-        offered.world.client.fail_adds(Some(adds_turned_down()));
-        let start = common::now();
-        offered.tick_minutes_after(start, 0).await;
-        offered.tick_minutes_after(start, 1).await;
-        let (raised, ..) = offered.client_warning().await.unwrap();
-        assert_eq!(offered.fetched().len(), 1, "{of:?}");
-
-        let restarted = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-        offered.engine = restarted;
-        offered.tick_minutes_after(start, 2).await;
-        assert_eq!(offered.fetched().len(), 2, "{of:?}: once at once");
-        for minute in 3..=11 {
-            offered.tick_minutes_after(start, minute).await;
-        }
-        assert_eq!(offered.fetched().len(), 2, "{of:?}");
-        offered.tick_minutes_after(start, 12).await;
-        assert_eq!(offered.fetched().len(), 3, "{of:?}");
-        let (open, ..) = offered.client_warning().await.unwrap();
-        assert_eq!(open, raised, "{of:?}");
-        assert_eq!(offered.client_warnings(), (1, 0), "{of:?}");
-        tokio::time::resume();
-    }
-}
-
 impl Offered {
-    /// `download_cancel` on the Title's running Job.
-    async fn cancel_download(&self) -> Result<serde_json::Value, OperationError> {
-        self.cancel_download_as(Caller::User(UserId::generate()))
-            .await
-    }
-
     /// `download_cancel` on the Title's running Job, by `caller`.
-    async fn cancel_download_as(
-        &self,
-        caller: Caller,
-    ) -> Result<serde_json::Value, OperationError> {
+    async fn cancel_download(&self, caller: Caller) -> Result<Value, OperationError> {
         let title_id = self.title_id.clone();
         let job_id: String = self
-            .world
             .store
             .call(move |c| {
                 Ok(c.query_row(
@@ -1503,101 +1205,62 @@ impl Offered {
             })
             .await
             .unwrap();
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
-        let input = serde_json::json!({ "job_id": job_id });
-        registry
+        let input = json!({ "job_id": job_id });
+        self.registry()
             .call(CallContext { caller }, "download_cancel", input)
             .await
     }
 
     /// `job_list`'s newest Job of the Title.
-    async fn newest_job(&self) -> serde_json::Value {
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let input = serde_json::json!({ "title_id": self.title_id });
-        let listed = registry.call(context, "job_list", input).await.unwrap();
-        listed["items"][0].clone()
+    async fn newest_job(&self) -> Value {
+        let input = json!({ "title_id": self.title_id });
+        self.call("job_list", input).await["items"][0].clone()
     }
 }
 
-/// #1879, #1899: a person's cancel ends the Job, which reads Canceled, naming who canceled.
-#[tokio::test]
-async fn a_job_whose_download_was_canceled_names_who_canceled() {
-    for of in BOTH {
-        let offered = offered(of, World::new(), None).await;
-        let ada = offered.world.person("Ada").await;
-        offered.tick().await;
-        offered.cancel_download_as(ada).await.unwrap();
-        offered.tick().await;
-        offered.tick().await;
-        assert_eq!(offered.added(), [offered.names[0]], "{of:?}");
-
-        let job = offered.newest_job().await;
-        assert_eq!(job["state"], "failed", "{of:?}: {job:#}");
-        let by_ada = serde_json::json!({ "by": { "name": "Ada", "removed": false } });
-        assert_eq!(job["canceled"], by_ada, "{of:?}: {job:#}");
-    }
-}
-
-/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and refuses nothing. The
-/// person's search may take the same Release again.
+/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and refuses nothing. Its Job
+/// reads Canceled, naming who canceled (#1879, #1899), and the person's search may take the
+/// same Release again.
 #[tokio::test]
 async fn a_canceled_download_is_removed_and_its_release_not_refused() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         let [first, _] = offered.names;
-        let early = offered.cancel_download().await.unwrap_err();
-        assert_eq!(
-            early.kind,
-            ErrorKind::Conflict,
-            "{of:?}: nothing to cancel yet"
-        );
-        offered.tick().await;
-        offered.cancel_download().await.unwrap();
-        assert_eq!(
-            offered.world.client.removed(),
-            [],
-            "{of:?}: the worker does it"
-        );
+        let ada = offered.person("Ada").await;
+        let early = offered.cancel_download(ada.clone()).await.unwrap_err();
+        let kind = early.kind;
+        assert_eq!(kind, ErrorKind::Conflict, "{of:?}: nothing to cancel yet");
+        offered.round().await;
+        offered.cancel_download(ada).await.unwrap();
+        let removed = offered.client.removed();
+        assert_eq!(removed, [], "{of:?}: asked, the worker does it");
 
-        offered.tick().await;
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        assert_eq!(
-            offered.world.client.kept_files(),
-            [],
-            "{of:?}: with its files"
-        );
+        offered.round().await;
+        assert_eq!(offered.client.removed(), [id(1)], "{of:?}: canceled");
+        let kept = offered.client.kept_files();
+        assert_eq!(kept, [], "{of:?}: canceled, with its files");
+        let canceled = "download canceled".to_owned();
         assert_eq!(
             offered.refused(),
-            [(
-                first.to_owned(),
-                RefusalCause::Canceled,
-                "download canceled".to_owned()
-            )],
-            "{of:?}: logged"
+            [(first.to_owned(), RefusalCause::Canceled, canceled)],
+            "{of:?}: canceled, logged"
         );
-        let refusals = (offered.world.store)
-            .call(|c| {
-                Ok(c.query_row("SELECT count(*) FROM refusal", [], |row| {
-                    row.get::<_, u32>(0)
-                })?)
-            })
-            .await
-            .unwrap();
-        assert_eq!(refusals, 0, "{of:?}");
-        offered.tick().await;
-        assert_eq!(offered.added(), [first], "{of:?}: nothing at once");
-        assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
+        let refusals = offered.count("SELECT count(*) FROM refusal").await;
+        assert_eq!(refusals, 0, "{of:?}: canceled");
+        offered.round().await;
+        assert_eq!(offered.taken(), [first], "{of:?}: nothing at once");
+        let state = offered.part_state().await;
+        assert_eq!(state, PartState::Missing, "{of:?}: canceled");
+        let job = offered.newest_job().await;
+        assert_eq!(job["state"], "failed", "{of:?}: canceled: {job:#}");
+        let by_ada = json!({ "by": { "name": "Ada", "removed": false } });
+        assert_eq!(job["canceled"], by_ada, "{of:?}: canceled: {job:#}");
 
-        let search = offered.engine.search_title(offered.title_id.clone());
-        search.await.unwrap();
-        offered.tick().await;
-        assert_eq!(offered.added(), [first, first], "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+        offered.search().await;
+        offered.round().await;
+        assert_eq!(offered.taken(), [first, first], "{of:?}: searched again");
+        let state = offered.part_state().await;
+        assert_eq!(state, PartState::Downloading, "{of:?}: searched again");
     }
 }
 
@@ -1607,52 +1270,28 @@ async fn a_canceled_download_is_removed_and_its_release_not_refused() {
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let offered = offered(Of::Film, World::new(), None).await;
     let [first, second] = offered.names;
-    offered.tick().await;
+    offered.round().await;
     for n in [1, 2] {
-        offered.world.client.forget(&id(n));
-        offered.tick().await;
+        offered.client.forget(&id(n));
+        offered.round().await;
     }
 
-    let mut registry = Registry::default();
-    bowerbird_engine::register(&mut registry, &offered.engine, &offered.world.store).unwrap();
-    let call = |operation: &'static str, input: serde_json::Value| {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, operation, input)
-    };
-    let title_id = offered.title_id.clone();
-    let parts = (offered.world.store)
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap();
-    let input = serde_json::json!({ "part_id": parts[0].id });
-    call("refusal_clear", input).await.unwrap();
-    let search = offered.engine.search_title(offered.title_id.clone());
-    search.await.unwrap();
-    offered.tick().await;
-    assert_eq!(offered.added(), [first, second, first], "taken again");
-    let file = DownloadFile {
-        path: PathBuf::from(format!("/downloads/{first}.mkv")),
-        bytes: 4 * GB,
-    };
-    offered.world.client.complete(&id(3), vec![file]);
-    offered.tick().await;
-    offered.tick().await;
+    let input = json!({ "part_id": offered.part().await.id });
+    offered.call("refusal_clear", input).await;
+    offered.search().await;
+    offered.round().await;
+    assert_eq!(offered.taken(), [first, second, first], "taken again");
+    offered.complete(3, 4 * GB);
+    offered.round().await;
+    offered.round().await;
 
-    let listed = call(
-        "job_list",
-        serde_json::json!({ "title_id": offered.title_id }),
-    )
-    .await
-    .unwrap();
+    let input = json!({ "title_id": offered.title_id });
+    let listed = offered.call("job_list", input).await;
     let placed = &listed["items"][0];
     assert_eq!(placed["state"], "succeeded", "{listed:#}");
     assert_eq!(placed["release_name"], first, "{listed:#}");
-    let failed = &listed["items"][1]["id"];
-    let got = call("job_get", serde_json::json!({ "job_id": failed }))
-        .await
-        .unwrap();
+    let input = json!({ "job_id": listed["items"][1]["id"] });
+    let got = offered.call("job_get", input).await;
     assert_eq!(got["job"]["state"], "failed", "{got:#}");
     let refusals: Vec<(String, bool)> = (got["refusals"].as_array().unwrap().iter())
         .map(|refusal| {
@@ -1664,138 +1303,116 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     assert_eq!(refusals, forgotten, "{got:#}");
 }
 
-impl Offered {
-    /// The client has all of the first Release.
-    fn complete_first(&self) {
-        let file = DownloadFile {
-            path: PathBuf::from(format!("/downloads/{}.mkv", self.names[0])),
-            bytes: 4 * GB,
-        };
-        self.world.client.complete(&id(1), vec![file]);
-    }
-
-    /// Whether the first Release was placed, with nothing removed or refused.
-    async fn placed_first(&mut self, of: Of) {
-        self.tick().await;
-        self.tick().await;
-        let job = self.newest_job().await;
-        assert_eq!(job["state"], "succeeded", "{of:?}: {job:#}");
-        assert_eq!(self.world.client.removed(), [], "{of:?}");
-        assert_eq!(self.refused(), [], "{of:?}");
-    }
-}
-
-/// BEHAVIORS.md 5.15: refused from the client's last byte, before the worker's next round.
+/// BEHAVIORS.md 5.15: a cancel is refused from the client's last byte, before the worker's next
+/// round, and one asked before it is too late once the Download completes: it is placed.
 #[tokio::test]
-async fn a_complete_download_cannot_be_canceled_and_is_placed() {
+async fn a_download_that_completes_is_placed_whether_its_cancel_came_before_or_after() {
     for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.tick().await;
-        offered.complete_first();
-        let refused = offered.cancel_download().await.unwrap_err();
-        assert_eq!(
-            (refused.kind, refused.message.as_str()),
-            (ErrorKind::Conflict, want::MOVING),
-            "{of:?}"
-        );
-        offered.placed_first(of).await;
+        for before in [false, true] {
+            let case = format!("{of:?}, canceled before completing: {before}");
+            let mut offered = offered(of, World::new(), None).await;
+            offered.round().await;
+            if before {
+                offered.cancel_download(user().caller).await.unwrap();
+                offered.complete(1, 4 * GB);
+            } else {
+                offered.complete(1, 4 * GB);
+                let refused = offered.cancel_download(user().caller).await.unwrap_err();
+                assert_eq!(
+                    (refused.kind, refused.message.as_str()),
+                    (ErrorKind::Conflict, want::MOVING),
+                    "{case}"
+                );
+            }
+            for _ in 0..3 {
+                offered.round().await;
+            }
+            let job = offered.newest_job().await;
+            assert_eq!(job["state"], "succeeded", "{case}: {job:#}");
+            assert_eq!(offered.client.removed(), [], "{case}");
+            assert_eq!(offered.refused(), [], "{case}");
+        }
     }
 }
 
-#[tokio::test]
-async fn a_download_completed_after_its_cancel_was_asked_is_placed() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        offered.tick().await;
-        offered.cancel_download().await.unwrap();
-        offered.complete_first();
-        offered.tick().await;
-        offered.placed_first(of).await;
-    }
+/// What happens after a stuck Download was replaced while the client did not answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum After {
+    Answers,
+    RestartThenAnswers,
+    RemovedByHand,
 }
 
-/// A stuck Download is replaced while the client does not answer its removal. Once the
-/// client answers again, the stuck Download is still removed: no Job holds it (#1681).
+/// A stuck Download is replaced while the client does not answer its removal. Once the client
+/// answers, it is still removed, as no Job holds it (#1681); the hold is stored, so a restart
+/// in between changes nothing. One a person removed by hand meanwhile asks for no removal.
 #[tokio::test]
 async fn a_stuck_download_replaced_while_the_client_is_down_is_removed_later() {
-    let mut offered = replaced_while_down().await;
-    offered.world.client.fail_files(None);
-    answered(&offered).await;
-    assert_eq!(
-        offered.world.client.removed(),
-        [id(1)],
-        "the stuck Download no Job holds is removed"
-    );
-    assert_eq!(offered.replaced(), []);
-    tokio::time::resume();
-}
+    for after in [
+        After::Answers,
+        After::RestartThenAnswers,
+        After::RemovedByHand,
+    ] {
+        let mut offered = offered(Of::Film, World::new(), None).await;
+        tokio::time::pause();
+        offered.round().await;
+        offered.status(DownloadState::Downloading, 0);
+        offered.round().await;
+        tokio::time::advance(24 * HOUR).await;
+        // The removal's first call does not get an answer.
+        offered.client.fail_files(Some(OperationError::new(
+            ErrorKind::Unavailable,
+            "connection reset",
+        )));
+        offered.round().await;
+        assert_eq!(offered.replaced().len(), 1, "{after:?}: replaced");
+        assert_eq!(offered.client.removed(), [], "{after:?}: not answered");
 
-/// The hold is stored: a restart before the client answers still removes it.
-#[tokio::test]
-async fn a_download_let_go_unanswered_is_removed_after_a_restart() {
-    let mut offered = replaced_while_down().await;
-    offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-    offered.world.client.fail_files(None);
-    answered(&offered).await;
-    assert_eq!(offered.world.client.removed(), [id(1)]);
-    tokio::time::resume();
-}
-
-/// A person removed it from the client by hand while it did not answer: Bowerbird asks the
-/// client for no removal.
-#[tokio::test]
-async fn a_download_let_go_unanswered_and_removed_by_hand_asks_no_removal() {
-    let offered = replaced_while_down().await;
-    offered.world.client.forget(&id(1));
-    offered.world.client.fail_files(None);
-    answered(&offered).await;
-    assert_eq!(offered.world.client.removed(), []);
-    tokio::time::resume();
-}
-
-/// A film's stuck Download replaced while the client does not answer its removal; the
-/// clock paused.
-async fn replaced_while_down() -> Offered {
-    let mut offered = offered(Of::Film, World::new(), None).await;
-    tokio::time::pause();
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, 0);
-    offered.tick().await;
-    tokio::time::advance(24 * HOUR).await;
-    // The removal's first call does not get an answer.
-    offered.world.client.fail_files(Some(OperationError::new(
-        ErrorKind::Unavailable,
-        "connection reset",
-    )));
-    offered.tick().await;
-    assert_eq!(offered.replaced().len(), 1, "replaced");
-    assert_eq!(offered.world.client.removed(), [], "not answered");
-    offered
-}
-
-/// Five rounds an hour apart, each with one two days on, the client answering.
-async fn answered(offered: &Offered) {
-    for _ in 0..5 {
-        tokio::time::advance(HOUR).await;
-        offered.tick().await;
-        offered.tick_after(2 * 86_400).await;
+        match after {
+            After::Answers => {}
+            After::RestartThenAnswers => offered.rig.restart(),
+            After::RemovedByHand => offered.client.forget(&id(1)),
+        }
+        offered.client.fail_files(None);
+        // Five rounds an hour apart, each with one two days on.
+        for _ in 0..5 {
+            tokio::time::advance(HOUR).await;
+            offered.round().await;
+            offered.round_after(2 * 86_400).await;
+        }
+        let removed = match after {
+            After::RemovedByHand => vec![],
+            _ => vec![id(1)],
+        };
+        assert_eq!(offered.client.removed(), removed, "{after:?}: answered");
+        assert_eq!(offered.replaced(), [], "{after:?}: answered");
+        tokio::time::resume();
     }
+}
+
+/// How a person changes what the Title's Profile takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Change {
+    /// To another Profile, which takes 720p only.
+    Switch,
+    /// The 1080p Level's maximum cut below the running Download (#2777).
+    Edit,
+}
+
+/// `up`'s Levels as [`Change::Edit`] leaves them.
+fn cut() -> Value {
+    json!([{ "resolution": "1080p", "max": "1GB/h" }, { "resolution": "720p" }])
 }
 
 impl Offered {
     /// `title_set` gives the Title `profile_id`.
     async fn set_profile(&self, profile_id: &str) {
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let input = serde_json::json!({ "title_id": self.title_id, "profile_id": profile_id });
-        registry.call(context, "title_set", input).await.unwrap();
+        let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
+        self.call("title_set", input).await;
     }
 
     /// Profile `id` with `levels` and `description`, the rest as saved.
-    fn edited(&self, id: &str, levels: serde_json::Value, description: Option<&str>) -> Profile {
+    fn edited(&self, id: &str, levels: Value, description: Option<&str>) -> Profile {
         let mut profile = self.save.borrow()[&ProfileId::new(id)].clone();
         profile.levels = serde_json::from_value(levels).unwrap();
         profile.description = description.map(str::to_owned);
@@ -1804,12 +1421,7 @@ impl Offered {
 
     /// Saves Profile `id` with `levels` and `description`, the rest as it was, after asking
     /// how many running Downloads the save rules out.
-    async fn edit_profile(
-        &self,
-        id: &str,
-        levels: serde_json::Value,
-        description: Option<&str>,
-    ) -> u32 {
+    async fn edit_profile(&self, id: &str, levels: Value, description: Option<&str>) -> u32 {
         let edited = self.edited(id, levels, description);
         let id = ProfileId::new(id);
         let ruled_out = self.engine.ruled_out_by_edit(&id, &edited).await.unwrap();
@@ -1819,283 +1431,165 @@ impl Offered {
         ruled_out
     }
 
-    /// Each `download_replaced` since the last call: what, by what and cause.
-    fn replaced_by(&mut self) -> Vec<(String, String, RefusalCause)> {
-        (self.replaced().into_iter())
-            .map(|(what, by, cause, _)| (what, by, cause))
-            .collect()
+    /// Makes `change`, which rules out the running first Release. An edit's save says it rules
+    /// out one.
+    async fn rule_out(&self, change: Change) {
+        match change {
+            Change::Switch => self.set_profile("low").await,
+            Change::Edit => {
+                let ruled_out = self.edit_profile("up", cut(), None).await;
+                assert_eq!(ruled_out, 1, "the save rules out one");
+            }
+        }
+    }
+
+    /// The first Release sent and downloading.
+    async fn downloading_first(&self) {
+        self.round().await;
+        self.status(DownloadState::Downloading, GB);
+        self.round().await;
+        assert_eq!(self.taken(), [self.names[0]], "downloading");
+    }
+
+    /// After a change named `step`: the running Download stays, and nothing is searched.
+    async fn assert_kept(&mut self, step: &str) {
+        self.round().await;
+        assert_eq!(self.feed.searches(), 1, "{step}");
+        assert_eq!(self.replaced(), [], "{step}");
+        assert_eq!(self.client.removed(), [], "{step}");
+        assert_eq!(self.taken(), [self.names[0]], "{step}");
     }
 }
 
-/// BEHAVIORS.md 2.13: a Profile change judges a running Download again. One the new Profile
-/// rules out is replaced at once by one known that fits it.
+/// BEHAVIORS.md 2.13: a Profile change, by a switch or a saved edit of its Levels, judges a
+/// running Download again. One ruled out is replaced at once by one known that fits, and
+/// refused. That one is judged afresh, not by the verdict on the one it replaced.
 #[tokio::test]
 async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known() {
     for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        assert_eq!(offered.added(), [first], "{of:?}");
+        for (change, reason) in [
+            (Change::Switch, "profile changed: meets no Level of low"),
+            (Change::Edit, "profile changed: "),
+        ] {
+            let case = format!("{of:?}, {change:?}");
+            let mut offered = offered(of, World::new(), None).await;
+            let [first, second] = offered.names;
+            offered.downloading_first().await;
 
-        offered.set_profile("low").await;
-        offered.tick().await;
-        assert_eq!(
-            offered.replaced_by(),
-            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
-            "{of:?}"
-        );
-        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        assert_eq!(offered.part_state().await, PartState::Downloading);
-        let refused = offered.refusal_list().await;
-        assert_eq!(refused.len(), 1, "{of:?}");
-        assert_eq!(refused[0].0, first, "{of:?}");
-        assert!(
-            refused[0]
-                .1
-                .starts_with("profile changed: meets no Level of low"),
-            "{of:?}: {}",
-            refused[0].1
-        );
+            offered.rule_out(change).await;
+            offered.round().await;
+            let replaced = offered.replaced_by();
+            let expected = offered.first_by_second(RefusalCause::RuledOut);
+            assert_eq!(replaced, expected, "{case}: ruled out");
+            assert_eq!(offered.client.removed(), [id(1)], "{case}: ruled out");
+            assert_eq!(offered.taken(), [first, second], "{case}: ruled out");
+            let state = offered.part_state().await;
+            assert_eq!(state, PartState::Downloading, "{case}: ruled out");
+            let refused = offered.refusal_list().await;
+            assert_eq!(refused.len(), 1, "{case}: ruled out");
+            assert_eq!(refused[0].0, first, "{case}: ruled out");
+            assert!(refused[0].1.starts_with(reason), "{case}: {}", refused[0].1);
+
+            offered.status_of(2, DownloadState::Downloading, GB);
+            let other = second.replace("GROUP", "OTHER");
+            let found = [first, second, &other].map(|name| release(name, None));
+            offered.feed.find(found.to_vec());
+            offered.round_after(25 * 3_600).await;
+            assert_eq!(offered.replaced_by(), [], "{case}: a day on");
+            assert_eq!(offered.taken(), [first, second], "{case}: a day on");
+        }
     }
-}
-
-/// A Download the new Profile still takes keeps running.
-#[tokio::test]
-async fn a_profile_change_that_still_takes_a_running_download_keeps_it() {
-    let mut offered = offered(Of::Film, World::new(), None).await;
-    let [first, _] = offered.names;
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
-
-    offered.set_profile("also-up").await;
-    offered.tick().await;
-    assert_eq!(offered.replaced(), []);
-    assert_eq!(offered.world.client.removed(), []);
-    assert_eq!(offered.added(), [first]);
 }
 
 /// With nothing else that fits, the ruled-out Download keeps running: the change searches
-/// once at once, then the daily search looks. Once one fits, it is replaced.
+/// once at once, then the daily search looks. Once one fits, it is replaced. A restart forgets
+/// the verdict but not the Profile and Levels the Download last fit, so it is still ruled out
+/// (#1998).
 #[tokio::test]
 async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one() {
     for of in BOTH {
-        let only = vec![release(names(of)[0], None)];
-        let mut offered = offered_with(of, World::new(), only).await;
-        let [first, second] = offered.names;
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        assert_eq!(offered.feed.searches(), 1, "{of:?}");
+        for (change, restart) in [
+            (Change::Switch, false),
+            (Change::Switch, true),
+            (Change::Edit, true),
+        ] {
+            let case = format!("{of:?}, {change:?}, restart: {restart}");
+            let only = vec![release(names(of)[0], None)];
+            let mut offered = offered_with(of, World::new(), only).await;
+            let [first, second] = offered.names;
+            offered.downloading_first().await;
+            assert_eq!(offered.feed.searches(), 1, "{case}: downloading");
 
-        offered.set_profile("low").await;
-        offered.tick().await;
-        assert_eq!(offered.feed.searches(), 2, "{of:?}: searched at once");
-        offered.tick().await;
-        assert_eq!(offered.feed.searches(), 2, "{of:?}: then once a day");
-        assert_eq!(offered.replaced(), [], "{of:?}");
-        assert_eq!(offered.world.client.removed(), [], "{of:?}");
-        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+            offered.rule_out(change).await;
+            offered.round().await;
+            assert_eq!(offered.feed.searches(), 2, "{case}: searched at once");
+            offered.round().await;
+            assert_eq!(offered.feed.searches(), 2, "{case}: then once a day");
+            assert_eq!(offered.replaced(), [], "{case}: nothing else");
+            assert_eq!(offered.client.removed(), [], "{case}: nothing else");
+            assert_eq!(offered.refusal_list().await, [], "{case}: nothing else");
+            if change == Change::Edit {
+                let (up, again) = (
+                    ProfileId::new("up"),
+                    offered.edited("up", cut(), Some("renamed")),
+                );
+                let ruled_out = offered.engine.ruled_out_by_edit(&up, &again).await;
+                assert_eq!(
+                    ruled_out.unwrap(),
+                    0,
+                    "{case}: an edit keeping the Levels rules out none"
+                );
+            }
 
-        offered
-            .feed
-            .find(vec![release(first, None), release(second, None)]);
-        offered.tick_after(25 * 3_600).await;
-        assert_eq!(offered.feed.searches(), 3, "{of:?}: the next day's search");
-        assert_eq!(
-            offered.replaced_by(),
-            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
-            "{of:?}"
-        );
-        assert_eq!(offered.added(), [first, second], "{of:?}");
+            if restart {
+                offered.rig.restart();
+            }
+            offered.find_both();
+            offered.round_after(25 * 3_600).await;
+            assert_eq!(offered.feed.searches(), 3, "{case}: the next day's search");
+            let replaced = offered.replaced_by();
+            let expected = offered.first_by_second(RefusalCause::RuledOut);
+            assert_eq!(replaced, expected, "{case}: found");
+            assert_eq!(offered.taken(), [first, second], "{case}: found");
+        }
     }
 }
 
-/// #1998: a restart forgets the verdict but not the Profile the Download last fit, so a
-/// ruled-out Download is still ruled out.
+/// A change the running Download still fits keeps it, searches nothing and logs nothing, and an
+/// edit's save says it rules out none: Levels it fits, a description alone, points (which rank,
+/// not take), another Profile that takes it. An edit with invalid Levels counts nothing and
+/// fails nothing, so the save refuses it at the field by the item's own check.
 #[tokio::test]
-async fn a_restart_keeps_a_download_ruled_out_by_a_profile_change() {
-    for of in BOTH {
-        let only = vec![release(names(of)[0], None)];
-        let mut offered = offered_with(of, World::new(), only).await;
-        let [first, second] = offered.names;
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        offered.set_profile("low").await;
-        offered.tick().await;
-        assert_eq!(offered.replaced(), [], "{of:?}");
-
-        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-        offered
-            .feed
-            .find(vec![release(first, None), release(second, None)]);
-        offered.tick_after(25 * 3_600).await;
-        assert_eq!(
-            offered.replaced_by(),
-            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
-            "{of:?}"
-        );
-    }
-}
-
-/// #2777, BEHAVIORS.md 2.13: a saved edit to the Title's Profile's Levels is a Profile change.
-/// The 1080p Level's maximum cut below the running Download rules it out: it is replaced by
-/// one known and refused as a switch does. The save says it rules out one.
-#[tokio::test]
-async fn a_profile_edit_ruling_out_a_running_download_replaces_it() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        let cut = serde_json::json!([
-            { "resolution": "1080p", "max": "1GB/h" },
-            { "resolution": "720p" },
-        ]);
-        assert_eq!(offered.edit_profile("up", cut, None).await, 1, "{of:?}");
-        offered.tick().await;
-        assert_eq!(
-            offered.replaced_by(),
-            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
-            "{of:?}"
-        );
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        let refused = offered.refusal_list().await;
-        assert_eq!(refused.len(), 1, "{of:?}");
-        assert!(
-            refused[0].1.starts_with("profile changed: "),
-            "{of:?}: {}",
-            refused[0].1
-        );
-    }
-}
-
-/// An edit to the Levels the running Download still fits, or to the description alone, keeps
-/// it running, searches nothing and logs nothing; the save says it rules out none.
-#[tokio::test]
-async fn a_profile_edit_that_still_takes_a_running_download_keeps_it() {
+async fn a_change_that_still_takes_a_running_download_keeps_it() {
     let mut offered = offered(Of::Film, World::new(), None).await;
-    let [first, _] = offered.names;
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
+    offered.downloading_first().await;
     let _ = offered.replaced();
 
-    let widened = serde_json::json!([
+    let invalid = offered.edited("up", json!([]), None);
+    let up = ProfileId::new("up");
+    let ruled_out = offered.engine.ruled_out_by_edit(&up, &invalid).await;
+    assert_eq!(ruled_out.ok(), Some(0), "invalid Levels");
+
+    let widened = json!([
         { "resolution": "1080p", "max": "50GB/h" },
         { "resolution": "720p" },
     ]);
-    assert_eq!(offered.edit_profile("up", widened.clone(), None).await, 0);
-    offered.tick().await;
-    assert_eq!(
-        offered.edit_profile("up", widened, Some("renamed")).await,
-        0
-    );
-    offered.tick().await;
-    assert_eq!(offered.feed.searches(), 1);
-    assert_eq!(offered.replaced(), []);
-    assert_eq!(offered.world.client.removed(), []);
-    assert_eq!(offered.added(), [first]);
-}
-
-/// An edit with invalid Levels counts nothing and fails nothing, so the save refuses it at
-/// the field by the item's own check.
-#[tokio::test]
-async fn an_invalid_levels_edit_over_a_running_download_rules_out_none() {
-    let offered = offered(Of::Film, World::new(), None).await;
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
-    let invalid = offered.edited("up", serde_json::json!([]), None);
-    let ruled_out = (offered.engine)
-        .ruled_out_by_edit(&ProfileId::new("up"), &invalid)
-        .await;
-    assert_eq!(ruled_out.ok(), Some(0));
-}
-
-/// An edit to the points changes ranking, not what the Profile takes: no running Download is
-/// judged again or refused.
-#[tokio::test]
-async fn a_points_edit_refuses_no_running_download() {
-    let mut offered = offered(Of::Film, World::new(), None).await;
-    let [first, _] = offered.names;
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
+    let ruled_out = offered.edit_profile("up", widened.clone(), None).await;
+    assert_eq!(ruled_out, 0, "Levels widened");
+    offered.assert_kept("Levels widened").await;
+    let ruled_out = offered.edit_profile("up", widened, Some("renamed")).await;
+    assert_eq!(ruled_out, 0, "description");
+    offered.assert_kept("description").await;
 
     *offered.scoring.lock().unwrap() = Scoring {
         upscaled: -5_000,
         on_target: 5_000,
         ..Scoring::default()
     };
-    offered.tick().await;
-    assert_eq!(offered.feed.searches(), 1);
-    assert_eq!(offered.replaced(), []);
-    assert_eq!(offered.added(), [first]);
-}
+    offered.assert_kept("points").await;
 
-/// With nothing else known, the edit searches at once, as a switch does. The ruled-out verdict
-/// outlasts a restart: the Levels the Download last fit are stored beside the Profile.
-#[tokio::test]
-async fn a_restart_keeps_a_download_ruled_out_by_a_profile_edit() {
-    let only = vec![release(names(Of::Film)[0], None)];
-    let mut offered = offered_with(Of::Film, World::new(), only).await;
-    let [first, second] = offered.names;
-    offered.tick().await;
-    offered.status(DownloadState::Downloading, GB);
-    offered.tick().await;
-    let cut =
-        serde_json::json!([{ "resolution": "1080p", "max": "1GB/h" }, { "resolution": "720p" }]);
-    assert_eq!(offered.edit_profile("up", cut.clone(), None).await, 1);
-    offered.tick().await;
-    assert_eq!(offered.feed.searches(), 2, "searched at once");
-    let again = offered.edited("up", cut, Some("renamed"));
-    let up = ProfileId::new("up");
-    assert_eq!(
-        offered.engine.ruled_out_by_edit(&up, &again).await.unwrap(),
-        0,
-        "an edit keeping the Levels rules out none"
-    );
-    assert_eq!(offered.replaced(), []);
-
-    offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
-    offered
-        .feed
-        .find(vec![release(first, None), release(second, None)]);
-    offered.tick_after(25 * 3_600).await;
-    assert_eq!(
-        offered.replaced_by(),
-        [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)]
-    );
-}
-
-/// The Download put in place of a ruled-out one is judged afresh, not by the verdict on the
-/// one it replaced.
-#[tokio::test]
-async fn a_replacement_for_a_ruled_out_download_keeps_downloading() {
-    for of in BOTH {
-        let mut offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
-        offered.tick().await;
-        offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
-        offered.set_profile("low").await;
-        offered.tick().await;
-        assert_eq!(offered.replaced_by().len(), 1, "{of:?}");
-
-        offered.status_of(2, DownloadState::Downloading, GB);
-        let other = second.replace("GROUP", "OTHER");
-        let found = [first, second, &other].map(|name| release(name, None));
-        offered.feed.find(found.to_vec());
-        offered.tick_after(25 * 3_600).await;
-        assert_eq!(offered.replaced_by(), [], "{of:?}");
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-    }
+    offered.set_profile("also-up").await;
+    offered.assert_kept("another Profile").await;
 }
 
 /// A Profile kept for one Release never passes the next unjudged: back on that Profile, a
@@ -2107,22 +1601,22 @@ async fn a_restart_judges_a_replacement_under_the_profile_its_release_never_fit(
         let mut offered = offered(of, World::new(), None).await;
         let [first, second] = offered.names;
         offered.set_profile("high").await;
-        offered.tick().await;
+        offered.round().await;
         offered.status(DownloadState::Downloading, GB);
-        offered.tick().await;
+        offered.round().await;
         // Unlisted, the replacement is not judged before the restart.
-        offered.world.client.add_unlisted(true);
+        offered.client.add_unlisted(true);
         offered.set_profile("low").await;
-        offered.tick().await;
+        offered.round().await;
         assert_eq!(offered.replaced_by().len(), 1, "{of:?}");
 
         offered.set_profile("high").await;
-        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        offered.rig.restart();
         offered.status_of(2, DownloadState::Downloading, GB);
         let other = first.replace("GROUP", "OTHER");
         let found = [first, second, &other].map(|name| release(name, None));
         offered.feed.find(found.to_vec());
-        offered.tick_after(25 * 3_600).await;
+        offered.round_after(25 * 3_600).await;
         assert_eq!(
             offered.replaced_by(),
             [(second.to_owned(), other, RefusalCause::RuledOut)],

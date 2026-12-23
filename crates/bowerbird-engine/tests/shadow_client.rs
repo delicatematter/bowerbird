@@ -14,50 +14,46 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{UserId, WantId};
+use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadFile, DownloadState};
-use bowerbird_core::{CallContext, Caller, Mode, PartState, Release, RemoveWhen, SeedingRule};
-use bowerbird_engine::{Engine, Plugins, SeedingRules};
-use common::{World, now};
+use bowerbird_core::{Mode, PartState, Release, RemoveWhen, SeedingRule};
+use bowerbird_engine::SeedingRules;
+use common::{GB, Rig, World, levels, now, release_gb};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
-const GB: u64 = 1_000_000_000;
 
 /// Best first under `up`.
 const FIRST: &str = "Quillon.2019.1080p.WEB-DL-GROUP";
 const SECOND: &str = "Quillon.2019.720p.WEB-DL-GROUP";
 
 fn releases(names: &[&str]) -> Vec<Release> {
-    (names.iter())
-        .map(|name| Release {
-            bytes: Some(4 * GB),
-            ..common::release_from("tracker", name)
-        })
-        .collect()
+    names.iter().map(|name| release_gb(name, 4)).collect()
 }
 
-fn profiles() -> Value {
-    json!({"up": {
-        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-    }})
-}
+const NOTHING: [String; 0] = [];
 
 fn fake(n: usize) -> ClientDownloadId {
     ClientDownloadId::new(format!("fake-{n}"))
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     feed: Arc<FakeFeed>,
-    rules: Arc<SeedingRules>,
-    engine: Engine,
     want_id: WantId,
     /// The paused clock's start, in Unix seconds; `at` is how far it has gone.
     start: i64,
     at: i64,
+}
+
+impl std::ops::Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
@@ -66,15 +62,18 @@ impl Harness {
         let mut world = World::new();
         world.mode = mode;
         let feed = FakeFeed::finding(releases(found));
-        let engine = Self::engine(&world, &feed, &rules);
+        let profiles = json!({ "up": levels(&["1080p", "720p"]) });
+        let rig = Rig::with(world, profiles, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+            plugins.seeding_rules = rules;
+        });
+        let world = &rig.world;
         let (want, _) = world
             .matched_film("Quillon", 2019, "up", PartState::Missing, None)
             .await;
         let mut h = Self {
-            world,
+            rig,
             feed,
-            rules,
-            engine,
             want_id: want.id,
             start: now(),
             at: 0,
@@ -86,25 +85,14 @@ impl Harness {
     /// [`Harness::wanted`] in Active: [`FIRST`] is added and downloading.
     async fn downloading(rules: Arc<SeedingRules>) -> Self {
         let h = Self::wanted(Mode::Active, &[FIRST, SECOND], rules).await;
-        assert_eq!(h.added(), [FIRST], "added in Active");
+        assert_eq!(h.taken(), [FIRST], "added in Active");
         h
-    }
-
-    fn engine(world: &World, feed: &Arc<FakeFeed>, rules: &Arc<SeedingRules>) -> Engine {
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", feed.clone())]),
-            profiles: common::profiles(profiles()),
-            seeding_rules: rules.clone(),
-            ..world.plugins()
-        };
-        let library = world.library_config.clone();
-        world.engine_as(world.mode, world.settings(), plugins, library)
     }
 
     /// A new Engine in `mode` over the same store; the client keeps what it holds.
     fn restart(&mut self, mode: Mode) {
-        self.world.mode = mode;
-        self.engine = Self::engine(&self.world, &self.feed, &self.rules);
+        self.rig.world.mode = mode;
+        self.rig.restart();
     }
 
     /// `seconds` on, the paused clock with it, then one round.
@@ -121,12 +109,6 @@ impl Harness {
         for _ in 0..count {
             self.after(MINUTE).await;
         }
-    }
-
-    fn added(&self) -> Vec<String> {
-        (self.world.client.added().into_iter())
-            .map(|release| release.name)
-            .collect()
     }
 
     fn fetched(&self) -> Vec<String> {
@@ -162,19 +144,6 @@ impl Harness {
     /// Each recorded Shadow choice's Release name, oldest first.
     async fn choices(&self) -> Vec<String> {
         self.logged("release_shadowed", "release_name").await
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Value {
-        self.try_call(name, input).await.unwrap()
-    }
-
-    /// [`Harness::call`]'s answer, or its refusal's message.
-    async fn try_call(&self, name: &str, input: Value) -> Result<Value, String> {
-        let profiles = common::profiles(profiles());
-        let registry = self.world.registry_with(&profiles, &self.engine);
-        let caller = Caller::User(UserId::generate());
-        let answer = registry.call(CallContext { caller }, name, input).await;
-        answer.map_err(|error| error.message.clone())
     }
 
     /// The Release names of the Want's running Jobs.
@@ -222,21 +191,21 @@ async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice
     );
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");
     assert_eq!(h.choices().await, [SECOND], "the replacement is recorded");
-    assert_eq!(h.added(), [FIRST], "nothing added in Shadow");
+    assert_eq!(h.taken(), [FIRST], "nothing added in Shadow");
     assert_eq!(h.fetched(), [FIRST], "nothing fetched in Shadow");
     assert_eq!(h.state().await, "missing");
     h.after(DAY).await;
     h.rounds(10).await;
     assert_eq!(h.choices().await, [SECOND], "recorded once");
-    assert_eq!(h.added(), [FIRST]);
+    assert_eq!(h.taken(), [FIRST], "a day on in Shadow");
 
     h.restart(Mode::Active);
     h.rounds(5).await;
-    assert_eq!(h.added(), [FIRST, SECOND], "added once back in Active");
+    assert_eq!(h.taken(), [FIRST, SECOND], "added once back in Active");
     h.after(HOUR).await;
     h.rounds(10).await;
-    assert_eq!(h.added(), [FIRST, SECOND]);
-    assert_eq!(h.world.client.removed(), [fake(1)]);
+    assert_eq!(h.taken(), [FIRST, SECOND], "an hour on in Active");
+    assert_eq!(h.world.client.removed(), [fake(1)], "an hour on in Active");
 }
 
 /// A download added while Active that vanishes in Shadow is refused, and the next Release
@@ -252,7 +221,7 @@ async fn a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorde
     h.rounds(4).await;
     assert_eq!(h.logged("release_refused", "release_name").await, [FIRST]);
     assert_eq!(h.choices().await, [SECOND]);
-    assert_eq!(h.added(), [FIRST]);
+    assert_eq!(h.taken(), [FIRST]);
     assert_eq!(h.fetched(), [FIRST]);
     assert_eq!(h.state().await, "missing");
 }
@@ -276,7 +245,7 @@ async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
         h.rounds(3).await;
         assert_eq!(h.state().await, "canceled");
         assert_eq!(h.world.client.removed(), removed);
-        assert_eq!(h.added(), added, "nothing added in Shadow");
+        assert_eq!(h.taken(), added, "nothing added in Shadow");
     }
 }
 
@@ -302,20 +271,30 @@ async fn a_download_from_active_seeds_out_in_shadow_and_its_file_stays() {
     h.after(DAY).await;
     assert_eq!(h.world.client.removed(), [fake(1)], "seed time met");
     assert_eq!(h.world.live().await, placed);
-    assert_eq!(h.added(), [FIRST]);
+    assert_eq!(h.taken(), [FIRST]);
 }
 
-/// A Release a person picks in Shadow is recorded as a Shadow choice.
+/// What a later search finds in Shadow, a person's pick or the `missing_search` Schedule's, is
+/// recorded as a Shadow choice, not added.
 #[tokio::test(start_paused = true)]
-async fn a_release_picked_in_shadow_is_recorded_as_a_shadow_choice() {
-    let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
-    h.feed.find(releases(&[FIRST, SECOND]));
-    let input = json!({ "want_id": h.want_id, "release_name": SECOND });
-    h.call("want_search", input).await;
-    h.rounds(3).await;
-    assert_eq!(h.choices().await, [SECOND]);
-    assert_eq!(h.added(), Vec::<String>::new());
-    assert_eq!(h.fetched(), Vec::<String>::new());
+async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
+    for (case, chosen) in [("a person's pick", SECOND), ("the missing search", FIRST)] {
+        let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
+        assert_eq!(h.choices().await, NOTHING, "{case}: nothing found at first");
+        h.feed.find(releases(&[FIRST, SECOND]));
+        if chosen == SECOND {
+            let input = json!({ "want_id": h.want_id, "release_name": SECOND });
+            h.call("want_search", input).await;
+        } else {
+            h.after(DAY).await;
+            let since = h.start + h.at;
+            h.engine.search_missing(since, true).await.unwrap();
+        }
+        h.rounds(3).await;
+        assert_eq!(h.choices().await, [chosen], "{case}");
+        assert_eq!(h.taken(), NOTHING, "{case}");
+        assert_eq!(h.fetched(), NOTHING, "{case}");
+    }
 }
 
 /// #2866: a film held by a waiting Shadow choice reads Shadowed
@@ -364,7 +343,7 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
 
     let again = json!({ "want_id": h.want_id, "release_name": FIRST });
     let refused = h.try_call("want_search", again).await.unwrap_err();
-    assert!(refused.contains("already chosen"), "{refused}");
+    assert!(refused.message.contains("already chosen"), "{refused:?}");
 
     let other = json!({ "want_id": h.want_id, "release_name": SECOND });
     h.call("want_search", other).await;
@@ -372,22 +351,7 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     assert_eq!(h.choices().await, [FIRST, SECOND]);
     assert_eq!(h.running().await, [SECOND], "the old choice is gone");
     assert_eq!(h.state().await, "missing");
-    assert_eq!(h.added(), Vec::<String>::new());
-    assert_eq!(h.fetched(), Vec::<String>::new());
+    assert_eq!(h.taken(), NOTHING);
+    assert_eq!(h.fetched(), NOTHING);
     assert_eq!(h.world.client.removed(), []);
-}
-
-/// The `missing_search` Schedule in Shadow: what it finds is recorded, not added.
-#[tokio::test(start_paused = true)]
-async fn the_missing_search_in_shadow_records_what_it_finds() {
-    let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
-    assert_eq!(h.choices().await, Vec::<String>::new());
-    h.feed.find(releases(&[FIRST, SECOND]));
-    h.after(DAY).await;
-    let since = h.start + h.at;
-    h.engine.search_missing(since, true).await.unwrap();
-    h.rounds(3).await;
-    assert_eq!(h.choices().await, [FIRST]);
-    assert_eq!(h.added(), Vec::<String>::new());
-    assert_eq!(h.fetched(), Vec::<String>::new());
 }

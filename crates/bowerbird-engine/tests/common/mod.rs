@@ -5,6 +5,8 @@
     reason = "test helpers; each test file uses part of them"
 )]
 
+mod rig;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +46,9 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::{Notify, watch};
+
+#[allow(unused_imports, reason = "a program that only needs a World")]
+pub use rig::*;
 
 pub struct World {
     pub dir: TempDir,

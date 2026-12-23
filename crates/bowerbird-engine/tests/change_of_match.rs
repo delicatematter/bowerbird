@@ -8,17 +8,17 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, UserId};
+use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{IndexerProtocol, PartMetadata, ReleaseDates, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Registry, Release};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
-use bowerbird_profiles::Profiles;
-use common::{World, now};
+use bowerbird_core::{ExternalIds, Kind, Mode, Registry};
+use bowerbird_engine::EngineSettings;
+use common::{Rig, World, hd, now, unsized_release};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
@@ -28,12 +28,6 @@ const WRONG: u64 = 800_001;
 const RIGHT: u64 = 800_002;
 /// Meets no Level of `hd`: every search misses.
 const LOW: &str = "Larkspur.2020.720p.WEB-DL-GROUP";
-
-fn profiles() -> Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}))
-}
 
 fn larkspur(year: u16, tmdb_id: u64) -> TitleMetadata {
     TitleMetadata {
@@ -53,67 +47,64 @@ fn larkspur(year: u16, tmdb_id: u64) -> TitleMetadata {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
     /// Off, the worker has no Tracker and searches nothing.
     tracking: Arc<AtomicBool>,
-    engine: Engine,
     registry: Registry,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     fn new(settings: impl FnOnce(EngineSettings) -> EngineSettings) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(false);
-        tracker.find(vec![Release {
-            bytes: None,
-            ..common::release_from("tracker", LOW)
-        }]);
-        let source = Arc::new(FakeMetadataSource {
-            titles: vec![larkspur(1987, WRONG), larkspur(2020, RIGHT)],
-        });
+        tracker.find(vec![unsized_release(LOW)]);
         let tracking = Arc::new(AtomicBool::new(true));
         let (on, found) = (tracking.clone(), tracker.clone());
-        let plugins = Plugins {
-            metadata_source: source.clone(),
-            indexers: Arc::new(move || {
+        let settings = settings(world.settings());
+        let rig = Rig::with_settings(world, settings, hd(), |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
+                titles: vec![larkspur(1987, WRONG), larkspur(2020, RIGHT)],
+            });
+            plugins.indexers = Arc::new(move || {
                 let mut all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> = BTreeMap::new();
                 if on.load(Ordering::Relaxed) {
                     all.insert(IndexerId::new("tracker"), found.clone());
                 }
                 all
-            }),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine(settings(world.settings()), plugins);
-        let mut registry = world.registry_with(&profiles(), &engine);
+            });
+        });
+        let mut registry = rig.registry();
         bowerbird_metadata::register(
             &mut registry,
-            &(source as Arc<dyn bowerbird_core::plugin::MetadataSource>),
-            &world.store,
-            &world.bus,
-            &world.library_config,
-            &bowerbird_http::cache::Caches::new("cache".into()),
+            &rig.plugins.metadata_source,
+            &rig.store,
+            &rig.bus,
+            &rig.library_config,
+            &bowerbird_http::cache::Caches::new(rig.path("cache")),
             &bowerbird_wants::testing::served(),
             Mode::Active,
             &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
         Self {
-            world,
+            rig,
             tracker,
             tracking,
-            engine,
             registry,
         }
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        self.registry.call(context, name, input).await.unwrap()
+        common::call(&self.registry, name, input).await
     }
 
     /// The wrong Larkspur, added and matched.
@@ -124,11 +115,6 @@ impl Harness {
         });
         let added = self.call("want_add", input).await;
         (added["id"].clone(), added["title"]["id"].clone())
-    }
-
-    async fn run(&self, at: i64) {
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
     }
 
     /// The Want's searched time and what its last searches saw, as its page reads them.
@@ -151,7 +137,7 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
     let h = Harness::new(|settings| settings);
     let (want_id, title_id) = h.add_wrong().await;
     let start = now();
-    h.run(start).await;
+    h.pace(start).await;
     let (searched_at, missed) = h.searched(&want_id).await;
     assert!(searched_at.is_string(), "the wrong film was searched");
     assert_eq!(missed.as_array().unwrap().len(), 1, "{missed:#}");
@@ -160,8 +146,7 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
     // A minute before the change: not in the same second, and too recent for the backlog
     // search.
     let before = bowerbird_core::date::timestamp(start - MINUTE);
-    h.world
-        .store
+    h.store
         .call(move |c| {
             c.execute(
                 "UPDATE job SET body = json_set(body, '$.updated_at', ?1)",
@@ -185,7 +170,7 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
     );
     h.list(&title_id).await;
     assert_eq!(h.tracker.searches(), 3, "the list asks the Trackers again");
-    h.run(start + MINUTE).await;
+    h.pace(start + MINUTE).await;
     assert_eq!(h.tracker.searches(), 4, "searched at once, as a new Want");
     let (searched_at, missed) = h.searched(&want_id).await;
     assert!(searched_at.is_string());
@@ -212,7 +197,7 @@ async fn a_change_of_match_wakes_the_worker() {
     // less, such as the match-attempt sweep, lets title_refresh meet an unmatched Want (#2082).
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut every = tokio::time::interval(Duration::from_millis(20));
-        while h.world.client.list_calls() < 2 {
+        while h.client.list_calls() < 2 {
             every.tick().await;
         }
     })

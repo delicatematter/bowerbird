@@ -1523,6 +1523,9 @@ pub(crate) fn label(part: &Part) -> String {
 }
 
 #[cfg(test)]
+mod choice;
+
+#[cfg(test)]
 mod tests {
 
     use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};

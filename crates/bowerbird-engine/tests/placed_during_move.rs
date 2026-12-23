@@ -9,131 +9,27 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use bowerbird_core::OperationError;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, JobId, MediaPathId, TitleId};
+use bowerbird_core::id::{JobId, MediaPathId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
-    Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
+    SourcePath, StorageProbe,
 };
-use bowerbird_core::{CallContext, Caller, PartState};
-use bowerbird_engine::{Engine, Job, Plugins, Stage, TaskChange};
+use bowerbird_core::{OperationError, PartState};
+use bowerbird_engine::{Job, Stage, TaskChange};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_wants::want;
-use bowerbird_wants::want::Commit;
-use common::World;
+use bowerbird_wants::want::{self, Commit};
+use common::{Rig, World, levels, release_from, user};
 use futures::future::BoxFuture;
 use serde_json::json;
 
 const HELD: &str = "Glass Harbour (2020)/Season 01/Glass Harbour - S01E01.mkv";
 const FOUND: &str = "Glass.Harbour.S01E02.1080p.WEB-DL-GROUP";
-
-#[tokio::test]
-async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_moved() {
-    let world = World::with_media_paths(|dir| {
-        vec![
-            ("films", dir.join("films")),
-            ("archive", dir.join("archive")),
-        ]
-    });
-    let indexer: Arc<dyn IndexerProtocol> =
-        FakeFeed::finding(vec![common::release_from("tracker", FOUND)]);
-    let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "any" }],
-    }}));
-    let plugins = Plugins {
-        indexers: Arc::new(move || indexers.clone()),
-        profiles: profiles.clone(),
-        placer: Arc::new(FilePlacer),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_library::register(
-        &mut registry,
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        engine.library_scan(),
-        &Statting::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
-        &engine.facts_of(),
-    )
-    .unwrap();
-    let call = async |name: &str, input| {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, name, input).await.unwrap()
-    };
-
-    let show = world
-        .matched_show("Glass Harbour", 2020, "hd", &[(1, 1), (1, 2)], Some(45))
-        .await;
-    let title_id = show.title.id.clone();
-    let held = world.path(format!("films/{HELD}"));
-    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
-    std::fs::write(&held, b"the first episode").unwrap();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            let s01e01 = want::parts(c, &id)?[0].id.clone();
-            want::set_part_state(c, &s01e01, PartState::Available)?;
-            common::hold(c, &s01e01, "films", HELD, 17, r#"{"resolution":"720p"}"#)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    assert_eq!(world.client.added().len(), 1, "S01E02 fetched");
-
-    let plan = call(
-        "title_move",
-        json!({"title_id": title_id, "media_path_id": "archive", "plan": true}),
-    )
-    .await;
-    call(
-        "title_move",
-        json!({"title_id": title_id, "media_path_id": "archive", "files": plan["files"]}),
-    )
-    .await;
-    let download = world.path(format!("downloads/{FOUND}/{FOUND}.mkv"));
-    std::fs::create_dir_all(download.parent().unwrap()).unwrap();
-    std::fs::write(&download, b"the second episode").unwrap();
-    world.client.complete(
-        &ClientDownloadId::new("fake-1"),
-        vec![DownloadFile {
-            path: download,
-            bytes: 18,
-        }],
-    );
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-    let (job, _) = world.job(&engine, &jobs[0]).await;
-    assert_eq!(job.stage, Stage::Process, "waits for the move");
-    assert_eq!(world.live().await, [format!("films:{HELD}")]);
-
-    engine.run_tasks().await;
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-    let live = world.live().await;
-    assert_eq!(live.len(), 2, "{live:?}");
-    assert!(
-        live.iter().all(|file| file.starts_with("archive:")),
-        "{live:?}"
-    );
-}
 
 /// The file Placer, but the first `same_filesystem` after `armed` runs `then` first: inside a
 /// move's plan, once its walk has listed the files.
@@ -159,10 +55,7 @@ impl Placer for InThePlan {
         )
     }
 
-    fn probe(
-        &self,
-        dir: std::path::PathBuf,
-    ) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
         FilePlacer.probe(dir)
     }
 
@@ -176,14 +69,22 @@ impl Placer for InThePlan {
     }
 }
 
-/// S01E01 held in `films`, S01E02's Download fetched, and the move to `archive` planned. The
-/// next plan's walk finishes the Download and runs a round, as the worker could then.
+/// S01E01 held in `films`, and S01E02's Download fetched but not finished.
 struct Gap {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     title_id: TitleId,
     job: Job,
+    /// S01E02's video, written.
+    download: PathBuf,
     placer: Arc<InThePlan>,
+}
+
+impl std::ops::Deref for Gap {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 async fn gap() -> Gap {
@@ -193,30 +94,21 @@ async fn gap() -> Gap {
             ("archive", dir.join("archive")),
         ]
     });
-    let indexer: Arc<dyn IndexerProtocol> =
-        FakeFeed::finding(vec![common::release_from("tracker", FOUND)]);
-    let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "any" }],
-    }}));
     let placer = Arc::new(InThePlan::default());
-    let plugins = Plugins {
-        indexers: Arc::new(move || indexers.clone()),
-        profiles,
-        placer: placer.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let show = world
+    let feed = FakeFeed::finding(vec![release_from("tracker", FOUND)]);
+    let rig = Rig::with(world, json!({ "hd": levels(&["any"]) }), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", feed)]);
+        plugins.placer = placer.clone();
+    });
+    let show = rig
         .matched_show("Glass Harbour", 2020, "hd", &[(1, 1), (1, 2)], Some(45))
         .await;
-    let title_id = show.title.id.clone();
-    let held = world.path(format!("films/{HELD}"));
+    let title_id = show.title.id;
+    let held = rig.path(format!("films/{HELD}"));
     std::fs::create_dir_all(held.parent().unwrap()).unwrap();
     std::fs::write(&held, b"the first episode").unwrap();
     let id = title_id.clone();
-    world
-        .store
+    rig.store
         .call(move |c| {
             let s01e01 = want::parts(c, &id)?[0].id.clone();
             want::set_part_state(c, &s01e01, PartState::Available)?;
@@ -225,104 +117,120 @@ async fn gap() -> Gap {
         })
         .await
         .unwrap();
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    assert_eq!(world.client.added().len(), 1, "S01E02 fetched");
-    let download = world.path(format!("downloads/{FOUND}/{FOUND}.mkv"));
+    let mut jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
+    rig.engine.tick().await.unwrap();
+    assert_eq!(rig.client.added().len(), 1, "S01E02 fetched");
+    let download = rig.path(format!("downloads/{FOUND}/{FOUND}.mkv"));
     std::fs::create_dir_all(download.parent().unwrap()).unwrap();
     std::fs::write(&download, b"the second episode").unwrap();
-    let (client, ticked) = (world.client.clone(), engine.clone());
-    let finish = move || {
-        client.complete(
-            &ClientDownloadId::new("fake-1"),
-            vec![DownloadFile {
-                path: download.clone(),
-                bytes: 18,
-            }],
-        );
-        tokio::runtime::Handle::current()
-            .block_on(ticked.tick())
-            .unwrap();
-    };
-    assert!(placer.then.set(Box::new(finish)).is_ok(), "set once");
     Gap {
-        world,
-        engine,
+        rig,
         title_id,
-        job: jobs[0].clone(),
+        job: jobs.remove(0),
+        download,
         placer,
     }
 }
 
 impl Gap {
-    /// After the move: the Download waited for it, then landed with the rest in `archive`.
-    async fn placed_with_the_rest(&self) {
-        let (job, _) = self.world.job(&self.engine, &self.job).await;
-        assert_eq!(job.stage, Stage::Process, "waits for the move");
-        self.engine.run_tasks().await;
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
+    /// What finishes the Download.
+    fn finish(&self) -> impl Fn() + Send + Sync + 'static {
+        let (client, download) = (self.client.clone(), self.download.clone());
+        move || {
+            let file = DownloadFile {
+                path: download.clone(),
+                bytes: 18,
+            };
+            client.complete(&ClientDownloadId::new("fake-1"), vec![file]);
         }
-        let live = self.world.live().await;
-        assert_eq!(live.len(), 2, "{live:?}");
+    }
+
+    /// The next plan's walk finishes the Download and runs a round, as the worker could then.
+    fn arm(&self) {
+        let (finish, engine) = (self.finish(), self.engine.clone());
+        let then = move || {
+            finish();
+            tokio::runtime::Handle::current()
+                .block_on(engine.tick())
+                .unwrap();
+        };
+        assert!(self.placer.then.set(Box::new(then)).is_ok(), "set once");
+        self.placer.armed.store(true, Ordering::SeqCst);
+    }
+
+    /// The Download waits for the move, then lands with the rest in `archive`.
+    async fn placed_with_the_rest(&self, case: &str) {
+        let (job, _) = self.world.job(&self.engine, &self.job).await;
+        assert_eq!(job.stage, Stage::Process, "{case}: waits for the move");
+        assert_eq!(self.live().await, [format!("films:{HELD}")], "{case}");
+        self.engine.run_tasks().await;
+        self.tick().await;
+        let live = self.live().await;
+        assert_eq!(live.len(), 2, "{case}: {live:?}");
         assert!(
             live.iter().all(|file| file.starts_with("archive:")),
-            "{live:?}"
+            "{case}: {live:?}"
         );
     }
 }
 
 #[tokio::test]
-async fn a_download_finished_while_title_move_plans_waits_and_lands_with_the_rest() {
+async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_moved() {
     let gap = gap().await;
-    let archive = MediaPathId::new("archive");
-    let plan = (gap.engine)
-        .move_title(
-            gap.title_id.clone(),
-            Some(archive.clone()),
-            Commit::Plan,
-            None,
-            "ada".into(),
-        )
+    let mut registry = gap.registry();
+    bowerbird_library::register(
+        &mut registry,
+        &gap.store,
+        &gap.bus,
+        &gap.library_config,
+        gap.engine.library_scan(),
+        &Statting::default(),
+        &bowerbird_wants::testing::no_remove_refused(),
+        &gap.engine.facts_of(),
+    )
+    .unwrap();
+    let mut input = json!({"title_id": gap.title_id, "media_path_id": "archive", "plan": true});
+    let plan = (registry.call(user(), "title_move", input.clone()))
         .await
         .unwrap();
-    gap.placer.armed.store(true, Ordering::SeqCst);
-    let moved = (gap.engine)
-        .move_title(
-            gap.title_id.clone(),
-            Some(archive),
-            Commit::Apply,
-            Some(plan.files),
-            "ada".into(),
-        )
-        .await
-        .unwrap();
-    assert!(moved.applied);
-    assert!(
-        !gap.placer.armed.load(Ordering::SeqCst),
-        "finished in the plan"
-    );
-    gap.placed_with_the_rest().await;
+    input["plan"] = json!(false);
+    input["files"] = plan["files"].clone();
+    (registry.call(user(), "title_move", input)).await.unwrap();
+
+    gap.finish()();
+    gap.tick().await;
+    gap.placed_with_the_rest("queued").await;
 }
 
+/// The same while the move is planned, by either operation that plans one.
 #[tokio::test]
-async fn a_download_finished_while_task_add_plans_a_move_waits_and_lands_with_the_rest() {
-    let gap = gap().await;
-    gap.placer.armed.store(true, Ordering::SeqCst);
-    let change = TaskChange {
-        kind: "file.move".into(),
-        title_id: Some(gap.title_id.clone()),
-        fields: serde_json::Map::from_iter([("media_path_id".into(), "archive".into())]),
-    };
-    let added = gap
-        .engine
-        .add_tasks(vec![change], "ada".into(), false)
-        .await
-        .unwrap();
-    assert_eq!(added[0].refused, None);
-    assert!(
-        !gap.placer.armed.load(Ordering::SeqCst),
-        "finished in the plan"
-    );
-    gap.placed_with_the_rest().await;
+async fn a_download_finished_while_a_move_is_planned_waits_and_lands_with_the_rest() {
+    for planner in ["title_move", "task_add"] {
+        let gap = gap().await;
+        if planner == "title_move" {
+            let archive = MediaPathId::new("archive");
+            let move_to = |commit, files| {
+                let to = Some(archive.clone());
+                (gap.engine).move_title(gap.title_id.clone(), to, commit, files, "ada".into())
+            };
+            let plan = move_to(Commit::Plan, None).await.unwrap();
+            gap.arm();
+            let moved = move_to(Commit::Apply, Some(plan.files)).await.unwrap();
+            assert!(moved.applied, "{planner}");
+        } else {
+            gap.arm();
+            let change = TaskChange {
+                kind: "file.move".into(),
+                title_id: Some(gap.title_id.clone()),
+                fields: serde_json::Map::from_iter([("media_path_id".into(), "archive".into())]),
+            };
+            let added = (gap.engine).add_tasks(vec![change], "ada".into(), false);
+            assert_eq!(added.await.unwrap()[0].refused, None, "{planner}");
+        }
+        assert!(
+            !gap.placer.armed.load(Ordering::SeqCst),
+            "{planner}: finished in the plan"
+        );
+        gap.placed_with_the_rest(planner).await;
+    }
 }

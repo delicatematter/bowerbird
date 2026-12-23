@@ -12,20 +12,21 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
-use bowerbird_core::{PartState, Release, WarningKind};
-use bowerbird_engine::{Engine, Indexers, JobState, Plugins};
+use bowerbird_core::id::{MediaPathId, TitleId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::{PartState, WarningKind};
+use bowerbird_engine::JobState;
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, MediaPathScan, OwnFolders};
 use bowerbird_wants::want::{self, Commit};
-use common::{World, release_from};
+use common::{Rig, World, levels, release_from};
+use serde_json::json;
 use tokio::sync::watch;
 
 /// A placed film and episode, at Bowerbird's names, then an adopted film and episode:
@@ -57,19 +58,18 @@ const RENAMED: [(&str, &str); 4] = [
 ];
 
 struct Lib {
-    world: World,
-    offered: Arc<Mutex<Vec<Release>>>,
-    engine: Engine,
+    rig: Rig,
+    tracker: Arc<FakeFeed>,
     titles: Vec<TitleId>,
     /// Each Title's file, relative to the Media path.
     at: Vec<String>,
 }
 
-impl std::ops::Deref for Lib {
-    type Target = World;
+impl Deref for Lib {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -86,40 +86,29 @@ impl Lib {
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config =
             LibraryConfig::new(watch::channel(Arc::new(libraries)).1).with_own_folders(own_folders);
-        let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
-        let shared = Arc::clone(&offered);
-        let indexers: Arc<Indexers> = Arc::new(move || {
-            let indexer: Arc<dyn IndexerProtocol> =
-                FakeFeed::finding(shared.lock().unwrap().clone());
-            BTreeMap::from([(IndexerId::new("fake"), indexer)])
-        });
-        let plugins = Plugins {
-            indexers,
-            profiles: common::profiles(serde_json::json!({"up": {
-                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            }})),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
         world.storage.delete_files_of_removed_titles = true;
-        let engine = world.engine(world.settings(), plugins);
+        let tracker = FakeFeed::new(false);
+        let up = json!({ "up": levels(&["1080p", "720p"]) });
+        let rig = Rig::with(world, up, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.placer = Arc::new(FilePlacer);
+        });
         let missing = PartState::Missing;
-        let (arrow, _) = world
+        let (arrow, _) = rig
             .matched_film("Arrow Lake", 2019, "up", missing, None)
             .await;
-        let glass = world
+        let glass = rig
             .matched_show("Glass Harbour", 2020, "up", &[(1, 1)], None)
             .await;
-        let (brass, _) = world
+        let (brass, _) = rig
             .matched_film("Brass Kite", 2011, "up", missing, None)
             .await;
-        let copper = world
+        let copper = rig
             .matched_show("Copper Fields", 2015, "up", &[(1, 1)], None)
             .await;
         let lib = Self {
-            world,
-            offered,
-            engine,
+            rig,
+            tracker,
             titles: vec![
                 arrow.title.id,
                 glass.title.id,
@@ -158,7 +147,8 @@ impl Lib {
             .iter()
             .map(|&at| format!("{}.1080p.WEB-DL-GROUP", FILES[at].0))
             .collect();
-        *self.offered.lock().unwrap() = found.iter().map(|n| release_from("fake", n)).collect();
+        self.tracker
+            .find(found.iter().map(|n| release_from("tracker", n)).collect());
         let mut jobs = Vec::new();
         for &at in which {
             let started = self.engine.search_title(self.titles[at].clone()).await;
@@ -181,9 +171,7 @@ impl Lib {
             let id = ClientDownloadId::new(format!("fake-{}", at + 1));
             self.client.complete(&id, vec![file]);
         }
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
+        self.tick().await;
         for job in &jobs {
             let (job, steps) = self.world.job(&self.engine, job).await;
             assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
@@ -326,19 +314,11 @@ async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_fou
         }
         let open = lib.open_warnings(WarningKind::FileGone).await;
         assert_eq!(open, [], "{at}");
-        let closed = lib
-            .store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT count(*) FROM event WHERE name = 'warning_closed'
-                         AND json_extract(payload, '$.warning.kind') = 'file_gone'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )?)
-            })
-            .await
-            .unwrap();
-        assert_eq!(closed, which as i64 + 1, "raised and closed for {at}");
+        let closed = lib.count(
+            "SELECT count(*) FROM event WHERE name = 'warning_closed'
+                 AND json_extract(payload, '$.warning.kind') = 'file_gone'",
+        );
+        assert_eq!(closed.await, which as i64 + 1, "raised and closed for {at}");
     }
     assert_eq!(
         lib.on_disk(),

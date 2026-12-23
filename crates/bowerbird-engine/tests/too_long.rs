@@ -12,26 +12,24 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, PartId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFile, ReadFailure,
 };
-use bowerbird_core::{CallContext, Caller, PartState, Release, Want, WantState, WarningKind};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{PartState, Want, WantState, WarningKind};
 use bowerbird_files::placer::FilePlacer;
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::World;
+use common::{Rig, World, hd, release_gb};
 use futures::future::BoxFuture;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const MINUTE: u32 = 60;
-const GB: u64 = 1_000_000_000;
 
 /// A 1920x1080 Matroska header running `seconds`: the recorded sample with its Duration
 /// rewritten.
@@ -62,59 +60,53 @@ impl ContainerReader for Counted {
     }
 }
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
+/// One film, wanted and `listed` minutes long, its files read with [`Counted`] and placed for
+/// real.
+struct Library {
+    rig: Rig,
+    reader: Arc<Counted>,
+    want: Want,
+    part_id: PartId,
+}
+
+impl Deref for Library {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
-/// A Library of films, each `(name, year, listed minutes)`, every one wanted under `hd`.
-struct Library {
-    world: World,
-    engine: Engine,
-    reader: Arc<Counted>,
-    profiles: Profiles,
-    wants: Vec<(Want, PartId)>,
-}
+/// A `file_longer`: its paths, expected and found, and whether dismissed.
+type Longer = (Vec<String>, Option<String>, bool);
 
 impl Library {
-    async fn new(films: &[(&str, u16, u32)]) -> Self {
-        let world = World::new();
+    async fn new(name: &str, year: u16, listed: u32) -> Self {
         let reader = Arc::new(Counted::default());
-        let profiles = common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }}));
-        let plugins = Plugins {
-            indexers: common::indexers(vec![(
-                "tracker",
-                FakeFeed::finding(vec![release(
-                    "Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-GROUP",
-                )]),
-            )]),
-            profiles: profiles.clone(),
-            container_reader: reader.clone(),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        let mut wants = Vec::new();
-        for (name, year, listed) in films {
-            wants.push(
-                world
-                    .matched_film(name, *year, "hd", PartState::Missing, Some(*listed))
-                    .await,
-            );
-        }
+        let found = release_gb("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-GROUP", 4);
+        let rig = Rig::with(World::new(), hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![found]))]);
+            plugins.container_reader = reader.clone();
+            plugins.placer = Arc::new(FilePlacer);
+        });
+        let (want, part_id) = rig
+            .matched_film(name, year, "hd", PartState::Missing, Some(listed))
+            .await;
         Self {
-            world,
-            engine,
+            rig,
             reader,
-            profiles,
-            wants,
+            want,
+            part_id,
         }
+    }
+
+    /// Nora Quill: Paper Harbor (2018), 60 minutes listed.
+    async fn paper_harbor() -> Self {
+        Self::new("Nora Quill: Paper Harbor", 2018, 57).await
     }
 
     fn write(&self, relative: &str, video: Vec<u8>) {
-        let path = self.world.path("films").join(relative);
+        let path = self.path("films").join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
     }
@@ -123,147 +115,79 @@ impl Library {
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
         let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.refused, None, "{scanned:#?}");
-        tick(&self.engine).await;
+        self.tick().await;
     }
 
-    /// Each open `file_longer`: its Title, paths, expected and found, and whether dismissed.
-    async fn longer(&self) -> Vec<(String, Vec<String>, Option<String>, bool)> {
-        (self.world.open_warnings(WarningKind::FileLonger).await)
+    /// Each open `file_longer`, all the film's.
+    async fn longer(&self) -> Vec<Longer> {
+        (self.open_warnings(WarningKind::FileLonger).await)
             .into_iter()
             .map(|w| {
-                let dismissed = w.dismissed.is_some();
-                (w.title.unwrap().name, w.paths, w.reason, dismissed)
+                let title = w.title.unwrap().name;
+                assert_eq!(title, self.want.title.name, "whose Warning");
+                (w.paths, w.reason, w.dismissed.is_some())
             })
             .collect()
     }
 
-    /// The first film's Want and Part states.
+    /// The film's Want and Part states.
     async fn states(&self) -> (WantState, PartState) {
-        let (want, part_id) = self.wants[0].clone();
-        self.world
-            .store
+        let (title_id, part_id) = (self.want.title.id.clone(), self.part_id.clone());
+        self.store
             .call(move |c| {
-                let state = want::of_title(c, &want.title.id)?.unwrap().state;
+                let state = want::of_title(c, &title_id)?.unwrap().state;
                 Ok((state, want::part(c, &part_id)?.state))
             })
             .await
             .unwrap()
     }
-
-    async fn call(&self, operation: &'static str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        (self.world.registry_with(&self.profiles, &self.engine))
-            .call(context, operation, input)
-            .await
-            .unwrap()
-    }
 }
 
-fn release(name: &str) -> Release {
-    Release {
-        bytes: Some(4 * GB),
-        ..common::release_from("tracker", name)
-    }
+/// 91 minutes at `path`, against 57 listed.
+fn warned(path: &str, dismissed: bool) -> [Longer; 1] {
+    let said = "60 min listed, 95 min found".to_owned();
+    [(vec![path.to_owned()], Some(said), dismissed)]
 }
 
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
-/// Quill and Lantern (91 min) placed as Nora Quill: Paper Harbor
-/// (57 min listed). The Warning says both times; the file still holds its Part at its
-/// Level, Done, and no search starts. Asked of `title_get`, it is served as `file_longer`.
+/// Quill and Lantern (91 min) placed as Nora Quill: Paper Harbor (57 min listed). The Warning
+/// says both times; the file still holds its Part at its Level, Done, and no search starts.
+/// `title_get` serves it as `file_longer`. Dismissed, it stays so while its file stays as it
+/// is. A file whose headers an older build stored, with no Warning then, warns at the next
+/// scan by the stored running time, without a second read.
 #[tokio::test(start_paused = true)]
-async fn paper_harbor_holding_a_95_minute_film_warns_and_keeps_it() {
-    let library = Library::new(&[("Nora Quill: Paper Harbor", 2018, 57)]).await;
+async fn paper_harbor_holding_a_95_minute_film_warns_once_and_keeps_it() {
+    let library = Library::paper_harbor().await;
     library.write(PAPER_HARBOR, mkv(95 * MINUTE));
     library.scan().await;
     library.scan().await;
-    let warned = (
-        "Nora Quill: Paper Harbor".to_owned(),
-        vec![PAPER_HARBOR.to_owned()],
-        Some("60 min listed, 95 min found".to_owned()),
-        false,
-    );
-    assert_eq!(library.longer().await, [warned], "raised once");
+    let raised = library.longer().await;
+    assert_eq!(raised, warned(PAPER_HARBOR, false), "scanned: raised once");
     assert_eq!(
         library.states().await,
-        (WantState::Available, PartState::Available)
+        (WantState::Available, PartState::Available),
+        "scanned"
     );
-    assert!(library.world.client.added().is_empty(), "nothing searched");
-    let title_id = &library.wants[0].0.title.id;
-    let got = library
-        .call("title_get", json!({ "title_id": title_id }))
-        .await;
-    assert_eq!(
-        got["file_longer"][0]["paths"],
-        json!([PAPER_HARBOR]),
-        "{got:#}"
-    );
-    assert_eq!(got["file_longer"][0]["answers"], json!([]));
-    assert_eq!(got["media_files"][0]["quality"]["resolution"], "1080p");
-}
+    assert!(library.taken().is_empty(), "scanned: nothing searched");
+    let input = json!({ "title_id": library.want.title.id });
+    let got = library.call("title_get", input).await;
+    let served = &got["file_longer"][0];
+    assert_eq!(served["paths"], json!([PAPER_HARBOR]), "served: {got:#}");
+    assert_eq!(served["answers"], json!([]), "served");
+    let quality = &got["media_files"][0]["quality"];
+    assert_eq!(quality["resolution"], "1080p", "served");
 
-/// Kingdom of Heaven's Director's Cut: 194 minutes against 144 listed, 35% over, is an extended cut.
-#[tokio::test(start_paused = true)]
-async fn kingdom_of_heaven_directors_cut_35_percent_over_raises_nothing() {
-    let library = Library::new(&[("Kingdom of Heaven", 2005, 144)]).await;
-    library.write("Kingdom of Heaven (2005)/Kingdom of Heaven (2005).mkv", mkv(194 * MINUTE));
+    let id = served["id"].clone();
+    let input = json!({ "warning_id": id });
+    library.call("warning_dismiss", input).await;
     library.scan().await;
-    assert_eq!(library.longer().await, []);
-}
+    let open = library.longer().await;
+    assert_eq!(open, warned(PAPER_HARBOR, true), "dismissed, scanned again");
+    let open = library.open_warnings(WarningKind::FileLonger).await;
+    assert_eq!(json!(open[0].id), id, "dismissed: the same Warning");
 
-/// A film in two pieces runs as both together: 50 and 41 minutes against 57 listed.
-#[tokio::test(start_paused = true)]
-async fn a_film_in_pieces_is_compared_as_its_pieces_together() {
-    let library = Library::new(&[("Nora Quill: Paper Harbor", 2018, 57)]).await;
-    let folder = "Nora Quill - Paper Harbor (2018)";
-    let cd1 = format!("{folder}/Nora Quill - Paper Harbor (2018) CD1.mkv");
-    library.write(&cd1, mkv(50 * MINUTE));
-    library.write(
-        &format!("{folder}/Nora Quill - Paper Harbor (2018) CD2.mkv"),
-        mkv(41 * MINUTE),
-    );
-    library.scan().await;
-    assert_eq!(
-        library.longer().await,
-        [(
-            "Nora Quill: Paper Harbor".to_owned(),
-            vec![cd1],
-            Some("60 min listed, 95 min found".to_owned()),
-            false
-        )]
-    );
-}
-
-/// A dismissed `file_longer` stays dismissed while its file stays as it is.
-#[tokio::test(start_paused = true)]
-async fn a_dismissed_warning_stays_dismissed_across_a_rescan() {
-    let library = Library::new(&[("Nora Quill: Paper Harbor", 2018, 57)]).await;
-    library.write(PAPER_HARBOR, mkv(95 * MINUTE));
-    library.scan().await;
-    let id = library.world.open_warnings(WarningKind::FileLonger).await[0]
-        .id
-        .clone();
     library
-        .call("warning_dismiss", json!({ "warning_id": id }))
-        .await;
-    library.scan().await;
-    let open = library.world.open_warnings(WarningKind::FileLonger).await;
-    assert_eq!(open.len(), 1);
-    assert_eq!((&open[0].id, open[0].dismissed.is_some()), (&id, true));
-}
-
-/// A file whose headers an older build stored, with no `file_longer` then: the next scan
-/// judges the stored running time and warns, without reading the file again.
-#[tokio::test(start_paused = true)]
-async fn a_file_read_before_this_rule_warns_at_the_next_scan_without_a_second_read() {
-    let library = Library::new(&[("Nora Quill: Paper Harbor", 2018, 57)]).await;
-    library.write(PAPER_HARBOR, mkv(95 * MINUTE));
-    library.scan().await;
-    // As an older build left it: headers stored, no Warning.
-    library
-        .world
         .store
         .call(|c| {
             c.execute("DELETE FROM warning", [])?;
@@ -273,72 +197,54 @@ async fn a_file_read_before_this_rule_warns_at_the_next_scan_without_a_second_re
         .unwrap();
     let reads = library.reader.0.load(Ordering::SeqCst);
     library.scan().await;
-    assert_eq!(library.longer().await.len(), 1);
-    assert_eq!(
-        library.reader.0.load(Ordering::SeqCst),
-        reads,
-        "not read again"
+    let open = library.longer().await;
+    assert_eq!(open, warned(PAPER_HARBOR, false), "stored by an older build");
+    let now = library.reader.0.load(Ordering::SeqCst);
+    assert_eq!(now, reads, "stored by an older build: not read again");
+}
+
+/// Kingdom of Heaven's Director's Cut: 194 minutes against 144 listed, 35% over, is an extended cut.
+#[tokio::test(start_paused = true)]
+async fn kingdom_of_heaven_directors_cut_35_percent_over_raises_nothing() {
+    let library = Library::new("Kingdom of Heaven", 2005, 144).await;
+    library.write(
+        "Kingdom of Heaven (2005)/Kingdom of Heaven (2005).mkv",
+        mkv(194 * MINUTE),
     );
+    library.scan().await;
+    assert_eq!(library.longer().await, []);
+}
+
+/// A film in two pieces runs as both together: 50 and 41 minutes against 57 listed.
+#[tokio::test(start_paused = true)]
+async fn a_film_in_pieces_is_compared_as_its_pieces_together() {
+    let library = Library::paper_harbor().await;
+    let stem = PAPER_HARBOR.trim_end_matches(".mkv");
+    let cd1 = format!("{stem} CD1.mkv");
+    library.write(&cd1, mkv(50 * MINUTE));
+    library.write(&format!("{stem} CD2.mkv"), mkv(41 * MINUTE));
+    library.scan().await;
+    assert_eq!(library.longer().await, warned(&cd1, false));
 }
 
 /// A film Bowerbird downloads and places itself, 59% over its listed time: the Warning is
 /// raised at placement, before any scan, and the file is placed.
 #[tokio::test(start_paused = true)]
 async fn a_film_bowerbird_places_59_percent_over_warns_at_placement() {
-    let world = World::new();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![(
-            "tracker",
-            FakeFeed::finding(vec![release(
-                "Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-GROUP",
-            )]),
-        )]),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }})),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        placer: Arc::new(FilePlacer),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film(
-            "Nora Quill: Paper Harbor",
-            2018,
-            "hd",
-            PartState::Missing,
-            Some(57),
-        )
-        .await;
-    engine.search(want.id).await.unwrap();
-    tick(&engine).await;
-    let taken = world.client.added()[0].clone();
-    let path = world
-        .path("downloads")
-        .join(&taken.name)
-        .join(format!("{}.mkv", taken.name));
+    let library = Library::paper_harbor().await;
+    let want_id = library.want.id.clone();
+    library.engine.search(want_id).await.unwrap();
+    library.tick().await;
+    let taken = library.client.added()[0].clone();
+    let path = (library.path("downloads").join(&taken.name)).join(format!("{}.mkv", taken.name));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, mkv(95 * MINUTE)).unwrap();
-    world.client.complete(
-        &ClientDownloadId::new("fake-1"),
-        vec![DownloadFile {
-            path,
-            bytes: taken.bytes.unwrap(),
-        }],
-    );
-    tick(&engine).await;
-    let placed = world.live().await;
+    let bytes = taken.bytes.unwrap();
+    let file = DownloadFile { path, bytes };
+    (library.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+    library.tick().await;
+    let placed = library.live().await;
     assert_eq!(placed.len(), 1, "placed");
-    let open: Vec<_> = (world.open_warnings(WarningKind::FileLonger).await)
-        .into_iter()
-        .map(|w| (w.paths, w.reason))
-        .collect();
-    let relative = placed[0].trim_start_matches("films:").to_owned();
-    assert_eq!(
-        open,
-        [(
-            vec![relative],
-            Some("60 min listed, 95 min found".to_owned())
-        )]
-    );
+    let relative = placed[0].trim_start_matches("films:");
+    assert_eq!(library.longer().await, warned(relative, false));
 }

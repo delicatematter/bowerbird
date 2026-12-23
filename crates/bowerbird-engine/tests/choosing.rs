@@ -25,7 +25,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_wants::want;
-use common::{WEEK, World, now};
+use common::{GB, WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -33,7 +33,6 @@ use tokio::sync::Notify;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
-const GB: u64 = 1_000_000_000;
 
 /// choosing.md's Level: a two-hour film meets it at 20 to 60 GB, on target at 32 to 48.
 fn uhd() -> Value {
@@ -645,22 +644,16 @@ impl ContainerReader for Reads {
     }
 }
 
-/// The two ways in judge alike, so most rows run through a Feed: it judges every held file,
-/// where a search leaves out one that wants nothing better.
-const FEED: [Way; 1] = [Way::Feed];
-const BOTH: [Way; 2] = [Way::Feed, Way::Search];
-
 /// One example: what is held, the Releases by when they appear (seconds from the start),
-/// and the group that is taken, if any. Run each of `ways`, the clock moving past every
-/// Release's choosing.
+/// and the group that is taken, if any. Run through the Feed and a
+/// search, the clock moving past every Release's choosing.
 async fn example(
-    ways: &[Way],
     levels: Value,
     held: Option<(&str, u64)>,
     offers: &[(&str, &str, u64, i64)],
     taken: Option<&str>,
 ) {
-    for &way in ways {
+    for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(levels.clone())).await;
         if let Some((resolution, gb)) = held {
             h.hold(resolution, gb).await;
@@ -692,52 +685,17 @@ async fn example(
     }
 }
 
+/// The rows of choosing.md are `src/decide/choice.rs`'s; these show the Feed and a search
+/// ask it alike.
 #[tokio::test]
-async fn the_release_nearest_the_target_or_else_the_largest_in_range_is_taken() {
+async fn a_feed_and_a_search_choose_and_replace_alike() {
     let offers = [("A", "2160p", 32, 0), ("B", "2160p", 50, 0)];
-    example(&BOTH, json!([uhd()]), None, &offers, Some("A")).await;
-    // As far from the target: the larger.
-    let offers = [("A", "2160p", 30, 0), ("B", "2160p", 50, 0)];
-    example(&FEED, json!([uhd()]), None, &offers, Some("B")).await;
+    example(json!([uhd()]), None, &offers, Some("A")).await;
     // Over the maximum is never taken, however long the wait.
-    let offers = [("A", "2160p", 120, 0), ("B", "2160p", 120, WEEK)];
-    example(&FEED, json!([uhd()]), None, &offers, None).await;
     let offers = [("A", "2160p", 120, 0), ("B", "2160p", 26, WEEK)];
-    example(&BOTH, json!([uhd()]), None, &offers, Some("B")).await;
-    let offers = [
-        ("A", "2160p", 55, 0),
-        ("B", "2160p", 26, 0),
-        ("C", "2160p", 39, 0),
-        ("D", "2160p", 61, 0),
-    ];
-    example(&FEED, json!([uhd_plain()]), None, &offers, Some("A")).await;
-}
-
-/// #2657, #2756: the upgrade threshold is 100.
-#[tokio::test]
-async fn a_file_is_replaced_by_a_higher_level_or_a_score_higher_by_the_threshold() {
-    for (held, offered, replaced) in [
-        // On target, 900 against 950.
-        (42, 41, false),
-        // Off target against on it.
-        (26, 39, true),
-        // Both off target: 100 against 500, then against 150.
-        (22, 30, true),
-        (22, 23, false),
-    ] {
-        let offers = [("A", "2160p", offered, 0)];
-        let taken = replaced.then_some("A");
-        let held = Some(("2160p", held));
-        example(&FEED, json!([uhd()]), held, &offers, taken).await;
-    }
-    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
-                                "max": "10GB/h", "target": "5GB/h"}]);
+    example(json!([uhd()]), None, &offers, Some("B")).await;
     let offers = [("A", "2160p", 30, 0)];
-    example(&BOTH, levels, Some(("1080p", 10)), &offers, Some("A")).await;
-    // No target: a larger copy scores no more.
-    let offers = [("A", "2160p", 55, 0)];
-    let held = Some(("2160p", 26));
-    example(&FEED, json!([uhd_plain()]), held, &offers, None).await;
+    example(two_levels(), Some(("1080p", 10)), &offers, Some("A")).await;
 }
 
 /// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins (#1005).
@@ -745,115 +703,38 @@ fn uhd_plain() -> Value {
     json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h"})
 }
 
-/// #2106's Level: 1080p of 1.8 to 10 GB/h, with `target` when given. At a target of 5GB/h
-/// and the default tolerance the band is 4 to 6 GB/h, 1 GB/h wide.
-fn band_level(target: Option<&str>) -> Value {
-    let mut level = json!({"resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h"});
-    if let Some(target) = target {
-        level["target"] = json!(target);
-    }
-    json!([level])
-}
-
-/// The held episode's Want, for [`band_example`].
-#[derive(Clone, Copy, Debug)]
-enum Held {
-    Open,
-    Locked,
-    Done,
-    DoneLocked,
-}
-
-/// #2106: `held` and `offered` in tenths of a GB/h of the two-hour episode, and whether the
-/// offer replaces the file; each of `ways`.
-async fn band_example(
-    ways: &[Way],
-    target: Option<&str>,
-    held: u64,
-    offered: u64,
-    kind: Held,
-    replaced: bool,
-) {
-    let bytes = |tenths: u64| tenths * 2 * GB / 10;
-    for &way in ways {
-        let h = Harness::new(way, profile(band_level(target))).await;
-        h.hold_bytes("1080p", bytes(held)).await;
-        match kind {
-            Held::Open => {}
-            Held::Locked => {
-                let never = json!({ "title_id": h.title_id, "locked": true });
-                h.call("title_set", never).await.unwrap();
+/// #2142, #2757: an open Want's file and a done one's are replaced alike, by a higher score
+/// or a higher Level, and a Locked Title's is kept.
+#[tokio::test]
+async fn a_locked_titles_file_is_kept_though_a_release_is_better() {
+    for (way, done, locked) in [
+        (Way::Feed, false, false),
+        (Way::Search, true, false),
+        (Way::Feed, false, true),
+        (Way::Search, true, true),
+    ] {
+        for (held, gb) in [("2160p", 26), ("1080p", 10)] {
+            let h = Harness::new(way, profile(two_levels())).await;
+            h.hold(held, gb).await;
+            if locked {
+                let set = json!({ "title_id": h.title_id, "locked": true });
+                h.call("title_set", set).await.unwrap();
             }
-            Held::Done => h.fulfill().await,
-            Held::DoneLocked => {
-                let never = json!({ "title_id": h.title_id, "locked": true });
-                h.call("title_set", never).await.unwrap();
+            if done {
                 h.fulfill().await;
             }
+            let start = now();
+            h.at(start, vec![offer("A", "2160p", 39, start)]).await;
+            h.at(start + HOUR + MINUTE, vec![]).await;
+            let taken: &[&str] = if locked {
+                &[]
+            } else {
+                &["Dune.S01E01.2160p.BluRay.x265-A"]
+            };
+            let case = format!("{way:?}, {held} held, done {done}, locked {locked}");
+            assert_eq!(h.taken(), taken, "{case}");
         }
-        let start = now();
-        let release = offer_bytes("A", "1080p", bytes(offered), start);
-        h.at(start, vec![release]).await;
-        h.at(start + HOUR + MINUTE, vec![]).await;
-        let taken: &[&str] = if replaced {
-            &["Dune.S01E01.1080p.BluRay.x265-A"]
-        } else {
-            &[]
-        };
-        let why = format!("{way:?} {kind:?} {target:?}: {held} -> {offered}");
-        assert_eq!(h.taken(), taken, "{why}");
     }
-}
-
-#[tokio::test]
-async fn only_a_release_nearer_the_target_by_more_than_the_band_replaces_the_file() {
-    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Open, true).await;
-    band_example(&FEED, Some("5GB/h"), 30, 33, Held::Open, false).await;
-    // Inside the band.
-    band_example(&FEED, Some("5GB/h"), 53, 50, Held::Open, false).await;
-    // Above it, a smaller copy.
-    band_example(&FEED, Some("5GB/h"), 90, 60, Held::Open, true).await;
-    // No target, no band.
-    band_example(&FEED, None, 30, 80, Held::Open, false).await;
-}
-
-/// #2757, #2142: open or done, each offer replaces the file of a Title that is not Locked.
-#[tokio::test]
-async fn a_locked_titles_file_is_kept_though_a_release_scores_higher() {
-    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Locked, false).await;
-    band_example(&FEED, Some("5GB/h"), 90, 60, Held::Locked, false).await;
-    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::DoneLocked, false).await;
-}
-
-/// #2757: a higher Level replaces the file, unless the Title is Locked.
-#[tokio::test]
-async fn a_locked_titles_file_is_kept_though_a_release_is_a_higher_level() {
-    let hd = json!({"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"});
-    for locked in [false, true] {
-        let h = Harness::new(Way::Feed, profile(json!([uhd(), hd]))).await;
-        h.hold("1080p", 10).await;
-        if locked {
-            let set = json!({ "title_id": h.title_id, "locked": true });
-            h.call("title_set", set).await.unwrap();
-        }
-        let start = now();
-        h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-        h.at(start + HOUR + MINUTE, vec![]).await;
-        let taken: &[&str] = if locked {
-            &[]
-        } else {
-            &["Dune.S01E01.2160p.BluRay.x265-A"]
-        };
-        assert_eq!(h.taken(), taken, "locked {locked}");
-    }
-}
-
-/// #2142: a done Want's file off target is not truly done: a Release a band nearer replaces
-/// it, from the Feed and from a search, as for an open Want.
-#[tokio::test]
-async fn a_done_wants_file_is_replaced_off_target_and_kept_on_it() {
-    band_example(&BOTH, Some("5GB/h"), 20, 35, Held::Done, true).await;
-    band_example(&BOTH, Some("5GB/h"), 50, 54, Held::Done, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job
@@ -894,10 +775,11 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
 }
 
 /// A Feed's find for an open Want waits: nothing is chosen before `wait_for_better`, what
-/// arrives meanwhile is weighed too, and the choice is counted from the first better Release.
+/// arrives meanwhile is weighed too, the choice is counted from the first better Release,
+/// and a restart keeps both.
 #[tokio::test]
 async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
-    let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
+    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     assert_eq!(h.taken(), Vec::<String>::new());
@@ -906,6 +788,8 @@ async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
     h.at(later, vec![offer("B", "2160p", 40, later)]).await;
     assert_eq!(h.taken(), Vec::<String>::new());
     assert_eq!(h.choose_at().await, Some(start + HOUR), "not moved later");
+
+    // What the Want and Title pages show meanwhile (#827).
     let want = h.want().await;
     let [choosing] = want.choosing.as_slice() else {
         panic!("{:?}", want.choosing);
@@ -916,8 +800,20 @@ async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
         (2, "Dune.S01E01.2160p.BluRay.x265-B", 1),
         "what the Want page shows"
     );
+    let input = json!({ "want_id": want.want.id });
+    let got = h.call("want_get", input).await.unwrap();
+    assert_eq!(got["want"]["state"], "choosing");
+    assert_eq!(got["want"]["progress"]["choosing"], 1);
+    let part = &got["seasons"][0]["parts"][0];
+    let state = (&part["state"], &part["choosing"]);
+    assert_eq!(state, (&json!("searching"), &json!(true)));
+    let input = json!({ "title_id": h.title_id, "seasons": [1] });
+    let title = h.call("title_get", input).await.unwrap();
+    assert_eq!(title["seasons"][0]["parts"][0]["choosing"], true);
+
     h.at(start + HOUR - 1, Vec::new()).await;
     assert_eq!(h.taken(), Vec::<String>::new());
+    h.restart();
     h.at(start + HOUR, Vec::new()).await;
     assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-B"]);
     assert_eq!(h.collected().await, 0);
@@ -989,41 +885,27 @@ async fn a_want_added_takes_a_release_published_a_minute_ago_at_once() {
 }
 
 /// A search by hand ends a Feed's wait: it chooses at once among what was collected and what
-/// it found (#1386).
+/// it found, better or worse (#1386, #1669).
 #[tokio::test]
 async fn a_search_by_hand_during_a_wait_chooses_at_once() {
-    let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    assert_eq!(h.choose_at().await, Some(start + HOUR), "the Feed's wait");
-    h.tracker.find(vec![offer("B", "2160p", 40, start)]);
+    for (found_gb, taken) in [(40, "B"), (20, "A")] {
+        let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
+        let start = now();
+        h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+        assert_eq!(h.choose_at().await, Some(start + HOUR), "the Feed's wait");
+        h.tracker.find(vec![offer("B", "2160p", found_gb, start)]);
 
-    let later = start + MINUTE;
-    let answer = h
-        .call("want_search", json!({ "title_id": h.title_id }))
-        .await
-        .unwrap();
-    assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1), "{answer}");
-    h.tick(later).await;
-    assert_eq!(h.tracker.searches(), 1, "it searched");
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-B"]);
-    assert_eq!(h.collected().await, 0);
-}
-
-/// #1669: the search a person asks for during a Feed's wait finds a worse Release. The
-/// Feed's Release is still judged with it, and taken at once.
-#[tokio::test]
-async fn a_search_by_hand_that_finds_worse_takes_the_feeds_release_at_once() {
-    let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    h.tracker.find(vec![offer("B", "2160p", 20, start)]);
-    h.call("want_search", json!({ "title_id": h.title_id }))
-        .await
-        .unwrap();
-    h.tick(start + MINUTE).await;
-    assert_eq!(h.tracker.searches(), 1, "it searched");
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+        let input = json!({ "title_id": h.title_id });
+        let answer = h.call("want_search", input).await.unwrap();
+        assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1), "{answer}");
+        h.tick(start + MINUTE).await;
+        assert_eq!(h.tracker.searches(), 1, "it searched");
+        assert_eq!(
+            h.taken(),
+            [format!("Dune.S01E01.2160p.BluRay.x265-{taken}")]
+        );
+        assert_eq!(h.collected().await, 0);
+    }
 }
 
 /// The schedule never ends a Feed's wait: the backlog search and the missing search skip a Part a
@@ -1041,17 +923,6 @@ async fn a_scheduled_search_during_a_wait_leaves_it() {
     assert_eq!(h.taken(), Vec::<String>::new(), "still waiting");
     assert_eq!(h.choose_at().await, Some(start + HOUR));
     h.tick(start + HOUR).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
-}
-
-#[tokio::test]
-async fn a_restart_while_collecting_chooses_on_time() {
-    let mut h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    assert_eq!(h.collected().await, 1);
-    h.restart();
-    h.at(start + HOUR, Vec::new()).await;
     assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
@@ -1089,44 +960,6 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
     }
 }
 
-/// Whether `title_get` reads the film held at `tenths` of a GB/h over its two hours as on
-/// target under one Level of 2160p, 4 to 45 GB/h, target `target` GB/h.
-async fn held_on_target(tolerance: Option<&str>, target: u64, tenths: u64) -> bool {
-    let level = json!({"resolution": "2160p", "min": "4GB/h", "max": "45GB/h",
-                       "target": format!("{target}GB/h")});
-    let mut profile = profile(json!([level]));
-    if let Some(tolerance) = tolerance {
-        profile["tolerance"] = json!(tolerance);
-    }
-    let h = Harness::new(Way::Search, profile).await;
-    h.hold_bytes("2160p", tenths * 2 * GB / 10).await;
-    let (level, wants_better) = h.judged().await;
-    assert_eq!(level, json!(1), "{tenths}");
-    // At the top Level, only an off-target file wants better.
-    wants_better == false
-}
-
-/// #2378: a 9 GB/h target is on target from 7.2 to 10.8 by default, and from 8.1 to 9.9 in a
-/// Profile that states 10%.
-#[tokio::test]
-async fn a_file_within_the_tolerance_is_on_target_20_percent_by_default() {
-    for (tolerance, target, on, off) in [
-        (None, 9, vec![73, 90, 107], vec![71, 109]),
-        (Some("10%"), 9, vec![82, 98], vec![73, 107]),
-        // Exactly 20% from the target.
-        (None, 20, vec![160, 240], vec![]),
-    ] {
-        for (tenths, on_target) in on
-            .iter()
-            .map(|t| (t, true))
-            .chain(off.iter().map(|t| (t, false)))
-        {
-            let got = held_on_target(tolerance, target, *tenths).await;
-            assert_eq!(got, on_target, "{tolerance:?} of {target}: {tenths}");
-        }
-    }
-}
-
 /// `uhd` with its target at 15 GB/h: a 30 GB film is on target.
 fn lean() -> Value {
     profile(
@@ -1135,141 +968,60 @@ fn lean() -> Value {
     )
 }
 
-/// A Profile change ends a Feed's wait: it judges what was collected under its own Levels
-/// and takes the best at once (#370, #1386).
+/// A Profile change ends a Feed's wait, whether its Job judged what it was offered (#370,
+/// #1386) or not yet (#1670): all of it is judged under the new Profile, the best is taken
+/// at once, and the answer reads `queued` with the Job before the client has it (#827).
 #[tokio::test]
 async fn a_profile_change_while_choosing_takes_the_best_at_once() {
-    let profiles = json!({ "p": profile(json!([uhd()])), "q": lean() });
-    let h = Harness::with_profiles(Way::Feed, profiles).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    assert_eq!(h.choose_at().await, Some(start + HOUR));
-
-    let want = h.set_profile("q").await;
-    assert_eq!(want.title.profile_id, Some(ProfileId::new("q")));
-    assert_eq!(
-        h.last_change().await,
-        "profile p → q · taking Dune.S01E01.2160p.BluRay.x265-A"
-    );
-    h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
-}
-
-/// A Profile change before the Feed's Job first judges its Release takes the best at once
-/// (#1670).
-#[tokio::test]
-async fn a_profile_change_before_the_feeds_job_judges_takes_the_best_at_once() {
-    let profiles = json!({ "p": profile(json!([uhd()])), "q": lean() });
-    let h = Harness::with_profiles(Way::Feed, profiles).await;
-    let start = now();
-    h.tracker.publish(vec![offer("A", "2160p", 30, start)]);
-    h.engine.follow(start).await;
-    assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
-    h.set_profile("q").await;
-    assert_eq!(
-        h.last_change().await,
-        "profile p → q · taking Dune.S01E01.2160p.BluRay.x265-A"
-    );
-    h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
-}
-
-/// The Feed's Job not yet judged judges all it was offered under the new Profile: `q`'s
-/// target takes A, where `p`'s would have taken B.
-#[tokio::test]
-async fn a_profile_change_before_the_feeds_job_judges_ranks_by_the_new_profile() {
-    let profiles = json!({ "p": profile(json!([uhd()])), "q": lean() });
-    let h = Harness::with_profiles(Way::Feed, profiles).await;
-    let start = now();
-    h.tracker.publish(vec![
-        offer("A", "2160p", 30, start),
-        offer("B", "2160p", 40, start),
-    ]);
-    h.engine.follow(start).await;
-    h.set_profile("q").await;
-    h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
-}
-
-/// A new Profile that refuses what the Feed offered takes nothing, then or later.
-#[tokio::test]
-async fn a_profile_change_before_the_feeds_job_judges_takes_nothing_the_new_profile_refuses() {
     let hd = json!([{"resolution": "1080p", "min": "1GB/h", "max": "10GB/h"}]);
-    let profiles = json!({ "p": profile(json!([uhd()])), "hd": profile(hd) });
-    let h = Harness::with_profiles(Way::Feed, profiles).await;
-    let start = now();
-    h.tracker.publish(vec![offer("A", "2160p", 40, start)]);
-    h.engine.follow(start).await;
-    h.set_profile("hd").await;
-    h.tick(start).await;
-    h.tick(start + 2 * HOUR).await;
-    assert!(h.taken().is_empty());
-}
+    let profiles = json!({ "p": profile(json!([uhd()])), "q": lean(), "hd": profile(hd) });
+    for (judged, to, taken) in [
+        (true, "q", Some("A")),
+        // `q`'s target takes A, where `p`'s would have taken B.
+        (false, "q", Some("A")),
+        (false, "hd", None),
+    ] {
+        let case = format!("judged {judged}, to {to}");
+        let h = Harness::with_profiles(Way::Feed, profiles.clone()).await;
+        let start = now();
+        let (a, b) = (
+            offer("A", "2160p", 30, start),
+            offer("B", "2160p", 40, start),
+        );
+        if judged {
+            h.at(start, vec![a, b]).await;
+            assert_eq!(h.choose_at().await, Some(start + HOUR));
+        } else {
+            h.tracker.publish(vec![a, b]);
+            h.engine.follow(start).await;
+            assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
+        }
 
-/// A choosing Job's Part reads `choosing` in `want_get` and `title_get`, as its Want
-/// counts it (#827).
-#[tokio::test]
-async fn a_choosing_part_reads_choosing_as_its_want_counts_it() {
-    let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    let want_id = h.want().await.want.id;
-    let got = h
-        .call("want_get", json!({ "want_id": want_id }))
-        .await
-        .unwrap();
-    assert_eq!(got["want"]["state"], "choosing");
-    assert_eq!(got["want"]["progress"]["choosing"], 1);
-    let part = &got["seasons"][0]["parts"][0];
-    assert_eq!(
-        (&part["state"], &part["choosing"]),
-        (&json!("searching"), &json!(true))
-    );
-    let title = h
-        .call(
-            "title_get",
-            json!({ "title_id": h.title_id, "seasons": [1] }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(title["seasons"][0]["parts"][0]["choosing"], true);
-}
-
-/// A new Profile that takes a collected Release at once answers `queued` with the Job that
-/// took it, before the worker sends it to the client (#827).
-#[tokio::test]
-async fn a_profile_change_that_takes_a_release_answers_queued_with_its_job() {
-    let profiles = json!({ "p": profile(json!([uhd()])), "q": profile(json!([uhd()])) });
-    let h = Harness::with_profiles(Way::Feed, profiles).await;
-    let start = now();
-    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-    let want_id = h.want().await.want.id;
-
-    let answer = h
-        .call("want_set", json!({ "want_id": want_id, "profile_id": "q" }))
-        .await
-        .unwrap();
-    assert_eq!(
-        answer["change"],
-        "profile p → q · taking Dune.S01E01.2160p.BluRay.x265-A"
-    );
-    assert_eq!(answer["want"]["state"], "queued");
-    assert_eq!(answer["want"]["progress"]["queued"], 1);
-    let [job] = answer["jobs"].as_array().unwrap().as_slice() else {
-        panic!("{}", answer["jobs"]);
-    };
-    assert_eq!(
-        (&job["stage"], &job["release_name"]),
-        (&json!("fetch"), &json!("Dune.S01E01.2160p.BluRay.x265-A"))
-    );
-    let got = h
-        .call("want_get", json!({ "want_id": want_id }))
-        .await
-        .unwrap();
-    assert_eq!(got["seasons"][0]["parts"][0]["queued"], true);
-
-    h.tick(start).await;
-    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+        let want_id = h.want().await.want.id;
+        let input = json!({ "want_id": want_id, "profile_id": to });
+        let answer = h.call("want_set", input).await.unwrap();
+        assert_eq!(answer["want"]["title"]["profile_id"], to, "{case}");
+        if let Some(group) = taken {
+            let name = format!("Dune.S01E01.2160p.BluRay.x265-{group}");
+            let change = format!("profile p → {to} · taking {name}");
+            assert_eq!(answer["change"], change, "{case}");
+            assert_eq!(h.last_change().await, change, "{case}: Activity");
+            assert_eq!(answer["want"]["state"], "queued", "{case}");
+            assert_eq!(answer["want"]["progress"]["queued"], 1, "{case}");
+            let [job] = answer["jobs"].as_array().unwrap().as_slice() else {
+                panic!("{case}: {}", answer["jobs"]);
+            };
+            let read = (&job["stage"], &job["release_name"]);
+            assert_eq!(read, (&json!("fetch"), &json!(name)), "{case}");
+            let got = h.call("want_get", json!({ "want_id": want_id })).await;
+            let part = &got.unwrap()["seasons"][0]["parts"][0];
+            assert_eq!(part["queued"], true, "{case}");
+        }
+        h.tick(start).await;
+        h.tick(start + 2 * HOUR).await;
+        let taken = taken.map(|group| format!("Dune.S01E01.2160p.BluRay.x265-{group}"));
+        assert_eq!(h.taken(), Vec::from_iter(taken), "{case}");
+    }
 }
 
 /// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
@@ -1540,25 +1292,39 @@ fn held_profiles() -> Value {
     })
 }
 
-/// A held Title's new Profile that wants better searches at once, with no backlog search, through
-/// the Indexer, where its Rate limit sits (#640, BEHAVIORS.md 2.8).
+/// A held Title's new Profile that wants better searches at once, its Want open or done,
+/// with no backlog search, through the Indexer, where its Rate limit sits, and what it finds
+/// is taken with no wait (#640, #1365, #1386, BEHAVIORS.md 2.8).
 #[tokio::test]
-async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
-    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
-    h.held_720p(4).await;
-    let start = now();
-    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
-    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
+    for done in [false, true] {
+        let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+        if done {
+            h.done_720p(4).await;
+        } else {
+            h.held_720p(4).await;
+        }
+        let start = now();
+        h.tracker.find(vec![offer("A", "1080p", 8, start)]);
 
-    h.set_title_profile("q").await;
-    assert_eq!(h.jobs("running").await, 1, "searching now");
-    assert_eq!(
-        h.last_title_change().await.as_deref(),
-        Some("profile p → q · searching 1 for better")
-    );
-    h.tick(start).await;
-    assert_eq!(h.tracker.searches(), 1, "the Indexer was asked");
-    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "at once");
+        let answer = h.set_title_profile("q").await;
+        assert_eq!(h.jobs("running").await, 1, "done {done}: searching now");
+        let change = "profile p → q · searching 1 for better";
+        assert_eq!(answer["change"], change, "done {done}");
+        assert_eq!(h.last_title_change().await.as_deref(), Some(change));
+        assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1));
+        h.tick(start).await;
+        assert_eq!(
+            h.tracker.searches(),
+            1,
+            "done {done}: the Indexer was asked"
+        );
+        assert_eq!(
+            h.taken(),
+            ["Dune.S01E01.1080p.BluRay.x265-A"],
+            "done {done}"
+        );
+    }
 }
 
 /// `title_get` judges a held file as the backlog search does (#771), and `title_list`'s
@@ -1739,23 +1505,6 @@ async fn a_new_profile_met_by_the_held_file_searches_nothing() {
         h.last_title_change().await.as_deref(),
         Some("profile p → r · nothing to do")
     );
-}
-
-/// A done Want's held file a new Profile puts below its top Level is searched at once, and
-/// what the search finds is taken with no wait (#1365, #1386).
-#[tokio::test]
-async fn a_new_profile_wanting_a_higher_level_searches_a_done_wants_file_at_once() {
-    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
-    h.done_720p(4).await;
-    let start = now();
-    h.tracker.find(vec![offer("A", "1080p", 8, start)]);
-
-    let answer = h.set_title_profile("q").await;
-    assert_eq!(answer["change"], "profile p → q · searching 1 for better");
-    assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1));
-    h.tick(start).await;
-    assert_eq!(h.tracker.searches(), 1);
-    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
 /// #1489: a Feed brings a higher Level while the search a new Profile started waits to run.
@@ -2463,45 +2212,6 @@ async fn a_refusal_after_collecting_searches_afresh_and_takes_the_next() {
     }
 }
 
-/// The search on adding takes the 1080p at once; the 2160p lands in the Feed minutes later,
-/// while the 1080p downloads. Once the 1080p is placed, the Feed's 2160p is a better copy of
-/// what is held, and the Want is open.
-#[tokio::test]
-async fn a_feeds_better_release_during_a_download_is_taken_after_placing() {
-    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
-                                "max": "10GB/h", "target": "5GB/h"}]);
-    let h = Harness::new(Way::Feed, profile(levels)).await;
-    let start = now();
-    h.tracker.find(vec![offer("A", "1080p", 10, start - HOUR)]);
-    h.engine.pace_at(start).await;
-    h.tick(start).await;
-    assert_eq!(
-        h.taken(),
-        ["Dune.S01E01.1080p.BluRay.x265-A"],
-        "the search on adding"
-    );
-
-    // The 2160p lands in the Feed while the 1080p downloads.
-    let later = start + 10 * MINUTE;
-    h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
-    h.engine.follow(later).await;
-    h.tick(later).await;
-
-    h.place(later + MINUTE, 10).await;
-    for at in [later + HOUR, later + 2 * HOUR, later + 3 * HOUR] {
-        h.engine.follow(at).await;
-        h.tick(at).await;
-    }
-    assert_eq!(
-        h.taken(),
-        [
-            "Dune.S01E01.1080p.BluRay.x265-A",
-            "Dune.S01E01.2160p.BluRay.x265-B"
-        ],
-        "the Feed's 2160p, once the 1080p is held"
-    );
-}
-
 /// 2160p, then a 1080p on target at 10 GB.
 fn two_levels() -> Value {
     json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
@@ -2525,6 +2235,7 @@ async fn kept_while_downloading(h: &Harness, group: &str, resolution: &str, gb: 
 /// Where a restart falls, from the download to the next Decide.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cut {
+    None,
     Downloading,
     /// The Job placed and ended; what it kept is not yet judged.
     Placed,
@@ -2532,11 +2243,11 @@ enum Cut {
     Judged,
 }
 
-/// #1469: the Feed's 2160p a downloading Job kept is taken wherever a restart falls between
+/// #1469: the Feed's 2160p a downloading Job kept is taken once the 1080p is placed, wherever a restart falls between
 /// the download and the next Decide.
 #[tokio::test]
 async fn a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_release() {
-    for cut in [Cut::Downloading, Cut::Placed, Cut::Judged] {
+    for cut in [Cut::None, Cut::Downloading, Cut::Placed, Cut::Judged] {
         let mut h = Harness::new(Way::Feed, profile(two_levels())).await;
         let later = kept_while_downloading(&h, "B", "2160p", 40).await;
         if cut == Cut::Downloading {
@@ -2711,25 +2422,6 @@ async fn hdr_ways(
     }
 }
 
-/// #2252: in a Level that prefers HDR, an HDR copy a little off target, 1130, ranks before
-/// an SDR one on target, 1000. With the option off, HDR decides nothing.
-#[tokio::test]
-async fn prefer_hdr_ranks_hdr_off_target_before_sdr_on_it_and_takes_sdr_alone() {
-    let offers = [("A", true, 23), ("B", false, 18)];
-    hdr_example(true, None, false, &offers, Some("A")).await;
-    hdr_example(false, None, false, &offers, Some("B")).await;
-    // Preferred, not required.
-    hdr_example(true, None, false, &[("B", false, 30)], Some("B")).await;
-}
-
-/// #2252: a held HDR file off target, 1033, is not replaced by an SDR copy on target, 1000:
-/// short of the upgrade threshold.
-#[tokio::test]
-async fn an_sdr_release_never_replaces_held_hdr() {
-    let held = Some((30, Some("hdr10"), true));
-    hdr_example(true, held, false, &[("B", false, 18)], None).await;
-}
-
 /// #2756: points make no file look for better, so a file on target with no HDR, 1000, is not
 /// searched for HDR: read as SDR under a done or an open Want, or not read yet. A Feed judges
 /// every held file: its HDR copy, 1186, replaces it.
@@ -2871,7 +2563,6 @@ async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
     h.hold_2160p(30, Some("hdr10"), true).await;
     h.fulfill().await;
     assert_eq!(h.want_word().await, "off_target");
-    hdr_example(true, held, true, &[("B", false, 18)], None).await;
     let offers = [("A", true, 18), ("B", false, 18)];
     hdr_example(true, held, true, &offers, Some("A")).await;
 }
@@ -2921,41 +2612,27 @@ fn reads_sdr() -> Reads {
     }
 }
 
-/// #2252 (2.6): a Release claiming HDR whose file has none is not refused for the
-/// mismatch: with nothing held it is placed.
+/// #2252 (2.6): a Release claiming HDR whose file has none is not refused for the mismatch:
+/// it is placed with nothing held, and over a held SDR file it is nearer the target than, by
+/// more than the band as measured.
 #[tokio::test(start_paused = true)]
-async fn a_release_claiming_hdr_whose_file_has_none_is_placed_when_nothing_is_held() {
-    let mut h = Harness::new(Way::Feed, profile(hdr_level(true)))
-        .await
-        .at_once();
-    h.read_containers_as(reads_sdr());
-    let start = now();
-    h.at(start, vec![web("A", true, 18, start)]).await;
-    assert_eq!(h.taken(), [web_name("A", true)]);
-    h.complete(start + HOUR, 18).await;
-    assert_eq!(h.jobs("succeeded").await, 1, "placed");
-    assert_eq!(
-        h.served_hdr().await,
-        (Value::Null, json!(false)),
-        "as measured"
-    );
-}
-
-/// #2252 (2.6): the same Release against a held SDR file off target replaces it, being
-/// nearer the target by more than the band as measured.
-#[tokio::test(start_paused = true)]
-async fn a_release_claiming_hdr_whose_file_has_none_replaces_a_held_file_off_target() {
-    let mut h = Harness::new(Way::Feed, profile(hdr_level(true)))
-        .await
-        .at_once();
-    h.hold_2160p(30, None, true).await;
-    h.fulfill().await;
-    h.read_containers_as(reads_sdr());
-    let start = now();
-    h.at(start, vec![web("A", true, 18, start)]).await;
-    assert_eq!(h.taken(), [web_name("A", true)]);
-    h.complete(start + HOUR, 18).await;
-    assert_eq!(h.jobs("succeeded").await, 1, "placed over the held file");
+async fn a_release_claiming_hdr_whose_file_has_none_is_judged_as_measured() {
+    for held in [None, Some(30)] {
+        let h = Harness::new(Way::Feed, profile(hdr_level(true))).await;
+        let mut h = h.at_once();
+        if let Some(gb) = held {
+            h.hold_2160p(gb, None, true).await;
+            h.fulfill().await;
+        }
+        h.read_containers_as(reads_sdr());
+        let start = now();
+        h.at(start, vec![web("A", true, 18, start)]).await;
+        assert_eq!(h.taken(), [web_name("A", true)], "{held:?}");
+        h.complete(start + HOUR, 18).await;
+        assert_eq!(h.jobs("succeeded").await, 1, "placed over {held:?}");
+        let measured = (Value::Null, json!(false));
+        assert_eq!(h.served_hdr().await, measured, "{held:?}: as measured");
+    }
 }
 
 impl Harness {

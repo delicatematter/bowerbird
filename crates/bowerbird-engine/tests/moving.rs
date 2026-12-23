@@ -9,19 +9,19 @@
 
 use crate::common;
 
+use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Placer, StorageProbe};
-use bowerbird_core::{
-    CallContext, Caller, Kind, Mode, OperationError, PartState, PlacementRule, Registry,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{Kind, Mode, OperationError, PartState, PlacementRule, Registry};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
 use bowerbird_library::{LibraryConfig, media_path_storage};
-use common::{Across, World, read};
+use common::{Across, Rig, World, read};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -32,18 +32,16 @@ const VIDEO: &[u8] = b"the film itself, on disk before the move";
 const TEXT: &[u8] = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
 
 struct Lib {
-    world: World,
-    engine: Engine,
-    registry: Registry,
+    rig: Rig,
     title: TitleId,
     part: PartId,
 }
 
-impl std::ops::Deref for Lib {
-    type Target = World;
+impl Deref for Lib {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -65,45 +63,18 @@ async fn lib_in(mode: Mode, placer: Arc<dyn Placer>) -> Lib {
 
 /// The held film in `world`'s `films`.
 async fn held(world: World, placer: Arc<dyn Placer>) -> Lib {
-    let engine = engine(&world, placer);
-    let (want, part) = world
+    let rig = Rig::with(world, json!({}), |plugins| plugins.placer = placer);
+    let (want, part) = rig
         .matched_film("Copper Harbor", 2019, "hd", PartState::Available, None)
         .await;
-    write(&world, &format!("films/{FILM}"), VIDEO);
-    write(&world, &format!("films/{SUBTITLE}"), TEXT);
-    hold(&world, &part, "films", FILM).await;
-    let registry = registry(&world, &engine);
+    write(&rig, &format!("films/{FILM}"), VIDEO);
+    write(&rig, &format!("films/{SUBTITLE}"), TEXT);
+    hold(&rig, &part, "films", FILM).await;
     Lib {
-        world,
-        engine,
-        registry,
+        rig,
         title: want.title.id,
         part,
     }
-}
-
-fn engine(world: &World, placer: Arc<dyn Placer>) -> Engine {
-    let plugins = Plugins {
-        placer,
-        ..world.plugins()
-    };
-    world.engine(world.settings(), plugins)
-}
-
-fn registry(world: &World, engine: &Engine) -> Registry {
-    let mut registry = world.registry_with(&common::profiles(json!({})), engine);
-    bowerbird_library::register(
-        &mut registry,
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        engine.library_scan(),
-        &Statting::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
-        &engine.facts_of(),
-    )
-    .unwrap();
-    registry
 }
 
 fn write(world: &World, relative: &str, bytes: &[u8]) {
@@ -122,37 +93,47 @@ async fn hold(world: &World, part: &PartId, media_path: &'static str, path: &'st
 }
 
 impl Lib {
-    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        self.registry.call(context, name, input).await
+    /// The Rig's operations and the Library's.
+    fn registry(&self) -> Registry {
+        let mut registry = self.rig.registry();
+        bowerbird_library::register(
+            &mut registry,
+            &self.store,
+            &self.bus,
+            &self.library_config,
+            self.engine.library_scan(),
+            &Statting::default(),
+            &bowerbird_wants::testing::no_remove_refused(),
+            &self.engine.facts_of(),
+        )
+        .unwrap();
+        registry
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Value {
+        common::call(&self.registry(), name, input).await
+    }
+
+    async fn try_call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        common::try_call(&self.registry(), name, input).await
     }
 
     async fn plan(&self, to: &str) -> Value {
-        self.call(
-            "title_move",
-            json!({"title_id": self.title, "media_path_id": to, "plan": true}),
-        )
-        .await
-        .unwrap()
+        let input = json!({"title_id": self.title, "media_path_id": to, "plan": true});
+        self.call("title_move", input).await
     }
 
     /// `title_move`'s apply, then its Tasks run.
     async fn apply(&self, to: &str, shown: &Value) -> Result<Value, OperationError> {
-        let queued = self
-            .call(
-                "title_move",
-                json!({"title_id": self.title, "media_path_id": to, "files": shown["files"]}),
-            )
-            .await?;
+        let input = json!({"title_id": self.title, "media_path_id": to, "files": shown["files"]});
+        let queued = self.try_call("title_move", input).await?;
         self.engine.run_tasks().await;
         Ok(queued)
     }
 
     /// The newest run's Tasks: `(state, reason)`.
     async fn tasks(&self) -> Vec<(String, String)> {
-        let listed = self.call("task_list", json!({})).await.unwrap();
+        let listed = self.call("task_list", json!({})).await;
         (listed["items"].as_array().unwrap().iter())
             .map(|task| {
                 (
@@ -167,8 +148,7 @@ impl Lib {
     async fn placed(&self) -> (String, String) {
         let explained = self
             .call("placement_explain", json!({"title_id": self.title}))
-            .await
-            .unwrap();
+            .await;
         let choice = &explained["choice"];
         (
             choice["media_path_id"].as_str().unwrap().to_owned(),
@@ -180,8 +160,7 @@ impl Lib {
     async fn files(&self) -> Vec<String> {
         let got = self
             .call("title_get", json!({"title_id": self.title}))
-            .await
-            .unwrap();
+            .await;
         let mut files: Vec<String> = got["media_files"]
             .as_array()
             .unwrap()
@@ -200,10 +179,7 @@ impl Lib {
 
     /// The Title's Jobs, newest first: `(stage, state)`.
     async fn jobs(&self) -> Vec<(String, String)> {
-        let listed = self
-            .call("job_list", json!({"title_id": self.title}))
-            .await
-            .unwrap();
+        let listed = self.call("job_list", json!({"title_id": self.title})).await;
         listed["items"]
             .as_array()
             .unwrap()
@@ -226,21 +202,56 @@ impl Lib {
             .collect()
     }
 
+    /// Every file in the World's folders, and its bytes.
+    fn on_disk(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(dir: &Path, into: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, into);
+                } else {
+                    into.insert(path.clone(), read(&path));
+                }
+            }
+        }
+        let mut found = BTreeMap::new();
+        for folder in std::fs::read_dir(self.world.dir.path()).unwrap() {
+            let folder = folder.unwrap().path();
+            if folder.is_dir() {
+                walk(&folder, &mut found);
+            }
+        }
+        found
+    }
+
+    /// The plan of a move to `to` is refused for `cause`, and so is its apply, which changes no
+    /// file and starts no Job. Returns the refusal's reason.
+    async fn refuses(&self, to: &str, cause: &str) -> String {
+        let before = self.on_disk();
+        assert!(!before.is_empty(), "{cause}");
+        let plan = self.plan(to).await;
+        assert_eq!(Self::causes(&plan), [cause], "{cause}: {to}");
+        assert!(self.apply(to, &plan).await.is_err(), "{cause}: {to}");
+        assert!(self.on_disk() == before, "{cause}: {to}: a file changed");
+        assert_eq!(self.jobs().await, [], "{cause}: {to}");
+        plan["refused"][0]["reason"].as_str().unwrap().to_owned()
+    }
+
     /// Both copies of the folder as they are on disk.
-    fn untouched(&self) {
+    fn untouched(&self, step: &str) {
         assert_eq!(
             read(&self.path(format!("films/{FILM}"))),
             VIDEO,
-            "the video"
+            "{step}: the video"
         );
         assert_eq!(
             read(&self.path(format!("films/{SUBTITLE}"))),
             TEXT,
-            "the subtitle"
+            "{step}: the subtitle"
         );
         assert!(
             !self.path(format!("archive/{FOLDER}")).exists(),
-            "nothing at the destination"
+            "{step}: nothing at the destination"
         );
     }
 
@@ -254,8 +265,9 @@ impl Lib {
     }
 }
 
-/// One filesystem: one rename of the folder. The file keeps its inode and its hard link to
-/// the Download, `placement_explain` then names the new Media path as `already_there`, and a
+/// A Tag added to a held Title moves no file, even where a rule now names another Media path.
+/// A move on one filesystem: one rename of the folder. The file keeps its inode and its hard
+/// link to the Download, `placement_explain` then names the new Media path as `already_there`, and a
 /// scan of both Media paths changes nothing.
 #[tokio::test]
 async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() {
@@ -265,21 +277,31 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
     std::fs::hard_link(lib.path(format!("films/{FILM}")), &download).unwrap();
     let inode = std::fs::metadata(&download).unwrap().ino();
 
+    lib.call("tag_add", json!({"title_id": lib.title, "tag": "archive"}))
+        .await;
+    lib.engine.tick().await.unwrap();
+    lib.untouched("tagged");
+    assert_eq!(lib.placed().await.0, "films", "tagged");
+
     let plan = lib.plan("archive").await;
-    assert_eq!(plan["copies"], json!(false));
-    assert_eq!(plan["needs_bytes"], json!(0));
-    assert_eq!(plan["folder"], json!(FOLDER));
-    assert_eq!(Lib::causes(&plan), Vec::<String>::new());
+    assert_eq!(plan["copies"], json!(false), "plan");
+    assert_eq!(plan["needs_bytes"], json!(0), "plan");
+    assert_eq!(plan["folder"], json!(FOLDER), "plan");
+    assert_eq!(Lib::causes(&plan), Vec::<String>::new(), "plan");
     let methods: Vec<&str> = (plan["files"].as_array().unwrap().iter())
         .map(|file| file["method"].as_str().unwrap())
         .collect();
-    assert_eq!(methods, ["rename", "rename"]);
+    assert_eq!(methods, ["rename", "rename"], "plan");
 
     let moved = lib.apply("archive", &plan).await.unwrap();
-    assert_eq!(moved["applied"], json!(true));
-    assert_eq!(moved["task_ids"].as_array().unwrap().len(), 2, "{moved}");
+    assert_eq!(moved["applied"], json!(true), "moved");
+    assert_eq!(
+        moved["task_ids"].as_array().unwrap().len(),
+        2,
+        "moved: {moved}"
+    );
     let done = ("done".to_owned(), String::new());
-    assert_eq!(lib.tasks().await, [done.clone(), done]);
+    assert_eq!(lib.tasks().await, [done.clone(), done], "moved");
     assert_eq!(lib.jobs().await, Vec::new(), "a move is no Job");
     assert_eq!(
         moved["files"], plan["files"],
@@ -287,58 +309,110 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
     );
     let placed = lib.path(format!("archive/{FILM}"));
     let metadata = std::fs::metadata(&placed).unwrap();
-    assert_eq!((metadata.ino(), metadata.nlink()), (inode, 2));
-    assert_eq!(read(&lib.path(format!("archive/{SUBTITLE}"))), TEXT);
-    assert!(!lib.path(format!("films/{FOLDER}")).exists());
-    assert_eq!(read(&download), VIDEO);
+    assert_eq!((metadata.ino(), metadata.nlink()), (inode, 2), "moved");
+    assert_eq!(
+        read(&lib.path(format!("archive/{SUBTITLE}"))),
+        TEXT,
+        "moved"
+    );
+    assert!(!lib.path(format!("films/{FOLDER}")).exists(), "moved");
+    assert_eq!(read(&download), VIDEO, "moved");
     assert_eq!(
         lib.placed().await,
-        ("archive".to_owned(), "already_there".to_owned())
+        ("archive".to_owned(), "already_there".to_owned()),
+        "moved"
     );
-    assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+    assert_eq!(lib.files().await, [format!("archive:{FILM}")], "moved");
 
-    lib.call("library_scan", json!({})).await.unwrap();
-    assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+    lib.call("library_scan", json!({})).await;
+    assert_eq!(lib.files().await, [format!("archive:{FILM}")], "scanned");
     assert!(
         lib.open_warnings(bowerbird_core::WarningKind::FileGone)
             .await
-            .is_empty()
+            .is_empty(),
+        "scanned"
     );
 }
 
-/// Another filesystem: each file copied, checked, then the old files deleted through the
-/// Guard and the emptied folder removed. A Download's hard-linked file stays where it is.
+/// Held after Copper Harbor.
+const LATER: &str = "Dune Lantern (2021)/Dune Lantern (2021).mkv";
+const ADDED_ORDER: [&str; 2] = ["Dune Lantern", "Copper Harbor"];
+
+impl Lib {
+    /// Held Titles' names, Recently added first.
+    async fn recently_added(&self) -> Vec<String> {
+        let listed = self.call("title_list", json!({"sort": "added"})).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+/// A plan writes nothing, on disk or in the store. A move to another filesystem: each file
+/// copied, checked, then the old files deleted through the Guard and the emptied folder removed;
+/// a Download's hard-linked file stays where it is. #2466: a move is no arrival, nor is another
+/// file found at the Title's own path, which a scan records under a new id: Recently added keeps
+/// the Title's place.
 #[tokio::test]
-async fn a_move_to_another_filesystem_copies_checks_and_deletes_the_old_files() {
+async fn a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival() {
     let lib = lib(Arc::new(Across::default())).await;
+    let (_, later) = lib
+        .matched_film("Dune Lantern", 2021, "hd", PartState::Available, None)
+        .await;
+    write(&lib, &format!("films/{LATER}"), VIDEO);
+    hold(&lib, &later, "films", LATER).await;
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "held");
     let download = lib.path("downloads/copper.harbor.2019.mkv");
     std::fs::create_dir_all(download.parent().unwrap()).unwrap();
     std::fs::hard_link(lib.path(format!("films/{FILM}")), &download).unwrap();
 
+    let last = || {
+        lib.store
+            .call(|c| bowerbird_core::store::event_log::last_id(c))
+    };
+    let events = last().await.unwrap();
+    let unpicked = lib
+        .call("title_move", json!({"title_id": lib.title, "plan": true}))
+        .await;
+    assert_eq!(
+        (&unpicked["to"], &unpicked["offered"], &unpicked["by_rules"]),
+        (&json!("archive"), &json!(["archive"]), &json!("films")),
+        "plan"
+    );
     let plan = lib.plan("archive").await;
-    assert_eq!(plan["copies"], json!(true));
+    assert_eq!(plan["copies"], json!(true), "plan");
     let bytes = (VIDEO.len() + TEXT.len()) as u64;
-    assert_eq!(plan["needs_bytes"], json!(bytes));
-    assert!(plan["free_bytes"].as_u64().unwrap() > bytes);
+    assert_eq!(plan["needs_bytes"], json!(bytes), "plan");
+    assert!(plan["free_bytes"].as_u64().unwrap() > bytes, "plan");
     assert_eq!(
         plan["deletes_folder"],
-        json!(lib.path(format!("films/{FOLDER}")))
+        json!(lib.path(format!("films/{FOLDER}"))),
+        "plan"
     );
     let methods: Vec<&str> = (plan["files"].as_array().unwrap().iter())
         .map(|file| file["method"].as_str().unwrap())
         .collect();
-    assert_eq!(methods, ["copy", "copy"]);
+    assert_eq!(methods, ["copy", "copy"], "plan");
+    lib.untouched("plan");
+    assert!(lib.archive_entries().is_empty(), "plan");
+    assert_eq!(lib.jobs().await, [], "plan");
+    assert_eq!(lib.placed().await.0, "films", "plan");
+    assert_eq!(last().await.unwrap(), events, "plan");
 
     lib.apply("archive", &plan).await.unwrap();
     let done = ("done".to_owned(), String::new());
     assert_eq!(lib.tasks().await, [done.clone(), done], "nothing kept");
-    assert_eq!(read(&lib.path(format!("archive/{FILM}"))), VIDEO);
-    assert_eq!(read(&lib.path(format!("archive/{SUBTITLE}"))), TEXT);
+    assert_eq!(read(&lib.path(format!("archive/{FILM}"))), VIDEO, "moved");
+    assert_eq!(
+        read(&lib.path(format!("archive/{SUBTITLE}"))),
+        TEXT,
+        "moved"
+    );
     assert!(
         !lib.path(format!("films/{FOLDER}")).exists(),
         "the old folder stayed"
     );
-    assert_eq!(read(&download), VIDEO);
+    assert_eq!(read(&download), VIDEO, "moved");
     assert_eq!(
         lib.archive_entries(),
         [FOLDER],
@@ -346,9 +420,21 @@ async fn a_move_to_another_filesystem_copies_checks_and_deletes_the_old_files() 
     );
     assert_eq!(
         lib.placed().await,
-        ("archive".to_owned(), "already_there".to_owned())
+        ("archive".to_owned(), "already_there".to_owned()),
+        "moved"
     );
-    assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+    assert_eq!(lib.files().await, [format!("archive:{FILM}")], "moved");
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "moved");
+
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "scanned");
+
+    let another = b"another, longer file at the same path";
+    write(&lib, &format!("archive/{FILM}"), another);
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let archive = &scanned.media_paths[&MediaPathId::new("archive")];
+    assert_eq!(archive.adopted, 1, "replaced on disk");
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "replaced on disk");
 }
 
 /// A copy that reads back different deletes no old file, removes the copy, and the Title
@@ -369,7 +455,7 @@ async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
             .all(|(state, reason)| state == "failed" && reason.contains("differs")),
         "{tasks:?}"
     );
-    lib.untouched();
+    lib.untouched("differs");
     assert!(
         lib.archive_entries().is_empty(),
         "{:?}",
@@ -387,10 +473,10 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
         stall: Some(1),
         ..Across::default()
     });
-    let lib = lib(across.clone()).await;
+    let mut lib = lib(across.clone()).await;
     let plan = lib.plan("archive").await;
     let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
-    let queued = lib.call("title_move", input).await.unwrap();
+    let queued = lib.call("title_move", input).await;
     let running = lib.engine.clone();
     let moving = tokio::spawn(async move { running.run_tasks().await });
     across.stalled.notified().await;
@@ -405,10 +491,11 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
     moving.abort();
 
     // `Engine::start`'s first steps.
-    let restarted = engine(&lib.world, Arc::new(Across::default()));
-    restarted.remove_placing_leftovers().await;
-    restarted.remove_unpack_folders(None).await;
-    lib.untouched();
+    lib.rig.plugins.placer = Arc::new(Across::default());
+    lib.rig.restart();
+    lib.engine.remove_placing_leftovers().await;
+    lib.engine.remove_unpack_folders(None).await;
+    lib.untouched("cut short");
     assert!(
         lib.archive_entries().is_empty(),
         "{:?}",
@@ -418,99 +505,33 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
 }
 
-/// A plan writes nothing, on disk or in the store.
-#[tokio::test]
-async fn a_plan_changes_nothing() {
-    let lib = lib(Arc::new(Across::default())).await;
-    let last = || {
-        lib.store
-            .call(|c| bowerbird_core::store::event_log::last_id(c))
-    };
-    let events = last().await.unwrap();
-    let plan = lib
-        .call("title_move", json!({"title_id": lib.title, "plan": true}))
-        .await
-        .unwrap();
-    assert_eq!(
-        (&plan["to"], &plan["offered"], &plan["by_rules"]),
-        (&json!("archive"), &json!(["archive"]), &json!("films"))
-    );
-    lib.untouched();
-    assert!(lib.archive_entries().is_empty());
-    assert_eq!(lib.jobs().await, Vec::new());
-    assert_eq!(lib.placed().await.0, "films");
-    assert_eq!(last().await.unwrap(), events);
-}
-
-/// A Tag added to a held Title moves no file, even where a rule now names another Media path.
-#[tokio::test]
-async fn a_tag_edit_moves_no_file() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    lib.call("tag_add", json!({"title_id": lib.title, "tag": "archive"}))
-        .await
-        .unwrap();
-    lib.engine.tick().await.unwrap();
-    lib.untouched();
-    assert_eq!(lib.placed().await.0, "films");
-}
-
 /// Each refusal, with its one word; an apply refused moves nothing.
 #[tokio::test]
-async fn shadow_refuses_a_move() {
-    let lib = lib_in(Mode::Shadow, Arc::new(FilePlacer)).await;
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["shadow"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    lib.untouched();
-}
+async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file() {
+    let shadow = lib_in(Mode::Shadow, Arc::new(FilePlacer)).await;
+    shadow.refuses("archive", "shadow").await;
 
-#[tokio::test]
-async fn a_destination_holding_the_folder_name_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    write(
-        &lib,
-        &format!("archive/{FOLDER}/a person's notes.txt"),
-        b"notes",
-    );
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["taken"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
-    assert_eq!(
-        read(&lib.path(format!("archive/{FOLDER}/a person's notes.txt"))),
-        b"notes"
-    );
-}
+    let taken = lib(Arc::new(FilePlacer)).await;
+    let notes = format!("archive/{FOLDER}/a person's notes.txt");
+    write(&taken, &notes, b"notes");
+    taken.refuses("archive", "taken").await;
 
-#[tokio::test]
-async fn too_little_room_for_a_copy_refuses_it_with_the_numbers() {
     let free = 1_000;
-    let lib = lib(Arc::new(Across {
+    let no_room = lib(Arc::new(Across {
         free: Some(free),
         ..Across::default()
     }))
     .await;
-    std::fs::File::options()
-        .write(true)
-        .open(lib.path(format!("films/{FILM}")))
-        .unwrap()
-        .set_len(free + 1)
-        .unwrap();
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["no_room"]);
-    let reason = plan["refused"][0]["reason"].as_str().unwrap();
+    let larger = vec![1; free as usize + 1];
+    write(&no_room, &format!("films/{FILM}"), &larger);
+    let reason = no_room.refuses("archive", "no_room").await;
     assert!(
         reason.contains("needs") && reason.contains("free"),
-        "{reason}"
+        "no_room: {reason}"
     );
-    assert!(lib.apply("archive", &plan).await.is_err());
-    assert!(lib.archive_entries().is_empty());
-}
 
-#[tokio::test]
-async fn a_folder_holding_another_titles_file_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    let (_, other) = lib
+    let shared = lib(Arc::new(FilePlacer)).await;
+    let (_, other) = shared
         .matched_film(
             "Copper Harbor Returns",
             2021,
@@ -519,81 +540,42 @@ async fn a_folder_holding_another_titles_file_refuses_a_move() {
             None,
         )
         .await;
-    write(
-        &lib,
-        "films/Copper Harbor (2019)/Copper Harbor Returns (2021).mkv",
-        b"x",
-    );
-    hold(
-        &lib,
-        &other,
-        "films",
-        "Copper Harbor (2019)/Copper Harbor Returns (2021).mkv",
-    )
-    .await;
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["shared_folder"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    lib.untouched();
-}
+    let beside = "Copper Harbor (2019)/Copper Harbor Returns (2021).mkv";
+    write(&shared, &format!("films/{beside}"), b"x");
+    hold(&shared, &other, "films", beside).await;
+    shared.refuses("archive", "shared_folder").await;
 
-#[tokio::test]
-async fn a_file_in_no_folder_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    write(&lib, "films/Copper Harbor (2019) cut.mkv", VIDEO);
-    let (_, part) = (lib.title.clone(), lib.part.clone());
-    hold(&lib, &part, "films", "Copper Harbor (2019) cut.mkv").await;
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["loose"]);
-    assert_eq!(plan["refused"][0]["reason"], "Copper Harbor (2019) cut.mkv");
-    assert!(lib.apply("archive", &plan).await.is_err());
-    lib.untouched();
-}
+    let loose = lib(Arc::new(FilePlacer)).await;
+    let cut = "Copper Harbor (2019) cut.mkv";
+    write(&loose, &format!("films/{cut}"), VIDEO);
+    hold(&loose, &loose.part, "films", cut).await;
+    assert_eq!(loose.refuses("archive", "loose").await, cut);
 
-/// A symlinked Title folder: a rename would move only the link.
-#[tokio::test]
-async fn a_title_folder_outside_its_media_path_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    let outside = lib.path("outside");
-    std::fs::rename(lib.path(format!("films/{FOLDER}")), &outside).unwrap();
-    std::os::unix::fs::symlink(&outside, lib.path(format!("films/{FOLDER}"))).unwrap();
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["overlap"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    assert_eq!(lib.jobs().await, Vec::new());
-}
+    // A symlinked Title folder: a rename would move only the link.
+    let linked = lib(Arc::new(FilePlacer)).await;
+    let outside = linked.path("outside");
+    let folder = linked.path(format!("films/{FOLDER}"));
+    std::fs::rename(&folder, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &folder).unwrap();
+    linked.refuses("archive", "overlap").await;
 
-#[tokio::test]
-async fn a_missing_destination_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    std::fs::remove_dir(lib.path("archive")).unwrap();
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["absent"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
-}
+    let absent = lib(Arc::new(FilePlacer)).await;
+    std::fs::remove_dir(absent.path("archive")).unwrap();
+    absent.refuses("archive", "absent").await;
 
-#[tokio::test]
-async fn a_read_only_destination_refuses_a_move() {
-    let lib = lib(Arc::new(FilePlacer)).await;
-    let path = lib.path("archive");
-    lib.store
-        .call(move |c| {
-            let probe = StorageProbe {
-                filesystem: "apfs".into(),
-                methods: Vec::new(),
-                fell_back: Vec::new(),
-                read_only: true,
-            };
-            let id = bowerbird_core::id::MediaPathId::new("archive");
-            media_path_storage::record(c, &id, &path, &Ok(probe))
-        })
-        .await
-        .unwrap();
-    let plan = lib.plan("archive").await;
-    assert_eq!(Lib::causes(&plan), ["read_only"]);
-    assert!(lib.apply("archive", &plan).await.is_err());
-    lib.untouched();
+    let read_only = lib(Arc::new(FilePlacer)).await;
+    let path = read_only.path("archive");
+    let recorded = read_only.store.call(move |c| {
+        let probe = StorageProbe {
+            filesystem: "apfs".into(),
+            methods: Vec::new(),
+            fell_back: Vec::new(),
+            read_only: true,
+        };
+        media_path_storage::record(c, &MediaPathId::new("archive"), &path, &Ok(probe))
+    });
+    recorded.await.unwrap();
+    read_only.refuses("archive", "read_only").await;
 }
 
 /// A file added to the folder after the plan: the apply carrying the plan's files
@@ -605,7 +587,7 @@ async fn files_changed_since_the_plan_refuse_the_move() {
     write(&lib, &format!("films/{FOLDER}/folder.jpg"), b"art");
     let refused = lib.apply("archive", &plan).await.unwrap_err();
     assert!(refused.message.contains("changed"), "{refused:?}");
-    lib.untouched();
+    lib.untouched("changed since the plan");
     assert_eq!(lib.jobs().await, Vec::new());
 }
 
@@ -629,88 +611,20 @@ async fn kinds_lib() -> Lib {
 }
 
 /// #2155: a Media path that takes only shows, by a rule or as their default, refuses a film in
-/// the plan and the move.
+/// the plan and the move; one with a rule for each Kind takes it.
 #[tokio::test]
-async fn a_media_path_for_shows_only_refuses_a_film() {
+async fn a_media_path_for_shows_only_refuses_a_film_and_one_for_both_kinds_takes_it() {
     let lib = kinds_lib().await;
     for to in ["shows", "series"] {
-        let plan = lib.plan(to).await;
-        assert_eq!(Lib::causes(&plan), ["other_kind"], "{to}");
-        assert_eq!(
-            plan["refused"][0]["reason"],
-            format!("Media path {to} takes no films")
-        );
-        assert!(lib.apply(to, &plan).await.is_err(), "{to}");
-        assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
-        assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
+        let reason = lib.refuses(to, "other_kind").await;
+        assert_eq!(reason, format!("Media path {to} takes no films"));
         assert!(!lib.path(format!("{to}/{FOLDER}")).exists(), "{to}");
     }
-    assert_eq!(lib.jobs().await, Vec::new());
-    assert_eq!(lib.files().await, [format!("films:{FILM}")]);
-}
+    assert_eq!(lib.files().await, [format!("films:{FILM}")], "refused");
 
-#[tokio::test]
-async fn a_media_path_for_both_kinds_takes_a_film() {
-    let lib = kinds_lib().await;
     let plan = lib.plan("both").await;
-    assert_eq!(Lib::causes(&plan), Vec::<String>::new());
+    assert_eq!(Lib::causes(&plan), Vec::<String>::new(), "both");
     lib.apply("both", &plan).await.unwrap();
-    assert_eq!(read(&lib.path(format!("both/{FILM}"))), VIDEO);
-    assert_eq!(lib.files().await, [format!("both:{FILM}")]);
-}
-
-/// `films` holds a second film, Dune Lantern, held after Copper Harbor.
-async fn two_films() -> Lib {
-    let lib = lib(Arc::new(Across::default())).await;
-    let (_, part) = lib
-        .matched_film("Dune Lantern", 2021, "hd", PartState::Available, None)
-        .await;
-    write(&lib, &format!("films/{LATER}"), VIDEO);
-    hold(&lib, &part, "films", LATER).await;
-    lib
-}
-
-const LATER: &str = "Dune Lantern (2021)/Dune Lantern (2021).mkv";
-
-impl Lib {
-    /// Held Titles' names, Recently added first.
-    async fn recently_added(&self) -> Vec<String> {
-        let listed = self
-            .call("title_list", json!({"sort": "added"}))
-            .await
-            .unwrap();
-        (listed["items"].as_array().unwrap().iter())
-            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
-            .collect()
-    }
-}
-
-const ADDED_ORDER: [&str; 2] = ["Dune Lantern", "Copper Harbor"];
-
-/// #2466: a move is no arrival. Recently added keeps the moved Title's place, after the
-/// move and after a scan.
-#[tokio::test]
-async fn a_move_keeps_the_titles_place_in_recently_added() {
-    let lib = two_films().await;
-    assert_eq!(lib.recently_added().await, ADDED_ORDER);
-    let plan = lib.plan("archive").await;
-    lib.apply("archive", &plan).await.unwrap();
-    assert_eq!(lib.recently_added().await, ADDED_ORDER, "after the move");
-    lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(lib.recently_added().await, ADDED_ORDER, "after a scan");
-}
-
-/// #2466: a scan that finds another file at a Title's own path records it under a new id;
-/// the Title still arrived when its first file did.
-#[tokio::test]
-async fn a_file_replaced_on_disk_keeps_the_titles_place_in_recently_added() {
-    let lib = two_films().await;
-    write(
-        &lib,
-        &format!("films/{FILM}"),
-        b"another, longer file at the same path",
-    );
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(scanned.media_paths[&MediaPathId::new("films")].adopted, 1);
-    assert_eq!(lib.recently_added().await, ADDED_ORDER);
+    assert_eq!(read(&lib.path(format!("both/{FILM}"))), VIDEO, "both");
+    assert_eq!(lib.files().await, [format!("both:{FILM}")], "both");
 }

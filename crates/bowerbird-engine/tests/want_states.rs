@@ -11,19 +11,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
-use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WantState, WarningKind};
+use bowerbird_core::{Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::{want, warning};
-use common::World;
+use common::{World, call, levels};
 use serde_json::{Value, json};
 
 fn profiles() -> Profiles {
-    common::profiles(json!({
-        "hd": {"levels": [{"resolution": "1080p"}]},
-        "up": {"levels": [{"resolution": "1080p"}, {"resolution": "720p"}]},
-    }))
+    common::profiles(json!({ "hd": levels(&["1080p"]), "up": levels(&["1080p", "720p"]) }))
 }
 
 /// A file below the top Level, a cam and a file meeting no Level want better. None keeps a
@@ -68,14 +65,6 @@ async fn want_get_counts_held_files_a_better_release_would_replace() {
     assert_eq!(progress["available"], 4, "{got}");
     assert_eq!(progress["wants_better"], 3, "{got}");
     assert_eq!(got["want"]["state"], "may_return", "{got}");
-}
-
-async fn call(registry: &Registry, name: &str, input: Value) -> Value {
-    let caller = Caller::User(bowerbird_core::id::UserId::generate());
-    registry
-        .call(CallContext { caller }, name, input)
-        .await
-        .unwrap()
 }
 
 /// Each listed Want's name and state.
@@ -177,32 +166,7 @@ fn removable(removed: Arc<AtomicBool>) -> Arc<Indexers> {
 async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search() {
     let world = World::new();
     let removed = Arc::new(AtomicBool::new(false));
-    let indexers = removable(Arc::clone(&removed));
-    let mut registry = Registry::default();
-    bowerbird_wants::register(
-        &mut registry,
-        &world.store,
-        &world.bus,
-        &profiles(),
-        world.library_config.config(),
-        &bowerbird_wants::want::Served {
-            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                world.library_config.clone(),
-                world.mode,
-            ),
-            has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
-            judged_of: bowerbird_engine::judged_of(profiles()),
-        },
-        &bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
-        &bowerbird_wants::testing::default_languages(),
-        &bowerbird_wants::testing::no_ask_again(),
-        &bowerbird_wants::testing::no_match_at(),
-        &bowerbird_wants::testing::no_search_at(),
-        &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
-        &bowerbird_wants::testing::no_picks(),
-        &bowerbird_wants::testing::no_remove_refused(),
-    )
-    .unwrap();
+    let registry = every_registry(&world, removable(Arc::clone(&removed)));
     let show = world
         .matched_show("Ferrowind", 2021, "hd", &[(1, 1)], None)
         .await;

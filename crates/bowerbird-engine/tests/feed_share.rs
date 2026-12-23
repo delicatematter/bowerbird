@@ -15,19 +15,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
+use bowerbird_core::id::WantId;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, PartState, Registry, date};
+use bowerbird_core::{PartState, Registry, date};
 use bowerbird_engine::{Engine, Plugins, StoredFeedPaces};
 use bowerbird_http::{HttpClient, RateLimitKey, RateLimitState, RateLimitStore};
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapters, Indexers, StoredRateLimits, Tracker};
-use common::{World, now};
+use common::{DAY, World, levels, now};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-const DAY: i64 = 86_400;
 /// 23:00:00 UTC: four Feed polls to go, one every 15 minutes.
 const LAST_HOUR: i64 = 30_000 * DAY + 23 * 3600;
 const PER_DAY: u32 = 120;
@@ -111,9 +111,7 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
                 .map(|(id, built)| (id, built as _))
                 .collect()
         }),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "any" }],
-        }})),
+        profiles: common::profiles(json!({ "hd": levels(&["any"]) })),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins.clone());
@@ -141,17 +139,21 @@ impl Started {
         }
     }
 
-    async fn want(&self, id: &str) -> Value {
-        let caller = Caller::User(bowerbird_core::id::UserId::generate());
-        let got = (self.registry)
-            .call(CallContext { caller }, "want_get", json!({"want_id": id}))
-            .await;
-        got.unwrap()["want"].clone()
+    async fn want(&self, id: &WantId) -> Value {
+        let input = json!({"want_id": id});
+        common::call(&self.registry, "want_get", input).await["want"].clone()
     }
 }
 
-/// The day's first `used` calls, made before the last hour.
-async fn spent_before(world: &World, used: u32) {
+/// Ten films wanted, and all but eight of the day's calls made before the last hour.
+async fn eight_calls_left(world: &World) -> Vec<WantId> {
+    let mut wants = Vec::new();
+    for n in 0..10 {
+        let film = format!("Birch Lane {n}");
+        let missing = world.matched_film(&film, 2019, "hd", PartState::Missing, None);
+        wants.push(missing.await.0.id);
+    }
+    let used = PER_DAY - 8;
     let state = RateLimitState {
         due_at: LAST_HOUR,
         paused_until: None,
@@ -162,6 +164,7 @@ async fn spent_before(world: &World, used: u32) {
     let stored = StoredRateLimits::new(world.store.clone());
     let tracker = IndexerId::new("tracker");
     stored.save(&tracker, state).await.unwrap();
+    wants
 }
 
 /// Eight calls left, four polls to go and more films wanted than calls: four searches go,
@@ -169,13 +172,7 @@ async fn spent_before(world: &World, used: u32) {
 #[tokio::test]
 async fn searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still_runs() {
     let world = World::new();
-    let mut wants = Vec::new();
-    for n in 0..10 {
-        let film = format!("Birch Lane {n}");
-        let missing = world.matched_film(&film, 2019, "hd", PartState::Missing, None);
-        wants.push(missing.await.0.id);
-    }
-    spent_before(&world, PER_DAY - 8).await;
+    let wants = eight_calls_left(&world).await;
     let asked = Asked::default();
     let s = start(&world, &site(asked.clone()).await, true);
 
@@ -184,7 +181,7 @@ async fn searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still
     assert_eq!(s.quota().await, (PER_DAY - 4, 0, 4), "the Feed's share");
     let mut waiting = 0;
     for want in &wants {
-        let want = s.want(want.as_str()).await;
+        let want = s.want(want).await;
         if want["last_attempt"] == Value::Null {
             assert_eq!(want["not_searched"], "quota_spent");
             assert_eq!(
@@ -208,12 +205,7 @@ async fn searches_stop_with_exactly_the_feeds_share_left_and_the_next_poll_still
 #[tokio::test]
 async fn searches_of_a_tracker_with_no_feed_spend_the_whole_quota() {
     let world = World::new();
-    for n in 0..10 {
-        let film = format!("Birch Lane {n}");
-        let missing = world.matched_film(&film, 2019, "hd", PartState::Missing, None);
-        missing.await;
-    }
-    spent_before(&world, PER_DAY - 8).await;
+    eight_calls_left(&world).await;
     let asked = Asked::default();
     let s = start(&world, &site(asked.clone()).await, false);
     s.run(12).await;
@@ -252,10 +244,7 @@ async fn the_want_list_and_the_feeds_answer_while_the_writer_is_busy() {
     let started = start(&world, &site(Asked::default()).await, true);
     let answers = async || {
         for name in ["want_list", "feed_list", "task_list"] {
-            let context = CallContext {
-                caller: Caller::User(bowerbird_core::id::UserId::generate()),
-            };
-            (started.registry.call(context, name, json!({})).await).unwrap();
+            common::call(&started.registry, name, json!({})).await;
         }
     };
     answers().await;

@@ -6,6 +6,7 @@
 
 use crate::common;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,22 +14,19 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, IndexerProtocol,
 };
-use bowerbird_core::{PartState, WarningKind, date};
+use bowerbird_core::{PartState, Want, WarningKind, date};
 use bowerbird_engine::Plugins;
 use bowerbird_wants::want::Commit;
-use common::{World, now};
+use common::{DAY, World, levels, now, release_from};
 use serde_json::json;
 
 const MINUTE: i64 = 60;
-const DAY: i64 = 24 * 3600;
 
-/// `hd`: any resolution, chosen at once; the Indexer `fake` finds `found`.
+/// `hd`: any resolution, chosen at once; the Tracker `tracker` finds `found`.
 fn plugins(world: &World, found: Arc<dyn IndexerProtocol>) -> Plugins {
     Plugins {
-        indexers: common::indexers(vec![("fake", found)]),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "any" }],
-        }})),
+        indexers: common::indexers(vec![("tracker", found)]),
+        profiles: common::profiles(json!({ "hd": levels(&["any"]) })),
         ..world.plugins()
     }
 }
@@ -36,66 +34,46 @@ fn plugins(world: &World, found: Arc<dyn IndexerProtocol>) -> Plugins {
 /// Two, so a stalled one has another to be replaced by.
 fn dune() -> Arc<FakeFeed> {
     FakeFeed::finding(vec![
-        common::release_from("fake", "Dune.2021.1080p.WEB-DL-GROUP"),
-        common::release_from("fake", "Dune.2021.720p.WEB-DL-OTHER"),
+        release_from("tracker", "Dune.2021.1080p.WEB-DL-GROUP"),
+        release_from("tracker", "Dune.2021.720p.WEB-DL-OTHER"),
     ])
 }
 
-/// A held film `Dune (2021)`, its video on disk.
-async fn held_dune(world: &World) -> (bowerbird_core::Want, std::path::PathBuf) {
+/// The held film `name`, its video on disk.
+async fn held(world: &World, name: &str) -> (Want, PathBuf) {
     let available = PartState::Available;
-    let (want, part) = world
-        .matched_film("Dune", 2021, "hd", available, None)
-        .await;
-    let video = world.path("films/Dune (2021)/Dune (2021).mkv");
+    let (want, part) = world.matched_film(name, 2021, "hd", available, None).await;
+    let relative = format!("{name} (2021)/{name} (2021).mkv");
+    let video = world.path("films").join(&relative);
     std::fs::create_dir_all(video.parent().unwrap()).unwrap();
     std::fs::write(&video, b"video").unwrap();
+    let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
     world
         .store
-        .call(move |c| {
-            common::hold(
-                c,
-                &part,
-                "films",
-                "Dune (2021)/Dune (2021).mkv",
-                5,
-                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
-            )
-        })
+        .call(move |c| common::hold(c, &part, "films", &relative, 5, quality))
         .await
         .unwrap();
     (want, video)
 }
 
-/// #2793.
+/// #2793: a fresh instance deletes a removed Title's files; saved off, the next removal keeps
+/// them.
 #[tokio::test]
-async fn a_fresh_instance_deletes_a_removed_titles_files() {
-    let world = World::new();
-    let (engine, _saving) = world.saving_engine(world.plugins());
-    let (want, video) = held_dune(&world).await;
-
-    let removed = engine
-        .remove_title(want.title.id, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(removed.deletes_files);
-    assert!(!video.exists());
-}
-
-/// #2793.
-#[tokio::test]
-async fn a_saved_off_keeps_a_removed_titles_files() {
+async fn a_removed_titles_files_are_deleted_until_a_save_turns_it_off() {
     let world = World::new();
     let (engine, saving) = world.saving_engine(world.plugins());
-    let (want, video) = held_dune(&world).await;
-
-    saving.save("storage.delete_files_of_removed_titles", json!(false));
-    let removed = engine
-        .remove_title(want.title.id, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(!removed.deletes_files);
-    assert!(video.exists());
+    for (step, name, deletes) in [("fresh", "Dune", true), ("saved off", "Alien", false)] {
+        let (want, video) = held(&world, name).await;
+        if !deletes {
+            saving.save("storage.delete_files_of_removed_titles", json!(false));
+        }
+        let removed = engine
+            .remove_title(want.title.id, Commit::Apply, "local".into(), None)
+            .await
+            .unwrap();
+        assert_eq!(removed.deletes_files, deletes, "{step}");
+        assert_eq!(video.exists(), !deletes, "{step}");
+    }
 }
 
 #[tokio::test]

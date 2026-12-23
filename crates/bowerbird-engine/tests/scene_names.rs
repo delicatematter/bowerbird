@@ -7,19 +7,15 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::PartState;
-use bowerbird_core::Release;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::IndexerId;
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
-use bowerbird_engine::{Engine, Indexers, Job, Plugins, StepResult};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_files::placer::FilePlacer;
-use common::{World, release_from};
+use common::{Rig, World, hd, release_from};
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi");
@@ -37,154 +33,130 @@ fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
     out.into_inner()
 }
 
-struct Scene {
-    world: World,
-    engine: Engine,
-}
-
-fn scene(found: Vec<Release>) -> Scene {
+fn rig(release: &str) -> Rig {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
-        BTreeMap::from([(IndexerId::new("fake"), indexer)])
-    });
-    let plugins = Plugins {
-        indexers,
-        profiles: common::profiles(serde_json::json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }})),
-        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        placer: Arc::new(FilePlacer),
-        ..world.plugins()
-    };
     world.storage.allow_unchecked_files = false;
-    let settings = world.settings();
-    let library_config = world.library_config.clone();
-    let engine = world.engine_as(world.mode, settings, plugins, library_config);
-    Scene { world, engine }
+    Rig::with(world, hd(), |plugins| {
+        let found = FakeFeed::finding(vec![release_from("fake", release)]);
+        plugins.indexers = common::indexers(vec![("fake", found)]);
+        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.placer = Arc::new(FilePlacer);
+    })
 }
 
-impl Scene {
-    fn download(&self, relative: &str, bytes: &[u8]) -> DownloadFile {
-        let path = self.world.path("downloads").join(relative);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bytes).unwrap();
-        DownloadFile {
-            path,
-            bytes: bytes.len() as u64,
-        }
+fn download(rig: &Rig, relative: &str, bytes: &[u8]) -> DownloadFile {
+    let path = rig.path("downloads").join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    DownloadFile {
+        path,
+        bytes: bytes.len() as u64,
     }
+}
 
-    /// A season-1 pack: each `(n, video)` is `{video}.avi` zipped as `{video}.zip` beside a
-    /// sample, in episode n's folder.
-    fn pack(&self, name: &str, episodes: &[(u32, &str)]) -> Vec<DownloadFile> {
-        let mut files = Vec::new();
-        for (n, video) in episodes {
-            let folder = format!("{name}/Lantern.Field.S01E0{n}.1080p.BluRay.x264-KESTREL");
-            files.push(self.download(
-                &format!("{folder}/{video}.zip"),
-                &zip_of(&[(&format!("{video}.avi"), FILM)]),
-            ));
-            files.push(self.download(&format!("{folder}/Sample/{video}-sample.avi"), SAMPLE));
-        }
-        files
-    }
-
-    async fn finish(&self, files: Vec<DownloadFile>, job: &Job) -> (Vec<String>, Vec<String>) {
-        self.world
-            .client
-            .complete(&ClientDownloadId::new("fake-1"), files);
-        self.engine.tick().await.unwrap();
-        let (_, steps) = self.world.job(&self.engine, job).await;
-        (self.files(), said(&steps))
-    }
-
-    fn files(&self) -> Vec<String> {
-        fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
-            for entry in entries {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    walk(root, &path, found);
-                } else {
-                    found.push(
-                        path.strip_prefix(root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                    );
-                }
+/// Every file in the Library.
+fn files(rig: &Rig) -> Vec<String> {
+    fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, found);
+            } else {
+                found.push(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
             }
         }
-        let root = self.world.path("media");
-        let mut found = Vec::new();
-        walk(&root, &root, &mut found);
-        found.sort();
-        found
     }
+    let root = rig.path("media");
+    let mut found = Vec::new();
+    walk(&root, &root, &mut found);
+    found.sort();
+    found
 }
 
-fn said(steps: &[StepResult]) -> Vec<String> {
-    steps
-        .iter()
-        .map(|s| format!("{} {:?}: {}", s.step, s.outcome, s.reason))
-        .collect()
-}
-
-/// One episode whose video carries the group's prefix, then a short name for the show or the
-/// whole one.
-#[tokio::test]
-async fn a_scene_episode_named_by_its_group_is_placed() {
-    for (stem, sample) in [("kestrel-lf", true), ("kestrel-lanternfield", false)] {
-        let name = "Lantern.Field.S01E03.1080p.BluRay.x264-KESTREL";
-        let s = scene(vec![release_from("fake", name)]);
-        let want = s
-            .world
-            .matched_show("Lantern Field", 2022, "hd", &[(1, 3)], None)
-            .await;
-        let jobs = s.engine.search(want.id.clone()).await.unwrap();
-        s.engine.tick().await.unwrap();
-        assert_eq!(s.world.client.added().len(), 1);
-        let mut files = vec![s.download(
-            &format!("{name}/{stem}.s01e03.1080p.zip"),
-            &zip_of(&[(&format!("{stem}.s01e03.1080p.avi"), FILM)]),
-        )];
-        if sample {
-            files.push(s.download(
-                &format!("{name}/Sample/{stem}.s01e03.1080p-sample.avi"),
-                SAMPLE,
-            ));
+/// Takes `release` for Lantern Field's season-1 `episodes`, or with none for the film Copper
+/// Kite. Its Download completes with each of `videos` as `{video}.avi` in `{video}.zip`, beside
+/// a sample when `sampled`, a pack's in a folder each. Returns the files placed and what each
+/// step said.
+async fn fetched(
+    release: &str,
+    episodes: &[u32],
+    videos: &[&str],
+    sampled: bool,
+) -> (Vec<String>, Vec<String>) {
+    let rig = rig(release);
+    let want = if episodes.is_empty() {
+        let film = rig.matched_film("Copper Kite", 2019, "hd", PartState::Missing, None);
+        film.await.0
+    } else {
+        let episodes: Vec<_> = episodes.iter().map(|number| (1, *number)).collect();
+        rig.matched_show("Lantern Field", 2022, "hd", &episodes, None)
+            .await
+    };
+    let jobs = rig.engine.search(want.id).await.unwrap();
+    rig.engine.tick().await.unwrap();
+    assert_eq!(rig.taken(), [release], "the Release taken");
+    let mut downloaded = Vec::new();
+    for (n, video) in (1..).zip(videos) {
+        let folder = if videos.len() > 1 {
+            format!("{release}/Lantern.Field.S01E0{n}.1080p.BluRay.x264-KESTREL")
+        } else {
+            release.to_owned()
+        };
+        let zip = zip_of(&[(&format!("{video}.avi"), FILM)]);
+        downloaded.push(download(&rig, &format!("{folder}/{video}.zip"), &zip));
+        if sampled {
+            let sample = format!("{folder}/Sample/{video}-sample.avi");
+            downloaded.push(download(&rig, &sample, SAMPLE));
         }
-        let (placed, steps) = s.finish(files, &jobs[0]).await;
-        assert_eq!(placed.len(), 1, "{stem}: {steps:#?}");
     }
+    (rig.client).complete(&ClientDownloadId::new("fake-1"), downloaded);
+    rig.engine.tick().await.unwrap();
+    let (_, steps) = rig.job(&rig.engine, &jobs[0]).await;
+    let said = (steps.iter())
+        .map(|s| format!("{} {:?}: {}", s.step, s.outcome, s.reason))
+        .collect();
+    (files(&rig), said)
 }
 
-/// A season pack whose videos are all named by the group.
+const EPISODE: &str = "Lantern.Field.S01E03.1080p.BluRay.x264-KESTREL";
+const PACK: &str = "Lantern.Field.S01.1080p.BluRay.x264-KESTREL";
+
+/// An episode's video carries the group's prefix, then a short name for the show or the
+/// whole one. A film's video is not judged by its name.
 #[tokio::test]
-async fn a_scene_pack_named_by_its_group_is_placed() {
-    let name = "Lantern.Field.S01.1080p.BluRay.x264-KESTREL";
-    let s = scene(vec![release_from("fake", name)]);
-    let want = s
-        .world
-        .matched_show("Lantern Field", 2022, "hd", &[(1, 1), (1, 2), (1, 3)], None)
-        .await;
-    let jobs = s.engine.search(want.id.clone()).await.unwrap();
-    s.engine.tick().await.unwrap();
-    assert_eq!(s.world.client.added().len(), 1);
-    let files = s.pack(
-        name,
-        &[
-            (1, "kestrel-lf.s01e01.1080p"),
-            (2, "kestrel-lf.s01e02.1080p"),
-            (3, "kestrel-lf.s01e03.1080p"),
-        ],
-    );
-    let (placed, steps) = s.finish(files, &jobs[0]).await;
-    assert_eq!(placed.len(), 3, "{steps:#?}");
+async fn a_scene_release_with_videos_named_by_its_group_is_placed() {
+    for (release, episodes, videos, sampled) in [
+        (EPISODE, &[3][..], &["kestrel-lf.s01e03.1080p"][..], true),
+        (EPISODE, &[3], &["kestrel-lanternfield.s01e03.1080p"], false),
+        (
+            PACK,
+            &[1, 2, 3],
+            &[
+                "kestrel-lf.s01e01.1080p",
+                "kestrel-lf.s01e02.1080p",
+                "kestrel-lf.s01e03.1080p",
+            ],
+            true,
+        ),
+        (
+            "Copper.Kite.2019.1080p.BluRay.x264-KESTREL",
+            &[],
+            &["kestrel-ck.1080p"],
+            true,
+        ),
+    ] {
+        let (placed, steps) = fetched(release, episodes, videos, sampled).await;
+        assert_eq!(placed.len(), videos.len(), "{videos:?}: {steps:#?}");
+    }
 }
 
 /// A pack of the show that holds another show's episode is still refused whole, whether
@@ -195,23 +167,8 @@ async fn a_scene_pack_holding_another_shows_episode_is_refused() {
         "kestrel-loudmeadow.s01e02.1080p",
         "Loud.Meadow.S01E02.1080p",
     ] {
-        let name = "Lantern.Field.S01.1080p.BluRay.x264-KESTREL";
-        let s = scene(vec![release_from("fake", name)]);
-        let want = s
-            .world
-            .matched_show("Lantern Field", 2022, "hd", &[(1, 1), (1, 2), (1, 3)], None)
-            .await;
-        let jobs = s.engine.search(want.id.clone()).await.unwrap();
-        s.engine.tick().await.unwrap();
-        let files = s.pack(
-            name,
-            &[
-                (1, "kestrel-lf.s01e01.1080p"),
-                (2, stray),
-                (3, "kestrel-lf.s01e03.1080p"),
-            ],
-        );
-        let (placed, steps) = s.finish(files, &jobs[0]).await;
+        let videos = ["kestrel-lf.s01e01.1080p", stray, "kestrel-lf.s01e03.1080p"];
+        let (placed, steps) = fetched(PACK, &[1, 2, 3], &videos, true).await;
         assert_eq!(placed, Vec::<String>::new(), "{stray}: {steps:#?}");
         assert!(
             steps
@@ -220,31 +177,4 @@ async fn a_scene_pack_holding_another_shows_episode_is_refused() {
             "{stray}: {steps:#?}"
         );
     }
-}
-
-/// A film's video named by the group with the film's name short is placed: a film's video
-/// is not judged by its name.
-#[tokio::test]
-async fn a_scene_film_named_by_its_group_is_placed() {
-    let name = "Copper.Kite.2019.1080p.BluRay.x264-KESTREL";
-    let s = scene(vec![release_from("fake", name)]);
-    let (want, _) = s
-        .world
-        .matched_film("Copper Kite", 2019, "hd", PartState::Missing, None)
-        .await;
-    let jobs = s.engine.search(want.id.clone()).await.unwrap();
-    s.engine.tick().await.unwrap();
-    assert_eq!(s.world.client.added().len(), 1);
-    let files = vec![
-        s.download(
-            &format!("{name}/kestrel-ck.1080p.zip"),
-            &zip_of(&[("kestrel-ck.1080p.avi", FILM)]),
-        ),
-        s.download(
-            &format!("{name}/Sample/kestrel-ck.1080p-sample.avi"),
-            SAMPLE,
-        ),
-    ];
-    let (placed, steps) = s.finish(files, &jobs[0]).await;
-    assert_eq!(placed.len(), 1, "{steps:#?}");
 }

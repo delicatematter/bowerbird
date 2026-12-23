@@ -13,22 +13,20 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, Mode, PartState, Release};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{Mode, PartState, Release};
 use bowerbird_files::placer::FilePlacer;
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::warning;
-use common::World;
+use common::{Rig, World, hd, release_gb};
 use serde_json::{Value, json};
 
 const MINUTE: u32 = 60;
-const GB: u64 = 1_000_000_000;
 
 /// A 1920x1080 Matroska header running `seconds`, with its audio: the recorded sample with
 /// its Duration rewritten.
@@ -48,23 +46,14 @@ fn mkv(seconds: u32) -> Vec<u8> {
     bytes
 }
 
-fn release(name: &str) -> Release {
-    Release {
-        bytes: Some(4 * GB),
-        ..common::release_from("tracker", name)
-    }
-}
+struct Library(Rig);
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-}
+impl Deref for Library {
+    type Target = Rig;
 
-struct Library {
-    world: World,
-    engine: Engine,
-    profiles: Profiles,
+    fn deref(&self) -> &Rig {
+        &self.0
+    }
 }
 
 impl Library {
@@ -76,37 +65,22 @@ impl Library {
     /// As [`Self::new`], with `storage.delete_files_of_removed_titles` as given.
     fn deleting(releases: Vec<Release>, delete_files: bool) -> Self {
         let mut world = World::new();
-        let profiles = common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }}));
         world.storage.delete_files_of_removed_titles = delete_files;
-        let engine = Self::engine(&world, &profiles, releases);
-        Self {
-            world,
-            engine,
-            profiles,
-        }
-    }
-
-    fn engine(world: &World, profiles: &Profiles, releases: Vec<Release>) -> Engine {
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
-            profiles: profiles.clone(),
-            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
-        world.engine(world.settings(), plugins)
+        Self(Rig::with(world, hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.placer = Arc::new(FilePlacer);
+        }))
     }
 
     /// A restart in Shadow, over the same store and files.
     fn restart_in_shadow(&mut self) {
-        self.world.mode = Mode::Shadow;
-        self.engine = Self::engine(&self.world, &self.profiles, Vec::new());
+        self.0.world.mode = Mode::Shadow;
+        self.0.restart();
     }
 
     fn on_disk(&self, relative: &str) -> bool {
-        self.world.path("films").join(relative).exists()
+        self.path("films").join(relative).exists()
     }
 
     /// The Title's live files, by path.
@@ -164,7 +138,7 @@ impl Library {
     }
 
     fn write(&self, relative: &str, video: Vec<u8>) {
-        let path = self.world.path("films").join(relative);
+        let path = self.path("films").join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
     }
@@ -173,37 +147,39 @@ impl Library {
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
         let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.refused, None, "{scanned:#?}");
-        tick(&self.engine).await;
+        self.tick().await;
     }
 
-    async fn call(&self, operation: &'static str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let mut registry = self.world.registry_with(&self.profiles, &self.engine);
+    /// As the app serves it, with the Library's own operations.
+    async fn call(&self, operation: &str, input: Value) -> Value {
+        let mut registry = self.registry();
         bowerbird_library::register(
             &mut registry,
-            &self.world.store,
-            &self.world.bus,
-            &self.world.library_config,
+            &self.store,
+            &self.bus,
+            &self.library_config,
             self.engine.library_scan(),
             &Default::default(),
             &bowerbird_wants::testing::no_remove_refused(),
             &self.engine.facts_of(),
         )
         .unwrap();
-        registry.call(context, operation, input).await.unwrap()
+        common::call(&registry, operation, input).await
     }
 
-    /// The Title's findings as `title_list` serves them: kind, minutes found and listed, the
-    /// reason or the other Title, and whether ignored.
-    async fn findings(&self, title_id: &TitleId) -> Vec<Value> {
+    /// The Title's findings as `title_list` serves them, whole.
+    async fn found(&self, title_id: &TitleId) -> Vec<Value> {
         let listed = self.call("title_list", json!({ "held": true })).await;
         let row = (listed["items"].as_array().unwrap().iter())
             .find(|row| row["title"]["id"] == json!(title_id))
-            .unwrap_or_else(|| panic!("{title_id} not listed: {listed:#}"))
-            .clone();
-        (row["findings"].as_array().unwrap().iter())
+            .unwrap_or_else(|| panic!("{title_id} not listed: {listed:#}"));
+        row["findings"].as_array().unwrap().clone()
+    }
+
+    /// Each finding's kind, minutes found and listed, the reason or the other Title, and
+    /// whether ignored.
+    async fn findings(&self, title_id: &TitleId) -> Vec<Value> {
+        (self.found(title_id).await.iter())
             .map(|finding| {
                 json!([
                     finding["kind"],
@@ -219,12 +195,7 @@ impl Library {
 
     /// The first finding's file, as `file.replace` and `file.ignore` name it.
     async fn finding_file(&self, title_id: &TitleId) -> Value {
-        let listed = self.call("title_list", json!({ "held": true })).await;
-        let row = (listed["items"].as_array().unwrap().iter())
-            .find(|row| row["title"]["id"] == json!(title_id))
-            .unwrap()
-            .clone();
-        row["findings"][0]["media_file_id"].clone()
+        self.found(title_id).await[0]["media_file_id"].clone()
     }
 
     /// Queues `changes` and runs the queue to its end.
@@ -236,170 +207,92 @@ impl Library {
 
     /// The Download of the `index`th Release taken completes with `video`.
     async fn download(&self, index: usize, video: Vec<u8>) {
-        tick(&self.engine).await;
-        let taken = self.world.client.added()[index].clone();
-        let path =
-            (self.world.path("downloads").join(&taken.name)).join(format!("{}.mkv", taken.name));
+        self.tick().await;
+        let taken = self.client.added()[index].clone();
+        let path = (self.path("downloads").join(&taken.name)).join(format!("{}.mkv", taken.name));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", index + 1));
         let bytes = taken.bytes.unwrap();
-        self.world
-            .client
+        self.client
             .complete(&id, vec![DownloadFile { path, bytes }]);
-        tick(&self.engine).await;
-    }
-
-    fn taken(&self) -> Vec<String> {
-        (self.world.client.added().into_iter())
-            .map(|release| release.name)
-            .collect()
+        self.tick().await;
     }
 }
 
 const HARBOR: &str = "Harbor of Glass (2019)/Harbor of Glass (2019).mkv";
 const PAPER_HARBOR: &str = "Nora Quill - Paper Harbor (2018)/Nora Quill - Paper Harbor (2018).mkv";
 
-/// A copy of Harbor of Glass that holds 20 of its 120 minutes, and a Paper Harbor that holds
-/// Quill and Lantern.
+/// A copy of Harbor of Glass that holds 20 of its 120 minutes reads short, and a Paper Harbor
+/// that holds Quill and Lantern long. Kingdom of Heaven's Director's Cut runs a third over its listed time:
+/// an extended cut, no finding. An episode of Lantern Street runs 60 minutes and its file
+/// holds 22: a source lists a show's usual time for an episode it has no time for, and the store
+/// cannot tell which, so no episode is judged short or long (8.1).
+/// shorts is not valid video: its headers do not parse at two scans in a row (8.1).
 #[tokio::test(start_paused = true)]
-async fn a_film_far_from_its_listed_time_reads_short_or_long() {
+async fn a_scan_reads_a_film_short_long_or_unreadable_and_no_episode() {
+    let library = Library::new(Vec::new());
+    let mut films = Vec::new();
     for (name, year, listed, path, held, reads) in [
-        ("Harbor of Glass", 2019, 120, HARBOR, 20, "short"),
+        (
+            "Harbor of Glass",
+            2022,
+            147,
+            HARBOR,
+            16,
+            Some("short"),
+        ),
         (
             "Nora Quill: Paper Harbor",
             2018,
             57,
             PAPER_HARBOR,
             91,
-            "long",
+            Some("long"),
+        ),
+        (
+            "Kingdom of Heaven",
+            2005,
+            144,
+            "Kingdom of Heaven (2005)/Kingdom of Heaven (2005).mkv",
+            194,
+            None,
         ),
     ] {
-        let library = Library::new(Vec::new());
-        let title_id = library
-            .film(name, year, listed, path, mkv(held * MINUTE))
-            .await;
-        library.scan().await;
-        assert_eq!(
-            library.findings(&title_id).await,
-            [json!([reads, held, listed, null, null, false])]
-        );
+        let video = mkv(held * MINUTE);
+        let title_id = library.film(name, year, listed, path, video).await;
+        let finding = reads.map(|reads| json!([reads, held, listed, null, null, false]));
+        films.push((name, title_id, finding));
     }
-}
-
-/// Kingdom of Heaven's Director's Cut runs a third over its listed time: an extended cut, no finding.
-#[tokio::test(start_paused = true)]
-async fn kingdom_of_heaven_at_a_third_over_its_listed_time_reads_nothing() {
-    let library = Library::new(Vec::new());
-    let kingdom = "Kingdom of Heaven (2005)/Kingdom of Heaven (2005).mkv";
-    let title_id = library
-        .film("Kingdom of Heaven", 2005, 144, kingdom, mkv(194 * MINUTE))
-        .await;
-    library.scan().await;
-    assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
-}
-
-/// shorts that are not valid video: its headers do not parse at two
-/// scans in a row (8.1).
-#[tokio::test(start_paused = true)]
-async fn a_file_that_is_not_valid_video_reads_unreadable() {
-    let library = Library::new(Vec::new());
-    let relative = "Porky in Wackyland (1938)/Porky in Wackyland (1938).mkv";
-    let title_id = library
-        .film(
-            "Porky in Wackyland",
-            1938,
-            8,
-            relative,
-            b"\x1a\x45\xdf\xa3 not a video".repeat(64),
-        )
-        .await;
-    library.scan().await;
-    library.scan().await;
-    assert_eq!(
-        library.findings(&title_id).await,
-        [json!(["unreadable", null, null, "unreadable", null, false])]
-    );
-}
-
-/// An episode listed at 60 minutes, and a file that holds 25. A source lists
-/// a show's usual time for an episode it has no time for, and the store cannot tell which, so
-/// no episode is judged short or long (8.1).
-#[tokio::test(start_paused = true)]
-async fn the_long_night_25_of_60_minutes_reads_nothing_as_no_episode_time_is_its_own() {
-    let library = Library::new(Vec::new());
-    let want = library
-        .world
+    let lantern_street = library
         .matched_show("Lantern Street", 2014, "hd", &[(4, 6)], Some(60))
         .await;
     library.write(
         "Lantern Street (2014)/Season 04/Lantern Street - S04E06 - The Long Night.mkv",
         mkv(25 * MINUTE),
     );
-    library.scan().await;
-    assert_eq!(library.findings(&want.title.id).await, Vec::<Value>::new());
-}
+    films.push(("Lantern Street", lantern_street.title.id, None));
+    let porky = library
+        .film(
+            "Porky in Wackyland",
+            1938,
+            8,
+            "Porky in Wackyland (1938)/Porky in Wackyland (1938).mkv",
+            b"\x1a\x45\xdf\xa3 not a video".repeat(64),
+        )
+        .await;
 
-/// Two Titles for one stand-up special, kept apart by a `not_merged`: each reads `duplicate`
-/// naming the other.
-#[tokio::test(start_paused = true)]
-async fn two_titles_for_evergreen_nora_quill_read_duplicate() {
-    let library = Library::new(Vec::new());
-    let one = library
-        .film(
-            "Evergreen Nora Quill",
-            2020,
-            67,
-            "Evergreen Nora Quill (2017)/Evergreen Nora Quill (2017).mkv",
-            mkv(67 * MINUTE),
-        )
-        .await;
-    let other = library
-        .film(
-            "Nora Quill: Evergreen",
-            2020,
-            67,
-            "Nora Quill - Evergreen (2017)/Nora Quill - Evergreen (2017).mkv",
-            mkv(67 * MINUTE),
-        )
-        .await;
     library.scan().await;
-    let (a, b) = (one.clone(), other.clone());
-    library
-        .world
-        .store
-        .call(move |c| {
-            warning::not_merged(
-                c,
-                &a,
-                &b,
-                (bowerbird_core::KeptApart::BothHold, "both hold files"),
-                "not merged".into(),
-            )
-        })
-        .await
-        .unwrap();
+    for (name, title_id, finding) in &films {
+        let expected: Vec<Value> = finding.iter().cloned().collect();
+        assert_eq!(library.findings(title_id).await, expected, "{name}");
+    }
+
+    library.scan().await;
     assert_eq!(
-        library.findings(&one).await,
-        [json!([
-            "duplicate",
-            null,
-            null,
-            null,
-            "Nora Quill: Evergreen 2017",
-            false
-        ])]
-    );
-    assert_eq!(
-        library.findings(&other).await,
-        [json!([
-            "duplicate",
-            null,
-            null,
-            null,
-            "Evergreen Nora Quill 2017",
-            false
-        ])]
+        library.findings(&porky).await,
+        [json!(["unreadable", null, null, "unreadable", null, false])],
+        "the second scan"
     );
 }
 
@@ -433,8 +326,8 @@ async fn an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_
 #[tokio::test(start_paused = true)]
 async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     let library = Library::new(vec![
-        release("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-AAA"),
-        release("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-BBB"),
+        release_gb("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-AAA", 4),
+        release_gb("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-BBB", 4),
     ]);
     let title_id = library
         .film(
@@ -449,7 +342,7 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     library
         .call("title_set", json!({ "title_id": title_id, "locked": true }))
         .await;
-    tick(&library.engine).await;
+    library.tick().await;
     assert_eq!(
         library.taken(),
         Vec::<String>::new(),
@@ -460,19 +353,19 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         .apply(json!([{ "kind": "file.replace", "media_file_id": file }]))
         .await;
     assert_eq!(added["items"][0]["refused"], Value::Null, "{added:#}");
-    tick(&library.engine).await;
+    library.tick().await;
     let tasks = library.call("task_list", json!({})).await;
     assert_eq!(library.taken().len(), 1, "searched past Locked: {tasks:#}");
     library.download(0, mkv(30 * MINUTE)).await;
     let held = format!("films:{PAPER_HARBOR}");
     assert_eq!(
-        library.world.live().await,
+        library.live().await,
         std::slice::from_ref(&held),
         "refused, the held file stays"
     );
     assert_eq!(library.taken().len(), 2, "the next Release is taken");
     library.download(1, mkv(57 * MINUTE)).await;
-    let live = library.world.live().await;
+    let live = library.live().await;
     assert_eq!(live.len(), 1, "{live:?}");
     assert_ne!(live, [held], "replaced");
     let got = library
@@ -538,11 +431,12 @@ async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other()
     }
 }
 
-/// #3078: a duplicate kept apart by a `not_merged` lists both files. Keep this on one side
-/// takes the other Title's file out, deleted or ignored as the setting says; that Title,
-/// left with no file, is removed, and the Warning closes.
+/// Two Titles for one stand-up special, kept apart by a `not_merged`: each reads `duplicate`
+/// naming the other, and lists both files. Keep this on one side takes the other Title's file
+/// out, deleted or ignored as the setting says; that Title, left with no file, is removed, and
+/// the Warning closes (#3078).
 #[tokio::test(start_paused = true)]
-async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
+async fn a_not_merged_pair_reads_duplicate_until_one_side_is_kept() {
     const ONE: &str = "Evergreen Nora Quill (2017)/Evergreen Nora Quill (2017).mkv";
     const OTHER: &str = "Nora Quill - Evergreen (2017)/Nora Quill - Evergreen (2017).mkv";
     for deleting in [true, false] {
@@ -552,7 +446,7 @@ async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
             (library.film("Nora Quill: Evergreen", 2017, 70, OTHER, mkv(70 * MINUTE))).await;
         library.scan().await;
         let (a, b) = (one.clone(), other.clone());
-        (library.world.store)
+        (library.store)
             .call(move |c| {
                 warning::not_merged(
                     c,
@@ -564,36 +458,39 @@ async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
             })
             .await
             .unwrap();
-        let listed = library.call("title_list", json!({ "held": true })).await;
-        let row = (listed["items"].as_array().unwrap().iter())
-            .find(|row| row["title"]["id"] == json!(one))
-            .unwrap();
-        let files: Vec<Value> = (row["findings"][0]["files"].as_array().unwrap().iter())
+        for (title_id, names) in [
+            (&one, "Nora Quill: Evergreen 2017"),
+            (&other, "Evergreen Nora Quill 2017"),
+        ] {
+            let duplicate = json!(["duplicate", null, null, null, names, false]);
+            let findings = library.findings(title_id).await;
+            assert_eq!(findings, [duplicate], "deleting: {deleting}");
+        }
+        let found = library.found(&one).await;
+        let files: Vec<Value> = (found[0]["files"].as_array().unwrap().iter())
             .map(|file| json!([file["path"], file["title_id"], file["resolution"]]))
             .collect();
         assert_eq!(
             files,
             [json!([ONE, one, "1080p"]), json!([OTHER, other, "1080p"])],
-            "both files"
+            "both files, deleting: {deleting}"
         );
+
         library.apply(keep(ONE, OTHER)).await;
         library.scan().await;
-        assert_eq!(
-            library.findings(&one).await,
-            Vec::<Value>::new(),
-            "{deleting}"
-        );
-        assert_eq!(library.held(&one).await, [json!(ONE)], "{deleting}");
+        let why = format!("kept one, deleting: {deleting}");
+        assert_eq!(library.findings(&one).await, Vec::<Value>::new(), "{why}");
+        assert_eq!(library.held(&one).await, [json!(ONE)], "{why}");
         let got = library
             .call("title_get", json!({ "title_id": other }))
             .await;
-        assert_eq!(got["title"]["removed"], json!(true), "{deleting}");
-        assert_eq!(library.on_disk(OTHER), !deleting, "{deleting}");
-        let open = (library.world.store)
+        assert_eq!(got["title"]["removed"], json!(true), "{why}");
+        assert_eq!(library.on_disk(OTHER), !deleting, "{why}");
+        let open = (library.store)
             .call(|c| warning::not_merged_pairs(c))
             .await
             .unwrap();
-        assert_eq!(open, Vec::new(), "{deleting}");
+        assert_eq!(open, Vec::new(), "{why}");
     }
 }
 
@@ -672,7 +569,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
             let other = (library.film("Parasite", 2019, 132, PARASITE, mkv(132 * MINUTE))).await;
             let title_id = tide_and_timber(&library).await;
             library.write(NOTES, b"mine".to_vec());
-            change(&library.world.path("films").join(TIDE_DVD));
+            change(&library.path("films").join(TIDE_DVD));
             let added = library.apply(keep(kept, dropped)).await;
             let refused = added["items"][0]["refused"].to_string();
             assert!(refused.contains(&why), "{why}: {added:#}");
@@ -693,7 +590,7 @@ async fn a_keep_checks_the_file_again_when_its_task_runs() {
     let changes = json!({ "changes": keep(TIDE_DVD, TIDE) });
     let added = library.call("task_add", changes).await;
     assert_eq!(added["items"][0]["refused"], Value::Null, "{added:#}");
-    std::fs::remove_file(library.world.path("films").join(TIDE_DVD)).unwrap();
+    std::fs::remove_file(library.path("films").join(TIDE_DVD)).unwrap();
     library.engine.run_tasks().await;
     assert_eq!(library.held(&title_id).await, [json!(TIDE)]);
     assert!(library.on_disk(TIDE));

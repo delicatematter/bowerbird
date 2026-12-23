@@ -7,26 +7,16 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Release};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::{EXTRAS_REFUSED, Profiles};
-use common::{World, now};
+use bowerbird_core::{ExternalIds, Kind, Release};
+use bowerbird_profiles::EXTRAS_REFUSED;
+use common::{GB, Rig, World, now};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const SHOW: u64 = 700_358;
 const FILM: u64 = 438_631;
 const EPISODES: u32 = 6;
-const GB: u64 = 1_000_000_000;
-
-/// One Level and no size range: only the episodes a Release holds can refuse it.
-fn profiles() -> Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}))
-}
 
 /// `name`'s season 1: six hour-long episodes, all out.
 fn show(name: &str) -> TitleMetadata {
@@ -80,8 +70,7 @@ fn film(name: &str, year: u16, aliases: &[&str]) -> TitleMetadata {
 }
 
 struct Harness {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     name: &'static str,
 }
 
@@ -120,57 +109,38 @@ impl Harness {
     ) -> Self {
         let listed = title.clone();
         let name = title.name.clone().leak();
-        let world = World::new();
         let tracker = FakeFeed::new(true);
         tracker.find(found);
-        let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
+        // One Level and no size range: only the episodes a Release holds can refuse it.
+        let rig = Rig::with(World::new(), common::hd(), |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![title],
-            }),
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine_as(
-            Mode::default(),
-            world.settings(),
-            plugins,
-            world.library_config.clone(),
-        );
-        let h = Self {
-            world,
-            engine,
-            name,
-        };
-        let added = h.call("want_add", input).await;
+            });
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+        });
+        let h = Self { rig, name };
+        let added = h.rig.call("want_add", input).await;
         if !kept.is_empty() {
             let want_id = serde_json::from_value(added["id"].clone()).unwrap();
-            h.world.match_keeping(&want_id, listed, kept).await;
+            h.rig.match_keeping(&want_id, listed, kept).await;
         }
         let start = now();
         for minute in 0..3 {
             let at = start + minute * MINUTE;
-            h.engine.follow(at).await;
-            h.engine.pace_at(at).await;
-            h.engine.tick_at(at).await.unwrap();
+            h.rig.run(at).await;
         }
         h
     }
 
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await.unwrap()
-    }
-
     /// Every judged step about `release`, on `job_get`.
     async fn judged(&self, release: &str) -> Vec<Value> {
-        let jobs = self.call("job_list", json!({})).await;
+        let jobs = self.rig.call("job_list", json!({})).await;
         let mut judged = Vec::new();
         for job in jobs["items"].as_array().unwrap() {
-            let job = self.call("job_get", json!({ "job_id": job["id"] })).await;
+            let job = self
+                .rig
+                .call("job_get", json!({ "job_id": job["id"] }))
+                .await;
             judged.extend(
                 (job["steps"].as_array().unwrap().iter())
                     .filter(|s| s["release_name"] == release && s["detail"]["name"] == "judged")
@@ -179,15 +149,6 @@ impl Harness {
         }
         assert!(!judged.is_empty(), "{} never judged {release}", self.name);
         judged
-    }
-
-    fn taken(&self) -> Vec<String> {
-        self.world
-            .client
-            .added()
-            .into_iter()
-            .map(|r| r.name)
-            .collect()
     }
 }
 
@@ -204,7 +165,7 @@ const EXTRAS: &str = "Fernhollow.S01.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP";
 async fn an_extras_pack_is_refused_for_a_season_or_an_episode_want() {
     for (episodes, bytes) in [(None, 6 * GB), (Some(&[1][..]), GB)] {
         let h = Harness::wanted("Fernhollow", episodes, vec![sized(EXTRAS, bytes)]).await;
-        assert_eq!(h.taken(), Vec::<String>::new(), "{episodes:?}");
+        assert_eq!(h.rig.taken(), Vec::<String>::new(), "{episodes:?}");
         for step in h.judged(EXTRAS).await {
             assert_eq!(step["outcome"], "rejected", "{step:#}");
             assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
@@ -216,14 +177,14 @@ async fn an_extras_pack_is_refused_for_a_season_or_an_episode_want() {
 async fn a_season_pack_of_a_show_named_with_an_extras_word_is_a_pack() {
     const PACK: &str = "Bonus.Track.S01.1080p.WEB-DL-GRP";
     let h = Harness::wanted("Bonus Track", None, vec![sized(PACK, 6 * GB)]).await;
-    assert_eq!(h.taken(), [PACK]);
+    assert_eq!(h.rig.taken(), [PACK]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_season_packs_size_per_hour_in_a_step_is_over_every_episode_it_holds() {
     const PACK: &str = "Fernhollow.S01.1080p.WEB-DL-GRP";
     let h = Harness::wanted("Fernhollow", None, vec![sized(PACK, 6 * GB)]).await;
-    assert_eq!(h.taken(), [PACK]);
+    assert_eq!(h.rig.taken(), [PACK]);
     let step = h.judged(PACK).await.remove(0);
     assert_eq!(step["detail"]["parts"], EPISODES, "{step:#}");
     assert_eq!(step["detail"]["per_hour"], "1GB/h", "{step:#}");
@@ -249,7 +210,7 @@ async fn a_wanted_special_with_an_episode_number_is_not_extras() {
             "scope": {"selection": {"seasons": [0]}, "future": false},
         });
         let h = Harness::searched(title, input, vec![sized(PACK, GB), sized(special, GB)]).await;
-        assert_eq!(h.taken(), [special]);
+        assert_eq!(h.rig.taken(), [special]);
         for step in h.judged(PACK).await {
             assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
         }
@@ -266,15 +227,16 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
     let found = vec![sized(DUNE_EXTRAS, 6_670_000_000), sized(DUNE, 4 * GB)];
     let dune = film("Dune", 2021, &["Dune: Part One"]);
     let h = Harness::film_wanted(dune, found).await;
-    assert_eq!(h.taken(), [DUNE]);
+    assert_eq!(h.rig.taken(), [DUNE]);
     for step in h.judged(DUNE_EXTRAS).await {
         assert_eq!(step["outcome"], "rejected", "{step:#}");
         assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
     }
 
-    let wants = h.call("want_list", json!({})).await;
+    let wants = h.rig.call("want_list", json!({})).await;
     let title_id = wants["items"][0]["title"]["id"].clone();
     let list = h
+        .rig
         .call("release_list", json!({ "title_id": title_id }))
         .await;
     let row = (list["releases"].as_array().unwrap().iter())
@@ -285,6 +247,7 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
     assert_eq!(row["pickable"], false, "{row:#}");
 
     let explained = h
+        .rig
         .call(
             "release_explain",
             json!({
@@ -296,13 +259,4 @@ async fn a_film_release_named_as_extras_is_refused_and_the_next_is_taken() {
     let explained = &explained["releases"][0];
     assert_eq!(explained["verdict"], "reject", "{explained:#}");
     assert_eq!(explained["why"], format!("turned down: {EXTRAS_REFUSED}"));
-}
-
-/// BEHAVIORS 4.53 (#2616): the word counts only after the title and year.
-#[tokio::test(start_paused = true)]
-async fn a_film_named_with_an_extras_word_takes_its_own_releases() {
-    const BONUS: &str = "Bonus.Track.2023.1080p.WEB-DL.DDP5.1.H.264-GRP";
-    let bonus = film("Bonus Track", 2023, &[]);
-    let h = Harness::film_wanted(bonus, vec![sized(BONUS, 4 * GB)]).await;
-    assert_eq!(h.taken(), [BONUS]);
 }

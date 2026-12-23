@@ -1007,12 +1007,31 @@ mod tests {
         );
     }
 
+    /// 20% unless the Profile states its own (#2378); sizes in tenths of a GB/h.
     #[test]
     fn on_target_is_within_the_tolerance() {
-        let profile = four_k();
-        for (gb, on_target) in [(32, true), (48, true), (40, true), (31, false), (49, false)] {
-            let fit = profile.fit(&uhd(), film(gb)).unwrap();
-            assert_eq!(fit.on_target, on_target, "{gb} GB");
+        let cases: [(_, _, &[u64], &[u64]); 3] = [
+            (None, "20GB/h", &[160, 200, 240], &[155, 245]),
+            (None, "9GB/h", &[73, 90, 107], &[71, 109]),
+            (Some("10%"), "9GB/h", &[82, 98], &[73, 107]),
+        ];
+        for (tolerance, target, on, off) in cases {
+            let mut profile = json!({ "levels": [{ "resolution": "2160p", "min": "4GB/h",
+                                                   "max": "45GB/h", "target": target }] });
+            if let Some(tolerance) = tolerance {
+                profile["tolerance"] = json!(tolerance);
+            }
+            let profile = compiled(profile);
+            for (sizes, on_target) in [(on, true), (off, false)] {
+                for tenths in sizes {
+                    let measured = Measured {
+                        bytes: Some(tenths * 2 * GB / 10),
+                        ..film(0)
+                    };
+                    let fit = profile.fit(&uhd(), measured).unwrap();
+                    assert_eq!(fit.on_target, on_target, "{tolerance:?} {target}: {tenths}");
+                }
+            }
         }
     }
 

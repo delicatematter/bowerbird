@@ -13,20 +13,22 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::want::{FileNumbering, PartNumber};
-use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
-use bowerbird_engine::{Engine, Indexers, JobState, Plugins, StorageSettings};
+use bowerbird_core::{ExternalIds, Kind, PartState, Scope};
+use bowerbird_engine::{JobState, StorageSettings};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
 use bowerbird_wants::want::{self, Commit, NewWant};
-use common::{World, release_from};
+use common::{Rig, World, levels, release_from};
+use serde_json::json;
 use tokio::sync::watch;
 
 /// Verify reads 1h52m and a 1920x800 picture.
@@ -156,16 +158,15 @@ fn differences<'a>(
 }
 
 struct Lib {
-    world: World,
-    offered: Arc<Mutex<Vec<Release>>>,
-    engine: Engine,
+    rig: Rig,
+    tracker: Arc<FakeFeed>,
 }
 
-impl std::ops::Deref for Lib {
-    type Target = World;
+impl Deref for Lib {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -183,34 +184,20 @@ impl Lib {
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config =
             LibraryConfig::new(watch::channel(Arc::new(libraries)).1).with_own_folders(own_folders);
-        let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
-        let shared = Arc::clone(&offered);
-        let indexers: Arc<Indexers> = Arc::new(move || {
-            let indexer: Arc<dyn IndexerProtocol> =
-                FakeFeed::finding(shared.lock().unwrap().clone());
-            BTreeMap::from([(IndexerId::new("fake"), indexer)])
-        });
-        let plugins = Plugins {
-            indexers,
-            profiles: common::profiles(serde_json::json!({"up": {
-                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            }})),
-            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
         world.storage = StorageSettings::default();
-        let engine = world.engine(world.settings(), plugins);
+        let tracker = FakeFeed::new(false);
+        let up = json!({ "up": levels(&["1080p", "720p"]) });
+        let rig = Rig::with(world, up, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.placer = Arc::new(FilePlacer);
+        });
         for (path, bytes) in LAID_OUT {
-            let path = world.path("media").join(path);
+            let path = rig.path("media").join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, bytes.unwrap_or(FILM)).unwrap();
         }
-        Self {
-            world,
-            offered,
-            engine,
-        }
+        Self { rig, tracker }
     }
 
     fn snapshot(&self) -> BTreeMap<String, Entry> {
@@ -286,7 +273,7 @@ impl Lib {
     /// Download with one video written under `downloads/`.
     async fn upgrade(&self, title: &TitleId, name: &str) {
         let found = format!("{name}.1080p.WEB-DL-GROUP");
-        *self.offered.lock().unwrap() = vec![release_from("fake", &found)];
+        self.tracker.find(vec![release_from("tracker", &found)]);
         let mut jobs = self.engine.search_title(title.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "{name}: an upgrade starts");
         let job = jobs.remove(0);
@@ -320,7 +307,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
 
     let first = lib.scan().await;
     let media = &first.media_paths[&MediaPathId::new("media")];
-    assert_eq!(media.refused, None, "{first:#?}");
+    assert_eq!(media.refused, None, "first scan: {first:#?}");
     let mut adopted: Vec<&str> = media.adopted_list.iter().map(|a| a.path.as_str()).collect();
     adopted.sort_unstable();
     assert_eq!(
@@ -333,7 +320,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
             DUNE_HELD,
             "kodi rip/movie.avi",
         ],
-        "{media:#?}"
+        "first scan: {media:#?}"
     );
     let unmatched: Vec<(&str, Unmatchable)> = media
         .unmatched_list
@@ -342,13 +329,15 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
         .collect();
     assert_eq!(
         unmatched,
-        [("Holiday clips/beach.avi", Unmatchable::NoYear)]
+        [("Holiday clips/beach.avi", Unmatchable::NoYear)],
+        "first scan"
     );
     let gone: Vec<&str> = media.gone_list.iter().map(|p| p.as_str()).collect();
-    assert_eq!(gone, [GONE]);
+    assert_eq!(gone, [GONE], "first scan");
     assert_eq!(
         differences(&before, &lib.snapshot()),
-        Differences::default()
+        Differences::default(),
+        "first scan"
     );
 
     let second = lib.scan().await;
@@ -356,11 +345,12 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     assert_eq!(
         (media.adopted, media.known, media.gone),
         (0, 6, 0),
-        "{media:#?}"
+        "second scan: {media:#?}"
     );
     assert_eq!(
         differences(&before, &lib.snapshot()),
-        Differences::default()
+        Differences::default(),
+        "second scan"
     );
 
     let arrival = first.media_paths[&MediaPathId::new("media")]
@@ -377,7 +367,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
         .remove_title(arrival, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
-    assert_eq!(removal.kept, Vec::<String>::new());
+    assert_eq!(removal.kept, Vec::<String>::new(), "removed");
 
     // Only the two retired files and the removed Title's video go; new files join the
     // folders already there.
@@ -390,6 +380,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
                 "Severance (2022)/S1/Severance - S01E01 [WEBDL-1080p].avi".into(),
                 "dune_2021_bluray/Dune (2021) [WEBDL-1080p].avi".into(),
             ],
-        }
+        },
+        "upgraded and removed"
     );
 }

@@ -3,15 +3,13 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, OperationError, Release};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::Profiles;
-use common::{World, now};
+use bowerbird_core::{ExternalIds, Kind};
+use common::{Rig, World, levels, now, release_gb, unsized_release as release};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
@@ -19,19 +17,8 @@ const SHOW: u64 = 700_104;
 const E1: &str = "Fernhollow.S01E01.1080p.WEB-DL-GROUP";
 const E1_UHD: &str = "Fernhollow.S01E01.2160p.WEB-DL-OTHER";
 const E2_UHD: &str = "Fernhollow.S01E02.2160p.WEB-DL-GROUP";
-
-fn profiles() -> Profiles {
-    common::profiles(json!({"uhd": {
-        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-    }}))
-}
-
-fn release(name: &str) -> Release {
-    Release {
-        bytes: None,
-        ..common::release_from("tracker", name)
-    }
-}
+const PACK: &str = "Fernhollow.S01.1080p.WEB-DL-GROUP";
+const PACK_UHD: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
 
 /// One season of `episodes` episodes of `running_minutes` each, all out.
 fn fernhollow(running_minutes: Option<u32>, episodes: u32) -> TitleMetadata {
@@ -58,59 +45,39 @@ fn fernhollow(running_minutes: Option<u32>, episodes: u32) -> TitleMetadata {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
-    engine: Engine,
     listed: TitleMetadata,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     fn new() -> Self {
-        Self::running(Some(60))
-    }
-
-    fn running(running_minutes: Option<u32>) -> Self {
-        Self::of(running_minutes, 2)
+        Self::of(Some(60), 2)
     }
 
     fn of(running_minutes: Option<u32>, episodes: u32) -> Self {
-        let world = World::new();
         let tracker = FakeFeed::new(true);
         let listed = fernhollow(running_minutes, episodes);
-        let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
+        let uhd = json!({ "uhd": levels(&["2160p", "1080p"]) });
+        let rig = Rig::with(World::new(), uhd, |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![listed.clone()],
-            }),
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine_as(
-            Mode::default(),
-            world.settings(),
-            plugins,
-            world.library_config.clone(),
-        );
+            });
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        });
         Self {
-            world,
+            rig,
             tracker,
-            engine,
             listed,
         }
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await
-    }
-
-    async fn run(&self, at: i64) {
-        self.engine.follow(at).await;
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
     }
 
     /// Fernhollow wanted for S01E01 alone, searched; its Title's id.
@@ -126,23 +93,21 @@ impl Harness {
             "profile_id": "uhd",
             "scope": {"selection": {"seasons": [1]}, "future": false},
         });
-        let added = self.call("want_add", input).await.unwrap();
+        let added = self.call("want_add", input).await;
         let want_id = serde_json::from_value(added["id"].clone()).unwrap();
         let kept: Vec<_> = episodes.iter().map(|number| (1, *number)).collect();
         let listed = self.listed.clone();
-        self.world.match_keeping(&want_id, listed, &kept).await;
+        self.match_keeping(&want_id, listed, &kept).await;
         let start = now();
         for minute in 0..3 {
             self.run(start + minute * MINUTE).await;
         }
-        self.call("want_get", json!({"want_id": added["id"]}))
-            .await
-            .unwrap()
+        self.call("want_get", json!({"want_id": added["id"]})).await
     }
 
     async fn season_list(&self, title_id: &Value) -> Vec<Value> {
         let input = json!({"title_id": title_id, "season": 1});
-        let listed = self.call("release_list", input).await.unwrap();
+        let listed = self.call("release_list", input).await;
         listed["releases"].as_array().unwrap().clone()
     }
 }
@@ -152,51 +117,40 @@ fn row<'a>(rows: &'a [Value], name: &str) -> &'a Value {
 }
 
 /// The season list for a one-episode Want marks that episode's Release Best, not a better
-/// one of an episode the Want leaves out, which reads Not wanted and stays pickable.
+/// one of an episode the Want leaves out, which reads Not wanted and stays pickable. Each row
+/// reads its size per hour of the episodes it holds, as the Profile judges it: a season pack of
+/// two hour-long episodes at 6GB reads as one episode at 3GB does.
 #[tokio::test(start_paused = true)]
-async fn a_one_episode_wants_season_list_marks_no_other_episode_best() {
+async fn a_one_episode_wants_season_list_judges_each_row_by_what_it_holds() {
     let h = Harness::new();
     let title_id = h.wanted_first_episode().await;
-    h.tracker.find(vec![release(E1), release(E2_UHD)]);
+    h.tracker.find(vec![
+        release_gb(E1, 3),
+        release(E2_UHD),
+        release_gb(PACK, 6),
+    ]);
     let rows = h.season_list(&title_id).await;
     let (first, second) = (row(&rows, E1), row(&rows, E2_UHD));
     assert_eq!(first["best"], true, "{rows:#?}");
     assert_eq!(second["best"], false, "{rows:#?}");
     assert_eq!(second["ruled_out"], "Not wanted", "{rows:#?}");
     assert_eq!(second["pickable"], true, "{rows:#?}");
-}
 
-/// Each row reads its size per hour of the episodes it holds, as the Profile judges it: a
-/// season pack of two hour-long episodes at 6GB reads as one episode at 3GB does.
-#[tokio::test(start_paused = true)]
-async fn a_season_list_reads_each_size_per_hour_of_what_it_holds() {
-    let h = Harness::new();
-    let title_id = h.wanted_first_episode().await;
-    let sized = |name: &str, bytes: u64| Release {
-        bytes: Some(bytes),
-        ..common::release_from("tracker", name)
-    };
-    const PACK: &str = "Fernhollow.S01.1080p.WEB-DL-GROUP";
-    h.tracker
-        .find(vec![sized(E1, 3_000_000_000), sized(PACK, 6_000_000_000)]);
-    let rows = h.season_list(&title_id).await;
-    assert_eq!(row(&rows, E1)["per_hour"], "3GB/h", "{rows:#?}");
-    assert_eq!(row(&rows, PACK)["per_hour"], "3GB/h", "{rows:#?}");
+    let pack = row(&rows, PACK);
+    assert_eq!(first["per_hour"], "3GB/h", "{rows:#?}");
+    assert_eq!(pack["per_hour"], "3GB/h", "{rows:#?}");
     // Pick Release lists only the pack for a whole season.
-    assert_eq!(row(&rows, PACK)["pack"], true, "{rows:#?}");
-    assert_eq!(row(&rows, E1)["pack"], false, "{rows:#?}");
+    assert_eq!(pack["pack"], true, "{rows:#?}");
+    assert_eq!(first["pack"], false, "{rows:#?}");
 }
 
 /// With no running time from the metadata source, no row reads a size per hour: an assumed
 /// length would make up a rate.
 #[tokio::test(start_paused = true)]
 async fn a_season_list_reads_no_size_per_hour_over_an_assumed_running_time() {
-    let h = Harness::running(None);
+    let h = Harness::of(None, 2);
     let title_id = h.wanted_first_episode().await;
-    h.tracker.find(vec![Release {
-        bytes: Some(3_000_000_000),
-        ..common::release_from("tracker", E1)
-    }]);
+    h.tracker.find(vec![release_gb(E1, 3)]);
     let rows = h.season_list(&title_id).await;
     assert!(row(&rows, E1)["per_hour"].is_null(), "{rows:#?}");
 }
@@ -208,10 +162,7 @@ async fn a_running_episode_reads_running_on_its_season_list() {
     let h = Harness::new();
     h.tracker.find(vec![release(E1)]);
     let title_id = h.wanted_first_episode().await;
-    let added: Vec<String> = (h.world.client.added().into_iter())
-        .map(|r| r.name)
-        .collect();
-    assert_eq!(added, [E1]);
+    assert_eq!(h.taken(), [E1]);
     h.tracker
         .find(vec![release(E1), release(E1_UHD), release(E2_UHD)]);
     let rows = h.season_list(&title_id).await;
@@ -227,54 +178,44 @@ async fn a_running_episode_reads_running_on_its_season_list() {
 /// A pick asks for its whole season: it answers the left-out episode it brings back (#2220).
 #[tokio::test(start_paused = true)]
 async fn a_pick_answers_the_episodes_it_brings_back() {
-    const PACK: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
     let widened = json!([{"season": 1, "number": 2}]);
-    for name in [E1_UHD, PACK] {
+    for name in [E1_UHD, PACK_UHD] {
         let h = Harness::new();
         let title_id = h.wanted_first_episode().await;
-        h.tracker.find(vec![release(E1_UHD), release(PACK)]);
+        h.tracker.find(vec![release(E1_UHD), release(PACK_UHD)]);
         h.season_list(&title_id).await;
         let input = json!({"title_id": title_id, "release_name": name});
-        let taken = h.call("want_search", input).await.unwrap();
+        let taken = h.call("want_search", input).await;
         assert_eq!(taken["widened"], widened, "{name}: {taken:#?}");
     }
 }
 
-const PACK_UHD: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
-
-/// #2747: a Want for two of three episodes whose search finds only a season pack takes
-/// nothing (4.4), and its miss names the cause: the pack holds an episode left out.
+/// A Want for two of three episodes whose search finds only a season pack takes nothing (4.4),
+/// and its miss names the cause: the pack holds an episode left out (#2747). Pick Release on
+/// the season then lists the pack as not Best, and pickable (4.8, #2748).
 #[tokio::test(start_paused = true)]
-async fn a_want_that_found_only_a_pack_holding_a_left_out_episode_says_so() {
+async fn a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable() {
     let h = Harness::of(Some(60), 3);
     h.tracker.find(vec![release(PACK_UHD)]);
     let got = h.wanted(&[1, 2]).await;
-    assert!(h.world.client.added().is_empty(), "{got:#?}");
+    assert!(h.taken().is_empty(), "searched: {got:#?}");
     let missed = &got["want"]["missed"][0];
-    assert_eq!(missed["outcome"], "none_fit", "{missed:#?}");
+    assert_eq!(missed["outcome"], "none_fit", "searched: {missed:#?}");
     assert_eq!(
         missed["causes"],
         json!([{"ruled_out": "left_out", "rule": null, "releases": 1}]),
-        "{missed:#?}"
+        "searched: {missed:#?}"
     );
     assert_eq!(
         missed["lead"], "1 season pack holds episodes left out",
-        "{missed:#?}"
+        "searched: {missed:#?}"
     );
-}
 
-/// #2748: Pick Release on the season of that Want marks the pack, ruled out for the
-/// Want's own Parts, not Best, and leaves it pickable (4.8).
-#[tokio::test(start_paused = true)]
-async fn a_pack_holding_a_left_out_episode_is_not_best_and_stays_pickable() {
-    let h = Harness::of(Some(60), 3);
-    h.tracker.find(vec![release(PACK_UHD)]);
-    let title_id = h.wanted(&[1, 2]).await["want"]["title"]["id"].clone();
-    let rows = h.season_list(&title_id).await;
+    let rows = h.season_list(&got["want"]["title"]["id"]).await;
     let pack = row(&rows, PACK_UHD);
-    assert_eq!(pack["best"], false, "{rows:#?}");
-    assert_eq!(pack["ruled_out"], "Left out", "{rows:#?}");
-    assert_eq!(pack["pickable"], true, "{rows:#?}");
+    assert_eq!(pack["best"], false, "listed: {rows:#?}");
+    assert_eq!(pack["ruled_out"], "Left out", "listed: {rows:#?}");
+    assert_eq!(pack["pickable"], true, "listed: {rows:#?}");
 }
 
 /// A pack that holds only the Want's Parts is still Best.

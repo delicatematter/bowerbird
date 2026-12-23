@@ -6,27 +6,31 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeMetadataSource, LongNameMissingSource};
-use bowerbird_core::id::{ProfileId, TitleId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, FileNumbering, Kind, Namesakes,
-    OperationError, PartNumber, Registry, Scope, Tag, Title, WarningKind,
+    ErrorKind, Event, ExternalIds, FileNumbering, Kind, Namesakes, OperationError, Part,
+    PartNumber, PartState, Registry, Scope, Tag, Title, Want, WarningKind,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
 use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::warning;
-use common::{Uncached, World, now};
+use common::{DAY, Rig, Uncached, World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
+
+const HOUR: i64 = 3_600;
+/// A held file's quality.
+const WEB_1080P: &str = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
 
 fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
     TitleMetadata {
@@ -104,60 +108,77 @@ fn catalog() -> Arc<dyn MetadataSource> {
 }
 
 struct Harness {
-    world: World,
-    settings: EngineSettings,
-    catalog: Arc<dyn MetadataSource>,
+    rig: Rig,
+    source: Arc<dyn MetadataSource>,
 }
 
-impl std::ops::Deref for Harness {
-    type Target = World;
+impl Deref for Harness {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
 impl Harness {
+    /// Over [`catalog`], a second apart.
+    fn new() -> Self {
+        Self::over(catalog(), 1)
+    }
+
     /// `start_spacing_seconds` apart, as many per poll as `poll_interval_seconds` allows.
-    fn new(start_spacing_seconds: u64) -> Self {
+    fn over(source: Arc<dyn MetadataSource>, start_spacing_seconds: u64) -> Self {
         let world = World::new();
         let settings = EngineSettings {
             start_spacing_seconds,
             ..world.settings()
         };
-        Self {
-            world,
-            settings,
-            catalog: catalog(),
-        }
+        let rig = Rig::with_settings(world, settings, json!({}), |plugins| {
+            plugins.metadata_source = source.clone();
+            plugins.download_client = Arc::new(|| None);
+        });
+        Self { rig, source }
     }
 
-    /// A fresh Engine over the same store, as after a restart.
-    fn engine(&self) -> Engine {
-        let plugins = Plugins {
-            metadata_source: self.catalog.clone(),
-            download_client: Arc::new(|| None),
-            ..self.world.plugins()
-        };
-        self.world.engine(self.settings.clone(), plugins)
-    }
-
-    fn registry(&self, engine: &Engine) -> Registry {
-        let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+    /// The engine's operations and the metadata area's.
+    fn registry(&self) -> Registry {
+        let mut registry = self.rig.registry();
         bowerbird_metadata::register(
             &mut registry,
-            &self.catalog,
+            &self.source,
             &self.store,
             &self.bus,
             &self.library_config,
-            &bowerbird_http::cache::Caches::new("cache".into()),
+            &bowerbird_http::cache::Caches::new(self.path("cache")),
             &bowerbird_wants::testing::served(),
             bowerbird_core::Mode::Active,
             &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
         registry
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Value {
+        common::call(&self.registry(), name, input).await
+    }
+
+    async fn try_call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        common::try_call(&self.registry(), name, input).await
+    }
+
+    /// The match attempts `filter` keeps.
+    async fn attempts(&self, filter: Value) -> Value {
+        self.call("match_attempt_list", filter).await
+    }
+
+    async fn match_adopted(&self, at: i64) {
+        self.engine.match_adopted_at(at).await.unwrap();
+    }
+
+    /// How many adopted Titles wait for a match.
+    async fn waiting(&self) -> u32 {
+        let progress = self.store.call(|c| want::adopted_progress(c)).await;
+        progress.unwrap().waiting
     }
 
     /// As a scan adopts a film: a Title by name and year, its Part, a file on disk.
@@ -197,19 +218,35 @@ impl Harness {
                 };
                 let (title_id, _) = found.unwrap();
                 let part_id = want::film_part(c, &title_id)?;
-                c.execute(
-                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
-                    [&part_id],
-                )?;
-                common::hold(
-                    c,
-                    &part_id,
-                    "films",
-                    &path,
-                    4,
-                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-                )?;
+                want::set_part_state(c, &part_id, PartState::Available)?;
+                common::hold(c, &part_id, "films", &path, 4, WEB_1080P)?;
                 Ok(title_id)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// As a scan adopts the show `name`: a Title with no year, and a Part and a file for each
+    /// `(season, number)`.
+    async fn adopt_show(
+        &self,
+        name: &'static str,
+        episodes: &'static [(u32, u32)],
+    ) -> (TitleId, Vec<PartId>) {
+        self.store
+            .call(move |c| {
+                let ids = ExternalIds::default();
+                let (id, _) = want::title_for(c, Kind::Show, name, None, &ids)?.unwrap();
+                let mut parts = Vec::new();
+                for &(season, number) in episodes {
+                    let at = FileNumbering::Numbered(PartNumber { season, number });
+                    let part_id = want::show_part(c, &id, &at)?;
+                    want::set_part_state(c, &part_id, PartState::Available)?;
+                    let path = format!("{name}/Season {season}/S{season:02}E{number:02}.mkv");
+                    common::hold(c, &part_id, "tv", &path, 4, WEB_1080P)?;
+                    parts.push(part_id);
+                }
+                Ok((id, parts))
             })
             .await
             .unwrap()
@@ -219,112 +256,118 @@ impl Harness {
         let id = id.clone();
         self.store.call(move |c| want::title(c, &id)).await.unwrap()
     }
+
+    async fn parts(&self, id: &TitleId) -> Vec<Part> {
+        let id = id.clone();
+        self.store.call(move |c| want::parts(c, &id)).await.unwrap()
+    }
+
+    /// A Want as a person adds one, under `hd`.
+    async fn want(&self, kind: Kind, name: &str, year: Option<u16>, ids: ExternalIds) -> Want {
+        let bus = self.bus.clone();
+        let new = NewWant {
+            kind,
+            name: name.into(),
+            year,
+            ids,
+            scope: Scope::default(),
+            profile_id: ProfileId::new("hd"),
+        };
+        self.store
+            .call(move |c| want::add(c, &bus, new, "local"))
+            .await
+            .unwrap()
+    }
 }
 
-async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, String> {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    registry
-        .call(context, name, input)
-        .await
-        .map_err(|error| format!("{error:?}"))
+fn tmdb(id: u64) -> ExternalIds {
+    ExternalIds {
+        tmdb_id: Some(id),
+        ..ExternalIds::default()
+    }
 }
 
+/// The episode at `season` and `number`.
+fn episode(parts: &[Part], season: u32, number: u32) -> &Part {
+    let at = (Some(season), Some(number));
+    let mut parts = parts.iter();
+    parts.find(|part| (part.season, part.number) == at).unwrap()
+}
+
+/// One film fits by name and year; an id read from a file is looked up whatever its name. Each
+/// gets the source's ids, poster and Tags, and a genre and rating `title_get` and `title_list`
+/// serve; a source with no score gives none.
 #[tokio::test]
-async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
-    let h = Harness::new(1);
-    let engine = h.engine();
+async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() {
+    let h = Harness::new();
     let id = h.adopt("dune", 2021, ExternalIds::default()).await;
+    let unrated = h
+        .adopt("Night Raid Second Strike", 2024, ExternalIds::default())
+        .await;
+    let ids = ExternalIds {
+        imdb_id: Some("tt0095016".into()),
+        ..ExternalIds::default()
+    };
+    let by_id = h.adopt("stirb langsam", 1988, ids).await;
     let mut events = h.bus.subscribe();
 
-    engine.match_adopted_at(now()).await.unwrap();
+    h.match_adopted(now()).await;
 
     let title = h.title(&id).await;
     assert_eq!(title.name, "Dune");
     assert_eq!(title.ids.tmdb_id, Some(438_631), "{title:?}");
     assert_eq!(title.ids.imdb_id.as_deref(), Some("tt1160419"));
     assert!(title.poster.is_some(), "{title:?}");
-    assert!(
-        title.tags.contains(&Tag::new("science fiction").unwrap()),
-        "{title:?}"
-    );
+    let tag = Tag::new("science fiction").unwrap();
+    assert!(title.tags.contains(&tag), "{title:?}");
     assert_eq!(events.recv().await.unwrap().event.name(), "title_changed");
-    let part = h
-        .store
-        .call(move |c| want::parts(c, &id))
-        .await
-        .unwrap()
-        .remove(0);
-    assert_eq!(
-        part.state.as_str(),
-        "available",
-        "a file on disk stays available"
-    );
+    let part = h.parts(&id).await.remove(0);
+    assert_eq!(part.state, PartState::Available, "a file on disk stays so");
     assert_eq!(part.release_dates.cinema.as_deref(), Some("2021-06-01"));
-    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
-        .await
-        .unwrap();
+    let title = h.title(&by_id).await;
+    let found = (title.name.as_str(), title.ids.tmdb_id);
+    assert_eq!(found, ("Die Hard", Some(562)), "by its file's id");
+    let listed = h.attempts(json!({})).await;
     assert_eq!(listed["adopted_waiting"], 0, "{listed:#}");
-}
 
-#[tokio::test]
-async fn a_lookup_keeps_the_genre_and_rating_and_title_get_and_title_list_serve_them() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let film = h.adopt("dune", 2021, ExternalIds::default()).await;
-    let unrated = h
-        .adopt("Night Raid Second Strike", 2024, ExternalIds::default())
-        .await;
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let registry = h.registry(&engine);
-    let got = call(&registry, "title_get", json!({"title_id": film}))
-        .await
-        .unwrap();
-    assert_eq!(got["title"]["genre"], "Science Fiction", "{got}");
-    assert_eq!(got["title"]["rating"], 7.8, "{got}");
-    let listed = call(&registry, "title_list", json!({})).await.unwrap();
-    let served = |id: &TitleId| {
-        listed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["title"]["id"] == id.as_str())
-            .unwrap()["title"]
-            .clone()
+    let got = h.call("title_get", json!({"title_id": id})).await;
+    let listed = h.call("title_list", json!({})).await;
+    let row = |id: &TitleId| {
+        let mut items = listed["items"].as_array().unwrap().iter();
+        let row = items.find(|item| item["title"]["id"] == id.as_str());
+        &row.unwrap()["title"]
     };
-    assert_eq!(served(&film)["genre"], "Science Fiction", "{listed}");
-    assert_eq!(served(&film)["rating"], 7.8, "{listed}");
-    let none = served(&unrated);
-    assert!(
-        none.get("rating").is_none(),
-        "a source with no score: {none}"
-    );
+    for title in [&got["title"], row(&id)] {
+        assert_eq!(title["genre"], "Science Fiction", "{title}");
+        assert_eq!(title["rating"], 7.8, "{title}");
+    }
+    let none = row(&unrated);
+    let rating = none.get("rating");
+    assert!(rating.is_none(), "a source with no score: {none}");
 }
 
-/// #1032: the folder's name finds nothing; the file's finds the film.
+/// The folder's name finds nothing; the file's finds the film, asked by the worker (#1032) or
+/// by `title_refresh` without an id (#1186).
 #[tokio::test]
 async fn a_folder_name_that_finds_nothing_tries_the_files() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
-    let id = h
-        .adopt_at(
-            "Night Raid 2",
-            Some(2024),
-            ExternalIds::default(),
-            false,
-            path,
-        )
-        .await;
+    for asked in ["the worker", "title_refresh"] {
+        let h = Harness::new();
+        let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
+        let ids = ExternalIds::default();
+        let id = h
+            .adopt_at("Night Raid 2", Some(2024), ids, false, path)
+            .await;
 
-    engine.match_adopted_at(now()).await.unwrap();
+        if asked == "title_refresh" {
+            h.call(asked, json!({"title_id": id})).await;
+        } else {
+            h.match_adopted(now()).await;
+        }
 
-    let title = h.title(&id).await;
-    assert_eq!(title.name, "Night Raid Second Strike");
-    assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
+        let title = h.title(&id).await;
+        assert_eq!(title.name, "Night Raid Second Strike", "{asked}");
+        assert_eq!(title.ids.tmdb_id, Some(900_002), "{asked}: {title:?}");
+    }
 }
 
 /// #2023: the source finds nothing for the folder's whole name, and finds it by its start.
@@ -340,35 +383,10 @@ async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
         },
         ..LongNameMissingSource::default()
     });
-    let h = Harness {
-        catalog: source.clone(),
-        ..Harness::new(1)
-    };
-    let engine = h.engine();
-    let id = h
-        .store
-        .call(move |c| {
-            let (id, _) =
-                want::title_for(c, Kind::Show, long, None, &ExternalIds::default())?.unwrap();
-            let at = FileNumbering::Numbered(PartNumber {
-                season: 1,
-                number: 1,
-            });
-            let part_id = want::show_part(c, &id, &at)?;
-            common::hold(
-                c,
-                &part_id,
-                "tv",
-                &format!("{long}/Season 1/S01E01.mkv"),
-                4,
-                r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-            )?;
-            Ok(id)
-        })
-        .await
-        .unwrap();
+    let h = Harness::over(source.clone(), 1);
+    let (id, _) = h.adopt_show(long, &[(1, 1)]).await;
 
-    engine.match_adopted_at(now()).await.unwrap();
+    h.match_adopted(now()).await;
 
     let title = h.title(&id).await;
     assert_eq!(
@@ -383,33 +401,16 @@ async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
     );
 }
 
-#[tokio::test]
-async fn an_id_read_from_the_file_is_looked_up_whatever_the_name() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let ids = ExternalIds {
-        imdb_id: Some("tt0095016".into()),
-        ..ExternalIds::default()
-    };
-    let id = h.adopt("stirb langsam", 1988, ids).await;
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let title = h.title(&id).await;
-    assert_eq!(title.name, "Die Hard");
-    assert_eq!(title.ids.tmdb_id, Some(562));
-}
-
 /// #1042: the source lists the best-known first, so an exact tie of name and year takes it
-/// and says so.
+/// and says so. Wanting the second by its id makes it its own Title, placed second, so its
+/// folder will carry the id.
 #[tokio::test]
-async fn an_exact_tie_takes_the_sources_first() {
-    let h = Harness::new(1);
-    let engine = h.engine();
+async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_own_title() {
+    let h = Harness::new();
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
     let mut events = h.bus.subscribe();
 
-    engine.match_adopted_at(now()).await.unwrap();
+    h.match_adopted(now()).await;
 
     let title = h.title(&id).await;
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(2082), false));
@@ -430,110 +431,67 @@ async fn an_exact_tie_takes_the_sources_first() {
             change: "matched: 1 of 2 with this name and year".into(),
         }
     );
+
+    let added = h.want(Kind::Film, "Halloween", Some(2007), tmdb(900_001));
+    let added = added.await.title.id;
+    assert_ne!(added, id, "the first is another film");
+    h.engine.pace_at(now() + 1).await;
+    let title = h.title(&added).await;
+    assert_eq!(title.ids.tmdb_id, Some(900_001), "matched: {title:?}");
+    assert_eq!(title.namesakes, Some(Namesakes { place: 2, of: 2 }));
 }
 
 /// A film with no year that fits several still needs a match; title_refresh records the
 /// attempt with the mark, so the Unmatched tab has the candidates to pick from (#265).
 #[tokio::test]
 async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
+    let h = Harness::new();
     let id = h
         .adopt_from("Dune", None, ExternalIds::default(), false)
         .await;
 
-    let unpicked = call(&registry, "title_refresh", json!({"title_id": id})).await;
-    assert!(unpicked.unwrap_err().contains("Conflict"));
+    let unpicked = h.try_call("title_refresh", json!({"title_id": id})).await;
+    assert_eq!(unpicked.unwrap_err().kind, ErrorKind::Conflict);
 
     assert!(h.title(&id).await.needs_pick);
-    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
-        .await
-        .unwrap();
+    let picks = h.attempts(json!({"needs_pick": true})).await;
     assert_eq!(picks["total"], 1, "{picks:#}");
     let attempt = &picks["items"][0];
     assert_eq!(attempt["reason"], "2 results have this name");
     assert_eq!(attempt["candidates"].as_array().map(Vec::len), Some(2));
 
     // Asking again only asks the same question: no second try, even a day later.
-    engine.match_adopted_at(now() + 86_400).await.unwrap();
-    let listed = call(&registry, "match_attempt_list", json!({}))
-        .await
-        .unwrap();
+    h.match_adopted(now() + DAY).await;
+    let listed = h.attempts(json!({})).await;
     assert_eq!(listed["items"][0]["attempts"], 1, "{listed:#}");
 
     let picked = json!({"title_id": id, "tmdb_id": 841});
-    call(&registry, "title_refresh", picked).await.unwrap();
+    h.call("title_refresh", picked).await;
     let title = h.title(&id).await;
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(841), false));
-}
-
-/// #1042: wanting the second of an exact tie by its id makes it its own Title, placed second,
-/// so its folder will carry the id.
-#[tokio::test]
-async fn a_want_for_the_second_of_a_tie_is_its_own_title_placed_second() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let first = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let bus = h.bus.clone();
-    let added = h
-        .store
-        .call(move |c| {
-            want::add(
-                c,
-                &bus,
-                NewWant {
-                    kind: Kind::Film,
-                    name: "Halloween".into(),
-                    year: Some(2007),
-                    ids: ExternalIds {
-                        tmdb_id: Some(900_001),
-                        ..ExternalIds::default()
-                    },
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                },
-                "local",
-            )
-        })
-        .await
-        .unwrap();
-    assert_ne!(added.title.id, first, "the first is another film");
-
-    engine.pace_at(now() + 1).await;
-
-    let title = h.title(&added.title.id).await;
-    assert_eq!(title.ids.tmdb_id, Some(900_001), "matched: {title:?}");
-    assert_eq!(title.namesakes, Some(Namesakes { place: 2, of: 2 }));
 }
 
 /// #1042: a folder's id is matched by a lookup, then placed by one search, beside a plain
 /// folder of the same name and year, which takes the source's first.
 #[tokio::test]
 async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_first() {
-    let mut h = Harness::new(1);
     let source = Arc::new(Uncached::new(Arc::new(FakeMetadataSource {
         titles: vec![
             film("Halloween", 2007, 2082, "tt0373883"),
             film("Halloween", 2007, 900_001, "tt9000001"),
         ],
     })));
-    h.catalog = source.clone();
-    let engine = h.engine();
+    let h = Harness::over(source.clone(), 1);
     let plain = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    engine.match_adopted_at(now()).await.unwrap();
+    h.match_adopted(now()).await;
     assert_eq!(h.title(&plain).await.ids.tmdb_id, Some(2082));
 
-    let ids = ExternalIds {
-        tmdb_id: Some(900_001),
-        ..ExternalIds::default()
-    };
-    let named = h.adopt_from("Halloween", Some(2007), ids, true).await;
+    let named = h
+        .adopt_from("Halloween", Some(2007), tmdb(900_001), true)
+        .await;
     assert_ne!(named, plain, "a Title of its own");
     let before = source.requests_sent();
-    engine.match_adopted_at(now() + 1).await.unwrap();
+    h.match_adopted(now() + 1).await;
 
     assert_eq!(source.requests_sent() - before, 2, "a lookup and a search");
     let title = h.title(&named).await;
@@ -542,63 +500,65 @@ async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_firs
     assert!(title.poster.is_some(), "matched: {title:?}");
 }
 
-/// #1042: an id the source does not know is a question, with the source's reason.
+/// A Title the source cannot fit stays as it is, waiting, with the reason, and is not due
+/// again until the match backoff has passed: a name it does not know, an id it does not know
+/// (#1042), and "Glass Orchard Bonus Disc", which an older build left with `metadata_at` and no id and
+/// so is not matched (#2870).
 #[tokio::test]
-async fn a_folder_id_the_source_does_not_know_says_so() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let ids = ExternalIds {
-        tmdb_id: Some(404),
-        ..ExternalIds::default()
-    };
-    let id = h.adopt("Halloween", 2007, ids).await;
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    assert_eq!(h.title(&id).await.ids.tmdb_id, Some(404), "nothing guessed");
-    let listed = call(&registry, "match_attempt_list", json!({}))
+async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
+    let h = Harness::new();
+    let unknown_id = h.adopt("Halloween", 2007, tmdb(404)).await;
+    let id = h.adopt("Home Video", 2019, ExternalIds::default()).await;
+    let stamped = h
+        .adopt("Glass Orchard Bonus Disc", 2019, ExternalIds::default())
+        .await;
+    let title_id = stamped.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
+                 WHERE id = ?1",
+                [&title_id],
+            )?;
+            Ok(())
+        })
         .await
         .unwrap();
-    let attempt = &listed["items"][0];
-    assert_eq!(attempt["title_id"], id.as_str(), "{listed:#}");
-    assert!(
-        attempt["reason"].as_str().is_some_and(|r| !r.is_empty()),
-        "{listed:#}"
-    );
-}
-
-#[tokio::test]
-async fn no_fit_leaves_it_as_it_is_with_the_reason() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let id = h.adopt("Home Video", 2019, ExternalIds::default()).await;
+    let listed = h.attempts(json!({})).await;
+    assert_eq!(listed["adopted_waiting"], 3, "before: {listed:#}");
     let before = h.title(&id).await;
     let at = now();
 
-    engine.match_adopted_at(at).await.unwrap();
-    // Not due again until the match backoff has passed.
-    engine.match_adopted_at(at + 1).await.unwrap();
+    h.match_adopted(at).await;
+    h.match_adopted(at + 1).await;
 
     assert_eq!(h.title(&id).await, before);
-    let listed = call(&registry, "match_attempt_list", json!({}))
-        .await
-        .unwrap();
-    let attempt = &listed["items"][0];
-    assert_eq!(attempt["reason"], "the metadata source found nothing");
-    assert_eq!(attempt["attempts"], 1, "{listed:#}");
-    assert_eq!(attempt["not_found"], true, "{listed:#}");
-    assert_eq!(listed["adopted_waiting"], 1);
-    let not_found = json!({"not_found": true, "title_id": id});
-    let not_found = call(&registry, "match_attempt_list", not_found)
-        .await
-        .unwrap();
-    assert_eq!(not_found["total"], 1, "{not_found:#}");
-    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
-        .await
-        .unwrap();
+    let guessed = h.title(&unknown_id).await.ids.tmdb_id;
+    assert_eq!(guessed, Some(404), "nothing guessed");
+    for (id, name) in [
+        (&unknown_id, "an id not known"),
+        (&id, "a name not known"),
+        (&stamped, "metadata_at and no id"),
+    ] {
+        let listed = h.attempts(json!({ "title_id": id })).await;
+        let attempt = &listed["items"][0];
+        assert_eq!(attempt["title_id"], id.as_str(), "{name}: {listed:#}");
+        assert_eq!(attempt["attempts"], 1, "{name}: {listed:#}");
+        let reason = attempt["reason"].as_str().unwrap();
+        if id == &unknown_id {
+            assert!(!reason.is_empty(), "{name}: {listed:#}");
+        } else {
+            assert_eq!(reason, "the metadata source found nothing", "{name}");
+            assert_eq!(attempt["not_found"], true, "{name}: {listed:#}");
+        }
+    }
+    let listed = h.attempts(json!({})).await;
+    assert_eq!(listed["adopted_waiting"], 3, "tried: {listed:#}");
+    let picks = h.attempts(json!({"needs_pick": true})).await;
     assert_eq!(picks["total"], 0, "{picks:#}");
+    let not_found = json!({"not_found": true, "title_id": id});
+    let listed = h.attempts(not_found.clone()).await;
+    assert_eq!(listed["total"], 1, "{listed:#}");
 
     // #345: its only file gone, nobody is asked what it is; file_gone asks the rest.
     let gone_id = id.clone();
@@ -613,57 +573,14 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
         })
         .await
         .unwrap();
-    let not_found = call(&registry, "match_attempt_list", json!({"not_found": true}))
-        .await
-        .unwrap();
-    assert_eq!(not_found["total"], 0, "{not_found:#}");
-}
-
-/// #2870: an older build left `metadata_at` on "Glass Orchard Bonus Disc" and no id. It is not
-/// matched: it waits, and the worker tries it again.
-#[tokio::test]
-async fn an_adopted_title_with_no_id_is_retried_and_counted_waiting() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let id = h
-        .adopt("Glass Orchard Bonus Disc", 2019, ExternalIds::default())
-        .await;
-    let stamped = id.clone();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
-                 WHERE id = ?1",
-                [&stamped],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let listed = call(&registry, "match_attempt_list", json!({}))
-        .await
-        .unwrap();
-    assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let listed = call(&registry, "match_attempt_list", json!({}))
-        .await
-        .unwrap();
-    assert_eq!(listed["items"][0]["title_id"], id.as_str(), "{listed:#}");
-    assert_eq!(
-        listed["items"][0]["reason"],
-        "the metadata source found nothing"
-    );
-    assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
+    let listed = h.attempts(not_found).await;
+    assert_eq!(listed["total"], 0, "its file gone: {listed:#}");
 }
 
 /// #255: a library of 120 films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]
 async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
-    let mut h = Harness::new(60);
     let mut titles = vec![film("Dune", 2021, 438_631, "tt1160419")];
     for n in 0..120 {
         let name = format!("Film {n}");
@@ -674,7 +591,8 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
             &format!("tt{}", 9_000_000 + n),
         ));
     }
-    h.catalog = Arc::new(Uncached::new(Arc::new(FakeMetadataSource { titles })));
+    let source = FakeMetadataSource { titles };
+    let h = Harness::over(Arc::new(Uncached::new(Arc::new(source))), 60);
     let mut ids = Vec::new();
     for n in 0..120 {
         ids.push(
@@ -682,28 +600,24 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
                 .await,
         );
     }
-    let waiting = || async {
-        let progress = h.store.call(|c| want::adopted_progress(c)).await.unwrap();
-        progress.waiting
-    };
-    let engine = h.engine();
     let at = now();
 
     let mut want = None;
     let mut done = None;
     for second in 0..=20 * 60 {
-        engine.pace_at(at + second).await;
-        engine.match_adopted_at(at + second).await.unwrap();
+        h.engine.pace_at(at + second).await;
+        h.match_adopted(at + second).await;
         if second == 30 {
-            assert!(waiting().await > 75, "a burst, then the budget's pace");
-            want = Some(h.want_dune().await);
+            assert!(h.waiting().await > 75, "a burst, then the budget's pace");
+            let dune = h.want(Kind::Film, "Dune", Some(2021), ExternalIds::default());
+            want = Some(dune.await.id);
         }
         if second == 30 + 70 {
             let want = want.clone().unwrap();
             let matched = h.store.call(move |c| want::get(c, &want)).await;
             assert!(matched.unwrap().matched, "the Want was not starved");
         }
-        if second % 10 == 0 && waiting().await == 0 {
+        if second % 10 == 0 && h.waiting().await == 0 {
             done = Some(second);
             break;
         }
@@ -719,7 +633,6 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
 /// by the budget, each asked once meanwhile; a name it does not know still backs off.
 #[tokio::test]
 async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
-    let mut h = Harness::new(60);
     let titles = (0..30)
         .map(|n| {
             film(
@@ -738,7 +651,7 @@ async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
         refused: AtomicU64::new(0),
         paused_until: AtomicI64::new(0),
     });
-    h.catalog = source.clone();
+    let h = Harness::over(source.clone(), 60);
     let mut ids = Vec::new();
     for n in 0..30 {
         ids.push(
@@ -747,18 +660,13 @@ async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
         );
     }
     let unknown = h.adopt("Home Video", 2019, ExternalIds::default()).await;
-    let waiting = || async {
-        let progress = h.store.call(|c| want::adopted_progress(c)).await.unwrap();
-        progress.waiting
-    };
-    let engine = h.engine();
     let at = now();
 
     let mut done = None;
     for second in 0..=10 * 60 {
         clock.store(at + second, Ordering::Relaxed);
-        engine.match_adopted_at(at + second).await.unwrap();
-        if done.is_none() && waiting().await == 1 {
+        h.match_adopted(at + second).await;
+        if done.is_none() && h.waiting().await == 1 {
             done = Some(second);
         }
     }
@@ -778,9 +686,7 @@ async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
     for id in &ids {
         assert!(h.title(id).await.poster.is_some(), "{id} matched");
     }
-    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
-        .await
-        .unwrap();
+    let listed = h.attempts(json!({})).await;
     let attempt = &listed["items"][0];
     assert_eq!(attempt["title_id"], unknown.as_str(), "{listed:#}");
     assert_eq!(
@@ -847,99 +753,25 @@ impl MetadataSource for Pausing {
     }
 }
 
-impl Harness {
-    async fn want_dune(&self) -> bowerbird_core::id::WantId {
-        self.want_film("Dune", 2021).await.id
-    }
-
-    async fn want_film(&self, name: &'static str, year: u16) -> bowerbird_core::Want {
-        let bus = self.bus.clone();
-        self.store
-            .call(move |c| {
-                let new = NewWant {
-                    kind: Kind::Film,
-                    name: name.into(),
-                    year: Some(year),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                want::add(c, &bus, new, "local")
-            })
-            .await
-            .unwrap()
-    }
-}
-
 /// #1049: a show matched to its namesake is matched to the right one. Files stay on the
 /// Parts of the same number, an episode only the old entry had is skipped, a held one gets
 /// a Warning, and the Want stays.
 #[tokio::test]
 async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let held = [(1, 1), (1, 2), (3, 5)];
+    let h = Harness::new();
     let (id, parts) = h
-        .store
-        .call(move |c| {
-            let (id, _) = want::title_for(
-                c,
-                Kind::Show,
-                "Copper Street",
-                None,
-                &ExternalIds::default(),
-            )?
-            .unwrap();
-            let mut parts = Vec::new();
-            for (season, number) in held {
-                let at = FileNumbering::Numbered(PartNumber { season, number });
-                let part_id = want::show_part(c, &id, &at)?;
-                c.execute(
-                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
-                    [&part_id],
-                )?;
-                common::hold(
-                    c,
-                    &part_id,
-                    "tv",
-                    &format!("Copper Street/Season {season}/S{season:02}E{number:02}.mkv"),
-                    4,
-                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-                )?;
-                parts.push(part_id);
-            }
-            Ok((id, parts))
-        })
-        .await
-        .unwrap();
-    let bus = h.bus.clone();
+        .adopt_show("Copper Street", &[(1, 1), (1, 2), (3, 5)])
+        .await;
     let wanted = h
-        .store
-        .call(move |c| {
-            want::add(
-                c,
-                &bus,
-                NewWant {
-                    kind: Kind::Show,
-                    name: "Copper Street".into(),
-                    year: None,
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                },
-                "local",
-            )
-        })
-        .await
-        .unwrap();
+        .want(Kind::Show, "Copper Street", None, ExternalIds::default())
+        .await;
     assert_eq!(wanted.title.id, id, "the adopted Title is reused");
     let matched = json!({"want_id": wanted.id, "tmdb_id": 7_001});
-    call(&registry, "want_match", matched).await.unwrap();
+    h.call("want_match", matched).await;
     let mut events = h.bus.subscribe();
 
     let again = json!({"title_id": id, "tmdb_id": 7_002});
-    let answer = call(&registry, "title_refresh", again).await.unwrap();
+    let answer = h.call("title_refresh", again.clone()).await;
 
     let title = h.title(&id).await;
     assert_eq!(
@@ -950,18 +782,8 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     let want_id = wanted.id.clone();
     let want = h.store.call(move |c| want::get(c, &want_id)).await.unwrap();
     assert!(want.matched, "the Want stays: {want:?}");
-    let title_id = id.clone();
-    let after = h
-        .store
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap();
-    let at = |season, number| {
-        after
-            .iter()
-            .find(|part| (part.season, part.number) == (Some(season), Some(number)))
-            .unwrap()
-    };
+    let after = h.parts(&id).await;
+    let at = |season, number| episode(&after, season, number);
     assert_eq!((&at(1, 1).id, &at(1, 2).id), (&parts[0], &parts[1]));
     assert_eq!(at(1, 1).state.as_str(), "available");
     assert_eq!(
@@ -971,12 +793,8 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     );
     assert_eq!(at(2, 1).state.as_str(), "missing", "the 2005 show's own");
     assert_eq!(answer["refreshed"][0]["unlisted"], json!([parts[2]]));
-    let warnings = h.store.call(|c| warning::list(c)).await.unwrap();
-    let unlisted: Vec<_> = warnings
-        .iter()
-        .filter(|w| w.kind == WarningKind::PartsUnlisted)
-        .collect();
-    assert_eq!(unlisted.len(), 1, "{warnings:?}");
+    let unlisted = h.open_warnings(WarningKind::PartsUnlisted).await;
+    assert_eq!(unlisted.len(), 1, "{unlisted:?}");
     assert!(
         unlisted[0].message.contains("does not list: S03E05"),
         "{}",
@@ -990,71 +808,28 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
         .collect();
     assert_eq!(changes, ["matched again, was Copper Street (1963)"]);
 
-    let same = json!({"title_id": id, "tmdb_id": 7_002});
-    let refused = call(&registry, "title_refresh", same).await.unwrap_err();
-    assert!(refused.contains("Conflict"), "{refused}");
+    let refused = h.try_call("title_refresh", again).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "the entry it has");
 
     let downloading = at(2, 1).id.clone();
     h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE part SET body = json_set(body, '$.state', 'downloading') WHERE id = ?1",
-                [&downloading],
-            )?;
-            Ok(())
-        })
+        .call(move |c| want::set_part_state(c, &downloading, PartState::Downloading))
         .await
         .unwrap();
     let back = json!({"title_id": id, "tmdb_id": 7_001});
-    let refused = call(&registry, "title_refresh", back).await.unwrap_err();
-    assert!(refused.contains("download under way"), "{refused}");
+    let refused = h.try_call("title_refresh", back).await.unwrap_err();
+    let message = refused.message;
+    assert!(message.contains("download under way"), "{message}");
 }
 
 /// #1186: `title_refresh` without an id matches an adopted show as the worker does, by the
 /// episodes it holds: only the second Copper Street the source lists has S02E01.
 #[tokio::test]
 async fn title_refresh_matches_an_adopted_show_by_its_episodes_on_disk() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let held = [(1, 1), (2, 1)];
-    let (id, parts) = h
-        .store
-        .call(move |c| {
-            let (id, _) = want::title_for(
-                c,
-                Kind::Show,
-                "Copper Street",
-                None,
-                &ExternalIds::default(),
-            )?
-            .unwrap();
-            let mut parts = Vec::new();
-            for (season, number) in held {
-                let at = FileNumbering::Numbered(PartNumber { season, number });
-                let part_id = want::show_part(c, &id, &at)?;
-                c.execute(
-                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
-                    [&part_id],
-                )?;
-                common::hold(
-                    c,
-                    &part_id,
-                    "tv",
-                    &format!("Copper Street/Season {season}/S{season:02}E{number:02}.mkv"),
-                    4,
-                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-                )?;
-                parts.push(part_id);
-            }
-            Ok((id, parts))
-        })
-        .await
-        .unwrap();
+    let h = Harness::new();
+    let (id, parts) = h.adopt_show("Copper Street", &[(1, 1), (2, 1)]).await;
 
-    let answer = call(&registry, "title_refresh", json!({"title_id": id}))
-        .await
-        .unwrap();
+    let answer = h.call("title_refresh", json!({"title_id": id})).await;
 
     let title = h.title(&id).await;
     assert_eq!(
@@ -1062,48 +837,11 @@ async fn title_refresh_matches_an_adopted_show_by_its_episodes_on_disk() {
         (Some(2005), Some(7_002), false)
     );
     assert_eq!(answer["refreshed"][0]["title_id"], json!(id));
-    let title_id = id.clone();
-    let after = h
-        .store
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap();
-    let at = |season, number| {
-        after
-            .iter()
-            .find(|part| (part.season, part.number) == (Some(season), Some(number)))
-            .unwrap()
-    };
+    let after = h.parts(&id).await;
+    let at = |season, number| episode(&after, season, number);
     assert_eq!((&at(1, 1).id, &at(2, 1).id), (&parts[0], &parts[1]));
     assert_eq!(at(2, 1).state.as_str(), "available");
     assert_eq!(at(1, 2).state.as_str(), "skipped", "not on disk");
-}
-
-/// #1186: the folder's name finds nothing, so `title_refresh` without an id tries the
-/// files' name, as the worker does.
-#[tokio::test]
-async fn title_refresh_tries_an_adopted_titles_files() {
-    let h = Harness::new(1);
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let path = "Night Raid 2 ()/Night Raid Second Strike (2024).mkv";
-    let id = h
-        .adopt_at(
-            "Night Raid 2",
-            Some(2024),
-            ExternalIds::default(),
-            false,
-            path,
-        )
-        .await;
-
-    call(&registry, "title_refresh", json!({"title_id": id}))
-        .await
-        .unwrap();
-
-    let title = h.title(&id).await;
-    assert_eq!(title.name, "Night Raid Second Strike");
-    assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
 }
 
 /// Searches as TMDB does: a film is found by its name or an alias, and the answer lists no
@@ -1153,17 +891,14 @@ fn aliased(name: &str, year: u16, tmdb_id: u64, aliases: &[&str]) -> TitleMetada
     }
 }
 
-/// A Harness over `catalog` whose scan took in one film file, `file`, and the one Title it
+/// A Harness over `source` whose scan took in one film file, `file`, and the one Title it
 /// made.
-async fn scanned(catalog: Arc<dyn MetadataSource>, file: &str) -> (Harness, TitleId) {
-    let h = Harness {
-        catalog,
-        ..Harness::new(1)
-    };
+async fn scanned(source: Arc<dyn MetadataSource>, file: &str) -> (Harness, TitleId) {
+    let h = Harness::over(source, 1);
     let path = h.path(format!("films/{file}"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"video").unwrap();
-    h.engine().scan_library().await.unwrap().unwrap();
+    h.engine.scan_library().await.unwrap().unwrap();
     let id = only_title(&h).await;
     (h, id)
 }
@@ -1198,75 +933,55 @@ fn ada_vale() -> Vec<TitleMetadata> {
 }
 
 /// #2362: a file named exactly as an alternative title of the one result of its year
-/// matches that result, though the search answer lists no alternative titles.
+/// matches that result, though the search answer lists no alternative titles. Two such
+/// results stay a question listing both; the search found them, so it is not `not_found`.
 #[tokio::test]
-async fn a_lone_alternative_title_of_the_year_matches() {
-    let (h, id) = scanned(Arc::new(AliasesOnLookup(ada_vale())), SPECIAL).await;
-    let engine = h.engine();
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let title = h.title(&id).await;
-    assert_eq!(
-        (title.ids.tmdb_id, title.needs_pick),
-        (Some(3_001), false),
-        "{title:?}"
-    );
-    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
-        .await
-        .unwrap();
-    assert_eq!(listed["total"], 0, "{listed:#}");
-}
-
-/// #2362: two results of the year with the file's name as an alternative title stay a
-/// question listing both; the search found them, so it is not `not_found`.
-#[tokio::test]
-async fn two_alternative_titles_of_the_year_stay_unmatched_and_list_both() {
-    let titles = vec![
-        aliased("Harbor Lights", 2020, 3_011, &["Lights Over the Harbor"]),
-        aliased(
-            "The Harbor Lights",
-            2020,
-            3_012,
-            &["Lights Over the Harbor"],
-        ),
-    ];
-    let (h, id) = scanned(
-        Arc::new(AliasesOnLookup(titles)),
-        "Lights Over the Harbor (2020).mkv",
-    )
-    .await;
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-
-    engine.match_adopted_at(now()).await.unwrap();
-
-    let title = h.title(&id).await;
-    assert_eq!(
-        (title.ids.tmdb_id, title.needs_pick),
-        (None, true),
-        "{title:?}"
-    );
-    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
-        .await
-        .unwrap();
-    let attempt = &picks["items"][0];
-    assert_eq!(attempt["not_found"], false, "{picks:#}");
-    let listed: Vec<&Value> = (attempt["candidates"].as_array().unwrap().iter())
-        .map(|c| &c["ids"]["tmdb_id"])
+async fn an_alternative_title_matches_when_one_result_of_the_year_has_it() {
+    let harbor = ["Harbor Lights", "The Harbor Lights"];
+    let harbor = [3_011, 3_012]
+        .into_iter()
+        .zip(harbor)
+        .map(|(id, name)| aliased(name, 2020, id, &["Lights Over the Harbor"]))
         .collect();
-    assert_eq!(listed, [&json!(3_011), &json!(3_012)], "{picks:#}");
-    let not_found = call(&registry, "match_attempt_list", json!({"not_found": true}))
-        .await
-        .unwrap();
-    assert_eq!(not_found["total"], 0, "{not_found:#}");
+    for (titles, file, found) in [
+        (ada_vale(), SPECIAL, vec![3_001]),
+        (
+            harbor,
+            "Lights Over the Harbor (2020).mkv",
+            vec![3_011, 3_012],
+        ),
+    ] {
+        let (h, id) = scanned(Arc::new(AliasesOnLookup(titles)), file).await;
+
+        h.match_adopted(now()).await;
+
+        let title = h.title(&id).await;
+        let listed = h.attempts(json!({})).await;
+        if let [only] = found[..] {
+            let matched = (title.ids.tmdb_id, title.needs_pick);
+            assert_eq!(matched, (Some(only), false), "{file}: {title:?}");
+            assert_eq!(listed["total"], 0, "{file}: {listed:#}");
+            continue;
+        }
+        let matched = (title.ids.tmdb_id, title.needs_pick);
+        assert_eq!(matched, (None, true), "{file}: {title:?}");
+        let picks = h.attempts(json!({"needs_pick": true})).await;
+        let attempt = &picks["items"][0];
+        assert_eq!(attempt["not_found"], false, "{file}: {picks:#}");
+        let candidates: Vec<&Value> = (attempt["candidates"].as_array().unwrap().iter())
+            .map(|c| &c["ids"]["tmdb_id"])
+            .collect();
+        assert_eq!(candidates, [3_011, 3_012], "{file}: {picks:#}");
+        let not_found = h.attempts(json!({"not_found": true})).await;
+        assert_eq!(not_found["total"], 0, "{file}: {not_found:#}");
+    }
 }
 
 /// [`AliasesOnLookup`] whose lookups list no alternative titles until it `learns`: a miss
 /// recorded before the source, or Bowerbird, could tell the name was one (#2405).
 struct LearnsAliases {
     source: AliasesOnLookup,
-    learned: std::sync::atomic::AtomicBool,
+    learned: AtomicBool,
 }
 
 impl LearnsAliases {
@@ -1303,54 +1018,43 @@ impl MetadataSource for LearnsAliases {
     }
 }
 
-const HOUR: i64 = 3_600;
-
 /// A Harness whose scan took in [`SPECIAL`] while its source could not tell the name was
 /// the 2020 film's alternative title, and whose worker missed it six times, at each wait's
-/// end: the next try is a day after the last. Returns when that was.
+/// end, then restarted: the next try is a day after the last. Returns when that was.
 async fn missed_six_times() -> (Harness, Arc<LearnsAliases>, TitleId, i64) {
     let source = Arc::new(LearnsAliases {
         source: AliasesOnLookup(ada_vale()),
         learned: false.into(),
     });
-    let (h, id) = scanned(source.clone(), SPECIAL).await;
-    let engine = h.engine();
+    let (mut h, id) = scanned(source.clone(), SPECIAL).await;
     let mut at = now();
     for wait in [0, 1, 2, 4, 8, 16] {
         at += wait * HOUR;
-        engine.match_adopted_at(at).await.unwrap();
+        h.match_adopted(at).await;
     }
-    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
-        .await
-        .unwrap();
+    let listed = h.attempts(json!({})).await;
     assert_eq!(listed["items"][0]["attempts"], 6, "{listed:#}");
     assert_eq!(h.title(&id).await.ids.tmdb_id, None, "missed");
+    h.rig.restart();
     (h, source, id, at)
 }
 
 /// A Want for the 2020 film, matched, its Part holding `file` when given.
-async fn want_the_special(h: &Harness, registry: &Registry, file: Option<&str>) -> TitleId {
-    let wanted = h.want_film("Ada Vale: Live Special", 2020).await;
+async fn want_the_special(h: &Harness, file: Option<&'static str>) -> TitleId {
+    let name = "Ada Vale: Live Special";
+    let wanted = h
+        .want(Kind::Film, name, Some(2020), ExternalIds::default())
+        .await;
     let matched = json!({"want_id": wanted.id, "tmdb_id": 3_001});
-    call(registry, "want_match", matched).await.unwrap();
-    let title_id = wanted.title.id.clone();
-    if let Some(file) = file.map(str::to_owned) {
+    h.call("want_match", matched).await;
+    let title_id = wanted.title.id;
+    if let Some(file) = file {
         let id = title_id.clone();
         h.store
             .call(move |c| {
                 let part_id = want::film_part(c, &id)?;
-                c.execute(
-                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
-                    [&part_id],
-                )?;
-                common::hold(
-                    c,
-                    &part_id,
-                    "films",
-                    &file,
-                    4,
-                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-                )
+                want::set_part_state(c, &part_id, PartState::Available)?;
+                common::hold(c, &part_id, "films", file, 4, WEB_1080P)
             })
             .await
             .unwrap();
@@ -1364,12 +1068,11 @@ async fn want_the_special(h: &Harness, registry: &Registry, file: Option<&str>) 
 async fn a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan() {
     let (h, source, id, last) = missed_six_times().await;
     source.learns();
-    let engine = h.engine();
 
-    engine.scan_library().await.unwrap().unwrap();
-    engine.match_adopted_at(last + 60).await.unwrap();
+    h.engine.scan_library().await.unwrap().unwrap();
+    h.match_adopted(last + 60).await;
     assert_eq!(h.title(&id).await.ids.tmdb_id, None, "still waiting");
-    engine.match_adopted_at(last + 24 * HOUR).await.unwrap();
+    h.match_adopted(last + DAY).await;
 
     let title = h.title(&id).await;
     assert_eq!(
@@ -1377,9 +1080,7 @@ async fn a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan() {
         ("Ada Vale: Live Special", Some(3_001)),
         "{title:?}"
     );
-    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
-        .await
-        .unwrap();
+    let listed = h.attempts(json!({})).await;
     assert_eq!(listed["total"], 0, "{listed:#}");
 }
 
@@ -1388,12 +1089,10 @@ async fn a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan() {
 #[tokio::test]
 async fn a_recorded_miss_joins_the_film_held_without_a_file() {
     let (h, source, adopted, last) = missed_six_times().await;
-    let engine = h.engine();
-    let registry = h.registry(&engine);
-    let wanted = want_the_special(&h, &registry, None).await;
+    let wanted = want_the_special(&h, None).await;
     source.learns();
 
-    engine.match_adopted_at(last + 24 * HOUR).await.unwrap();
+    h.match_adopted(last + DAY).await;
 
     assert_eq!(only_title(&h).await, wanted, "{adopted} joined it");
     assert!(h.open_warnings(WarningKind::NotMerged).await.is_empty());
@@ -1404,16 +1103,15 @@ async fn a_recorded_miss_joins_the_film_held_without_a_file() {
 #[tokio::test]
 async fn a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged() {
     let (h, source, adopted, last) = missed_six_times().await;
-    let engine = h.engine();
-    let registry = h.registry(&engine);
     let film_file = "Ada Vale Live Special (2020)/Ada Vale Live Special (2020).mkv";
-    let wanted = want_the_special(&h, &registry, Some(film_file)).await;
+    let wanted = want_the_special(&h, Some(film_file)).await;
     let pick = json!({"title_id": adopted, "tmdb_id": 3_001});
-    let refused = call(&registry, "title_refresh", pick).await.unwrap_err();
-    assert!(refused.contains("both hold or fetch"), "{refused}");
+    let refused = h.try_call("title_refresh", pick).await.unwrap_err();
+    let message = refused.message;
+    assert!(message.contains("both hold or fetch"), "{message}");
     source.learns();
 
-    engine.match_adopted_at(last + 24 * HOUR).await.unwrap();
+    h.match_adopted(last + DAY).await;
 
     assert_eq!(h.title(&adopted).await.ids.tmdb_id, None);
     assert_eq!(h.title(&wanted).await.ids.tmdb_id, Some(3_001));
@@ -1424,13 +1122,7 @@ async fn a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_
         (open[0].title.as_ref().map(|title| &title.id), named),
         (Some(&adopted), vec![&wanted])
     );
-    let listed = call(
-        &registry,
-        "match_attempt_list",
-        json!({"title_id": adopted}),
-    )
-    .await
-    .unwrap();
+    let listed = h.attempts(json!({"title_id": adopted})).await;
     let attempt = &listed["items"][0];
     assert_eq!(attempt["attempts"], 7, "the worker asked: {listed:#}");
     assert!(

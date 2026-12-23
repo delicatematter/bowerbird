@@ -54,6 +54,8 @@ use Step::{Feed, FeedRunning, FeedTogether, Finish, Restart, Search, Unlist};
 /// 720p web. Release names leave out `Severance.` and `.WEB-DL-X`: `S10E01.1080p`.
 #[derive(Default)]
 struct Script {
+    /// Named in a failure.
+    case: &'static str,
     /// Episodes in season 10.
     episodes: u32,
     /// Episodes not aired yet.
@@ -71,21 +73,15 @@ struct Script {
     steps: &'static [Step],
     /// What is downloaded, in order.
     taken: &'static [&'static str],
+    /// How many episodes are held in the end; 0 checks nothing.
+    available: usize,
+    /// Its Want's first miss says this.
+    missed: &'static str,
     /// Hours of `scoring.wait_for_better`.
     wait_for_better: u32,
     /// The Scope takes no episode announced later, so the Want is done once all are held.
     closed: bool,
 }
-
-/// The example of #325: five episodes; 1, 2, 4, 3, the full season, then 5.
-const SEASON_EXAMPLE: &[Step] = &[
-    Feed("S10E01.1080p"),
-    Feed("S10E02.1080p"),
-    Feed("S10E04.1080p"),
-    Feed("S10E03.1080p"),
-    Feed("S10.1080p"),
-    Feed("S10E05.1080p"),
-];
 
 const SINGLES: &[&str] = &[
     "S10E01.1080p",
@@ -95,361 +91,240 @@ const SINGLES: &[&str] = &[
     "S10E05.1080p",
 ];
 
+/// A full season is taken when it fills two episodes or betters what is held, and an
+/// episode's file is taken once.
 #[tokio::test]
-async fn five_singles_are_taken_and_not_the_pack() {
-    let library = Script {
-        episodes: 5,
-        steps: SEASON_EXAMPLE,
-        taken: SINGLES,
-        ..Script::default()
+async fn a_pack_is_taken_for_two_missing_episodes_and_singles_for_the_rest() {
+    let scripts = [
+        Script {
+            case: "#325's example: one is missing when the pack appears",
+            episodes: 5,
+            steps: &[
+                Feed("S10E01.1080p"),
+                Feed("S10E02.1080p"),
+                Feed("S10E04.1080p"),
+                Restart,
+                Feed("S10E03.1080p"),
+                Feed("S10.1080p"),
+                Restart,
+                Feed("S10E05.1080p"),
+            ],
+            taken: SINGLES,
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "the pack first",
+            episodes: 5,
+            steps: &[Feed("S10.1080p"), Feed("S10E01.1080p"), Feed("S10E03.720p")],
+            taken: &["S10.1080p"],
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "two missing, from the Feed",
+            episodes: 5,
+            held: &[1, 2, 3],
+            steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
+            taken: &["S10.1080p"],
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "two missing, one search for both",
+            episodes: 5,
+            held: &[1, 2, 3],
+            steps: &[Search(&["S10.1080p"])],
+            taken: &["S10.1080p"],
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "nothing missing, at the same Level",
+            episodes: 3,
+            held: &[1, 2, 3],
+            steps: &[Feed("S10.1080p")],
+            ..Script::default()
+        },
+        Script {
+            case: "three of five missing",
+            episodes: 5,
+            steps: &[
+                Feed("S10E01.1080p"),
+                Feed("S10E02.1080p"),
+                Feed("S10.1080p"),
+                Feed("S10E05.1080p"),
+            ],
+            taken: &["S10E01.1080p", "S10E02.1080p", "S10.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "out of order and repeated",
+            episodes: 3,
+            steps: &[
+                Feed("S10E03.1080p"),
+                Feed("S10E01.1080p"),
+                Feed("S10E03.1080p.PROPER"),
+                Feed("S10E01.1080p"),
+                Feed("S10E02.1080p"),
+                Feed("S10.1080p"),
+            ],
+            taken: &["S10E03.1080p", "S10E01.1080p", "S10E02.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "two packs in one poll",
+            episodes: 3,
+            steps: &[FeedTogether(&["S10.720p", "S10.1080p"])],
+            taken: &["S10.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "a pack of a lower Level second",
+            episodes: 3,
+            steps: &[Feed("S10.1080p"), Feed("S10.720p")],
+            taken: &["S10.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "a pack of a higher Level second",
+            episodes: 3,
+            steps: &[Feed("S10.720p"), Feed("S10.1080p")],
+            taken: &["S10.720p", "S10.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "a file of the two missing",
+            episodes: 5,
+            held: &[1, 2, 3],
+            steps: &[Feed("S10E04E05.1080p"), Feed("S10.1080p")],
+            taken: &["S10E04E05.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "a single on its way, two more missing",
+            episodes: 5,
+            held: &[1, 2],
+            steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
+            taken: &["S10E03.1080p", "S10.1080p"],
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "a single on its way, one more missing",
+            episodes: 4,
+            held: &[1, 2],
+            steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
+            taken: &["S10E03.1080p"],
+            ..Script::default()
+        },
+    ];
+    for script in scripts {
+        script.run().await;
     }
-    .run()
-    .await;
-    assert_eq!(library.available, 5, "five files, one per episode");
-    assert_eq!(library.state, Some(WantState::MayReturn), "everything held");
 }
 
+/// A pack is passed over while an episode it holds has not aired or was left out (4.4,
+/// 10.1). One that will never air, or that the source dropped, does not block it (1.6).
 #[tokio::test]
-async fn a_pack_first_takes_the_season_and_no_single_after() {
-    Script {
-        episodes: 5,
-        steps: &[Feed("S10.1080p"), Feed("S10E01.1080p"), Feed("S10E03.720p")],
-        taken: &["S10.1080p"],
-        ..Script::default()
+async fn a_pack_waits_for_every_episode_to_be_out_and_is_never_taken_over_one_left_out() {
+    let scripts = [
+        Script {
+            case: "one still to air",
+            episodes: 5,
+            unaired: &[5],
+            steps: &[
+                Feed("S10E01.1080p"),
+                Feed("S10.1080p"),
+                Feed("S10E02.1080p"),
+            ],
+            taken: &["S10E01.1080p", "S10E02.1080p"],
+            ..Script::default()
+        },
+        Script {
+            case: "the last undated, the show ended",
+            episodes: 5,
+            undated: &[5],
+            ended: true,
+            steps: &[Search(&["S10.1080p"])],
+            taken: &["S10.1080p"],
+            available: 4,
+            ..Script::default()
+        },
+        Script {
+            case: "the last undated, the show running",
+            episodes: 5,
+            undated: &[5],
+            steps: &[Search(&["S10.1080p"])],
+            missed: "1 for other episodes",
+            ..Script::default()
+        },
+        // 6.10: one before an episode that aired has aired too.
+        Script {
+            case: "one undated before an aired one",
+            episodes: 5,
+            undated: &[3],
+            steps: &[Search(&["S10.1080p"])],
+            taken: &["S10.1080p"],
+            available: 5,
+            ..Script::default()
+        },
+        Script {
+            case: "one the source dropped",
+            episodes: 5,
+            steps: &[Unlist(5), Search(&["S10.1080p"])],
+            taken: &["S10.1080p"],
+            available: 4,
+            ..Script::default()
+        },
+        Script {
+            case: "one left out",
+            episodes: 4,
+            wanted: &[1, 2, 3],
+            steps: &[Search(&["S10.1080p"])],
+            missed: "1 season pack holds episodes left out",
+            ..Script::default()
+        },
+        Script {
+            case: "a special left out, which a pack of both seasons holds",
+            episodes: 3,
+            special: true,
+            steps: &[Feed("S00-S10.1080p"), Feed("S10.1080p")],
+            taken: &["S10.1080p"],
+            ..Script::default()
+        },
+    ];
+    for script in scripts {
+        script.run().await;
     }
-    .run()
-    .await;
 }
 
-#[tokio::test]
-async fn a_pack_with_two_missing_fills_them_and_keeps_the_rest() {
-    let library = Script {
-        episodes: 5,
-        held: &[1, 2, 3],
-        steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    assert_eq!(library.available, 5, "three kept, two from the pack");
-}
-
-#[tokio::test]
-async fn a_search_for_two_missing_takes_the_pack() {
-    let library = Script {
-        episodes: 5,
-        held: &[1, 2, 3],
-        steps: &[Search(&["S10.1080p"])],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    assert_eq!(library.available, 5, "one Job searched the season for both");
-}
-
-#[tokio::test]
-async fn a_pack_with_nothing_missing_is_not_taken_at_the_same_level() {
-    Script {
-        episodes: 3,
-        held: &[1, 2, 3],
-        steps: &[Feed("S10.1080p")],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn three_of_five_missing_take_the_pack() {
-    Script {
-        episodes: 5,
-        steps: &[
-            Feed("S10E01.1080p"),
-            Feed("S10E02.1080p"),
-            Feed("S10.1080p"),
-            Feed("S10E05.1080p"),
-        ],
-        taken: &["S10E01.1080p", "S10E02.1080p", "S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn episodes_out_of_order_and_repeated_are_taken_once() {
-    Script {
-        episodes: 3,
-        steps: &[
-            Feed("S10E03.1080p"),
-            Feed("S10E01.1080p"),
-            Feed("S10E03.1080p.PROPER"),
-            Feed("S10E01.1080p"),
-            Feed("S10E02.1080p"),
-            Feed("S10.1080p"),
-        ],
-        taken: &["S10E03.1080p", "S10E01.1080p", "S10E02.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn of_two_packs_the_better_level_wins() {
-    // In one poll: ranked together.
-    Script {
-        episodes: 3,
-        steps: &[FeedTogether(&["S10.720p", "S10.1080p"])],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    // One after the other: the second is not better than the first's files.
-    Script {
-        episodes: 3,
-        steps: &[Feed("S10.1080p"), Feed("S10.720p")],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    // 720p is the lower Level, so the 1080p pack upgrades all three.
-    Script {
-        episodes: 3,
-        steps: &[Feed("S10.720p"), Feed("S10.1080p")],
-        taken: &["S10.720p", "S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-/// #2657: the higher Level wins whatever the score, so each 1080p single beats the 720p
-/// pack and the pack is never taken. The singles' Jobs start in no fixed order.
+/// Singles win over a pack of a lower Level whatever the score (#2657), and over one holding
+/// an episode left out. Their Jobs start in no fixed order.
 #[tokio::test]
 async fn singles_of_a_higher_level_beat_a_pack_of_a_lower() {
-    const RELEASES: &[&str] = &["S10E01.1080p", "S10.720p", "S10E02.1080p", "S10E03.1080p"];
-    // Through search: the whole season is one Job, which asks for the season.
-    for steps in [&[FeedTogether(RELEASES)], &[Search(RELEASES)]] {
-        let mut run = Script {
-            episodes: 3,
+    const HIGHER: &[&str] = &["S10E01.1080p", "S10.720p", "S10E02.1080p", "S10E03.1080p"];
+    const LOWER: &[&str] = &["S10.1080p", "S10E01.720p", "S10E02.720p", "S10E03.720p"];
+    let scripts = [
+        ("1080p", 3, &[][..], &[FeedTogether(HIGHER)][..]),
+        // Through search the whole season is one Job, which asks for the season.
+        ("1080p", 3, &[], &[Search(HIGHER)]),
+        ("720p", 4, &[1, 2, 3], &[Search(LOWER)]),
+    ];
+    for (resolution, episodes, wanted, steps) in scripts {
+        let script = Script {
+            episodes,
+            wanted,
             steps,
             ..Script::default()
-        }
-        .start()
-        .await;
+        };
+        let mut run = script.start().await;
         run.play().await;
         let taken: BTreeSet<String> = run.taken().into_iter().collect();
-        let want = ["S10E01.1080p", "S10E02.1080p", "S10E03.1080p"].map(String::from);
-        assert_eq!(taken, BTreeSet::from(want), "{steps:?}");
+        let singles = [1, 2, 3].map(|number| format!("S10E0{number}.{resolution}"));
+        assert_eq!(taken, BTreeSet::from(singles), "{steps:?}");
+        assert_eq!(run.library().await.available, 3, "{steps:?}");
     }
-}
-
-#[tokio::test]
-async fn a_pack_for_a_season_still_airing_is_not_taken() {
-    Script {
-        episodes: 5,
-        unaired: &[5],
-        steps: &[
-            Feed("S10E01.1080p"),
-            Feed("S10.1080p"),
-            Feed("S10E02.1080p"),
-        ],
-        taken: &["S10E01.1080p", "S10E02.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-/// An ended show whose source lists one episode with no air date: only the pack is on
-/// offer. The episode that never aired keeps no request open (1.6), and must not stop the
-/// pack filling the four that did.
-#[tokio::test]
-async fn an_undated_episode_of_an_ended_show_does_not_block_the_pack() {
-    let mut run = Script {
-        episodes: 5,
-        undated: &[5],
-        ended: true,
-        steps: &[Search(&["S10.1080p"])],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    if run.taken() != ["S10.1080p"] {
-        panic!("{:?}: {}", run.taken(), run.missed().await);
-    }
-    assert_eq!(run.library().await.available, 4);
-}
-
-/// The same episode with no air date while the show still runs may yet air: the pack is
-/// not taken (10.1).
-#[tokio::test]
-async fn an_undated_episode_of_a_running_show_blocks_the_pack() {
-    let mut run = Script {
-        episodes: 5,
-        undated: &[5],
-        steps: &[Search(&["S10.1080p"])],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    assert_eq!(run.taken(), Vec::<String>::new());
-    let missed = run.missed().await;
-    assert!(missed.contains("1 for other episodes"), "{missed}");
-}
-
-/// 6.10: an episode with no air date before one that aired has aired too. It is searched,
-/// and does not block the pack.
-#[tokio::test]
-async fn an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken() {
-    let mut run = Script {
-        episodes: 5,
-        undated: &[3],
-        steps: &[Search(&["S10.1080p"])],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    if run.taken() != ["S10.1080p"] {
-        panic!("{:?}: {}", run.taken(), run.missed().await);
-    }
-    assert_eq!(run.library().await.available, 5);
-}
-
-/// An episode the source no longer lists keeps no request open (1.6): the pack fills the
-/// four still listed and leaves it alone.
-#[tokio::test]
-async fn a_pack_leaves_an_episode_the_source_dropped_alone() {
-    let library = Script {
-        episodes: 5,
-        steps: &[Unlist(5), Search(&["S10.1080p"])],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    assert_eq!(library.available, 4);
-}
-
-/// 4.4: a pack that holds an episode left out of the Want is passed over, though nothing
-/// else is on offer; singles of the wanted episodes are taken instead.
-#[tokio::test]
-async fn a_pack_holding_an_episode_left_out_is_never_taken() {
-    let mut run = Script {
-        episodes: 4,
-        wanted: &[1, 2, 3],
-        steps: &[Search(&["S10.1080p"])],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    assert_eq!(run.taken(), Vec::<String>::new());
-    let missed = run.missed().await;
-    assert!(
-        missed.contains("1 season pack holds episodes left out"),
-        "{missed}"
-    );
-    let mut run = Script {
-        episodes: 4,
-        wanted: &[1, 2, 3],
-        steps: &[Search(&[
-            "S10.1080p",
-            "S10E01.720p",
-            "S10E02.720p",
-            "S10E03.720p",
-        ])],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    let mut taken = run.taken();
-    taken.sort();
-    assert_eq!(taken, ["S10E01.720p", "S10E02.720p", "S10E03.720p"]);
-    assert_eq!(run.library().await.available, 3);
-}
-
-#[tokio::test]
-async fn a_file_of_two_episodes_is_taken_for_the_two_missing() {
-    Script {
-        episodes: 5,
-        held: &[1, 2, 3],
-        steps: &[Feed("S10E04E05.1080p"), Feed("S10.1080p")],
-        taken: &["S10E04E05.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn a_pack_of_the_season_and_its_specials_holds_a_skipped_special() {
-    Script {
-        episodes: 3,
-        special: true,
-        steps: &[Feed("S00-S10.1080p"), Feed("S10.1080p")],
-        taken: &["S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn a_restart_in_the_middle_changes_nothing() {
-    Script {
-        episodes: 5,
-        steps: &[
-            Feed("S10E01.1080p"),
-            Feed("S10E02.1080p"),
-            Feed("S10E04.1080p"),
-            Restart,
-            Feed("S10E03.1080p"),
-            Feed("S10.1080p"),
-            Restart,
-            Feed("S10E05.1080p"),
-        ],
-        taken: SINGLES,
-        ..Script::default()
-    }
-    .run()
-    .await;
-}
-
-#[tokio::test]
-async fn a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest() {
-    let library = Script {
-        episodes: 5,
-        held: &[1, 2],
-        steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
-        taken: &["S10E03.1080p", "S10.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
-    assert_eq!(
-        library.available, 5,
-        "S10E03 from its single, S10E04-05 from the pack"
-    );
-    // One missing besides the one on its way: the pack waits.
-    Script {
-        episodes: 4,
-        held: &[1, 2],
-        steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
-        taken: &["S10E03.1080p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
 }
 
 /// Search, where the Feed's pick differs: an episode the backlog search looks for alone, whose only
@@ -486,150 +361,92 @@ async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {
     assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
-/// Every episode held at 720p; a search by hand for better starts one Job for the season
-/// (#1645), which finds the 1080p pack that betters all three. It is downloaded once and
-/// replaces each episode's file.
-#[tokio::test]
-async fn a_search_for_better_takes_the_pack_once() {
-    let mut run = Script {
-        episodes: 3,
-        steps: &[
-            Feed("S10E01.720p"),
-            Feed("S10E02.720p"),
-            Feed("S10E03.720p"),
-        ],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    run.indexer.find(vec![release("S10.1080p")]);
-    let asked = run
-        .call("want_search", json!({"want_id": run.want_id}))
-        .await;
-    assert_eq!(
-        asked["jobs"].as_array().unwrap().len(),
-        1,
-        "one for the season"
-    );
-    let searches = run.indexer.searches();
-    for minute in 1..=30 {
-        run.engine.tick_at(run.now + minute * MINUTE).await.unwrap();
-    }
-    run.finish().await;
-    assert_eq!(
-        run.searching().await,
-        0,
-        "no Job left searching after 30 minutes"
-    );
-    assert_eq!(run.indexer.searches() - searches, 1, "one search");
-    assert_eq!(
-        run.taken(),
-        ["S10E01.720p", "S10E02.720p", "S10E03.720p", "S10.1080p"]
-    );
-    let live = run.live().await;
-    assert_eq!(live.len(), 3, "{live:#?}");
-    assert!(live.iter().all(|f| f.contains("1080p")), "{live:#?}");
-}
-
 const HELD_720P: &[Step] = &[
     Feed("S10E01.720p"),
     Feed("S10E02.720p"),
     Feed("S10E03.720p"),
 ];
+const TAKEN_720P: &[&str] = &["S10E01.720p", "S10E02.720p", "S10E03.720p"];
 
-/// The same through a Profile change: one Job for the season takes the pack.
+/// Every episode held a Level below the pack: however better is asked for, one Job searches
+/// once for the season (#1645), and the pack is downloaded once and replaces each file.
 #[tokio::test]
-async fn a_profile_change_takes_the_better_pack_once() {
-    let mut run = Script {
-        episodes: 3,
-        held: &[1, 2, 3],
-        ..Script::default()
+async fn a_search_for_better_takes_the_pack_once() {
+    for (case, steps, held, before, pack, files) in [
+        (
+            "a search by hand",
+            HELD_720P,
+            &[][..],
+            TAKEN_720P,
+            "S10.1080p",
+            3,
+        ),
+        (
+            "a restart before its first tick",
+            HELD_720P,
+            &[],
+            TAKEN_720P,
+            "S10.1080p",
+            3,
+        ),
+        (
+            "a done Want asked again",
+            HELD_720P,
+            &[],
+            TAKEN_720P,
+            "S10.1080p",
+            3,
+        ),
+        ("a new Profile", &[], &[1, 2, 3], &[], "S10.2160p", 3),
+        // Beside the season's Job for the two missing.
+        (
+            "two missing",
+            &HELD_720P[..2],
+            &[],
+            &TAKEN_720P[..2],
+            "S10.1080p",
+            4,
+        ),
+    ] {
+        let script = Script {
+            episodes: files,
+            steps,
+            held,
+            closed: case == "a done Want asked again",
+            ..Script::default()
+        };
+        let mut run = script.start().await;
+        run.play().await;
+        run.indexer.find(vec![release(pack)]);
+        let searches = run.indexer.searches();
+        let want = json!({ "want_id": run.want_id });
+        match case {
+            "a new Profile" => {
+                let set = json!({ "want_id": run.want_id, "profile_id": "uhd" });
+                run.call("want_set", set).await;
+            }
+            "a done Want asked again" => {
+                let state = run.library().await.state;
+                assert_eq!(state, Some(WantState::Available), "{case}");
+                let again = json!({"kind": "show", "name": "Severance", "year": 2022,
+                                   "scope": {"selection": "all", "future": true}});
+                run.call("want_add", again).await;
+            }
+            _ => {
+                run.call("want_search", want).await;
+            }
+        }
+        let expected = if case == "two missing" { 2 } else { 1 };
+        assert_eq!(run.searching().await, expected, "{case}: Jobs");
+        if case == "a restart before its first tick" {
+            run.engine = run.restarted();
+        }
+        run.half_an_hour().await;
+        if expected == 1 {
+            assert_eq!(run.indexer.searches() - searches, 1, "{case}: one search");
+        }
+        run.took_once(case, before, pack, files as usize).await;
     }
-    .start()
-    .await;
-    run.indexer.find(vec![release("S10.2160p")]);
-    let set = json!({"want_id": run.want_id, "profile_id": "uhd"});
-    let changed = run.call("want_set", set).await;
-    assert_eq!(changed["jobs"].as_array().unwrap().len(), 1, "{changed:#}");
-    run.half_an_hour().await;
-    run.took_once(&[], "S10.2160p", 3).await;
-}
-
-/// The same through asking again for a done Want with a wider Scope, which reopens it.
-#[tokio::test]
-async fn a_done_want_asked_again_takes_the_better_pack_once() {
-    let mut run = Script {
-        episodes: 3,
-        steps: HELD_720P,
-        closed: true,
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    assert_eq!(run.library().await.state, Some(WantState::Available));
-    run.indexer.find(vec![release("S10.1080p")]);
-    let again = json!({"kind": "show", "name": "Severance", "year": 2022,
-                       "scope": {"selection": "all", "future": true}});
-    let asked = run.call("want_add", again).await;
-    assert!(
-        asked["change"].as_str().unwrap().contains("searching"),
-        "{asked:#}"
-    );
-    run.half_an_hour().await;
-    run.took_once(
-        &["S10E01.720p", "S10E02.720p", "S10E03.720p"],
-        "S10.1080p",
-        3,
-    )
-    .await;
-}
-
-/// A restart between the ask and the first tick changes nothing.
-#[tokio::test]
-async fn a_restart_after_asking_takes_the_pack_once() {
-    let mut run = Script {
-        episodes: 3,
-        steps: HELD_720P,
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    run.indexer.find(vec![release("S10.1080p")]);
-    run.call("want_search", json!({"want_id": run.want_id}))
-        .await;
-    run.engine = run.restarted();
-    run.half_an_hour().await;
-    run.took_once(
-        &["S10E01.720p", "S10E02.720p", "S10E03.720p"],
-        "S10.1080p",
-        3,
-    )
-    .await;
-}
-
-/// Two episodes held at 720p and two missing: a season Job for the missing beside one for
-/// the held. The pack fills the two and betters the two.
-#[tokio::test]
-async fn a_season_job_beside_upgrades_takes_the_pack_once() {
-    let mut run = Script {
-        episodes: 4,
-        steps: &[Feed("S10E01.720p"), Feed("S10E02.720p")],
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.play().await;
-    run.indexer.find(vec![release("S10.1080p")]);
-    let asked = run
-        .call("want_search", json!({"want_id": run.want_id}))
-        .await;
-    assert_eq!(asked["jobs"].as_array().unwrap().len(), 2, "{asked:#}");
-    run.half_an_hour().await;
-    run.took_once(&["S10E01.720p", "S10E02.720p"], "S10.1080p", 4)
-        .await;
 }
 
 /// A streaming season drops at once: two singles in one poll, then the pack and the other
@@ -684,73 +501,46 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
             run.engine.follow(run.now).await;
             run.engine.tick_at(run.now).await.unwrap();
         }
-        run.took_once(&[], "S10.1080p", 3).await;
+        run.took_once(&format!("restart {restart}"), &[], "S10.1080p", 3)
+            .await;
     }
 }
 
 /// #1669: a 720p episode, a 1080p episode, then a 720p pack, each from a Feed while the
 /// Jobs collect. The first Job chooses the pack and takes episode 2 from the Job still
-/// waiting on the 1080p single. Once the pack is placed, that single betters episode 2.
+/// waiting on the 1080p single. Once the pack is placed, that single betters episode 2, even
+/// when 21 packs filled the first Job's alternatives (#1724).
 #[tokio::test]
 async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
-    let mut run = Script {
-        episodes: 3,
-        wait_for_better: 1,
-        ..Script::default()
+    for packs in [1, 21] {
+        let script = Script {
+            episodes: 3,
+            wait_for_better: 1,
+            ..Script::default()
+        };
+        let mut run = script.start().await;
+        run.feed(&["S10E01.720p"]).await;
+        run.feed(&["S10E02.1080p"]).await;
+        let offered: Vec<String> = (0..packs).map(|n| format!("S10.720p.P{n:02}")).collect();
+        run.feed(&offered.iter().map(String::as_str).collect::<Vec<_>>())
+            .await;
+        for _ in 0..4 {
+            run.now += 16 * MINUTE;
+            run.engine.follow(run.now).await;
+            run.engine.tick_at(run.now).await.unwrap();
+        }
+        run.finish().await;
+        run.half_an_hour().await;
+        run.finish().await;
+        let taken = run.taken();
+        assert_eq!(taken.len(), 2, "{packs} packs: {taken:?}");
+        assert!(taken[0].starts_with("S10.720p"), "{packs} packs: {taken:?}");
+        assert_eq!(taken[1], "S10E02.1080p", "{packs} packs");
+        let mut live = run.live().await;
+        live.sort();
+        assert_eq!(live.len(), 3, "{live:#?}");
+        assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
     }
-    .start()
-    .await;
-    run.feed(&["S10E01.720p"]).await;
-    run.feed(&["S10E02.1080p"]).await;
-    run.feed(&["S10.720p"]).await;
-    for _ in 0..4 {
-        run.now += 16 * MINUTE;
-        run.engine.follow(run.now).await;
-        run.engine.tick_at(run.now).await.unwrap();
-    }
-    run.finish().await;
-    run.half_an_hour().await;
-    run.finish().await;
-    assert_eq!(run.taken(), ["S10.720p", "S10E02.1080p"]);
-    let mut live = run.live().await;
-    live.sort();
-    assert_eq!(live.len(), 3, "{live:#?}");
-    assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
-}
-
-/// #1724: as above, but the Feed brings 21 packs, so the Job that chooses one already keeps
-/// a full list of alternatives when it takes episode 2. The waiting Job's 1080p single still
-/// betters episode 2 once a pack is placed.
-#[tokio::test]
-async fn a_pack_with_full_alternatives_keeps_the_feeds_release_it_takes() {
-    let mut run = Script {
-        episodes: 3,
-        wait_for_better: 1,
-        ..Script::default()
-    }
-    .start()
-    .await;
-    run.feed(&["S10E01.720p"]).await;
-    run.feed(&["S10E02.1080p"]).await;
-    let packs: Vec<String> = (0..21).map(|n| format!("S10.720p.P{n:02}")).collect();
-    run.feed(&packs.iter().map(String::as_str).collect::<Vec<_>>())
-        .await;
-    for _ in 0..4 {
-        run.now += 16 * MINUTE;
-        run.engine.follow(run.now).await;
-        run.engine.tick_at(run.now).await.unwrap();
-    }
-    run.finish().await;
-    run.half_an_hour().await;
-    run.finish().await;
-    let taken = run.taken();
-    assert_eq!(taken.len(), 2, "{taken:?}");
-    assert!(taken[0].starts_with("S10.720p"), "{taken:?}");
-    assert_eq!(taken[1], "S10E02.1080p");
-    let mut live = run.live().await;
-    live.sort();
-    assert_eq!(live.len(), 3, "{live:#?}");
-    assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
 }
 
 fn name(short: &str) -> String {
@@ -758,10 +548,7 @@ fn name(short: &str) -> String {
 }
 
 fn release(short: &str) -> Release {
-    Release {
-        bytes: None,
-        ..common::release_from("tracker", &name(short))
-    }
+    common::unsized_release(&name(short))
 }
 
 struct Run {
@@ -795,12 +582,19 @@ struct Placed {
 }
 
 impl Script {
-    async fn run(self) -> Placed {
-        let expected = self.taken;
+    async fn run(self) {
+        let (case, taken) = (self.case, self.taken);
+        let (available, missed) = (self.available, self.missed);
         let mut run = self.start().await;
         run.play().await;
-        assert_eq!(run.taken(), expected, "{:?}", run.steps);
-        run.library().await
+        assert_eq!(run.taken(), taken, "{case}");
+        if available > 0 {
+            assert_eq!(run.library().await.available, available, "{case}");
+        }
+        if !missed.is_empty() {
+            let said = run.missed().await;
+            assert!(said.contains(missed), "{case}: {said}");
+        }
     }
 
     async fn start(self) -> Run {
@@ -927,8 +721,8 @@ fn engine(
 
 fn profiles() -> Profiles {
     common::profiles(json!({
-        "hd": { "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }] },
-        "uhd": { "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }] },
+        "hd": common::levels(&["1080p", "720p"]),
+        "uhd": common::levels(&["2160p", "1080p"]),
     }))
 }
 
@@ -988,9 +782,7 @@ impl Run {
     }
 
     async fn tick(&self) {
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
+        common::tick(&self.engine).await;
     }
 
     /// Every Download added since the last finish completes, a file per episode it names.
@@ -1021,10 +813,7 @@ impl Run {
 
     async fn call(&self, operation: &str, input: Value) -> Value {
         let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, operation, input).await.unwrap()
+        common::call(&registry, operation, input).await
     }
 
     /// The Want's first `missed`, in the words of its `choose` step.
@@ -1060,16 +849,19 @@ impl Run {
 
     /// No Job is left choosing, `pack` was downloaded once after `before`, and each of the
     /// `files` live files has its resolution.
-    async fn took_once(&mut self, before: &[&str], pack: &str, files: usize) {
+    async fn took_once(&mut self, case: &str, before: &[&str], pack: &str, files: usize) {
         self.finish().await;
-        assert_eq!(self.searching().await, 0, "a Job is left choosing");
+        assert_eq!(self.searching().await, 0, "{case}: a Job is left choosing");
         let mut taken = before.to_vec();
         taken.push(pack);
-        assert_eq!(self.taken(), taken, "downloaded");
+        assert_eq!(self.taken(), taken, "{case}: downloaded");
         let live = self.live().await;
-        assert_eq!(live.len(), files, "{live:#?}");
+        assert_eq!(live.len(), files, "{case}: {live:#?}");
         let resolution = pack.split('.').nth(1).unwrap();
-        assert!(live.iter().all(|f| f.contains(resolution)), "{live:#?}");
+        assert!(
+            live.iter().all(|f| f.contains(resolution)),
+            "{case}: {live:#?}"
+        );
     }
 
     /// Running Jobs at Search or Decide.

@@ -7,9 +7,9 @@
 use crate::common;
 
 use bowerbird_compare::import::{FoundFile, SourceItem, import_item};
-use bowerbird_core::id::{MediaPathId, ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, Registry};
-use common::World;
+use bowerbird_core::id::{MediaPathId, ProfileId};
+use bowerbird_core::{ExternalIds, Kind, LibraryPath, Registry};
+use common::{Rig, World};
 use futures::future::join_all;
 use serde_json::{Value, json};
 
@@ -24,15 +24,11 @@ const FILMS: [(u64, &str); 6] = [
 ];
 
 async fn want_add(registry: &Registry, tmdb: u64, name: &str) -> Value {
-    let caller = Caller::User(UserId::generate());
     let input = json!({
         "kind": "film", "name": name, "year": 2019,
         "ids": {"tmdb_id": tmdb}, "profile_id": "hd",
     });
-    registry
-        .call(CallContext { caller }, "want_add", input)
-        .await
-        .unwrap()
+    common::call(registry, "want_add", input).await
 }
 
 /// Titles and Wants per TMDB id.
@@ -61,14 +57,10 @@ fn one_each(wants: u32) -> Vec<(i64, u32, u32)> {
         .collect()
 }
 
-fn profiles() -> bowerbird_profiles::Profiles {
-    common::profiles(json!({"hd": {"levels": [{"resolution": "1080p"}]}}))
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_want_adds_at_once_make_one_title_and_one_want() {
     let world = World::new();
-    let registry = world.registry(&profiles());
+    let registry = world.registry(&common::profiles(common::hd()));
     let calls = FILMS
         .iter()
         .flat_map(|&(tmdb, name)| [(tmdb, name), (tmdb, name)])
@@ -83,7 +75,7 @@ async fn two_want_adds_at_once_make_one_title_and_one_want() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
-    let world = World::new();
+    let world = Rig::with(World::new(), common::hd(), |_| {});
     for (tmdb, name) in FILMS {
         let folder = world
             .path("films")
@@ -92,10 +84,9 @@ async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
         let file = format!("{name} (2019) [Bluray-1080p].mkv");
         std::fs::write(folder.join(file), b"video").unwrap();
     }
-    let engine = world.engine(world.settings(), world.plugins());
-    let registry = world.registry_with(&profiles(), &engine);
+    let registry = world.registry();
     let adds = join_all(FILMS.map(|(tmdb, name)| want_add(&registry, tmdb, name)));
-    let (_, scanned) = tokio::join!(adds, engine.scan_library());
+    let (_, scanned) = tokio::join!(adds, world.engine.scan_library());
 
     let scanned = scanned.unwrap().unwrap();
     assert_eq!(scanned.media_paths[&MediaPathId::new("films")].adopted, 6);
@@ -105,7 +96,7 @@ async fn a_want_add_racing_a_scan_that_adopts_the_film_makes_one_title() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_import_racing_a_want_add_makes_one_title() {
     let world = World::new();
-    let registry = world.registry(&profiles());
+    let registry = world.registry(&common::profiles(common::hd()));
     let raced = FILMS.iter().enumerate().map(|(at, &(tmdb, name))| {
         let path = format!("{name} (2019)/{name}.2019.1080p.BluRay-GROUP.mkv");
         let on_disk = world.path("films").join(&path);

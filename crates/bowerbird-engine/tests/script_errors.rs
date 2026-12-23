@@ -5,6 +5,7 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use axum::Router;
@@ -15,10 +16,11 @@ use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Event, PartState, WarningKind};
-use bowerbird_engine::{Engine, Feed, Plugins};
+use bowerbird_engine::Feed;
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, Adapters, TABLES, Tracker};
+use common::{Rig, World, levels};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::{broadcast, watch};
@@ -65,11 +67,18 @@ fn latest(parse: &str) -> Adapter {
 }
 
 struct Site {
-    world: common::World,
-    engine: Engine,
+    rig: Rig,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
     adapters: watch::Sender<Arc<BTreeMap<AdapterId, Adapter>>>,
     _dir: TempDir,
+}
+
+impl Deref for Site {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Site {
@@ -100,27 +109,20 @@ impl Site {
             Store::open(dir.path().join("indexers.db"), &[TABLES]).unwrap(),
             Arc::new(|| None),
         ));
-        let world = common::World::new();
         let others = common::indexers(others);
-        let plugins = Plugins {
-            indexers: Arc::new(move || {
+        let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
+            plugins.indexers = Arc::new(move || {
                 let indexer = indexers.get(&id).unwrap();
                 let built: Arc<dyn IndexerProtocol> =
                     Arc::new(indexers.adapter_indexer(&id, &indexer).unwrap());
                 let mut all = others();
                 all.insert(id.clone(), built);
                 all
-            }),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "any" }],
-            }})),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        let events = world.bus.subscribe();
+            });
+        });
+        let events = rig.bus.subscribe();
         Self {
-            world,
-            engine,
+            rig,
             events,
             adapters,
             _dir: dir,
@@ -146,7 +148,7 @@ impl Site {
     /// Each `indexer_failing` Warning open now, unlike [`Site::warnings`]' changes since
     /// last asked: its Indexer, reason and message.
     async fn open(&self) -> Vec<(Option<IndexerId>, Option<String>, String)> {
-        let open = self.world.open_warnings(WarningKind::IndexerFailing).await;
+        let open = self.open_warnings(WarningKind::IndexerFailing).await;
         open.into_iter()
             .map(|open| (open.indexer_id, open.reason, open.message))
             .collect()
@@ -252,7 +254,7 @@ async fn an_open_failing_warning_follows_the_latest_failure() {
     let mut said = Vec::new();
     for (minutes, what) in [(0, "a browser check"), (15, "a CAPTCHA"), (30, "a CAPTCHA")] {
         site.poll(&asks(what), start + minutes * MINUTE).await;
-        let open = site.world.open_warnings(WarningKind::IndexerFailing).await;
+        let open = site.open_warnings(WarningKind::IndexerFailing).await;
         let [open] = open.as_slice() else {
             panic!("{what}: {open:?}")
         };
@@ -314,8 +316,7 @@ async fn a_failing_indexer_leaves_the_others_working() {
     );
     let start = common::now();
     site.poll(&broken, start).await;
-    site.world
-        .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
+    site.matched_film("Quillon", 2019, "hd", PartState::Missing, None)
         .await;
     let wanted = "Quillon.2019.1080p.WEB-DL-GROUP";
     other.publish([common::release_from("fake", wanted)]);
@@ -343,10 +344,7 @@ async fn a_failing_indexer_leaves_the_others_working() {
         (1, 1, None, None)
     );
     site.engine.tick().await.unwrap();
-    let added: Vec<String> = (site.world.client.added().into_iter())
-        .map(|release| release.name)
-        .collect();
-    assert_eq!(added, [wanted]);
+    assert_eq!(site.taken(), [wanted]);
 
     let fixed = site.poll(&latest(READ), start + 30 * MINUTE).await;
     assert_eq!((fixed.failing, fixed.error), (None, None));

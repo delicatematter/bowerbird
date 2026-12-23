@@ -117,14 +117,14 @@ impl Harness {
             .0
     }
 
-    async fn schedule_rans(&self) -> i64 {
+    async fn events(&self, name: &'static str) -> i64 {
         self.store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT count(*) FROM event WHERE name = 'schedule_ran'",
-                    [],
-                    |r| r.get(0),
-                )?)
+            .call(move |c| {
+                Ok(
+                    c.query_row("SELECT count(*) FROM event WHERE name = ?1", [name], |r| {
+                        r.get(0)
+                    })?,
+                )
             })
             .await
             .unwrap()
@@ -155,6 +155,8 @@ impl Harness {
     }
 }
 
+/// A new Schedule is due at once. Due many times over while Bowerbird was down, it runs once,
+/// not once per missed slot.
 #[tokio::test]
 async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     let h = harness();
@@ -167,20 +169,24 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
             .all(|b| h.runs_of(b.name) == 1),
         "every Schedule runs at first start"
     );
-    assert_eq!(
-        h.runs_of(ScheduleName::Certificate),
-        0,
-        "its feature is off"
-    );
+    let certificate = h.runs_of(ScheduleName::Certificate);
+    assert_eq!(certificate, 0, "its feature is off");
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    assert_eq!(scan.runs.len(), 1);
-    assert_eq!(scan.runs[0].outcome.as_deref(), Some("done"));
+    assert_eq!(scan.runs.len(), 1, "first start");
+    assert_eq!(scan.runs[0].outcome.as_deref(), Some("done"), "first start");
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    assert_eq!(next, now + 6 * 3600);
+    assert_eq!(next, now + 6 * 3600, "first start");
     h.schedules.run_due_at(next - 1).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1, "a second early");
     h.schedules.run_due_at(next).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2);
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2, "at its interval");
+
+    let week_later = next + 7 * 86_400;
+    h.schedules.run_due_at(week_later).await.unwrap();
+    h.schedules.run_due_at(week_later).await.unwrap();
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 3, "a week down");
+    let next = h.next_run(ScheduleName::LibraryScan).await;
+    assert_eq!(next, Some(week_later + 6 * 3600), "a week down");
 }
 
 #[tokio::test]
@@ -212,6 +218,7 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2, "on again, it runs");
 }
 
+/// The time it has already, set again, keeps the next run and logs nothing (#865).
 #[tokio::test]
 async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     let h = harness();
@@ -226,10 +233,22 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
         (before + 1800..=after + 1800).contains(&next),
         "one cadence from the change"
     );
+
+    let logged = h.events("schedule_changed").await;
+    let at = ScheduleRef::Id(scan.id.clone());
+    let set = |on, when| h.schedules.set(&at, on, Some(when), "test".into());
+    let (again, change) = set(Some(true), half_hour).await.unwrap();
+    assert_eq!(change, None, "set again");
+    let kept = again.next_run_at.as_deref().and_then(date::seconds);
+    assert_eq!(kept, Some(next), "set again");
+    assert_eq!(h.events("schedule_changed").await, logged, "set again");
+    let refused = set(None, Span::ZERO).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::InvalidInput, "a bad time");
+
     h.schedules.run_due_at(next - 1).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1, "a second early");
     h.schedules.run_due_at(next).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2);
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2, "at its new time");
     assert_eq!(
         h.next_run(ScheduleName::LibraryScan).await,
         Some(next + 1800),
@@ -242,136 +261,11 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     let after = date::now_seconds();
     assert_eq!(retimed.when, two_days);
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    assert!((before + 2 * 86_400..=after + 2 * 86_400).contains(&next));
-}
+    let moved = before + 2 * 86_400..=after + 2 * 86_400;
+    assert!(moved.contains(&next), "every two days");
 
-/// #2635: Run now left the next run where it was, so the page read "now" a moment after.
-#[tokio::test]
-async fn run_now_counts_the_next_run_from_that_run() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let seeded = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    let before = date::now_seconds();
-    h.run_to_end(&scan.id).await;
-    let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    assert!(seeded <= before + 1, "a new Schedule is due at once");
-    assert!(
-        next >= before + scan.when.as_i64(),
-        "one cadence from the run"
-    );
-}
-
-/// #865: the time it has already, set again, keeps the next run and logs nothing.
-#[tokio::test]
-async fn setting_what_a_schedule_has_changes_nothing() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let half_hour = Span::minutes(30);
-    h.set(&scan.id, Some(true), Some(half_hour)).await;
-    let next = h.next_run(ScheduleName::LibraryScan).await;
-    let changes = || {
-        h.store.call(|c| {
-            Ok(c.query_row(
-                "SELECT count(*) FROM event WHERE name = 'schedule_changed'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )?)
-        })
-    };
-    let logged = changes().await.unwrap();
-    let (again, change) = h
-        .schedules
-        .set(
-            &ScheduleRef::Id(scan.id.clone()),
-            Some(true),
-            Some(half_hour),
-            "test".into(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(change, None);
-    assert_eq!(again.next_run_at.as_deref().and_then(date::seconds), next);
-    assert_eq!(changes().await.unwrap(), logged, "no Event");
-
-    let (_, change) = h
-        .schedules
-        .set(
-            &ScheduleRef::Id(scan.id.clone()),
-            Some(false),
-            Some(Span::days(1)),
-            "test".into(),
-        )
-        .await
-        .unwrap();
+    let (_, change) = set(Some(false), Span::days(1)).await.unwrap();
     assert_eq!(change.as_deref(), Some("off · every 1d"));
-}
-
-#[tokio::test]
-async fn a_schedule_due_while_down_runs_once_not_once_per_missed_slot() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    h.set(&scan.id, None, Some(Span::hours(1))).await;
-    let week_later = date::now_seconds() + 7 * 86_400;
-    h.schedules.run_due_at(week_later).await.unwrap();
-    h.schedules.run_due_at(week_later).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
-    assert_eq!(
-        h.next_run(ScheduleName::LibraryScan).await,
-        Some(week_later + 3600)
-    );
-}
-
-#[tokio::test]
-async fn two_runs_of_one_schedule_never_overlap() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let held = h.gate.acquire_many(1000).await.unwrap();
-    let first = h
-        .schedules
-        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
-        .await
-        .unwrap();
-    // Not a poll of `running_since`: it shows from the claim, before the run is recorded
-    // (#831).
-    h.started.notified().await;
-    let running = h.schedule(ScheduleName::LibraryScan).await;
-    assert!(running.running_since.is_some(), "running");
-    assert!(
-        running.runs[0].finished_at.is_none(),
-        "listed while it runs"
-    );
-    let refused = h
-        .schedules
-        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
-        .await
-        .unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-    let due = h
-        .schedules
-        .run_due_at(date::now_seconds() + 30 * 86_400)
-        .await;
-    let started: Vec<_> = due
-        .unwrap()
-        .into_iter()
-        .filter(|run| run.id != running.runs[0].id)
-        .collect();
-    assert!(
-        started.iter().all(|run| run.outcome.is_some()),
-        "others ran: {started:?}"
-    );
-    drop(held);
-    h.schedules.ended(&first.id).await.unwrap();
-    assert_eq!(
-        h.runs_of(ScheduleName::LibraryScan),
-        1,
-        "the due run was not started beside it"
-    );
-    assert!(
-        h.schedule(ScheduleName::LibraryScan)
-            .await
-            .running_since
-            .is_none()
-    );
 }
 
 #[tokio::test]
@@ -429,33 +323,15 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
         "the last run is the one that did nothing"
     );
     assert!(retention.runs[0].finished_at.is_some());
-    assert_eq!(h.schedule_rans().await, 0);
+    assert_eq!(h.events("schedule_ran").await, 0);
 
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     h.run_to_end(&scan.id).await;
     assert_eq!(
-        h.schedule_rans().await,
+        h.events("schedule_ran").await,
         1,
         "a run that did something logs one"
     );
-}
-
-#[tokio::test]
-async fn a_bad_time_is_refused() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let zero = Span::ZERO;
-    let refused = h
-        .schedules
-        .set(
-            &ScheduleRef::Id(scan.id.clone()),
-            None,
-            Some(zero),
-            "test".into(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::InvalidInput);
 }
 
 #[tokio::test]
@@ -491,12 +367,16 @@ async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_
     assert!(!kept, "the write left it out");
 }
 
-/// #1524: a long run answers at once, as started; a second call while it runs is refused
-/// and starts nothing; its end is read from `schedule_list` and its `schedule_ran`.
+/// #1524: a long run answers at once, as started. While it runs, a second call is refused and a
+/// due run is not started beside it. Its end is read from `schedule_list` and its
+/// `schedule_ran`, and the next run counts from it (#2635).
 #[tokio::test(start_paused = true)]
 async fn run_now_answers_at_once_and_its_end_is_read_later() {
     let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let seeded = h.next_run(ScheduleName::LibraryScan).await.unwrap();
+    let before = date::now_seconds();
+    assert!(seeded <= before + 1, "a new Schedule is due at once");
     let held = h.gate.acquire_many(1000).await.unwrap();
     let scan_ref = ScheduleRef::Id(scan.id.clone());
     let call = h.schedules.run(&scan_ref, "test".into());
@@ -504,32 +384,49 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
         .await
         .expect("answers within a second, the run still going")
         .unwrap();
+    let after = date::now_seconds();
     assert_eq!(
         (started.finished_at.as_deref(), started.outcome.as_deref()),
         (None, None)
     );
     assert_eq!(started.by.as_deref(), Some("test"));
 
+    // Not a poll of `running_since`: it shows from the claim, before the run is recorded
+    // (#831).
     h.started.notified().await;
-    let refused = h
-        .schedules
-        .run(&ScheduleRef::Id(scan.id.clone()), "test".into())
-        .await
-        .unwrap_err();
+    let refused = h.schedules.run(&scan_ref, "test".into()).await;
+    let refused = refused.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
     let running = h.schedule(ScheduleName::LibraryScan).await;
-    assert!(running.running_since.is_some());
+    assert!(running.running_since.is_some(), "running");
     assert_eq!(running.runs.len(), 1, "the refused call started nothing");
     assert_eq!(running.runs[0].id, started.id);
+    assert_eq!(running.runs[0].finished_at, None, "listed while it runs");
+
+    let month_later = date::now_seconds() + 30 * 86_400;
+    let due = h.schedules.run_due_at(month_later).await.unwrap();
+    let mut others = due.iter().filter(|run| run.id != started.id);
+    assert!(
+        others.all(|run| run.outcome.is_some()),
+        "others ran: {due:?}"
+    );
+    let logged = h.events("schedule_ran").await;
 
     drop(held);
     let ended = h.schedules.ended(&started.id).await.unwrap();
     assert_eq!(ended.outcome.as_deref(), Some("done"));
     let listed = h.schedule(ScheduleName::LibraryScan).await;
-    assert_eq!(listed.running_since, None);
-    assert_eq!(listed.runs[0].outcome.as_deref(), Some("done"));
-    assert_eq!(h.schedule_rans().await, 1);
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
+    assert_eq!(listed.running_since, None, "ended");
+    assert_eq!(listed.runs[0].outcome.as_deref(), Some("done"), "ended");
+    assert_eq!(h.events("schedule_ran").await, logged + 1, "ended");
+    let runs = h.runs_of(ScheduleName::LibraryScan);
+    assert_eq!(runs, 1, "the due run was not started beside it");
+    let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
+    let cadence = scan.when.as_i64();
+    assert!(
+        (before + cadence..=after + cadence).contains(&next),
+        "one cadence from the run"
+    );
 }
 
 /// #2936: a Schedule that follows a feature is on exactly while it is set up, whatever the

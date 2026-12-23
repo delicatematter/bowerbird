@@ -12,41 +12,45 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
-use bowerbird_core::id::{IndexerId, JobId, MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, IndexerProtocol,
+    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, DownloadState,
     Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{Mode, OperationError, PartState, Release, WarningKind};
-use bowerbird_engine::{Engine, Indexers, Job, JobState, Plugins, StepOutcome, StepResult};
+use bowerbird_core::{Mode, OperationError, PartState, WarningKind};
+use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
-use bowerbird_library::{LibraryScanOutput, OwnFolders};
+use bowerbird_library::{LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable};
 use bowerbird_wants::want::{self, Commit};
-use common::{World, read, release_from};
+use common::{Rig, World, levels, read, release_from};
 use futures::future::BoxFuture;
+use serde_json::json;
 
 const OLD: &[u8] = b"the 720p film, on disk before Bowerbird";
 const NEW: &[u8] = b"the 1080p film from the Download";
 
 struct Lib {
-    world: World,
-    offered: Arc<Mutex<Vec<Release>>>,
-    engine: Engine,
+    rig: Rig,
+    feed: Arc<FakeFeed>,
 }
 
 impl std::ops::Deref for Lib {
-    type Target = World;
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
+}
+
+/// `films` at `<dir>/films`, with the real Placer.
+fn films() -> Lib {
+    lib(|_| Vec::new(), false)
 }
 
 /// `films` at `<dir>/films` unless `media_paths` says otherwise.
@@ -89,31 +93,17 @@ fn lib_reading(
     let own_folders =
         OwnFolders::state(world.dir.path()).with("the cache folder", world.path("cache"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
-    let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
-    let shared = Arc::clone(&offered);
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let releases = shared.lock().unwrap().clone();
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
-        BTreeMap::from([(IndexerId::new("fake"), indexer)])
-    });
-    let plugins = Plugins {
-        indexers,
-        profiles: common::profiles(serde_json::json!({"up": {
-            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        }})),
-        placer: placer(world.dir.path()),
-        processor: Some(Arc::new(Unpack)),
-        container_reader: reader,
-        ..world.plugins()
-    };
     world.storage.delete_files_of_removed_titles = delete_removed;
-    let settings = world.settings();
-    let engine = world.engine(settings, plugins);
-    Lib {
-        world,
-        offered,
-        engine,
-    }
+    let feed = FakeFeed::finding(Vec::new());
+    let placer = placer(world.dir.path());
+    let up = json!({ "up": levels(&["1080p", "720p"]) });
+    let rig = Rig::with(world, up, |plugins| {
+        plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
+        plugins.placer = placer;
+        plugins.processor = Some(Arc::new(Unpack));
+        plugins.container_reader = reader;
+    });
+    Lib { rig, feed }
 }
 
 impl Lib {
@@ -122,6 +112,59 @@ impl Lib {
         let available = PartState::Available;
         let (want, part_id) = self.matched_film(name, year, "up", available, None).await;
         (want.title.id, part_id)
+    }
+
+    /// Dune (2021) holding `path` in `films`, its bytes [`OLD`]; its 1080p Download is written
+    /// for [`Self::upgrade_dune`].
+    async fn dune_at(&self, path: &str) -> (TitleId, PartId) {
+        self.write(&format!("films/{path}"), OLD);
+        self.dune_recorded_at(path).await
+    }
+
+    /// [`Self::dune_at`] with no Download written.
+    async fn dune_held(&self, path: &str) -> (TitleId, PartId) {
+        self.write(&format!("films/{path}"), OLD);
+        let (title, part) = self.film("Dune", 2021).await;
+        self.row("films", path, &part).await;
+        (title, part)
+    }
+
+    /// [`Self::dune_at`] with its file only recorded: the test puts there what it wants.
+    async fn dune_recorded_at(&self, path: &str) -> (TitleId, PartId) {
+        let (title, part) = self.film("Dune", 2021).await;
+        self.row("films", path, &part).await;
+        self.write("downloads/dune.mkv", NEW);
+        (title, part)
+    }
+
+    async fn upgrade_dune(&self, title_id: &TitleId) -> (Job, Vec<StepResult>) {
+        self.upgrade(title_id, "Dune.2021", &["downloads/dune.mkv"])
+            .await
+    }
+
+    fn exists(&self, relative: &str) -> bool {
+        self.path(format!("films/{relative}")).exists()
+    }
+
+    /// The bytes of `relative` in `films`.
+    fn film_bytes(&self, relative: &str) -> Vec<u8> {
+        read(&self.path(format!("films/{relative}")))
+    }
+
+    async fn set_missing(&self, part: &PartId) {
+        let part = part.clone();
+        self.store
+            .call(move |c| want::set_part_state(c, &part, PartState::Missing))
+            .await
+            .unwrap();
+    }
+
+    /// A Library scan's answer for `films`.
+    async fn scan(&self) -> MediaPathScan {
+        let mut scanned = self.engine.scan_library().await.unwrap().unwrap();
+        (scanned.media_paths)
+            .remove(&MediaPathId::new("films"))
+            .unwrap()
     }
 
     /// A live 720p media file row of `part` at `path` in `media_path`; the file is the test's.
@@ -140,16 +183,6 @@ impl Lib {
             })
             .await
             .unwrap()
-    }
-
-    /// The `job_list` operation's answer, called as a user.
-    async fn job_list(&self, args: serde_json::Value) -> serde_json::Value {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, "job_list", args).await.unwrap()
     }
 
     /// `relative` under the temp folder, with its folders.
@@ -174,8 +207,10 @@ impl Lib {
 
     /// The first half of [`Self::upgrade`]: the Job, its Download added.
     async fn start_upgrade(&self, title_id: &TitleId, name: &str) -> Job {
-        *self.offered.lock().unwrap() =
-            vec![release_from("fake", &format!("{name}.1080p.WEB-DL-GROUP"))];
+        (self.feed).find(vec![release_from(
+            "fake",
+            &format!("{name}.1080p.WEB-DL-GROUP"),
+        )]);
         let mut jobs = self.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "an upgrade starts");
         self.engine.tick().await.unwrap();
@@ -217,12 +252,12 @@ fn guard_step(steps: &[StepResult]) -> Option<&str> {
 const OLD_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const NEW_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 
+/// An upgrade deletes the Part's own file, and leaves its subtitles, artwork, extras and other
+/// Titles, and the Download.
 #[tokio::test]
 async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
+    let lib = films();
+    let (title, _) = lib.dune_at(OLD_PATH).await;
     let beside = [
         "films/Dune (2021)/Dune (2021).en.srt",
         "films/Dune (2021)/poster.jpg",
@@ -232,74 +267,49 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
     for path in beside {
         lib.write(path, path.as_bytes());
     }
-    lib.write("downloads/Dune.2021.1080p/dune.mkv", NEW);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/Dune.2021.1080p/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
-    assert!(
-        !lib.path(format!("films/{OLD_PATH}")).exists(),
-        "the old file stayed"
-    );
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+    assert!(!lib.exists(OLD_PATH), "the old file stayed");
     for path in beside {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
     }
-    assert_eq!(
-        read(&lib.path("downloads/Dune.2021.1080p/dune.mkv")),
-        NEW,
-        "the Download"
-    );
-}
-
-/// #995, BEHAVIORS.md 8.9: one Part held by two live rows is upgraded by one file. Every piece goes
-/// and the trailer beside them stays.
-#[tokio::test]
-async fn an_upgrade_of_a_film_in_pieces_replaces_every_piece() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    let pieces = ["cd1", "cd2"].map(|piece| format!("Dune (2021)/Dune (2021) - {piece}.mkv"));
-    for piece in &pieces {
-        lib.write(&format!("films/{piece}"), OLD);
-        lib.row("films", piece, &part).await;
-    }
-    let trailer = "films/Dune (2021)/Dune (2021)-trailer.mkv";
-    lib.write(trailer, trailer.as_bytes());
-    lib.write("downloads/dune.mkv", NEW);
-
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    for piece in &pieces {
-        assert!(
-            !lib.path(format!("films/{piece}")).exists(),
-            "{piece} stayed"
-        );
-    }
-    assert_eq!(read(&lib.path(trailer)), trailer.as_bytes());
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
-    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-    assert_eq!(lib.state(&part).await, PartState::Available);
+    assert_eq!(read(&lib.path("downloads/dune.mkv")), NEW, "the Download");
 }
 
 /// #1328: an upgrade deletes the old file, and its row keeps the path. A file put back
 /// there is new: a scan adopts it under a new id, and it ends a Shadow choice waiting for
-/// the Part.
+/// the Part. The Job that placed the deleted file still reads Replaced (#1403).
 #[tokio::test]
 async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
     for choice_waits in [false, true] {
-        let lib = lib(|_| Vec::new(), false);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.write(&format!("films/{OLD_PATH}"), OLD);
-        let old = lib.row("films", OLD_PATH, &part).await;
-        lib.write("downloads/dune.mkv", NEW);
-        let (job, steps) = lib
-            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        let case = format!("choice_waits {choice_waits}");
+        let lib = films();
+        let (want, part) = lib
+            .matched_film("Dune", 2021, "up", PartState::Missing, None)
             .await;
-        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-        assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
+        let title = want.title.id;
+        let hd = release_from("fake", "Dune.2021.720p.WEB-DL-GROUP");
+        lib.feed.find(vec![hd]);
+        let first = lib.engine.search_title(title.clone()).await.unwrap();
+        lib.engine.tick().await.unwrap();
+        lib.write("downloads/dune-720p.mkv", OLD);
+        let (first, steps) = lib.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
+        assert_eq!(first.state, JobState::Succeeded, "placed: {steps:#?}");
+        assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "placed");
+        let [old] = lib.ids_at_old_path().await.try_into().unwrap();
+        // A held film's Want is done and takes no upgrade; this stands in for a Want that
+        // `want::fulfill` reopened.
+        lib.store
+            .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
+            .await
+            .unwrap();
+
+        lib.write("downloads/dune.mkv", NEW);
+        let (second, steps) = lib.upgrade_dune(&title).await;
+        assert_eq!(second.state, JobState::Succeeded, "upgraded: {steps:#?}");
+        assert!(!lib.exists(OLD_PATH), "{case}: upgraded");
 
         // Shadow, under a Profile that wants more than the 1080p file placed: the Feed's
         // 2160p Release is the Shadow choice.
@@ -308,293 +318,156 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             feed.publish([release_from("fake", "Dune.2021.2160p.WEB-DL-GROUP")]);
             let plugins = Plugins {
                 indexers: common::indexers(vec![("fake", feed)]),
-                profiles: common::profiles(serde_json::json!({"up": {
-                    "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                }})),
-                ..lib.plugins()
+                profiles: common::profiles(json!({ "up": levels(&["2160p", "1080p"]) })),
+                ..lib.world.plugins()
             };
             let library = lib.library_config.clone();
-            let engine = lib.engine_as(Mode::Shadow, lib.settings(), plugins, library);
+            let engine = lib.engine_as(Mode::Shadow, lib.settings.clone(), plugins, library);
             let now = common::now();
             engine.follow(now).await;
             engine.tick_at(now).await.unwrap();
             engine.tick_at(now + 60).await.unwrap();
-            let (choices, state) = newest_job(&lib).await;
-            assert_eq!((choices, state.as_str()), (1, "running"));
+            assert_eq!(newest_job(&lib).await, (1, "running".into()), "chosen");
             Some(engine)
         } else {
             None
         };
-        let engine = shadow.as_ref().unwrap_or(&lib.engine);
 
         lib.write(&format!("films/{OLD_PATH}"), OLD);
+        let engine = shadow.as_ref().unwrap_or(&lib.engine);
         engine.scan_library().await.unwrap().unwrap();
         assert_eq!(
             lib.live().await,
             [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
-            "choice_waits {choice_waits}"
+            "{case}: put back"
         );
-        let at_old: Vec<MediaFileId> = lib
-            .store
-            .call(|c| {
-                let mut statement = c.prepare("SELECT id FROM media_file WHERE path = ?1")?;
-                let rows = statement.query_map([OLD_PATH], |r| r.get(0))?;
-                Ok(rows.collect::<Result<Vec<_>, _>>()?)
-            })
-            .await
-            .unwrap();
-        assert_eq!(at_old.len(), 1);
-        assert_ne!(at_old[0], old, "a new id, not the replaced row's");
-        assert_eq!(lib.state(&part).await, PartState::Available);
+        let [new] = lib.ids_at_old_path().await.try_into().unwrap();
+        assert_ne!(new, old, "{case}: a new id, not the replaced row's");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
 
         if let Some(engine) = &shadow {
             engine.tick_at(common::now() + 120).await.unwrap();
-            assert_eq!(newest_job(&lib).await, (1, "canceled".into()));
+            assert_eq!(newest_job(&lib).await, (1, "canceled".into()), "put back");
+            continue;
         }
+        let listed = lib.call("job_list", json!({"title_id": title})).await;
+        let placed: Vec<_> = (listed["items"].as_array().unwrap().iter())
+            .map(|job| json!([job["id"], job["placed"]]))
+            .collect();
+        assert_eq!(
+            placed,
+            [json!([second.id, "held"]), json!([first.id, "replaced"])],
+            "put back: {listed}"
+        );
     }
 }
 
-/// #1403: a file put back at the path an upgrade deleted takes the replaced row's place.
-/// The Job that placed the deleted file still reads Replaced.
+/// #1480: a video put beside a film or an episode that holds a file is not its second copy. A
+/// scan lists it as an extra video, and the upgrade deletes only the Part's own file.
 #[tokio::test]
-async fn an_earlier_jobs_file_reads_replaced_after_a_file_is_put_back_at_its_path() {
-    let lib = lib(|_| Vec::new(), false);
-    let (want, _) = lib
-        .matched_film("Dune", 2021, "up", PartState::Missing, None)
-        .await;
-    let title = want.title.id;
-    *lib.offered.lock().unwrap() = vec![release_from("fake", "Dune.2021.720p.WEB-DL-GROUP")];
-    let first = lib.engine.search_title(title.clone()).await.unwrap();
-    lib.engine.tick().await.unwrap();
-    lib.write("downloads/dune-720p.mkv", OLD);
-    let (first, steps) = lib.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
-    assert_eq!(first.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
-    // A held film's Want is done and takes no upgrade; this stands in for a Want that
-    // `want::fulfill` reopened.
-    lib.store
-        .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
-        .await
-        .unwrap();
-
-    lib.write("downloads/dune-1080p.mkv", NEW);
-    let (second, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune-1080p.mkv"])
-        .await;
-    assert_eq!(second.state, JobState::Succeeded, "{steps:#?}");
-
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(
-        lib.live().await,
-        [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")]
-    );
-
-    let listed = lib.job_list(serde_json::json!({"title_id": title})).await;
-    let placed: Vec<_> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|job| (job["id"].clone(), job["placed"].clone()))
-        .collect();
-    assert_eq!(
-        placed,
-        [
-            (serde_json::json!(second.id), serde_json::json!("held")),
-            (serde_json::json!(first.id), serde_json::json!("replaced")),
-        ],
-        "{listed}"
-    );
-}
-
-/// #1480: a video put beside a film that holds a file is not that film's second copy. A
-/// scan lists it as an extra video, and the film's upgrade deletes only the film's own file.
-#[tokio::test]
-async fn a_video_dropped_beside_a_held_film_survives_its_upgrade() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Harbor Lights", 2019).await;
-    let own = "Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-720p].mkv";
-    lib.write(&format!("films/{own}"), OLD);
-    lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let dropped = "Harbor Lights (2019)/Harbor Lights Returns.mkv";
-    let theirs = b"another film a person put in this folder, larger than the held one";
-    lib.write(&format!("films/{dropped}"), theirs);
-
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!(films.adopted, 0, "{scanned:#?}");
-    assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
-        .map(|u| (u.path.as_str(), u.reason.as_str()))
-        .collect();
-    assert_eq!(listed, [(dropped, "extra_video")]);
-    assert_eq!(lib.state(&part).await, PartState::Available);
-
-    lib.write("downloads/harbor.mkv", NEW);
-    let (job, steps) = lib
-        .upgrade(&title, "Harbor.Lights.2019", &["downloads/harbor.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert!(
-        !lib.path(format!("films/{own}")).exists(),
-        "the old file stayed"
-    );
-    assert_eq!(read(&lib.path(format!("films/{dropped}"))), theirs);
-    assert_eq!(
-        lib.live().await,
-        ["films:Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-1080p].mkv"]
-    );
-}
-
-/// #1480: the same for an episode.
-#[tokio::test]
-async fn a_video_dropped_beside_a_held_episode_survives_its_upgrade() {
-    let lib = lib(|_| Vec::new(), false);
-    let want = lib
-        .matched_show("Quiet Harbor", 2019, "up", &[(1, 1)], None)
-        .await;
-    let own = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
-    lib.write(&format!("films/{own}"), OLD);
-    lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let dropped = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 Commentary.mkv";
-    let theirs = b"a commentary a person put beside the episode, larger than the episode";
-    lib.write(&format!("films/{dropped}"), theirs);
-
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!(films.adopted, 0, "{scanned:#?}");
-    assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
-        .map(|u| (u.path.as_str(), u.reason.as_str()))
-        .collect();
-    assert_eq!(listed, [(dropped, "extra_video")]);
-
-    lib.write("downloads/quiet.harbor.s01e01.mkv", NEW);
-    let (job, steps) = lib
-        .upgrade(
-            &want.title.id,
+async fn a_video_dropped_beside_a_held_file_survives_its_upgrade() {
+    for (release, own, dropped, upgraded) in [
+        (
+            "Harbor.Lights.2019",
+            "Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-720p].mkv",
+            "Harbor Lights (2019)/Harbor Lights Returns.mkv",
+            "Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-1080p].mkv",
+        ),
+        (
             "Quiet.Harbor.S01E01",
-            &["downloads/quiet.harbor.s01e01.mkv"],
-        )
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert!(
-        !lib.path(format!("films/{own}")).exists(),
-        "the old file stayed"
-    );
-    assert_eq!(read(&lib.path(format!("films/{dropped}"))), theirs);
-    assert_eq!(lib.live().await.len(), 1, "{:?}", lib.live().await);
-}
+            OWN_E01,
+            "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 Commentary.mkv",
+            "Quiet Harbor (2019)/Season 01/Quiet Harbor - S01E01 [WEBDL-1080p].mkv",
+        ),
+    ] {
+        let lib = films();
+        let title = if own == OWN_E01 {
+            let episodes = [(1, 1)];
+            lib.matched_show("Quiet Harbor", 2019, "up", &episodes, None)
+                .await
+                .title
+                .id
+        } else {
+            lib.film("Harbor Lights", 2019).await.0
+        };
+        let part = lib.parts(&title).await.remove(0);
+        lib.write(&format!("films/{own}"), OLD);
+        lib.scan().await;
+        assert_eq!(lib.live().await, [format!("films:{own}")], "held");
+        let theirs = b"another video a person put in this folder, larger than the held one";
+        lib.write(&format!("films/{dropped}"), theirs);
 
-/// #1480's neighbors: a double episode beside a held episode is recorded for the episode
-/// that has no file only. A second new copy of a film in another folder is listed.
-#[tokio::test]
-async fn a_new_file_is_recorded_only_for_what_holds_nothing() {
-    let lib = lib(|_| Vec::new(), false);
-    lib.matched_show("Quiet Harbor", 2019, "up", &[(1, 1), (1, 2)], None)
-        .await;
-    let (_, part) = lib.film("Harbor Lights", 2019).await;
-    let own = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
-    lib.write(&format!("films/{own}"), OLD);
-    lib.engine.scan_library().await.unwrap().unwrap();
-    let double = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01E02.mkv";
-    lib.write(
-        &format!("films/{double}"),
-        b"both episodes, larger than the first",
-    );
-    let first = "Harbor Lights (2019)/Harbor Lights (2019).mkv";
-    let second = "Harbor Lights 2019 Extended/Harbor Lights 2019 Extended.mkv";
-    lib.write(&format!("films/{first}"), OLD);
-    lib.write(&format!("films/{second}"), OLD);
+        let films = lib.scan().await;
+        assert_eq!(films.adopted, 0, "dropped: {films:#?}");
+        assert_eq!(lib.live().await, [format!("films:{own}")], "dropped");
+        assert_eq!(extras(&films), [dropped], "dropped");
+        assert_eq!(lib.state(&part).await, PartState::Available, "dropped");
 
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!(films.adopted, 2, "{scanned:#?}");
-    assert_eq!(
-        lib.live().await,
-        [first, own, double].map(|path| format!("films:{path}"))
-    );
-    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
-        .map(|u| (u.path.as_str(), u.reason.as_str()))
-        .collect();
-    assert_eq!(listed, [(second, "extra_video")]);
-    assert_eq!(lib.state(&part).await, PartState::Available);
-}
-
-/// #1569: a double episode recorded only for E02, because E01 held its own file then, is
-/// recorded for E01 too by the scan that finds E01's own file gone.
-#[tokio::test]
-async fn a_double_episode_takes_the_episode_whose_own_file_went() {
-    let lib = lib(|_| Vec::new(), false);
-    let parts = double_beside_own(&lib).await;
-    assert_eq!(
-        lib.holding().await,
-        [held(1, OWN_E01), held(2, DOUBLE_E01_E02)]
-    );
-    lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(
-        lib.holding().await,
-        [held(1, OWN_E01), held(2, DOUBLE_E01_E02)],
-        "a rescan leaves E01 with its own file"
-    );
-
-    std::fs::remove_file(lib.path(format!("films/{OWN_E01}"))).unwrap();
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!((films.adopted, films.gone), (1, 1), "{scanned:#?}");
-    assert_eq!(
-        lib.holding().await,
-        [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)]
-    );
-    assert_eq!(lib.state(&parts[0]).await, PartState::Available);
-    assert!(lib.open_warnings(WarningKind::FileGone).await.is_empty());
-}
-
-/// #1569's neighbor: E01's own file put back after the double took E01 is listed, as a new
-/// second copy is (#1480), so E01 holds one file.
-#[tokio::test]
-async fn an_episodes_own_file_put_back_after_its_double_took_it_is_listed() {
-    let lib = lib(|_| Vec::new(), false);
-    double_beside_own(&lib).await;
-    std::fs::remove_file(lib.path(format!("films/{OWN_E01}"))).unwrap();
-    lib.engine.scan_library().await.unwrap().unwrap();
-
-    lib.write(&format!("films/{OWN_E01}"), OLD);
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
-    assert_eq!(
-        lib.holding().await,
-        [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)]
-    );
-    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
-        .map(|u| (u.path.as_str(), u.reason.as_str()))
-        .collect();
-    assert_eq!(listed, [(OWN_E01, "extra_video")], "{scanned:#?}");
+        lib.write("downloads/new.mkv", NEW);
+        let (job, steps) = lib.upgrade(&title, release, &["downloads/new.mkv"]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert!(!lib.exists(own), "{own} stayed");
+        assert_eq!(lib.film_bytes(dropped), theirs, "upgraded");
+        assert_eq!(lib.live().await, [format!("films:{upgraded}")]);
+    }
 }
 
 const OWN_E01: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
 const DOUBLE_E01_E02: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01E02.mkv";
 
-/// A show with E01 holding its own file, then a double E01E02 file scanned beside it: the
-/// episodes' Parts.
-async fn double_beside_own(lib: &Lib) -> Vec<PartId> {
-    let want = lib
+/// A new file is recorded only for what holds nothing (#1480): a double episode beside E01's own
+/// file for E02 only, and a film's second new copy in another folder is listed. The scan that
+/// finds E01's own file gone records the double for E01 too (#1569). E01's own file put back is
+/// then listed, so E01 holds one file.
+#[tokio::test]
+async fn a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file() {
+    let lib = films();
+    let show = lib
         .matched_show("Quiet Harbor", 2019, "up", &[(1, 1), (1, 2)], None)
         .await;
+    let episodes = lib.parts(&show.title.id).await;
+    let (_, film) = lib.film("Harbor Lights", 2019).await;
     lib.write(&format!("films/{OWN_E01}"), OLD);
-    lib.engine.scan_library().await.unwrap().unwrap();
-    lib.write(
-        &format!("films/{DOUBLE_E01_E02}"),
-        b"both episodes, larger than the first",
+    lib.scan().await;
+    let double = b"both episodes, larger than the first";
+    lib.write(&format!("films/{DOUBLE_E01_E02}"), double);
+    let copy = "Harbor Lights (2019)/Harbor Lights (2019).mkv";
+    let second = "Harbor Lights 2019 Extended/Harbor Lights 2019 Extended.mkv";
+    lib.write(&format!("films/{copy}"), OLD);
+    lib.write(&format!("films/{second}"), OLD);
+
+    let films = lib.scan().await;
+    assert_eq!(films.adopted, 2, "double beside own: {films:#?}");
+    assert_eq!(
+        lib.live().await,
+        [copy, OWN_E01, DOUBLE_E01_E02].map(|path| format!("films:{path}")),
+        "double beside own"
     );
-    lib.engine.scan_library().await.unwrap().unwrap();
-    let title = want.title.id;
-    lib.store
-        .call(move |c| Ok(want::parts(c, &title)?.into_iter().map(|p| p.id).collect()))
-        .await
-        .unwrap()
+    assert_eq!(extras(&films), [second], "double beside own");
+    assert_eq!(
+        lib.state(&film).await,
+        PartState::Available,
+        "double beside own"
+    );
+    let each_its_own = [held(1, OWN_E01), held(2, DOUBLE_E01_E02)];
+    assert_eq!(lib.holding().await, each_its_own, "double beside own");
+    lib.scan().await;
+    assert_eq!(lib.holding().await, each_its_own, "scanned again");
+
+    std::fs::remove_file(lib.path(format!("films/{OWN_E01}"))).unwrap();
+    let films = lib.scan().await;
+    assert_eq!((films.adopted, films.gone), (1, 1), "own gone: {films:#?}");
+    let both = [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)];
+    assert_eq!(lib.holding().await, both, "own gone");
+    let state = lib.state(&episodes[0]).await;
+    assert_eq!(state, PartState::Available, "own gone");
+    let gone = lib.open_warnings(WarningKind::FileGone).await;
+    assert!(gone.is_empty(), "own gone: {gone:?}");
+
+    lib.write(&format!("films/{OWN_E01}"), OLD);
+    let films = lib.scan().await;
+    assert_eq!(lib.holding().await, both, "own put back");
+    assert_eq!(extras(&films), [second, OWN_E01], "own put back");
 }
 
 impl Lib {
@@ -603,10 +476,11 @@ impl Lib {
         self.store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT json_extract(part.body, '$.number'), media_file.path
+                    "SELECT json_extract(part.body, '$.number') AS number, media_file.path
                      FROM media_file JOIN part ON part.id = media_file.part_id
                      WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
                          AND json_extract(media_file.body, '$.gone_at') IS NULL
+                         AND number IS NOT NULL
                      ORDER BY 1, 2",
                 )?;
                 let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -615,6 +489,35 @@ impl Lib {
             .await
             .unwrap()
     }
+
+    async fn parts(&self, title: &TitleId) -> Vec<PartId> {
+        let title = title.clone();
+        self.store
+            .call(move |c| Ok(want::parts(c, &title)?.into_iter().map(|p| p.id).collect()))
+            .await
+            .unwrap()
+    }
+
+    /// Every media file row at [`OLD_PATH`], replaced ones too.
+    async fn ids_at_old_path(&self) -> Vec<MediaFileId> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare("SELECT id FROM media_file WHERE path = ?1")?;
+                let rows = statement.query_map([OLD_PATH], |r| r.get(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+/// The paths `films` lists, each an `extra_video`.
+fn extras(films: &MediaPathScan) -> Vec<&str> {
+    for unmatched in &films.unmatched_list {
+        assert_eq!(unmatched.reason, Unmatchable::ExtraVideo, "{films:#?}");
+    }
+    let listed = films.unmatched_list.iter();
+    listed.map(|unmatched| unmatched.path.as_str()).collect()
 }
 
 fn held(number: u32, path: &str) -> (u32, String) {
@@ -651,104 +554,105 @@ async fn a_media_path_reached_through_a_symlink_is_upgraded_in_place() {
         },
         false,
     );
-    let (title, part) = lib.film("Dune", 2021).await;
+    let (title, _) = lib.dune_recorded_at(OLD_PATH).await;
     lib.write(&format!("pool/films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(read(&lib.path(format!("pool/films/{NEW_PATH}"))), NEW);
     assert!(!lib.path(format!("pool/films/{OLD_PATH}")).exists());
 }
 
-/// A folder in the Media path that is a symlink to elsewhere, and a row whose path climbs out
-/// with `..`: nothing is written or deleted outside the Media path.
+/// `TitleRemoval` is not exported, so no fn here can name it.
+macro_rules! remove {
+    ($lib:expr, $title:expr, $commit:ident) => {
+        ($lib.engine)
+            .remove_title($title.clone(), Commit::$commit, "local".into(), None)
+            .await
+    };
+}
+
+/// A folder of the Title's that is a symlink to elsewhere, and a row whose path climbs out with
+/// `..`: nothing is written or deleted outside the Media path, by an upgrade or by removing the
+/// Title, which names what it kept (#992).
 #[tokio::test]
 async fn nothing_outside_the_media_path_is_written_or_deleted() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write("elsewhere/Dune (2021) [WEBDL-720p].mkv", OLD);
+    let lib = lib(|_| Vec::new(), true);
+    let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
+    let outside = "elsewhere/Dune (2021) [WEBDL-720p].mkv";
+    lib.write(outside, OLD);
     symlink(lib.path("elsewhere"), lib.path("films/Dune (2021)")).unwrap();
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Failed, "upgrade: {steps:#?}");
     assert!(
         guard_step(&steps).is_some_and(|r| r.contains("leads out of Media path films")),
-        "{steps:#?}"
+        "upgrade: {steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    let outside: Vec<_> = std::fs::read_dir(lib.path("elsewhere")).unwrap().collect();
-    assert_eq!(
-        outside.len(),
-        1,
-        "written outside the Media path: {outside:?}"
-    );
-    assert_eq!(
-        read(&lib.path("elsewhere/Dune (2021) [WEBDL-720p].mkv")),
-        OLD
-    );
+    assert_eq!(lib.state(&part).await, PartState::Available, "upgrade");
+    let untouched = [(outside.to_owned(), OLD.to_vec())];
+    assert_eq!(tree(&lib, "elsewhere"), untouched, "upgrade");
 
-    let lib = self::lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
+    let removed = remove!(lib, title, Apply).unwrap();
+    assert!(removed.title.removed, "removal");
+    assert!(
+        removed.kept.len() == 1 && removed.kept[0].contains("leads out of Media path films"),
+        "removal: {:?}",
+        removed.kept
+    );
+    assert_eq!(tree(&lib, "elsewhere"), untouched, "removal");
+
+    let lib = films();
+    let climbing = "Dune (2021)/../../outside.mkv";
+    let (title, part) = lib.dune_recorded_at(climbing).await;
     lib.write("outside.mkv", OLD);
     // Not empty, so not taken for a drive not mounted.
     lib.write("films/Arrival (2016)/Arrival (2016).mkv", NEW);
-    lib.row("films", "Dune (2021)/../../outside.mkv", &part)
-        .await;
-    lib.write("downloads/dune.mkv", NEW);
-    let (_, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (_, steps) = lib.upgrade_dune(&title).await;
     assert!(
         guard_step(&steps).is_some_and(|r| r.contains("not a plain path")),
-        "{steps:#?}"
+        "climbing: {steps:#?}"
     );
-    assert_eq!(read(&lib.path("outside.mkv")), OLD);
-    assert_eq!(lib.state(&part).await, PartState::Available);
+    assert_eq!(read(&lib.path("outside.mkv")), OLD, "climbing");
+    assert_eq!(lib.state(&part).await, PartState::Available, "climbing");
 }
 
-/// A person linked a film in from another disk. Only a file itself is ever deleted: the
-/// link stays, both rows stay live.
+/// A person linked a film in from another disk. Only a file itself is ever deleted: an upgrade
+/// leaves the link and both rows live, and removing the Title deletes the new file and names
+/// the link as kept (#992).
 #[tokio::test]
-async fn a_file_symlinked_into_the_media_path_is_left_beside_the_new_one() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write("other disk/Dune.mkv", OLD);
+async fn a_file_symlinked_into_the_media_path_is_never_deleted() {
+    let lib = lib(|_| Vec::new(), true);
+    let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
+    let other_disk = lib.write("other disk/Dune.mkv", OLD);
     std::fs::create_dir_all(lib.path("films/Dune (2021)")).unwrap();
-    symlink(
-        lib.path("other disk/Dune.mkv"),
-        lib.path(format!("films/{OLD_PATH}")),
-    )
-    .unwrap();
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
+    symlink(&other_disk, lib.path(format!("films/{OLD_PATH}"))).unwrap();
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "placed: {steps:#?}");
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Succeeded, "upgrade: {steps:#?}");
     assert!(
         guard_step(&steps).is_some_and(|r| r.contains("is a symlink")),
-        "{steps:#?}"
+        "upgrade: {steps:#?}"
     );
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    assert_eq!(
-        read(&lib.path(format!("films/{OLD_PATH}"))),
-        OLD,
-        "the link"
-    );
-    assert_eq!(read(&lib.path("other disk/Dune.mkv")), OLD);
+    assert_eq!(lib.state(&part).await, PartState::Available, "upgrade");
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD, "upgrade: the link");
+    assert_eq!(read(&other_disk), OLD, "upgrade");
     assert_eq!(
         lib.live().await,
-        [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")]
+        [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
+        "upgrade"
     );
+
+    let removed = remove!(lib, title, Apply).unwrap();
+    assert!(removed.title.removed, "removal");
+    assert!(
+        removed.kept.len() == 1 && removed.kept[0].contains("is a symlink"),
+        "removal: {:?}",
+        removed.kept
+    );
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD, "removal: the link");
+    assert_eq!(read(&other_disk), OLD, "removal");
+    assert!(!lib.exists(NEW_PATH), "removal: the new file stayed");
 }
 
 /// One file recorded for two Titles, once by the same path and once through a Media path inside
@@ -787,9 +691,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
 
         // Decide already declines a file it knows another Part holds. Nested Media paths are
         // refused before anything is placed in them.
-        let (_, steps) = lib
-            .upgrade(&dune, "Dune.2021", &["downloads/dune.mkv"])
-            .await;
+        let (_, steps) = lib.upgrade_dune(&dune).await;
         let declined = steps.iter().any(|s| s.reason.starts_with("file_shared"));
         assert!(
             declined != nested
@@ -803,11 +705,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
             "nested {nested}"
         );
 
-        let removed = lib
-            .engine
-            .remove_title(other_title, Commit::Apply, "local".into(), None)
-            .await
-            .unwrap();
+        let removed = remove!(lib, other_title, Apply).unwrap();
         // Nested Media paths delete nothing either (#992).
         let why = if nested {
             "is inside Media path all"
@@ -831,54 +729,40 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
 /// the old name and the renamed one keeps its film.
 #[tokio::test]
 async fn a_folder_renamed_since_the_scan_loses_nothing() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
+    let lib = films();
+    let (title, _) = lib.dune_at(OLD_PATH).await;
     std::fs::rename(
         lib.path("films/Dune (2021)"),
         lib.path("films/Dune (my cut)"),
     )
     .unwrap();
-    lib.write("downloads/dune.mkv", NEW);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(
-        read(&lib.path("films/Dune (my cut)/Dune (2021) [WEBDL-720p].mkv")),
+        lib.film_bytes("Dune (my cut)/Dune (2021) [WEBDL-720p].mkv"),
         OLD
     );
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
 }
 
 /// On a case-insensitive filesystem (the macOS default) the old file under a lowercase
 /// name is the new file's name too; retiring the old row must not delete the new file.
 #[tokio::test]
 async fn a_name_differing_only_by_case_keeps_the_new_file() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
+    let lib = films();
     // Only the file name: the next file goes into the Title's existing folder, so a
     // lowercase folder would put the new file there on a case-sensitive filesystem.
     let (folder, name) = NEW_PATH.split_once('/').unwrap();
     let lower = format!("{folder}/{}", name.to_lowercase());
-    lib.write(&format!("films/{lower}"), OLD);
-    lib.row("films", &lower, &part).await;
-    let insensitive = lib.path(format!("films/{NEW_PATH}")).exists();
-    lib.write("downloads/dune.mkv", NEW);
+    let (title, _) = lib.dune_at(&lower).await;
+    let insensitive = lib.exists(NEW_PATH);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW, "insensitive {insensitive}");
     assert_eq!(
-        read(&lib.path(format!("films/{NEW_PATH}"))),
-        NEW,
-        "insensitive {insensitive}"
-    );
-    assert_eq!(
-        lib.path(format!("films/{lower}")).exists(),
+        lib.exists(&lower),
         insensitive,
         "the old name is the new file only where case does not count"
     );
@@ -890,66 +774,79 @@ async fn a_name_differing_only_by_case_keeps_the_new_file() {
 #[tokio::test]
 async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
     for leftover in [NEW, b"a different film of another size".as_slice()] {
-        let lib = lib(|_| Vec::new(), false);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.write(&format!("films/{OLD_PATH}"), OLD);
-        lib.row("films", OLD_PATH, &part).await;
+        let lib = films();
+        let (title, _) = lib.dune_at(OLD_PATH).await;
         lib.write(&format!("films/{NEW_PATH}"), leftover);
-        lib.write("downloads/dune.mkv", NEW);
 
-        let (job, steps) = lib
-            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-            .await;
-        let ours = leftover == NEW;
-        if ours {
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        if leftover == NEW {
             assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-            assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
+            assert!(!lib.exists(OLD_PATH));
         } else {
             assert!(
                 guard_step(&steps).is_some_and(|r| r.contains("is not this Title's file")),
                 "{steps:#?}"
             );
-            assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
+            assert_eq!(lib.film_bytes(OLD_PATH), OLD);
         }
-        assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), leftover);
+        assert_eq!(lib.film_bytes(NEW_PATH), leftover);
     }
 }
 
-/// `delete_files_of_removed_titles` deletes the Title's media files only: its subtitles, artwork, an
-/// unrecorded video and the folder stay for a person to clear.
+/// Removing a Title: a plan answers the `change` its apply logs and touches nothing (#2492).
+/// `delete_files_of_removed_titles` deletes the Title's media files only: its subtitles,
+/// artwork, an unrecorded video and the folder stay for a person to clear. With it off nothing
+/// is deleted (BEHAVIORS.md 1.7, 8.5). Removed again, nothing changes or is logged (#865).
 #[tokio::test]
-async fn removing_a_title_deletes_its_videos_and_nothing_else() {
-    let lib = lib(|_| Vec::new(), true);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let beside = [
-        "films/Dune (2021)/Dune (2021) [WEBDL-720p].en.srt",
-        "films/Dune (2021)/folder.jpg",
-        "films/Dune (2021)/Dune (2021).nfo",
-        "films/Dune (2021)/Dune Part Two (2024).mkv",
-    ];
-    for path in beside {
-        lib.write(path, path.as_bytes());
-    }
+async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
+    for delete in [false, true] {
+        let lib = lib(|_| Vec::new(), delete);
+        let (title, _) = lib.dune_at(OLD_PATH).await;
+        let beside = [
+            "films/Dune (2021)/Dune (2021) [WEBDL-720p].en.srt",
+            "films/Dune (2021)/folder.jpg",
+            "films/Dune (2021)/Dune (2021).nfo",
+            "films/Dune (2021)/Dune Part Two (2024).mkv",
+        ];
+        for path in beside {
+            lib.write(path, path.as_bytes());
+        }
 
-    let plan = lib
-        .engine
-        .remove_title(title.clone(), Commit::Plan, "local".into(), None)
-        .await
-        .unwrap();
-    assert_eq!((plan.files, plan.deletes_files), (1, true));
-    assert!(
-        lib.path(format!("films/{OLD_PATH}")).exists(),
-        "a plan deleted"
-    );
-    lib.engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
-    for path in beside {
-        assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
+        let plan = remove!(lib, title, Plan).unwrap();
+        assert_eq!((plan.files, plan.deletes_files), (1, delete), "plan");
+        assert!(!plan.title.removed, "{delete}: a plan removed it");
+        assert!(lib.exists(OLD_PATH), "{delete}: a plan deleted");
+
+        let applied = remove!(lib, title, Apply).unwrap();
+        let logged = if delete {
+            "removed · 1 file deleted"
+        } else {
+            "removed"
+        };
+        assert_eq!(applied.change.as_deref(), Some(logged), "apply");
+        assert_eq!(plan.change, applied.change, "{delete}: apply");
+        assert_eq!(applied.deletes_files, delete, "apply");
+        assert!(applied.title.removed, "{delete}: apply");
+        if delete {
+            assert!(!lib.exists(OLD_PATH), "apply: not deleted");
+        } else {
+            assert_eq!(lib.film_bytes(OLD_PATH), OLD, "apply: deleted");
+        }
+        for path in beside {
+            assert_eq!(read(&lib.path(path)), path.as_bytes(), "apply: {path}");
+        }
+
+        let events = "SELECT count(*) FROM event";
+        let before = lib.count(events).await;
+        let again = remove!(lib, title, Apply).unwrap();
+        assert!(
+            again.change.is_none() && again.title.removed,
+            "{delete}: again: {:?}",
+            again.change
+        );
+        assert_eq!(lib.count(events).await, before, "{delete}: again: no Event");
+        let plan = remove!(lib, title, Plan).unwrap();
+        assert_eq!(plan.change, None, "{delete}: planned again");
     }
 }
 
@@ -958,15 +855,12 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
 #[tokio::test]
 async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
-    let lib = lib(|_| Vec::new(), false);
+    let lib = films();
     let (engine, saving) = lib.world.saving_engine(Plugins {
         placer: Arc::new(FilePlacer),
         ..lib.world.plugins()
     });
-    saving.save(
-        "storage.delete_files_of_removed_titles",
-        serde_json::json!(false),
-    );
+    saving.save("storage.delete_files_of_removed_titles", json!(false));
     let (title, part) = lib.film("Copper Harbor", 2019).await;
     lib.write(&format!("films/{FILM}"), OLD);
     lib.row("films", FILM, &part).await;
@@ -974,10 +868,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     let plan = remove(Commit::Plan, None).await.unwrap();
     assert_eq!((plan.files, plan.deletes_files), (1, false));
 
-    saving.save(
-        "storage.delete_files_of_removed_titles",
-        serde_json::json!(true),
-    );
+    saving.save("storage.delete_files_of_removed_titles", json!(true));
     let refused = remove(Commit::Apply, Some(plan.deletes_files))
         .await
         .err()
@@ -996,226 +887,78 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     assert!(!lib.path(format!("films/{FILM}")).exists());
 }
 
-/// BEHAVIORS.md 1.7, 8.5: with the setting off, removing a Title hides it and deletes nothing.
+/// The download client saving into a Media path: nothing is placed from it. A canceled Job's
+/// Download is removed with its files only when Bowerbird sees them outside the Library: not
+/// those in a Media path, nor those the client names and Bowerbird cannot see, as with its save
+/// path unmapped (#852).
 #[tokio::test]
-async fn with_the_setting_off_removing_a_title_keeps_its_files() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-
-    let removed = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(!removed.deletes_files);
-    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
-}
-
-/// #865: removing a removed Title changes nothing, says so, and logs nothing.
-#[tokio::test]
-async fn removing_a_title_again_changes_nothing() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let events = || {
-        lib.store.call(|c| {
-            Ok(c.query_row("SELECT COUNT(*) FROM event", [], |row| row.get::<_, i64>(0))?)
-        })
-    };
-
-    let removed = lib
-        .engine
-        .remove_title(title.clone(), Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(removed.change.as_deref() == Some("removed") && removed.title.removed);
-    let logged = events().await.unwrap();
-    let again = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(again.change.is_none() && again.title.removed);
-    assert_eq!(events().await.unwrap(), logged, "no Event");
-}
-
-/// #2492: a plan answers the `change` its apply logs, deleting or not; on a Title removed
-/// already, null.
-#[tokio::test]
-async fn a_remove_plan_answers_the_change_saving_would_log() {
-    for delete in [false, true] {
-        let lib = lib(|_| Vec::new(), delete);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.write(&format!("films/{OLD_PATH}"), OLD);
-        lib.row("films", OLD_PATH, &part).await;
-        let remove = |commit| {
-            lib.engine
-                .remove_title(title.clone(), commit, "local".into(), None)
-        };
-
-        let plan = remove(Commit::Plan).await.unwrap();
-        assert!(!plan.title.removed, "a plan removed it");
-        assert!(
-            lib.path(format!("films/{OLD_PATH}")).exists(),
-            "a plan deleted"
-        );
-        let applied = remove(Commit::Apply).await.unwrap();
-        let logged = if delete {
-            "removed · 1 file deleted"
-        } else {
-            "removed"
-        };
-        assert_eq!(applied.change.as_deref(), Some(logged));
-        assert_eq!(plan.change, applied.change, "{delete}");
-        assert!(remove(Commit::Plan).await.unwrap().change.is_none());
-    }
-}
-
-/// #1084: removing that deletes nothing goes ahead whatever the Media path looks like.
-#[tokio::test]
-async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.row("films", OLD_PATH, &part).await;
-    std::fs::create_dir_all(lib.path("films")).unwrap();
-
-    let removal = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert_eq!(removal.change.as_deref(), Some("removed"));
-}
-
-/// The download client saving into a Media path: nothing is placed from it, and when its Job
-/// is canceled the client is told to keep the files.
-#[tokio::test]
-async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("films/incoming/Dune.2021.1080p/dune.mkv", NEW);
-
-    let (job, steps) = lib
-        .upgrade(
-            &title,
-            "Dune.2021",
-            &["films/incoming/Dune.2021.1080p/dune.mkv"],
-        )
-        .await;
-    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+async fn a_download_inside_the_library_or_out_of_sight_keeps_its_files() {
+    let lib = films();
+    let (title, _) = lib.dune_at(OLD_PATH).await;
+    let incoming = "films/incoming/Dune.2021.1080p/dune.mkv";
+    lib.write(incoming, NEW);
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &[incoming]).await;
+    assert_eq!(job.state, JobState::Failed, "placing: {steps:#?}");
+    let said = "set its save path outside every Media path";
     assert!(
-        steps.iter().any(|s| s
-            .reason
-            .contains("set its save path outside every Media path")),
-        "{steps:#?}"
+        steps.iter().any(|s| s.reason.contains(said)),
+        "placing: {steps:#?}"
     );
-    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
-    assert!(!lib.path(format!("films/{NEW_PATH}")).exists());
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD, "placing");
+    assert!(!lib.exists(NEW_PATH), "placing");
+    assert!(lib.client.kept_files().is_empty(), "placing");
 
-    // A second Download in the Library, canceled while it runs.
-    let (arrival, other) = lib.film("Arrival", 2016).await;
-    lib.store
-        .call(move |c| want::set_part_state(c, &other, PartState::Missing))
-        .await
-        .unwrap();
-    *lib.offered.lock().unwrap() = vec![release_from("fake", "Arrival.2016.1080p.WEB-DL-GROUP")];
-    let jobs = lib.engine.search_title(arrival.clone()).await.unwrap();
-    lib.engine.tick().await.unwrap();
-    let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
-    let partial = lib.write("films/incoming/Arrival/arrival.mkv", b"half");
-    lib.client.set_status(
-        &id,
-        bowerbird_core::plugin::DownloadState::Downloading,
-        0.5,
-        Default::default(),
-    );
-    lib.client.set_files(
-        &id,
-        vec![DownloadFile {
-            path: partial.clone(),
-            bytes: 4,
-        }],
-    );
-    lib.engine
-        .remove_title(arrival, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    lib.engine.tick().await.unwrap();
-    let (job, steps) = lib.world.job(&lib.engine, &jobs[0]).await;
-    assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
-    assert_eq!(lib.client.kept_files(), [id], "{steps:#?}");
-    assert_eq!(read(&partial), b"half");
-}
-
-/// #852: the client names files Bowerbird cannot see, as with its save path unmapped. A
-/// cancel removes the Download and keeps them; one Bowerbird sees outside the Library goes
-/// with its files.
-#[tokio::test]
-async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
-    let lib = lib(|_| Vec::new(), false);
-    let mut canceled = Vec::new();
-    for (name, file) in [
-        ("Arrival", lib.path("client-only/Arrival/arrival.mkv")),
+    for (name, path, written, keeps) in [
+        ("Arrival", "films/incoming/Arrival/arrival.mkv", true, true),
+        ("Sicario", "client-only/Sicario/sicario.mkv", false, true),
         (
-            "Sicario",
-            lib.write("downloads/Sicario/sicario.mkv", b"film"),
+            "Prisoners",
+            "downloads/Prisoners/prisoners.mkv",
+            true,
+            false,
         ),
     ] {
+        if written {
+            lib.write(path, b"half");
+        }
         let (title, part) = lib.film(name, 2016).await;
-        lib.store
-            .call(move |c| want::set_part_state(c, &part, PartState::Missing))
-            .await
-            .unwrap();
-        *lib.offered.lock().unwrap() = vec![release_from(
-            "fake",
-            &format!("{name}.2016.1080p.WEB-DL-GROUP"),
-        )];
-        let jobs = lib.engine.search_title(title.clone()).await.unwrap();
-        lib.engine.tick().await.unwrap();
+        lib.set_missing(&part).await;
+        let job = lib.start_upgrade(&title, &format!("{name}.2016")).await;
         let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
-        lib.client.set_status(
-            &id,
-            bowerbird_core::plugin::DownloadState::Downloading,
-            0.5,
-            Default::default(),
-        );
-        lib.client.set_files(
-            &id,
-            vec![DownloadFile {
-                path: file,
-                bytes: 4,
-            }],
-        );
-        lib.engine
-            .remove_title(title, Commit::Apply, "local".into(), None)
-            .await
-            .unwrap();
+        lib.client
+            .set_status(&id, DownloadState::Downloading, 0.5, Default::default());
+        let path = lib.path(path);
+        let partial = DownloadFile {
+            path: path.clone(),
+            bytes: 4,
+        };
+        lib.client.set_files(&id, vec![partial]);
+        let (removed, mut kept) = (lib.client.removed().len(), lib.client.kept_files());
+        remove!(lib, title, Apply).unwrap();
         lib.engine.tick().await.unwrap();
-        canceled.push((id, lib.world.job(&lib.engine, &jobs[0]).await));
-    }
 
-    let [(unseen, (job, steps)), (seen, (other, _))] = &canceled[..] else {
-        panic!("{canceled:#?}");
-    };
-    assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
-    assert_eq!(other.state, JobState::Canceled);
-    assert_eq!(lib.client.removed(), [unseen.clone(), seen.clone()]);
-    assert_eq!(
-        lib.client.kept_files(),
-        std::slice::from_ref(unseen),
-        "{steps:#?}"
-    );
-    assert!(
-        steps
-            .iter()
-            .any(|s| s.reason.contains("its files kept") && s.reason.contains("not found here")),
-        "{steps:#?}"
-    );
+        let (job, steps) = lib.world.job(&lib.engine, &job).await;
+        assert_eq!(job.state, JobState::Canceled, "{name}: {steps:#?}");
+        assert_eq!(
+            lib.client.removed()[removed..],
+            *std::slice::from_ref(&id),
+            "{name}"
+        );
+        if keeps {
+            kept.push(id);
+        }
+        assert_eq!(lib.client.kept_files(), kept, "{name}: {steps:#?}");
+        if written {
+            assert_eq!(read(&path), b"half", "{name}");
+        } else {
+            assert!(
+                (steps.iter())
+                    .any(|s| s.reason.contains("its files kept")
+                        && s.reason.contains("not found here")),
+                "{name}: {steps:#?}"
+            );
+        }
+    }
 }
 
 /// `job`'s placing file for `relative` in `films`.
@@ -1261,11 +1004,8 @@ async fn record(lib: &Lib, job: &Job, path: &Path) {
 /// of its Job; look-alikes, and the placed file, stay. The Job then places again.
 #[tokio::test]
 async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
+    let lib = films();
+    let (title, _) = lib.dune_at(OLD_PATH).await;
     let job = lib.start_upgrade(&title, "Dune.2021").await;
 
     // Before the placing file: recorded, nothing written.
@@ -1313,38 +1053,10 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
 }
 
 /// A Media path a symlink, changed after Config accepted it, now leads into the cache
-/// folder: nothing is placed there.
+/// folder: nothing is placed there. With deleting allowed, removing the Title deletes nothing
+/// there either, says why, and removes the Title (#992).
 #[tokio::test]
-async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
-    let lib = lib(
-        |dir| {
-            std::fs::create_dir_all(dir.join("cache")).unwrap();
-            symlink(dir.join("cache"), dir.join("films")).unwrap();
-            vec![("films", dir.join("films"))]
-        },
-        false,
-    );
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("cache/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
-    assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("the cache folder")),
-        "{steps:#?}"
-    );
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    assert!(!lib.path(format!("cache/{NEW_PATH}")).exists());
-    assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
-}
-
-/// #992: the same Media path, now a symlink into the cache folder, with deleting allowed:
-/// removing the Title deletes nothing, says why, and removes the Title.
-#[tokio::test]
-async fn removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_own_folder() {
+async fn nothing_changes_in_a_media_path_that_now_overlaps_an_own_folder() {
     let lib = lib(
         |dir| {
             std::fs::create_dir_all(dir.join("cache")).unwrap();
@@ -1353,71 +1065,27 @@ async fn removing_a_title_deletes_nothing_in_a_media_path_that_now_overlaps_an_o
         },
         true,
     );
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("cache/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
+    let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
+    let old = lib.write(&format!("cache/{OLD_PATH}"), OLD);
 
-    let removed = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
-    assert!(removed.title.removed);
-    assert_eq!(removed.kept.len(), 1, "{:?}", removed.kept);
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Failed, "upgrade: {steps:#?}");
     assert!(
-        removed.kept[0].contains("the cache folder"),
-        "{:?}",
+        guard_step(&steps).is_some_and(|r| r.contains("the cache folder")),
+        "upgrade: {steps:#?}"
+    );
+    assert_eq!(lib.state(&part).await, PartState::Available, "upgrade");
+    assert!(!lib.exists(NEW_PATH), "upgrade");
+    assert_eq!(read(&old), OLD, "upgrade");
+
+    let removed = remove!(lib, title, Apply).unwrap();
+    assert!(removed.title.removed, "removal");
+    assert!(
+        removed.kept.len() == 1 && removed.kept[0].contains("the cache folder"),
+        "removal: {:?}",
         removed.kept
     );
-    assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
-}
-
-/// #992: a folder of the Title's that is a symlink out of the Media path, and a file that is a
-/// symlink to another disk: removing the Title follows neither, and names both as kept.
-#[tokio::test]
-async fn removing_a_title_follows_no_symlink_out_of_the_media_path() {
-    let lib = lib(|_| Vec::new(), true);
-    let (dune, dune_part) = lib.film("Dune", 2021).await;
-    lib.write("elsewhere/Dune (2021) [WEBDL-720p].mkv", OLD);
-    symlink(lib.path("elsewhere"), lib.path("films/Dune (2021)")).unwrap();
-    lib.row("films", OLD_PATH, &dune_part).await;
-    let (arrival, arrival_part) = lib.film("Arrival", 2016).await;
-    let arrival_path = "Arrival (2016)/Arrival (2016).mkv";
-    lib.write("other disk/Arrival.mkv", OLD);
-    std::fs::create_dir_all(lib.path("films/Arrival (2016)")).unwrap();
-    symlink(
-        lib.path("other disk/Arrival.mkv"),
-        lib.path(format!("films/{arrival_path}")),
-    )
-    .unwrap();
-    lib.row("films", arrival_path, &arrival_part).await;
-
-    for (title, why) in [
-        (dune, "leads out of Media path films"),
-        (arrival, "is a symlink"),
-    ] {
-        let removed = lib
-            .engine
-            .remove_title(title, Commit::Apply, "local".into(), None)
-            .await
-            .unwrap();
-        assert!(removed.title.removed);
-        assert!(
-            removed.kept.len() == 1 && removed.kept[0].contains(why),
-            "{:?}",
-            removed.kept
-        );
-    }
-    assert_eq!(
-        read(&lib.path("elsewhere/Dune (2021) [WEBDL-720p].mkv")),
-        OLD
-    );
-    assert_eq!(read(&lib.path("other disk/Arrival.mkv")), OLD);
-    assert_eq!(
-        read(&lib.path(format!("films/{arrival_path}"))),
-        OLD,
-        "the link"
-    );
+    assert_eq!(read(&old), OLD, "removal");
 }
 
 /// A case's name, what makes `films` absent, and the end of the reason.
@@ -1445,80 +1113,31 @@ fn absent_media_paths() -> [AbsentCase; 3] {
     ]
 }
 
-/// #1112: placing into an absent Media path writes nothing, and says the scan's reason.
+/// #1112: placing into an absent Media path writes nothing, and says the scan's reason. Removing
+/// with deleting is refused whole, plan too, with the same reason, and no row changes. Removing
+/// that deletes nothing goes ahead whatever the Media path looks like (#1084).
 #[tokio::test]
-async fn nothing_is_placed_in_an_absent_media_path() {
+async fn an_absent_media_path_takes_no_file_and_no_removal_that_deletes() {
     for (case, make_absent, why) in absent_media_paths() {
-        let lib = lib(|_| Vec::new(), false);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.row("films", OLD_PATH, &part).await;
+        let mut lib = lib(|_| Vec::new(), true);
+        let (title, part) = lib.dune_recorded_at(OLD_PATH).await;
         make_absent(&lib);
-        lib.write("downloads/dune.mkv", NEW);
+        let why = format!("Media path films: {} {why}", lib.path("films").display());
 
-        let (job, steps) = lib
-            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-            .await;
-        assert_eq!(job.state, JobState::Failed, "{case}: {steps:#?}");
-        let reason = guard_step(&steps).unwrap_or_default();
-        let films = lib.path("films");
-        assert_eq!(
-            reason,
-            format!("Media path films: {} {why}", films.display()),
-            "{case}"
-        );
-        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
-        assert!(!lib.path(format!("films/{NEW_PATH}")).exists(), "{case}");
-        assert!(!lib.path("unmounted").exists(), "{case}");
-    }
-}
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        assert_eq!(job.state, JobState::Failed, "{case}: upgrade: {steps:#?}");
+        assert_eq!(guard_step(&steps), Some(why.as_str()), "{case}: upgrade");
+        let state = lib.state(&part).await;
+        assert_eq!(state, PartState::Available, "{case}: upgrade");
+        assert!(!lib.exists(NEW_PATH), "{case}: upgrade");
+        assert!(!lib.path("unmounted").exists(), "{case}: upgrade");
 
-/// #1112: an empty Media path with nothing recorded is present.
-#[tokio::test]
-async fn the_first_film_is_placed_in_an_empty_media_path() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    let missing = part.clone();
-    lib.store
-        .call(move |c| want::set_part_state(c, &missing, PartState::Missing))
-        .await
-        .unwrap();
-    lib.write("films/.zfs", b"hidden entries do not count");
-    lib.write("downloads/dune.mkv", NEW);
-
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
-}
-
-/// #1112: removing with deleting from an absent Media path is refused whole, plan too, with
-/// the scan's reason; nothing is deleted and no row changes.
-#[tokio::test]
-async fn removing_a_title_from_an_absent_media_path_is_refused() {
-    for (case, make_absent, why) in absent_media_paths() {
-        let lib = lib(|_| Vec::new(), true);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.row("films", OLD_PATH, &part).await;
-        make_absent(&lib);
-
-        for commit in [Commit::Plan, Commit::Apply] {
-            let Err(refused) = lib
-                .engine
-                .remove_title(title.clone(), commit, "local".into(), None)
-                .await
-            else {
+        for refused in [remove!(lib, title, Plan), remove!(lib, title, Apply)] {
+            let Err(refused) = refused else {
                 panic!("{case}: removed from an absent Media path");
             };
             assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict, "{case}");
-            assert_eq!(
-                refused.message,
-                format!(
-                    "Media path films: {} {why}; nothing removed",
-                    lib.path("films").display()
-                ),
-                "{case}"
-            );
+            assert_eq!(refused.message, format!("{why}; nothing removed"), "{case}");
         }
         let id = title.clone();
         let (removed, live) = lib
@@ -1530,8 +1149,27 @@ async fn removing_a_title_from_an_absent_media_path_is_refused() {
             })
             .await
             .unwrap();
-        assert_eq!((removed, live), (false, 1), "{case}");
+        assert_eq!((removed, live), (false, 1), "{case}: removal refused");
+
+        lib.rig.world.storage.delete_files_of_removed_titles = false;
+        lib.rig.restart();
+        let removal = remove!(lib, title, Apply).unwrap();
+        assert_eq!(removal.change.as_deref(), Some("removed"), "{case}: kept");
     }
+}
+
+/// #1112: an empty Media path with nothing recorded is present.
+#[tokio::test]
+async fn the_first_film_is_placed_in_an_empty_media_path() {
+    let lib = films();
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.set_missing(&part).await;
+    lib.write("films/.zfs", b"hidden entries do not count");
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
 }
 
 /// #1112: one lost mount stops no other: a Title in `films` is removed while `shows` is
@@ -1549,17 +1187,11 @@ async fn removing_a_title_goes_ahead_beside_an_absent_or_empty_media_path() {
         true,
     );
     std::fs::remove_dir_all(lib.path("shows")).unwrap();
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
+    let (title, _) = lib.dune_at(OLD_PATH).await;
 
-    let removal = lib
-        .engine
-        .remove_title(title, Commit::Apply, "local".into(), None)
-        .await
-        .unwrap();
+    let removal = remove!(lib, title, Apply).unwrap();
     assert_eq!(removal.change.as_deref(), Some("removed · 1 file deleted"));
-    assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
+    assert!(!lib.exists(OLD_PATH));
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked
@@ -1639,69 +1271,45 @@ impl Placer for Intruding {
 }
 
 /// An upgrade whose new file takes the old one's name: the old file is replaced by one
-/// rename, so the Part stays `available` throughout.
+/// rename, so the Part stays `available` throughout. When that rename fails (#991), the Job
+/// fails and the old file is kept as it was, under its row. Either way no placing file is left.
 #[tokio::test]
-async fn an_upgrade_under_the_same_name_replaces_the_old_file() {
-    let placer = Mutex::new(None);
-    let lib = lib_with(
-        |_| Vec::new(),
-        false,
-        |dir| {
-            let intruding = Intruding::new(dir, false, false);
-            *placer.lock().unwrap() = Some(Arc::clone(&intruding));
-            intruding
-        },
-    );
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{NEW_PATH}"), OLD);
-    lib.row("films", NEW_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
+async fn an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_keeps_it() {
+    for rename_fails in [false, true] {
+        let case = format!("rename_fails {rename_fails}");
+        let placer = Mutex::new(None);
+        let lib = lib_with(
+            |_| Vec::new(),
+            false,
+            |dir| {
+                let intruding = Intruding::new(dir, false, rename_fails);
+                *placer.lock().unwrap() = Some(Arc::clone(&intruding));
+                intruding
+            },
+        );
+        let (title, part) = lib.dune_at(NEW_PATH).await;
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
-    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    let placer = placer.lock().unwrap().clone().unwrap();
-    assert_eq!(*placer.states_when_retiring.lock().unwrap(), ["available"]);
-    assert!(recorded(&lib).await.is_empty());
-}
-
-/// #991: the rename over the old file fails. The Job fails; the old file is kept as it
-/// was, under its row, so the Part stays `available`; no placing file is left.
-#[tokio::test]
-async fn an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file() {
-    let lib = lib_with(
-        |_| Vec::new(),
-        false,
-        |dir| Intruding::new(dir, false, true),
-    );
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{NEW_PATH}"), OLD);
-    lib.row("films", NEW_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
-
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
-    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
-    assert!(
-        steps
-            .iter()
-            .any(|s| s.step == "placer" && s.outcome == StepOutcome::Failed),
-        "{steps:#?}"
-    );
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), OLD);
-    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    assert!(recorded(&lib).await.is_empty());
-    let left: Vec<_> = std::fs::read_dir(lib.path("films/Dune (2021)"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(left.len(), 1, "no placing file left: {left:?}");
+        let (job, steps) = lib.upgrade_dune(&title).await;
+        let (state, bytes) = if rename_fails {
+            assert!(
+                (steps.iter()).any(|s| s.step == "placer" && s.outcome == StepOutcome::Failed),
+                "{case}: {steps:#?}"
+            );
+            (JobState::Failed, OLD)
+        } else {
+            (JobState::Succeeded, NEW)
+        };
+        assert_eq!(job.state, state, "{case}: {steps:#?}");
+        assert_eq!(lib.film_bytes(NEW_PATH), bytes, "{case}");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
+        let placer = placer.lock().unwrap().clone().unwrap();
+        let states = placer.states_when_retiring.lock().unwrap().clone();
+        assert_eq!(states, ["available"], "{case}");
+        assert!(recorded(&lib).await.is_empty(), "{case}");
+        let left = tree(&lib, "films");
+        assert_eq!(left.len(), 1, "{case}: a placing file left: {left:?}");
+    }
 }
 
 /// A Placer that answers every placement with a full disk.
@@ -1750,7 +1358,7 @@ async fn a_placer_failure_reads_as_the_placers_error() {
     );
     assert_eq!(lib.state(&part).await, PartState::Missing);
 
-    let listed = lib.job_list(serde_json::json!({})).await;
+    let listed = lib.call("job_list", json!({})).await;
     let last = &listed["items"][0]["last_step"];
     assert_eq!(last["step"], "placer", "{listed}");
     assert!(
@@ -1773,11 +1381,8 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
         Renamed,
     }
     for crash in [Crash::MidCopy, Crash::CopyWhole, Crash::Renamed] {
-        let lib = lib(|_| Vec::new(), false);
-        let (title, part) = lib.film("Dune", 2021).await;
-        lib.write(&format!("films/{NEW_PATH}"), OLD);
-        lib.row("films", NEW_PATH, &part).await;
-        lib.write("downloads/dune.mkv", NEW);
+        let lib = films();
+        let (title, part) = lib.dune_at(NEW_PATH).await;
         let job = lib.start_upgrade(&title, "Dune.2021").await;
 
         let temp = placing(&lib, &job, NEW_PATH);
@@ -1816,15 +1421,10 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
             false,
             |dir| Intruding::new(dir, true, false),
         );
-        let (title, part) = lib.film("Dune", 2021).await;
         let old = if same_name { NEW_PATH } else { OLD_PATH };
-        lib.write(&format!("films/{old}"), OLD);
-        lib.row("films", old, &part).await;
-        lib.write("downloads/dune.mkv", NEW);
+        let (title, part) = lib.dune_at(old).await;
 
-        let (job, steps) = lib
-            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-            .await;
+        let (job, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(job.state, JobState::Failed, "{steps:#?}");
         assert!(
             steps
@@ -1832,20 +1432,16 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
                 .any(|s| s.step == "guard" && s.reason.contains("was kept")),
             "{steps:#?}"
         );
-        assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), STRANGER);
+        assert_eq!(lib.film_bytes(NEW_PATH), STRANGER);
         assert_eq!(lib.state(&part).await, PartState::Available);
         if !same_name {
-            assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
+            assert_eq!(lib.film_bytes(OLD_PATH), OLD);
         }
         assert_eq!(lib.live().await, [format!("films:{old}")]);
         assert!(recorded(&lib).await.is_empty());
-        let left: Vec<_> = std::fs::read_dir(lib.path("films/Dune (2021)"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let left = tree(&lib, "films");
         assert!(
-            left.iter()
-                .all(|n| !n.to_string_lossy().contains(".bowerbird-")),
+            left.iter().all(|(path, _)| !path.contains(".bowerbird-")),
             "{left:?}"
         );
     }
@@ -1891,16 +1487,10 @@ async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
     let lib = lib_with(|_| Vec::new(), false, move |_| placer);
     scanning.engine.set(lib.engine.clone()).ok().unwrap();
     let (title, part) = lib.film("Dune", 2021).await;
-    let missing = part.clone();
-    lib.store
-        .call(move |c| want::set_part_state(c, &missing, PartState::Missing))
-        .await
-        .unwrap();
+    lib.set_missing(&part).await;
     lib.write("downloads/dune.mkv", NEW);
 
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     let scans = std::mem::take(&mut *scanning.scans.lock().unwrap());
     let [during] = &scans[..] else {
@@ -1913,8 +1503,7 @@ async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
         "the placed file is the placement's: {during:#?}"
     );
     assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-    let after = lib.engine.scan_library().await.unwrap().unwrap();
-    assert_eq!(after.media_paths[&MediaPathId::new("films")].known, 1);
+    assert_eq!(lib.scan().await.known, 1);
 }
 
 /// The video every RAR fixture holds, split across three volumes.
@@ -1925,7 +1514,6 @@ const VOLUMES: [&[u8]; 3] = [
     include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/3.rar"),
 ];
 const NFO: &[u8] = b"Dune.2021.1080p.WEB-DL-GROUP nfo";
-const UNPACKED_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 
 /// A scene Download: three RAR volumes and a loose nfo, as the client wrote them.
 fn rar_download(lib: &Lib, volumes: [&[u8]; 3]) -> Vec<(String, Vec<u8>)> {
@@ -1970,6 +1558,10 @@ fn tree(lib: &Lib, relative: &str) -> Vec<(String, Vec<u8>)> {
     found
 }
 
+fn paths(download: &[(String, Vec<u8>)]) -> Vec<&str> {
+    download.iter().map(|(path, _)| path.as_str()).collect()
+}
+
 /// The real Placer, noting the inode of each file it places from an Unpack folder.
 #[derive(Default)]
 struct Noting {
@@ -2002,76 +1594,6 @@ impl Placer for Noting {
     }
 }
 
-/// A RAR set and a loose file: the volumes stay byte for byte where they seed, the video is
-/// unpacked once and renamed into the Library, and the loose file is copied nowhere.
-#[tokio::test]
-async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouched() {
-    use std::os::unix::fs::MetadataExt;
-    let noting = Arc::new(Noting::default());
-    let shared = Arc::clone(&noting);
-    let lib = lib_with(|_| Vec::new(), false, move |_| shared);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let download = rar_download(&lib, VOLUMES);
-    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
-
-    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(tree(&lib, "downloads"), download, "the Download changed");
-    let placed = lib.path(format!("films/{UNPACKED_PATH}"));
-    assert_eq!(read(&placed), VIDEO);
-    assert_eq!(
-        *noting.unpacked.lock().unwrap(),
-        [std::fs::metadata(&placed).unwrap().ino()],
-        "not the unpacked file itself"
-    );
-    assert!(
-        steps
-            .iter()
-            .any(|s| s.step == "placer" && s.reason.ends_with("by move")),
-        "{steps:#?}"
-    );
-    // The old file was retired; nothing else, and no Unpack folder, is left.
-    assert_eq!(
-        tree(&lib, "films"),
-        [(format!("films/{UNPACKED_PATH}"), VIDEO.to_vec())]
-    );
-    let nfo_copies = tree(&lib, "")
-        .into_iter()
-        .filter(|(_, bytes)| bytes == NFO)
-        .count();
-    assert_eq!(nfo_copies, 1, "the loose file was copied");
-}
-
-/// A damaged last volume: the Release is refused, and neither the Library nor the
-/// Download's folder holds anything it did not before.
-#[tokio::test]
-async fn a_failed_unpack_leaves_nothing_behind() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let mut damaged = VOLUMES[2].to_vec();
-    damaged[40] ^= 0xff;
-    let download = rar_download(&lib, [VOLUMES[0], VOLUMES[1], &damaged]);
-    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
-
-    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
-    assert_ne!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert!(
-        steps
-            .iter()
-            .any(|s| s.step == "processor" && s.outcome == StepOutcome::Rejected),
-        "{steps:#?}"
-    );
-    assert_eq!(tree(&lib, "downloads"), download);
-    assert_eq!(
-        tree(&lib, "films"),
-        [(format!("films/{OLD_PATH}"), OLD.to_vec())]
-    );
-}
-
 /// A subtitle zip, as a scene Download ships it beside the video set.
 fn subs_zip() -> Vec<u8> {
     use std::io::Write as _;
@@ -2087,98 +1609,117 @@ fn subs_zip() -> Vec<u8> {
     out.into_inner()
 }
 
-/// #1463: a damaged subtitle archive holds no wanted video, so the good video set is
-/// placed and the Job says in one line what it left alone.
+/// A RAR set and a loose file: the volumes stay byte for byte where they seed, the video is
+/// unpacked once and renamed into the Library, and the loose file is copied nowhere. A damaged
+/// subtitle archive beside the set holds no wanted video, so the video is placed all the same
+/// and the Job says in one line what it left alone (#1463).
 #[tokio::test]
-async fn a_damaged_subtitle_archive_beside_the_video_set_is_left_alone() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let mut download = rar_download(&lib, VOLUMES);
-    let subs = subs_zip();
-    let damaged = (
-        "downloads/Dune/Subs/dune-subs.zip".to_owned(),
-        subs[..subs.len() / 2].to_vec(),
-    );
-    lib.write(&damaged.0, &damaged.1);
-    download.push(damaged);
-    download.sort();
-    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouched() {
+    use std::os::unix::fs::MetadataExt;
+    for damaged_subs in [false, true] {
+        let case = format!("damaged_subs {damaged_subs}");
+        let noting = Arc::new(Noting::default());
+        let shared = Arc::clone(&noting);
+        let lib = lib_with(|_| Vec::new(), false, move |_| shared);
+        let (title, _) = lib.dune_held(OLD_PATH).await;
+        let mut download = rar_download(&lib, VOLUMES);
+        if damaged_subs {
+            let subs = subs_zip();
+            let half = subs[..subs.len() / 2].to_vec();
+            let path = "downloads/Dune/Subs/dune-subs.zip";
+            lib.write(path, &half);
+            download.push((path.to_owned(), half));
+            download.sort();
+        }
 
-    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    let left: Vec<&str> = steps
-        .iter()
-        .filter(|s| s.step == "processor")
-        .map(|s| s.reason.as_str())
-        .collect();
-    assert_eq!(
-        left,
-        ["done; unread, not needed: dune-subs.zip: invalid Zip archive: Could not find EOCD"]
-    );
-    assert_eq!(tree(&lib, "downloads"), download, "the Download changed");
-    assert_eq!(
-        tree(&lib, "films"),
-        [(format!("films/{UNPACKED_PATH}"), VIDEO.to_vec())]
-    );
+        let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths(&download)).await;
+        assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
+        assert_eq!(tree(&lib, "downloads"), download, "{case}: it changed");
+        let placed = lib.path(format!("films/{NEW_PATH}"));
+        assert_eq!(read(&placed), VIDEO, "{case}");
+        assert_eq!(
+            *noting.unpacked.lock().unwrap(),
+            [std::fs::metadata(&placed).unwrap().ino()],
+            "{case}: not the unpacked file itself"
+        );
+        assert!(
+            (steps.iter()).any(|s| s.step == "placer" && s.reason.ends_with("by move")),
+            "{case}: {steps:#?}"
+        );
+        // The old file was retired; nothing else, and no Unpack folder, is left.
+        assert_eq!(
+            tree(&lib, "films"),
+            [(format!("films/{NEW_PATH}"), VIDEO.to_vec())],
+            "{case}"
+        );
+        let everything = tree(&lib, "");
+        let nfo_copies = everything.iter().filter(|(_, bytes)| bytes == NFO);
+        assert_eq!(nfo_copies.count(), 1, "{case}: the loose file was copied");
+        if damaged_subs {
+            let left: Vec<&str> = (steps.iter())
+                .filter(|s| s.step == "processor")
+                .map(|s| s.reason.as_str())
+                .collect();
+            let said =
+                "done; unread, not needed: dune-subs.zip: invalid Zip archive: Could not find EOCD";
+            assert_eq!(left, [said], "{case}");
+        }
+    }
+}
+
+/// A damaged last volume: the Release is refused, and neither the Library nor the
+/// Download's folder holds anything it did not before. A loose video beside it changes nothing:
+/// an archive big enough to hold the film may hold a better one (#1463).
+#[tokio::test]
+async fn a_failed_unpack_refuses_the_release_and_leaves_nothing_behind() {
+    for loose in [false, true] {
+        let lib = films();
+        let (title, _) = lib.dune_held(OLD_PATH).await;
+        let mut damaged = VOLUMES[2].to_vec();
+        damaged[40] ^= 0xff;
+        let mut download = rar_download(&lib, [VOLUMES[0], VOLUMES[1], &damaged]);
+        if loose {
+            let path = "downloads/Dune/dune.mkv";
+            lib.write(path, NEW);
+            download.push((path.to_owned(), NEW.to_vec()));
+            download.sort();
+        }
+
+        let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths(&download)).await;
+        assert_ne!(job.state, JobState::Succeeded, "loose {loose}: {steps:#?}");
+        assert!(
+            (steps.iter()).any(|s| s.step == "processor"
+                && s.outcome == StepOutcome::Rejected
+                && s.reason.starts_with("dune.part1.rar: ")),
+            "loose {loose}: {steps:#?}"
+        );
+        assert_eq!(tree(&lib, "downloads"), download, "loose {loose}");
+        assert_eq!(
+            tree(&lib, "films"),
+            [(format!("films/{OLD_PATH}"), OLD.to_vec())],
+            "loose {loose}"
+        );
+    }
 }
 
 /// #1463: a loose video beside a subtitle archive is placed as if the archive were not
 /// there; nothing is unpacked, so no room is asked and no Unpack folder is made.
 #[tokio::test]
 async fn a_loose_video_beside_a_subtitle_archive_is_placed_as_without_it() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/Dune/dune.mkv", NEW);
-    lib.write("downloads/Dune/Subs/dune-subs.zip", &subs_zip());
+    let lib = films();
+    let (title, _) = lib.dune_held(OLD_PATH).await;
+    let download = [
+        "downloads/Dune/dune.mkv",
+        "downloads/Dune/Subs/dune-subs.zip",
+    ];
+    lib.write(download[0], NEW);
+    lib.write(download[1], &subs_zip());
 
-    let (job, steps) = lib
-        .upgrade(
-            &title,
-            "Dune.2021",
-            &[
-                "downloads/Dune/dune.mkv",
-                "downloads/Dune/Subs/dune-subs.zip",
-            ],
-        )
-        .await;
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &download).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(
         tree(&lib, "films"),
         [(format!("films/{NEW_PATH}"), NEW.to_vec())]
-    );
-}
-
-/// #1463's neighbor: a damaged archive big enough to hold the film may hold a better one
-/// than the loose video beside it, so the Release is still refused and nothing is placed.
-#[tokio::test]
-async fn a_damaged_archive_big_enough_for_the_film_still_refuses() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    let mut damaged = VOLUMES[2].to_vec();
-    damaged[40] ^= 0xff;
-    let mut download = rar_download(&lib, [VOLUMES[0], VOLUMES[1], &damaged]);
-    let loose = ("downloads/Dune/dune.mkv".to_owned(), NEW.to_vec());
-    lib.write(&loose.0, &loose.1);
-    download.push(loose);
-    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
-
-    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
-    assert_ne!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert!(
-        steps.iter().any(|s| s.step == "processor"
-            && s.outcome == StepOutcome::Rejected
-            && s.reason.starts_with("dune.part1.rar: ")),
-        "{steps:#?}"
-    );
-    assert_eq!(
-        tree(&lib, "films"),
-        [(format!("films/{OLD_PATH}"), OLD.to_vec())]
     );
 }
 
@@ -2187,12 +1728,9 @@ async fn a_damaged_archive_big_enough_for_the_film_still_refuses() {
 /// folder again starts it afresh, and places the whole video.
 #[tokio::test]
 async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
-    let lib = lib(|_| Vec::new(), false);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
+    let lib = films();
+    let (title, _) = lib.dune_held(OLD_PATH).await;
     let download = rar_download(&lib, VOLUMES);
-    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
     let job = lib.start_upgrade(&title, "Dune.2021").await;
     let own = format!("films/.bowerbird-unpack-{}/Film.2021.mkv", job.id);
     lib.write(&own, &VIDEO[..10]);
@@ -2214,13 +1752,13 @@ async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
 
     // Cut short again, and this time the run comes back without a restart's sweep.
     lib.write(&own, &VIDEO[..10]);
-    let (job, steps) = lib.complete(&job, &paths).await;
+    let (job, steps) = lib.complete(&job, &paths(&download)).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(
         tree(&lib, "films"),
         [
             (a_persons.to_owned(), b"a person's".to_vec()),
-            (format!("films/{UNPACKED_PATH}"), VIDEO.to_vec()),
+            (format!("films/{NEW_PATH}"), VIDEO.to_vec()),
         ]
     );
     assert_eq!(tree(&lib, "downloads"), download);
@@ -2261,22 +1799,18 @@ impl ContainerReader for Swapping {
 async fn a_download_swapped_for_a_link_after_it_was_listed_is_not_placed() {
     let reader = Arc::new(Swapping);
     let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
-    let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("films/{OLD_PATH}"), OLD);
-    lib.row("films", OLD_PATH, &part).await;
-    lib.write("downloads/dune.mkv", NEW);
+    let (title, _) = lib.dune_at(OLD_PATH).await;
     lib.write("private", b"private");
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Failed, "{steps:#?}");
     assert!(format!("{steps:?}").contains("leads outside"), "{steps:#?}");
-    assert!(!lib.path(format!("films/{NEW_PATH}")).exists());
-    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD, "kept");
+    assert!(!lib.exists(NEW_PATH));
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD, "kept");
 }
 
-/// BEHAVIORS.md 8.9: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, and an
-/// upgrade replaces both. The trailer beside them stays, and a scan after finds nothing gone.
+/// BEHAVIORS.md 8.9, #995: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, two
+/// live rows of one Part, and one file's upgrade replaces both. The trailer beside them stays,
+/// and a scan after finds nothing gone.
 #[tokio::test]
 async fn a_scanned_film_in_pieces_is_upgraded_whole() {
     let reader = Arc::new(Lengths(vec![("- cd", 50)]));
@@ -2289,8 +1823,7 @@ async fn a_scanned_film_in_pieces_is_upgraded_whole() {
     let trailer = "films/Dune (2021)/Dune (2021)-trailer.mkv";
     lib.write(trailer, trailer.as_bytes());
 
-    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    let films = lib.scan().await;
     assert_eq!(
         (films.adopted, films.unmatched),
         (2, 0),
@@ -2302,34 +1835,31 @@ async fn a_scanned_film_in_pieces_is_upgraded_whole() {
     );
 
     lib.write("downloads/dune.mkv", NEW);
-    let (job, steps) = lib
-        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-        .await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     for piece in &pieces {
-        assert!(
-            !lib.path(format!("films/{piece}")).exists(),
-            "{piece} stayed"
-        );
+        assert!(!lib.exists(piece), "{piece} stayed");
     }
-    assert_eq!(read(&lib.path(trailer)), trailer.as_bytes());
-    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
-    assert_eq!(lib.state(&part).await, PartState::Available);
-    assert!(
-        lib.open_warnings(WarningKind::VideosBeside)
-            .await
-            .is_empty()
-    );
+    assert_eq!(read(&lib.path(trailer)), trailer.as_bytes(), "upgraded");
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW, "upgraded");
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "upgraded");
+    assert_eq!(lib.state(&part).await, PartState::Available, "upgraded");
+    let beside = lib.open_warnings(WarningKind::VideosBeside).await;
+    assert!(beside.is_empty(), "{beside:?}");
 
-    let again = lib.engine.scan_library().await.unwrap().unwrap();
-    let films = &again.media_paths[&MediaPathId::new("films")];
+    let films = lib.scan().await;
     assert_eq!(
         (films.adopted, films.known, films.gone),
         (0, 1, 0),
-        "{films:?}"
+        "scanned after: {films:?}"
     );
-    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-    assert!(lib.open_warnings(WarningKind::FileGone).await.is_empty());
+    assert_eq!(
+        lib.live().await,
+        [format!("films:{NEW_PATH}")],
+        "scanned after"
+    );
+    let gone = lib.open_warnings(WarningKind::FileGone).await;
+    assert!(gone.is_empty(), "scanned after: {gone:?}");
 }
 
 /// BEHAVIORS.md 8.9: numbered files not clearly one film (two pieces of feature length, or
@@ -2355,27 +1885,20 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
         );
         lib.write(&format!("films/{two}"), second);
 
-        let scanned = lib.engine.scan_library().await.unwrap().unwrap();
-        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        let films = lib.scan().await;
         assert_eq!(
             (films.adopted, films.unmatched),
             (1, 1),
             "{piece}: {films:?}"
         );
-        assert_eq!(
-            films.unmatched_list[0].reason,
-            bowerbird_library::Unmatchable::ExtraVideo,
-            "{piece}"
-        );
+        assert_eq!(extras(&films), [two.as_str()], "{piece}");
         assert_eq!(lib.live().await, [format!("films:{one}")], "{piece}");
 
         lib.write("downloads/dune.mkv", NEW);
-        let (job, steps) = lib
-            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
-            .await;
+        let (job, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(job.state, JobState::Succeeded, "{piece}: {steps:#?}");
-        assert!(!lib.path(format!("films/{one}")).exists(), "{piece}");
-        assert_eq!(read(&lib.path(format!("films/{two}"))), second, "{piece}");
+        assert!(!lib.exists(&one), "{piece}");
+        assert_eq!(lib.film_bytes(&two), second, "{piece}");
         let beside = lib.open_warnings(WarningKind::VideosBeside).await;
         assert_eq!(beside.len(), 1, "{piece}: {beside:#?}");
         assert!(
@@ -2385,10 +1908,25 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
         );
         assert_eq!(lib.state(&part).await, PartState::Available);
 
-        lib.engine.scan_library().await.unwrap().unwrap();
+        lib.scan().await;
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{piece}");
-        assert_eq!(read(&lib.path(format!("films/{two}"))), second, "{piece}");
+        assert_eq!(lib.film_bytes(&two), second, "{piece}: scanned after");
     }
+}
+
+/// A scan of the whole Library that takes files gone from disk as gone, however many.
+async fn scan_confirmed(lib: &Lib) -> LibraryScanOutput {
+    let scan = bowerbird_library::LibraryScan::new(
+        lib.store.clone(),
+        lib.bus.clone(),
+        lib.library_config.clone(),
+        lib.plugins.container_reader.clone(),
+    );
+    let input = bowerbird_library::LibraryScanInput {
+        confirm_gone: true,
+        ..Default::default()
+    };
+    scan.scan(input).await.unwrap()
 }
 
 /// Once the film's own file is gone, the scan that finds it gone takes in the video it had
@@ -2396,39 +1934,18 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
 #[tokio::test]
 async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
     let reader = Arc::new(Lengths(vec![("- cd", 100)]));
-    let lib = lib_reading(
-        |_| Vec::new(),
-        false,
-        |_| Arc::new(FilePlacer),
-        reader.clone(),
-    );
+    let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
     lib.film("Dune", 2021).await;
     let one = "Dune (2021)/Dune (2021) - cd1.mkv";
     let two = "Dune (2021)/Dune (2021) - cd2.mkv";
-    lib.write(
-        &format!("films/{one}"),
-        b"the first film, the largest of the two",
-    );
-    lib.write(
-        &format!("films/{two}"),
-        b"the second film, a little smaller",
-    );
-    lib.engine.scan_library().await.unwrap().unwrap();
+    let largest = b"the first film, the largest of the two";
+    lib.write(&format!("films/{one}"), largest);
+    lib.write(&format!("films/{two}"), b"the second, a little smaller");
+    lib.scan().await;
     assert_eq!(lib.live().await, [format!("films:{one}")]);
 
     std::fs::remove_file(lib.path(format!("films/{one}"))).unwrap();
-    let scan = bowerbird_library::LibraryScan::new(
-        lib.store.clone(),
-        lib.bus.clone(),
-        lib.library_config.clone(),
-        reader,
-    );
-    // The one file of the Media path is gone: more than `ask_when_missing_more_than` allows unconfirmed.
-    let input = bowerbird_library::LibraryScanInput {
-        confirm_gone: true,
-        ..Default::default()
-    };
-    scan.scan(input).await.unwrap();
+    scan_confirmed(&lib).await;
     assert_eq!(lib.live().await, [format!("films:{two}")]);
 }
 
@@ -2437,12 +1954,7 @@ async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
 #[tokio::test]
 async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
     let reader = Arc::new(Lengths(vec![("cd", 50)]));
-    let lib = lib_reading(
-        |_| Vec::new(),
-        false,
-        |_| Arc::new(FilePlacer),
-        reader.clone(),
-    );
+    let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
     let (title, _) = lib.film("Glass Orchard", 2021).await;
     lib.write("films/Paper Kite (2016)/Paper Kite (2016).mkv", OLD);
     let old =
@@ -2450,32 +1962,22 @@ async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
     for piece in &old {
         lib.write(&format!("films/{piece}"), OLD);
     }
-    let scan = bowerbird_library::LibraryScan::new(
-        lib.store.clone(),
-        lib.bus.clone(),
-        lib.library_config.clone(),
-        reader,
-    );
-    let confirmed = || bowerbird_library::LibraryScanInput {
-        confirm_gone: true,
-        ..Default::default()
-    };
-    scan.scan(confirmed()).await.unwrap();
+    scan_confirmed(&lib).await;
     let aside = lib.path("aside");
     std::fs::rename(lib.path("films/Glass Orchard (2021)"), &aside).unwrap();
-    scan.scan(confirmed()).await.unwrap();
+    scan_confirmed(&lib).await;
     let new = ["cd1", "cd2"]
         .map(|p| format!("Glass.Orchard.2021.720p.WEB-DL/Glass.Orchard.2021.720p.WEB-DL.{p}.mkv"));
     for piece in &new {
         lib.write(&format!("films/{piece}"), NEW);
     }
-    scan.scan(confirmed()).await.unwrap();
+    scan_confirmed(&lib).await;
     std::fs::rename(&aside, lib.path("films/Glass Orchard (2021)")).unwrap();
-    let back = scan.scan(confirmed()).await.unwrap();
+    let back = scan_confirmed(&lib).await;
     let mut extras: Vec<String> = back.media_paths[&MediaPathId::new("films")]
         .unmatched_list
         .iter()
-        .filter(|u| u.reason == bowerbird_library::Unmatchable::ExtraVideo)
+        .filter(|u| u.reason == Unmatchable::ExtraVideo)
         .map(|u| u.path.to_string())
         .collect();
     extras.sort();
@@ -2510,7 +2012,7 @@ async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
 /// holds a program and no video is refused, and the held film stays.
 #[tokio::test]
 async fn a_paper_harbor_download_holding_only_a_program_keeps_the_held_film() {
-    let lib = lib(|_| Vec::new(), false);
+    let lib = films();
     let (title, part) = lib.film("Nora Quill: Paper Harbor", 2018).await;
     let held = "Nora Quill Paper Harbor (2018)/Nora Quill Paper Harbor (2018) [WEBRip-720p].mkv";
     lib.write(&format!("films/{held}"), OLD);

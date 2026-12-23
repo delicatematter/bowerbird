@@ -10,56 +10,74 @@
 use crate::common;
 
 use std::collections::BTreeSet;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, ErrorKind, PartState, Registry, Release};
-use bowerbird_engine::{Engine, Plugins};
-use common::{World, now, release_from};
+use bowerbird_core::id::TitleId;
+use bowerbird_core::{ErrorKind, PartState, Registry, Release};
+use common::{GB, Rig, World, levels, now, release_from};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
 const QUALITY: &str = r#"{"resolution":"1080p","source":"web_dl"}"#;
 
 struct Harness {
-    world: World,
+    rig: Rig,
     trackers: Vec<Arc<FakeFeed>>,
-    engine: Engine,
     registry: Registry,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     /// Trackers with no Feed, named `tracker-0` and on.
     fn new(trackers: usize) -> Self {
-        let world = World::new();
         let trackers: Vec<_> = (0..trackers).map(|_| FakeFeed::new(false)).collect();
-        let (engine, registry) = start(&world, &trackers);
+        let named: Vec<String> = (0..trackers.len())
+            .map(|n| format!("tracker-{n}"))
+            .collect();
+        let rig = Rig::with(
+            World::new(),
+            json!({ "hd": levels(&["2160p", "1080p"]) }),
+            |plugins| {
+                plugins.indexers = common::indexers(
+                    (named.iter().map(String::as_str))
+                        .zip(trackers.iter().map(|tracker| tracker.clone() as _))
+                        .collect(),
+                );
+            },
+        );
+        let registry = rig.registry();
         Self {
-            world,
+            rig,
             trackers,
-            engine,
             registry,
         }
     }
 
     /// Another Engine over the same store.
     async fn restart(&mut self) {
-        (self.engine, self.registry) = start(&self.world, &self.trackers);
+        self.rig.restart();
+        self.registry = self.rig.registry();
         self.engine.requeue_cut_short_tasks().await;
     }
 
     /// A film with a 1080p file of 8 GB.
     async fn held(&self, name: &str) -> TitleId {
-        let film = self
-            .world
-            .matched_film(name, 2021, "hd", PartState::Available, None);
+        let film = self.matched_film(name, 2021, "hd", PartState::Available, None);
         let (want, part_id) = film.await;
         let path = format!("{name} (2021)/{name}.mkv");
-        (self.world.store)
+        (self.store)
             .call(move |c| {
-                common::hold(c, &part_id, "films", &path, 8_000_000_000, QUALITY)?;
+                common::hold(c, &part_id, "films", &path, 8 * GB, QUALITY)?;
                 Ok(())
             })
             .await
@@ -67,19 +85,8 @@ impl Harness {
         want.title.id
     }
 
-    async fn asked(
-        &self,
-        name: &str,
-        input: Value,
-    ) -> Result<Value, bowerbird_core::OperationError> {
-        let caller = Caller::User(UserId::generate());
-        self.registry
-            .call(CallContext { caller }, name, input)
-            .await
-    }
-
     async fn call(&self, name: &str, input: Value) -> Value {
-        self.asked(name, input).await.unwrap()
+        common::call(&self.registry, name, input).await
     }
 
     /// What a save of `profile.hd` offers.
@@ -100,20 +107,9 @@ impl Harness {
         self.call("library_search_get", json!({"rows": true})).await
     }
 
-    async fn count(&self, sql: &'static str) -> i64 {
-        (self.world.store)
-            .call(move |c| Ok(c.query_row(sql, [], |row| row.get(0))?))
-            .await
-            .unwrap()
-    }
-
-    async fn jobs(&self) -> i64 {
-        self.count("SELECT count(*) FROM job").await
-    }
-
     /// Makes every kept answer `seconds` older.
     async fn age(&self, seconds: i64) {
-        (self.world.store)
+        (self.store)
             .call(move |c| {
                 c.execute(
                     "UPDATE last_search_result SET searched_at = searched_at - ?1",
@@ -158,73 +154,61 @@ impl Harness {
     }
 }
 
-fn start(world: &World, trackers: &[Arc<FakeFeed>]) -> (Engine, Registry) {
-    let named: Vec<String> = (0..trackers.len())
-        .map(|n| format!("tracker-{n}"))
-        .collect();
-    let plugins = Plugins {
-        indexers: common::indexers(
-            (named.iter().map(String::as_str))
-                .zip(trackers.iter().map(|t| t.clone() as _))
-                .collect(),
-        ),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins.clone());
-    let registry = world.registry_with(&plugins.profiles, &engine);
-    (engine, registry)
-}
-
 fn better(tracker: &str) -> Release {
     release_from(tracker, "Dune.2021.2160p.WEB-DL.H.265-FLUX")
 }
 
-/// The run lists what betters the held file and starts no Job; Apply downloads that Release
-/// with no second search, and starts nothing for the film nothing was found for.
+/// A search is offered. Cancel drops the searches not made and offers it again; a second start
+/// is refused while one runs. The run lists what betters the held file and starts no Job;
+/// Apply downloads that Release with no second search, and starts nothing for the film nothing
+/// was found for.
 #[tokio::test(start_paused = true)]
 async fn apply_downloads_what_was_found_and_searches_nothing_again() {
     let h = Harness::new(1);
     let (dune, arrival) = (h.held("Dune").await, h.held("Arrival").await);
     h.trackers[0].find(vec![better("tracker-0")]);
     h.offer(&[&dune, &arrival]).await;
-    assert_eq!(
-        (h.search().await["state"].clone(), h.asks()),
-        (json!("offered"), vec![0])
-    );
+    assert_eq!(h.search().await["state"], "offered");
 
     assert_eq!(h.act("start").await, 2);
+    let start = json!({"action": "start"});
+    let again = common::try_call(&h.registry, "library_search", start).await;
+    assert_eq!(again.unwrap_err().kind, ErrorKind::Conflict, "a second");
+    assert!(h.engine.library_search_lets_tune().await.is_err(), "runs");
+    h.act("cancel").await;
+    h.work(60).await;
+    assert_eq!(h.search().await["state"], "offered", "canceled");
+    assert_eq!(h.asks(), [0], "canceled");
+    assert!(h.engine.library_search_lets_tune().await.is_ok());
+
+    assert_eq!(h.act("start").await, 2, "started again");
     h.work(120).await;
     let search = h.search().await;
     assert_eq!(search["state"], "searched", "{search:#}");
-    assert_eq!(
-        (&search["titles"], &search["searched"]),
-        (&json!(2), &json!(2))
-    );
+    let titles = (&search["titles"], &search["searched"]);
+    assert_eq!(titles, (&json!(2), &json!(2)), "searched");
     assert_eq!(search["replacements"], 1, "{search:#}");
     let found = &search["found"][0];
-    assert_eq!(
-        (&found["title"], &found["reason"]),
-        (&json!("Dune (2021)"), &json!("level_up"))
-    );
-    assert_eq!(found["held"]["bytes"], 8_000_000_000_u64);
-    assert_eq!(
-        found["release"]["name"],
-        "Dune.2021.2160p.WEB-DL.H.265-FLUX"
-    );
-    assert_eq!((h.jobs().await, h.asks()), (0, vec![2]));
+    assert_eq!(found["title"], "Dune (2021)", "searched");
+    assert_eq!(found["reason"], "level_up", "searched");
+    assert_eq!(found["held"]["bytes"], 8 * GB, "searched");
+    let name = "Dune.2021.2160p.WEB-DL.H.265-FLUX";
+    assert_eq!(found["release"]["name"], name, "searched");
+    assert_eq!((h.jobs_made().await, h.asks()), (0, vec![2]), "searched");
 
     assert_eq!(h.act("apply").await, 1);
     h.work(60).await;
-    assert_eq!((h.jobs().await, h.asks()), (1, vec![2]));
-    assert_eq!(h.world.client.added().len(), 1);
-    assert_eq!(h.search().await["state"], "none");
+    assert_eq!((h.jobs_made().await, h.asks()), (1, vec![2]), "applied");
+    assert_eq!(h.taken(), [name], "applied");
+    assert_eq!(h.search().await["state"], "none", "applied");
+
+    h.offer(&[&arrival]).await;
+    h.act("dismiss").await;
+    assert_eq!(h.search().await["state"], "none", "dismissed");
 }
 
 /// A Title answered under 12 hours ago is not asked again, over a second run and a restart;
-/// past 12 hours it is.
+/// past 12 hours it is. Found, then left over 12 hours: Apply starts nothing and asks no one.
 #[tokio::test(start_paused = true)]
 async fn an_answer_under_12_hours_old_spares_the_search() {
     let mut h = Harness::new(1);
@@ -237,13 +221,18 @@ async fn an_answer_under_12_hours_old_spares_the_search() {
         h.act("start").await;
         h.work(60).await;
         let search = h.search().await;
-        assert_eq!(
-            (&search["replacements"], h.asks()),
-            (&json!(1), vec![asks]),
-            "{search:#}"
-        );
-        h.act("cancel").await;
+        let read = (&search["replacements"], h.asks());
+        assert_eq!(read, (&json!(1), vec![asks]), "{age}s more: {search:#}");
+        if asks == 1 {
+            h.act("cancel").await;
+        }
     }
+
+    h.age(12 * HOUR).await;
+    assert_eq!(h.act("apply").await, 0, "found over 12 hours ago");
+    h.work(60).await;
+    let made = (h.jobs_made().await, h.asks());
+    assert_eq!(made, (0, vec![2]), "found over 12 hours ago");
 }
 
 /// Any search is kept, a Want's here, and past 12 hours its links are gone while its Releases
@@ -253,7 +242,6 @@ async fn an_old_answer_keeps_its_releases_and_no_link() {
     const LINKED: &str = "SELECT count(links) FROM last_search_result";
     let h = Harness::new(1);
     let (want, _) = h
-        .world
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
     let dune = want.title.id.clone();
@@ -277,21 +265,6 @@ async fn an_old_answer_keeps_its_releases_and_no_link() {
         ranked["releases"][0]["name"],
         "Dune.2021.720p.WEB-DL.H.264-FLUX"
     );
-}
-
-/// Found, then left over 12 hours: Apply starts nothing and asks no one.
-#[tokio::test(start_paused = true)]
-async fn what_was_found_over_12_hours_ago_is_not_applied() {
-    let h = Harness::new(1);
-    let dune = h.held("Dune").await;
-    h.trackers[0].find(vec![better("tracker-0")]);
-    h.offer(&[&dune]).await;
-    h.act("start").await;
-    h.work(60).await;
-    h.age(12 * HOUR).await;
-    assert_eq!(h.act("apply").await, 0);
-    h.work(60).await;
-    assert_eq!((h.jobs().await, h.asks()), (0, vec![1]));
 }
 
 /// A Tracker out of its quota: its Titles wait, those the other answered in full are done, and
@@ -325,7 +298,7 @@ async fn apply_during_a_quota_wait_takes_what_was_found() {
 
     assert_eq!(h.act("apply").await, 1);
     h.work(60).await;
-    assert_eq!((h.jobs().await, h.asks()), (1, vec![1]));
+    assert_eq!((h.jobs_made().await, h.asks()), (1, vec![1]));
     let queued = "SELECT count(*) FROM task WHERE json_extract(body, '$.state') = 'queued'";
     assert_eq!(h.count(queued).await, 0);
 }
@@ -372,28 +345,6 @@ async fn a_title_no_tracker_answers_reads_not_searched() {
     assert_eq!(h.act("apply").await, 0);
 }
 
-/// Cancel drops the searches not made and offers the search again; a second start is refused
-/// while one runs.
-#[tokio::test(start_paused = true)]
-async fn cancel_drops_the_waiting_searches() {
-    let h = Harness::new(1);
-    let dune = h.held("Dune").await;
-    h.offer(&[&dune]).await;
-    h.act("start").await;
-    let again = h.asked("library_search", json!({"action": "start"})).await;
-    assert_eq!(again.unwrap_err().kind, ErrorKind::Conflict);
-    assert!(h.engine.library_search_lets_tune().await.is_err());
-    h.act("cancel").await;
-    h.work(60).await;
-    assert_eq!(
-        (h.search().await["state"].clone(), h.asks()),
-        (json!("offered"), vec![0])
-    );
-    assert!(h.engine.library_search_lets_tune().await.is_ok());
-    h.act("dismiss").await;
-    assert_eq!(h.search().await["state"], "none");
-}
-
 /// A later Job no Tracker answered leaves the Tuner card what the search before it found.
 #[tokio::test(start_paused = true)]
 async fn a_job_no_tracker_answered_hides_no_kept_answer() {
@@ -407,7 +358,7 @@ async fn a_job_no_tracker_answered_hides_no_kept_answer() {
     *h.trackers[0].down.lock().unwrap() = true;
     h.call("want_search", json!({"title_id": dune})).await;
     h.work(60).await;
-    assert_eq!(h.jobs().await, 1);
+    assert_eq!(h.jobs_made().await, 1);
     let ranked = h.call("release_rank", json!({"title_id": dune})).await;
     let names: Vec<_> = (ranked["releases"].as_array().unwrap().iter())
         .map(|row| &row["name"])

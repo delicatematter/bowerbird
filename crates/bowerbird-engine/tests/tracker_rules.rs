@@ -14,13 +14,11 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::feed_reject;
-use bowerbird_core::{CallContext, Kind, PartState, PlacementRule, Release, Tag};
-use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
+use bowerbird_core::{Kind, PartState, PlacementRule, Release, Tag};
+use bowerbird_engine::{EngineSettings, Indexers, Plugins};
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{GB, Rig, World, now};
 use serde_json::json;
-
-const GB: u64 = 1_000_000_000;
 
 fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
     PlacementRule {
@@ -60,24 +58,18 @@ fn offer(indexer: &str, name: &str, gb: u64, seeders: u32) -> Release {
     }
 }
 
-/// Two Levels, 2160p first, chosen at once; no size range, so the larger wins in a Level.
-fn profiles() -> bowerbird_profiles::Profiles {
-    common::profiles(serde_json::json!({"p": {
-        "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-    }}))
+/// Two Levels, 2160p first; no size range, so the larger wins in a Level.
+fn profiles() -> serde_json::Value {
+    json!({ "p": common::levels(&["2160p", "1080p"]) })
 }
 
-fn engine(world: &World, trackers: &[(&str, &Arc<FakeFeed>)]) -> Engine {
-    let indexers = trackers
-        .iter()
+fn rig(trackers: &[(&str, &Arc<FakeFeed>)]) -> Rig {
+    let indexers = (trackers.iter())
         .map(|(id, tracker)| (*id, Arc::clone(tracker) as _))
         .collect();
-    let plugins = Plugins {
-        indexers: common::indexers(indexers),
-        profiles: profiles(),
-        ..world.plugins()
-    };
-    world.engine(world.settings(), plugins)
+    Rig::with(World::new(), profiles(), |plugins| {
+        plugins.indexers = common::indexers(indexers);
+    })
 }
 
 async fn film(world: &World, name: &str) -> TitleId {
@@ -88,31 +80,28 @@ async fn film(world: &World, name: &str) -> TitleId {
 }
 
 /// A search for the Title, then the worker until it chose; the names sent to the client.
-async fn search(world: &World, engine: &Engine, title_id: &TitleId) -> Vec<String> {
-    engine.search_title(title_id.clone()).await.unwrap();
-    let at = now();
-    engine.tick_at(at).await.unwrap();
-    engine.tick_at(at).await.unwrap();
-    world.client.added().into_iter().map(|r| r.name).collect()
+async fn search(rig: &Rig, title_id: &TitleId) -> Vec<String> {
+    rig.engine.search_title(title_id.clone()).await.unwrap();
+    rig.tick().await;
+    rig.taken()
 }
 
 /// Done when: a Tracker used for shows only makes no call for a film. The general one is
 /// used for everything, as before.
 #[tokio::test]
 async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
-    let world = World::new();
     let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
     let general = tracker(Vec::new(), NONE);
-    let engine = engine(&world, &[("shows", &shows), ("general", &general)]);
-    let title_id = film(&world, "Glass Orchard").await;
+    let rig = rig(&[("shows", &shows), ("general", &general)]);
+    let title_id = film(&rig, "Glass Orchard").await;
     let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
     shows.find(vec![offer("shows", name, 20, 50)]);
     general.find(vec![offer("general", name, 10, 50)]);
 
-    search(&world, &engine, &title_id).await;
+    search(&rig, &title_id).await;
     assert_eq!(shows.searches(), 0, "no call spent");
     assert_eq!(general.searches(), 1);
-    let taken = world.client.added();
+    let taken = rig.client.added();
     assert_eq!(taken.len(), 1);
     assert_eq!(taken[0].indexer_id, IndexerId::new("general"));
 }
@@ -120,15 +109,13 @@ async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
 /// With no Tracker used for the Title, a person's search lists nothing and says why.
 #[tokio::test]
 async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
-    let world = World::new();
     let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
-    let engine = engine(&world, &[("shows", &shows)]);
-    let (want, part_id) = world
+    let rig = rig(&[("shows", &shows)]);
+    let (want, part_id) = rig
         .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
         .await;
     // Out, or release_list asks no Tracker and never reaches the Used for check.
-    world
-        .store
+    rig.store
         .call(move |c| {
             c.execute(
                 "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
@@ -139,105 +126,39 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
         })
         .await
         .unwrap();
-    let registry = world.registry_with(&profiles(), &engine);
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = serde_json::json!({ "title_id": want.title.id });
-    let refused = registry.call(context, "release_list", input).await;
+    let input = json!({ "title_id": want.title.id });
+    let refused = rig.try_call("release_list", input).await;
     let error = refused.unwrap_err();
     assert!(error.message.contains("Used for"), "{}", error.message);
     assert_eq!(shows.searches(), 0);
 }
 
-/// A Feed's Release from a Tracker not used for the Title is passed over: no Job, and it is
-/// kept as a Feed reject that says so, which Compare reads.
+/// A Feed's Release counts from a Tracker used for the Title. From another it is passed over:
+/// no Job, and it is kept as a Feed reject that says so, which Compare reads.
 #[tokio::test]
 async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
-    let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
-    let engine = engine(&world, &[("shows", &shows)]);
-    let start = now();
-    engine.follow(start).await;
-    let title_id = film(&world, "Glass Orchard").await;
-    shows.publish([offer(
-        "shows",
-        "Glass.Orchard.2019.2160p.WEB-DL.x265-A",
-        20,
-        50,
-    )]);
-
-    engine.follow(start + 60).await;
-    engine.tick_at(start + 60).await.unwrap();
-    assert!(world.client.added().is_empty(), "passed over");
-    let id = title_id.clone();
-    let rejects = world
-        .store
-        .call(move |c| feed_reject::for_title(c, &id))
-        .await
-        .unwrap();
-    assert_eq!(rejects.len(), 1);
-    assert!(rejects[0].passed_over);
-}
-
-/// The same Tracker's Feed counts for a Title it is used for.
-#[tokio::test]
-async fn a_feed_release_counts_for_a_title_the_tracker_is_used_for() {
-    let world = World::new();
-    let films = tracker(vec![rule(Kind::Film, &[])], NONE);
-    let engine = engine(&world, &[("films", &films)]);
-    let start = now();
-    engine.follow(start).await;
-    film(&world, "Glass Orchard").await;
     let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
-    films.publish([offer("films", name, 20, 50)]);
+    for used_for in [Kind::Film, Kind::Show] {
+        let tracker = tracker(vec![rule(used_for, &[])], NONE);
+        let rig = rig(&[("tracker", &tracker)]);
+        let start = now();
+        rig.engine.follow(start).await;
+        let title_id = film(&rig, "Glass Orchard").await;
+        tracker.publish([offer("tracker", name, 20, 50)]);
 
-    engine.follow(start + 60).await;
-    engine.tick_at(start + 60).await.unwrap();
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(taken, [name]);
-}
-
-/// Done when: of two Releases in one Level, the one from a Tracker preferred for the Title is
-/// taken, however small and however few its seeders.
-#[tokio::test]
-async fn a_preferred_trackers_release_wins_inside_a_level() {
-    let world = World::new();
-    let liked = tracker(Vec::new(), FILMS);
-    let general = tracker(Vec::new(), NONE);
-    let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
-    let title_id = film(&world, "Glass Orchard").await;
-    let small = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
-    liked.find(vec![offer("liked", small, 10, 2)]);
-    general.find(vec![offer(
-        "general",
-        "Glass.Orchard.2019.2160p.WEB-DL.x265-B",
-        40,
-        5000,
-    )]);
-
-    assert_eq!(search(&world, &engine, &title_id).await, [small]);
-}
-
-/// Done when: a higher Level from an ordinary Tracker still beats a lower Level from a
-/// preferred one.
-#[tokio::test]
-async fn a_higher_level_beats_a_preferred_tracker() {
-    let world = World::new();
-    let liked = tracker(Vec::new(), FILMS);
-    let general = tracker(Vec::new(), NONE);
-    let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
-    let title_id = film(&world, "Glass Orchard").await;
-    let uhd = "Glass.Orchard.2019.2160p.WEB-DL.x265-B";
-    liked.find(vec![offer(
-        "liked",
-        "Glass.Orchard.2019.1080p.WEB-DL.x264-A",
-        15,
-        5000,
-    )]);
-    general.find(vec![offer("general", uhd, 20, 2)]);
-
-    assert_eq!(search(&world, &engine, &title_id).await, [uhd]);
+        rig.engine.follow(start + 60).await;
+        rig.engine.tick_at(start + 60).await.unwrap();
+        let expected: &[&str] = if used_for == Kind::Film { &[name] } else { &[] };
+        assert_eq!(rig.taken(), expected, "used for {used_for:?}");
+        if used_for == Kind::Show {
+            let read = rig
+                .store
+                .call(move |c| feed_reject::for_title(c, &title_id));
+            let rejects = read.await.unwrap();
+            assert_eq!(rejects.len(), 1);
+            assert!(rejects[0].passed_over);
+        }
+    }
 }
 
 /// #2657: a Tracker's show number adds nothing to a film's Release; its film number does.
@@ -245,17 +166,16 @@ async fn a_higher_level_beats_a_preferred_tracker() {
 #[tokio::test]
 async fn a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films() {
     for (points, expected) in [(SHOWS, "B"), (FILMS, "A")] {
-        let world = World::new();
         let liked = tracker(Vec::new(), points);
         let general = tracker(Vec::new(), NONE);
-        let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
-        let title_id = film(&world, "Glass Orchard").await;
+        let rig = rig(&[("liked", &liked), ("general", &general)]);
+        let title_id = film(&rig, "Glass Orchard").await;
         let name = |group: &str| format!("Glass.Orchard.2019.2160p.WEB-DL.x265-{group}");
         liked.find(vec![offer("liked", &name("A"), 10, 50)]);
         general.find(vec![offer("general", &name("B"), 40, 50)]);
 
         assert_eq!(
-            search(&world, &engine, &title_id).await,
+            search(&rig, &title_id).await,
             [name(expected)],
             "{points:?}"
         );
@@ -303,12 +223,6 @@ async fn jobs_of(world: &World, title_id: &TitleId) -> i64 {
         .unwrap()
 }
 
-fn context() -> CallContext {
-    CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    }
-}
-
 /// #1542: a film no Tracker is used for reads No Tracker, starts no Job and spends no search
 /// turn, until a Tracker's Used for takes it in.
 #[tokio::test(start_paused = true)]
@@ -319,20 +233,18 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
     let widened = Arc::new(AtomicBool::new(false));
     let plugins = Plugins {
         indexers: widening(&shows, &both, &widened),
-        profiles: profiles(),
+        profiles: common::profiles(profiles()),
         ..world.plugins()
     };
     let engine = world.engine(one_search_a_round(&world), plugins);
-    let registry = world.registry_with(&profiles(), &engine);
+    let registry = world.registry_with(&common::profiles(profiles()), &engine);
     let film = film(&world, "Glass Orchard").await;
     let show = world
         .matched_show("Ferrowind", 2021, "p", &[(1, 1)], None)
         .await
         .title
         .id;
-    let read = async |op: &str, input: serde_json::Value| {
-        registry.call(context(), op, input).await.unwrap()
-    };
+    let read = async |op: &str, input: serde_json::Value| common::call(&registry, op, input).await;
 
     let got = read("title_get", json!({ "title_id": film })).await;
     assert_eq!(got["want"]["state"], "no_tracker");
@@ -445,9 +357,6 @@ async fn a_preferred_trackers_copy_replaces_anothers_and_its_file_is_not_replace
     // The other Tracker's copy on target does not replace the preferred one's file.
     let taken = replacing(Some("liked"), PREFERRED, (PREFERRED, 6), (OTHER, 8)).await;
     assert!(taken.is_empty(), "replaced by {taken:?}");
-    // The preferred Tracker's copy replaces another's file, though further from the target.
-    let taken = replacing(Some("general"), OTHER, (PREFERRED, 5), (OTHER, 6)).await;
-    assert_eq!(taken, [PREFERRED]);
     // A file of no known Tracker skips the rung: on target betters it, from any Tracker.
     let taken = replacing(None, OTHER, (PREFERRED, 6), (OTHER, 8)).await;
     assert_eq!(taken, [OTHER]);

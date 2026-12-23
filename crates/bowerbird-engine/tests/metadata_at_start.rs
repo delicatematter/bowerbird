@@ -13,13 +13,13 @@ use bowerbird_core::plugin::{
     MetadataSource, MetadataSourceName, PartMetadata, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, Want, WarningKind};
-use bowerbird_engine::{Engine, Plugins};
 use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Rig, World};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
+use serde_json::json;
 use tokio::time::Instant;
 
 /// Unavailable until `up_at`, then knows one film.
@@ -74,7 +74,8 @@ impl MetadataSource for Late {
 }
 
 /// An Engine over `late`, as `main` watches it, and a pending Want for its film.
-async fn started(world: &World, late: &Arc<Late>) -> (Engine, Want) {
+async fn started(late: &Arc<Late>) -> (Rig, Want) {
+    let world = World::new();
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
         Arc::clone(late) as Arc<dyn MetadataSource>,
@@ -86,13 +87,11 @@ async fn started(world: &World, late: &Arc<Late>) -> (Engine, Want) {
         world.store.clone(),
         world.bus.clone(),
     );
-    let plugins = Plugins {
-        metadata_source: Arc::new(watched),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let bus = world.bus.clone();
-    let want = world
+    let rig = Rig::with(world, json!({}), |plugins| {
+        plugins.metadata_source = Arc::new(watched);
+    });
+    let bus = rig.bus.clone();
+    let want = rig
         .store
         .call(move |c| {
             let new = NewWant {
@@ -107,52 +106,35 @@ async fn started(world: &World, late: &Arc<Late>) -> (Engine, Want) {
         })
         .await
         .unwrap();
-    (engine, want)
+    (rig, want)
 }
 
+/// One that answers 20 seconds after a start matches the Want and raises nothing: the search
+/// is down at 0, 5 and 15 s and answered at 35 s, then the lookup. One that never answers is
+/// one Warning after one try and four more.
 #[tokio::test(start_paused = true)]
-async fn a_metadata_source_that_answers_a_moment_after_a_start_raises_no_warning() {
-    let world = World::new();
-    let late = Arc::new(Late {
-        up_at: Some(Instant::now() + Duration::from_secs(20)),
-        calls: AtomicUsize::new(0),
-    });
-    let (engine, want) = started(&world, &late).await;
+async fn a_metadata_source_down_at_a_start_warns_only_after_the_tries() {
+    for (up_after, matched, warnings) in [(Some(20), true, 0), (None, false, 1)] {
+        let case = format!("up after {up_after:?} s");
+        let start = Instant::now();
+        let late = Arc::new(Late {
+            up_at: up_after.map(|seconds| start + Duration::from_secs(seconds)),
+            calls: AtomicUsize::new(0),
+        });
+        let (rig, want) = started(&late).await;
 
-    engine.pace().await;
+        rig.engine.pace().await;
 
-    assert!(
-        world
-            .open_warnings(WarningKind::MetadataUnavailable)
-            .await
-            .is_empty()
-    );
-    let id = want.id.clone();
-    let want = world.store.call(move |c| want::get(c, &id)).await.unwrap();
-    assert!(want.matched, "{want:#?}");
-    assert_eq!(want.title.ids.tmdb_id, Some(4_242));
-    // The search: down at 0, 5 and 15 s, answered at 35 s. Then the lookup.
-    assert_eq!(late.calls.load(Ordering::Relaxed), 5);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_metadata_source_that_never_answers_after_a_start_is_one_warning_after_the_tries() {
-    let world = World::new();
-    let late = Arc::new(Late {
-        up_at: None,
-        calls: AtomicUsize::new(0),
-    });
-    let (engine, _) = started(&world, &late).await;
-    let start = Instant::now();
-
-    engine.pace().await;
-
-    assert_eq!(
-        late.calls.load(Ordering::Relaxed),
-        5,
-        "one try and four more"
-    );
-    assert!(start.elapsed() >= Duration::from_secs(75));
-    let open = world.open_warnings(WarningKind::MetadataUnavailable).await;
-    assert_eq!(open.len(), 1, "{open:#?}");
+        assert_eq!(late.calls.load(Ordering::Relaxed), 5, "{case}");
+        if !matched {
+            assert!(start.elapsed() >= Duration::from_secs(75), "{case}");
+        }
+        let open = rig.open_warnings(WarningKind::MetadataUnavailable).await;
+        assert_eq!(open.len(), warnings, "{case}: {open:#?}");
+        let want = (rig.store).call(move |c| want::get(c, &want.id)).await;
+        let want = want.unwrap();
+        assert_eq!(want.matched, matched, "{case}: {want:#?}");
+        let found = matched.then_some(4_242);
+        assert_eq!(want.title.ids.tmdb_id, found, "{case}");
+    }
 }

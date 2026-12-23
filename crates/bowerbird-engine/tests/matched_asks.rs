@@ -12,26 +12,19 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
 use bowerbird_core::store::event_log;
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::Profiles;
+use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_wants::want;
-use common::{ChangingSource, Uncached, WEEK, World, now};
+use common::{ChangingSource, Rig, Uncached, WEEK, World, hd, now};
 use serde_json::{Value, json};
 
 const TMDB: u64 = 9_202;
-
-fn profiles() -> Profiles {
-    common::profiles(json!({
-        "hd": { "levels": [{ "resolution": "1080p" }] },
-    }))
-}
 
 /// Ember Bay, out up to episode `last`, season 2 from episode 4 on, with a poster, a genre and a genre's Tag.
 fn ember_bay(poster: &str, genre: &str, last: u32) -> TitleMetadata {
@@ -48,42 +41,36 @@ fn ember_bay(poster: &str, genre: &str, last: u32) -> TitleMetadata {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     source: Arc<ChangingSource>,
     counted: Arc<Uncached>,
-    engine: Engine,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     fn new() -> Self {
-        let world = World::new();
         let source = Arc::new(ChangingSource::default());
         let counted = Arc::new(Uncached::new(source.clone()));
-        let plugins = Plugins {
-            metadata_source: counted.clone(),
-            indexers: common::indexers(vec![("tracker", FakeFeed::new(true))]),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
+        let rig = Rig::with(World::new(), hd(), |plugins| {
+            plugins.metadata_source = counted.clone();
+            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::new(true))]);
+        });
         Self {
-            world,
+            rig,
             source,
             counted,
-            engine,
         }
     }
 
     fn calls(&self) -> u64 {
         self.counted.requests_sent()
-    }
-
-    async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, operation, input).await.unwrap()
     }
 
     /// Ember Bay's first three episodes on disk, found by a scan and matched as the worker
@@ -93,7 +80,7 @@ impl Harness {
         for number in 1..=3 {
             let relative =
                 format!("Ember Bay (2024)/Season 01/Ember.Bay.S01E0{number}.1080p.WEB-DL-GRP.mkv");
-            let path = self.world.path("films").join(relative);
+            let path = self.path("films").join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"video").unwrap();
         }
@@ -123,14 +110,12 @@ impl Harness {
     /// A few of the worker's rounds, from `start`.
     async fn run(&self, start: i64) {
         for at in (0..3600).step_by(15 * 60) {
-            self.engine.pace_at(start + at).await;
-            self.engine.tick_at(start + at).await.unwrap();
+            self.pace(start + at).await;
         }
     }
 
     async fn title_id(&self) -> TitleId {
-        self.world
-            .store
+        self.store
             .call(|c| {
                 let ids = ExternalIds {
                     tmdb_id: Some(TMDB),
@@ -182,7 +167,7 @@ async fn asking_for_a_held_season_of_a_matched_show_is_done_at_once() {
 
     assert_eq!(added["matched"], true, "{added:#}");
     assert_eq!(added["state"], "available", "{added:#}");
-    let logged = h.world.store.call(|c| event_log::after(c, None, 1000));
+    let logged = h.store.call(|c| event_log::after(c, None, 1000));
     let names: Vec<_> = (logged.await.unwrap().into_iter())
         .map(|logged| logged.event.name())
         .filter(|name| name.starts_with("want_"))
@@ -190,46 +175,43 @@ async fn asking_for_a_held_season_of_a_matched_show_is_done_at_once() {
     assert_eq!(names, ["want_added", "want_fulfilled"]);
 }
 
-/// A season aired since the scan's match is not in the stored list: the worker matches
-/// the Want, which lists and searches it.
+/// A show never matched, and a season aired since the scan's match that the stored list lacks:
+/// the worker matches the Want, which lists and searches it.
 #[tokio::test(start_paused = true)]
-async fn asking_for_a_season_the_stored_list_lacks_matches_it() {
-    let h = Harness::new();
-    let title_id = h.held_show(3).await;
-    h.source.set(ember_bay("/first.jpg", "Drama", 5));
+async fn asking_for_what_the_stored_list_lacks_matches_the_want() {
+    for held in [false, true] {
+        let case = if held {
+            "season not listed"
+        } else {
+            "no match"
+        };
+        let h = Harness::new();
+        if held {
+            h.held_show(3).await;
+        }
+        let calls = h.calls();
+        h.source.set(ember_bay("/first.jpg", "Drama", 5));
 
-    let added = h.ask_season(2).await;
-    assert_eq!(added["matched"], false, "{added:#}");
-    h.run(now()).await;
+        let added = h.ask_season(2).await;
+        assert_eq!(added["matched"], false, "{case}: {added:#}");
+        h.run(now()).await;
 
-    let want_id = added["id"].as_str().unwrap();
-    let got = h.call("want_get", json!({ "want_id": want_id })).await;
-    assert_eq!(got["want"]["matched"], true, "{got:#}");
-    assert_eq!(got["want"]["state"], "missing", "{got:#}");
-    let input = json!({ "title_id": title_id, "held_or_wanted": true });
-    let title = h.call("title_get", input).await;
-    let fifth = (title["seasons"].as_array().unwrap().iter())
-        .flat_map(|season| season["parts"].as_array().unwrap())
-        .find(|part| part["number"] == 5)
-        .unwrap_or_else(|| panic!("E05 listed: {title:#}"));
-    assert_eq!(fifth["state"], "missing", "{title:#}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn asking_for_an_unmatched_show_still_matches_it() {
-    let h = Harness::new();
-    h.source.set(ember_bay("/first.jpg", "Drama", 4));
-
-    let added = h.ask_season(2).await;
-    assert_eq!(added["matched"], false, "{added:#}");
-    h.run(now()).await;
-
-    let want_id = added["id"].as_str().unwrap();
-    let got = h.call("want_get", json!({ "want_id": want_id })).await;
-    assert_eq!(got["want"]["matched"], true, "{got:#}");
-    let filled = h.filled(&h.title_id().await).await;
-    assert_eq!(filled["poster"], "/first.jpg", "{filled:#}");
-    assert!(h.calls() > 0);
+        let want_id = added["id"].as_str().unwrap();
+        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        assert_eq!(got["want"]["matched"], true, "{case}: {got:#}");
+        assert_eq!(got["want"]["state"], "missing", "{case}: {got:#}");
+        assert!(h.calls() > calls, "{case}: the source is asked");
+        let title_id = h.title_id().await;
+        let filled = h.filled(&title_id).await;
+        assert_eq!(filled["poster"], "/first.jpg", "{case}: {filled:#}");
+        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+        let title = h.call("title_get", input).await;
+        let fifth = (title["seasons"].as_array().unwrap().iter())
+            .flat_map(|season| season["parts"].as_array().into_iter().flatten())
+            .find(|part| part["number"] == 5)
+            .unwrap_or_else(|| panic!("{case}: E05 listed: {title:#}"));
+        assert_eq!(fifth["state"], "missing", "{case}: {title:#}");
+    }
 }
 
 /// A Title stored before Titles kept a genre gains one at its next refresh.
@@ -242,10 +224,9 @@ async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
         ..ember_bay("/first.jpg", "Drama", 4)
     };
     h.source.set(metadata.clone());
-    let title_id = h.world.wanted_show(&metadata, "hd").await;
+    let title_id = h.wanted_show(&metadata, "hd").await;
     let id = title_id.clone();
-    h.world
-        .store
+    h.store
         .call(move |c| {
             c.execute(
                 "UPDATE title SET body = json_remove(body, '$.genre') WHERE id = ?1",

@@ -11,15 +11,12 @@
 
 use crate::common;
 
+use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, PartState};
-use bowerbird_engine::Plugins;
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{GB, Rig, hd, now};
 use serde_json::{Value, json};
 
-const GB: u64 = 1_000_000_000;
 const PATH: &str = "Mirror Hall Live (2007)/Mirror Hall Live (2007).mkv";
 const CLOSEST: &str = "Mirror.Hall.Live.2007.720p.WEB-DL-GRP";
 const OTHER: &str = "Mirror.Hall.Live.2007.480p.WEB-DL-OLD";
@@ -27,34 +24,17 @@ const OTHER: &str = "Mirror.Hall.Live.2007.480p.WEB-DL-OLD";
 /// A 480p film file placed from `from` (none: a file nobody knows the Release of) under a
 /// 1080p Profile, searched while a tracker offers [`CLOSEST`]; the closest Release it saw.
 async fn closest(from: Option<&str>) -> Value {
-    let world = World::new();
     let tracker = FakeFeed::finding(vec![common::release_from("tracker", CLOSEST)]);
-    let profiles = common::profiles(json!({
-        "full": { "levels": [{ "resolution": "1080p" }] },
-    }));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", tracker.clone())]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = world.registry_with(&profiles, &engine);
-    let (want, part_id) = world
-        .matched_film(
-            "Mirror Hall Live",
-            2007,
-            "full",
-            PartState::Missing,
-            Some(90),
-        )
+    let rig = Rig::new(hd(), &tracker);
+    let (want, part_id) = rig
+        .matched_film("Mirror Hall Live", 2007, "hd", PartState::Missing, Some(90))
         .await;
-    let film = world.path("films").join(PATH);
+    let film = rig.path("films").join(PATH);
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
     std::fs::write(&film, b"video").unwrap();
     let (title_id, from) = (want.title.id.clone(), from.map(str::to_owned));
     let id = title_id.clone();
-    world
-        .store
+    rig.store
         .call(move |c| {
             let quality = r#"{"source": "web_dl", "resolution": "480p"}"#;
             common::hold(c, &part_id, "films", PATH, 2 * GB, quality)?;
@@ -68,23 +48,14 @@ async fn closest(from: Option<&str>) -> Value {
         })
         .await
         .unwrap();
-    let call = |name: &'static str, input: Value| {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input)
-    };
-    engine.search_title(title_id.clone()).await.unwrap();
+    rig.engine.search_title(title_id.clone()).await.unwrap();
     for at in [now(), now() + 60] {
-        engine.pace_at(at).await;
-        engine.tick_at(at).await.unwrap();
+        rig.pace(at).await;
     }
     assert_eq!(tracker.searches(), 1, "searched");
-    let jobs = call("job_list", json!({ "title_id": title_id }))
-        .await
-        .unwrap();
+    let jobs = rig.call("job_list", json!({ "title_id": title_id })).await;
     let job_id = jobs["items"][0]["id"].clone();
-    let got = call("job_get", json!({ "job_id": job_id })).await.unwrap();
+    let got = rig.call("job_get", json!({ "job_id": job_id })).await;
     let missed = (got["steps"].as_array().unwrap().iter())
         .find(|step| step["detail"]["name"] == "missed")
         .unwrap_or_else(|| panic!("no miss: {got:#}"));

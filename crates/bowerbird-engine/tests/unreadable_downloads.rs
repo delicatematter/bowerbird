@@ -5,18 +5,18 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, PartId, WantId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::id::{PartId, WantId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release};
-use bowerbird_engine::{Engine, Indexers, Plugins, StepResult};
+use bowerbird_engine::StepResult;
 use bowerbird_files::placer::FilePlacer;
-use common::{World, release_from};
+use common::{Rig, World, hd, release_from};
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 
@@ -33,35 +33,30 @@ fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
     out.into_inner()
 }
 
-struct Hunt {
-    world: World,
-    engine: Engine,
+struct Hunt(Rig);
+
+impl Deref for Hunt {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.0
+    }
 }
 
 fn hunt(found: Vec<Release>) -> Hunt {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
-        BTreeMap::from([(IndexerId::new("fake"), indexer)])
-    });
-    let plugins = Plugins {
-        indexers,
-        profiles: common::profiles(serde_json::json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }})),
-        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        placer: Arc::new(FilePlacer),
-        ..world.plugins()
-    };
     world.storage.allow_unchecked_files = false;
-    let engine = world.engine(world.settings(), plugins);
-    Hunt { world, engine }
+    Hunt(Rig::with(world, hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found))]);
+        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.placer = Arc::new(FilePlacer);
+    }))
 }
 
 impl Hunt {
     fn download(&self, relative: &str, bytes: &[u8]) -> DownloadFile {
-        let path = self.world.path("downloads").join(relative);
+        let path = self.path("downloads").join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, bytes).unwrap();
         DownloadFile {
@@ -86,7 +81,7 @@ impl Hunt {
                 }
             }
         }
-        let root = self.world.path("media");
+        let root = self.path("media");
         let mut found = Vec::new();
         walk(&root, &root, &mut found);
         found.sort();
@@ -118,17 +113,14 @@ async fn finished(files: impl FnOnce(&Hunt) -> Vec<DownloadFile>) -> Finished {
         release_from("fake", &NAME.replace("SPARKS", "OTHER")),
     ]);
     let (want, part) = h
-        .world
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
     let jobs = h.engine.search(want.id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
     let files = files(&h);
-    h.world
-        .client
-        .complete(&ClientDownloadId::new("fake-1"), files);
+    h.client.complete(&ClientDownloadId::new("fake-1"), files);
     h.engine.tick().await.unwrap();
-    let (_, steps) = h.world.job(&h.engine, &jobs[0]).await;
+    let (_, steps) = h.job(&h.engine, &jobs[0]).await;
     let state = part_state(&h, &part).await;
     Finished {
         h,
@@ -141,15 +133,10 @@ async fn finished(files: impl FnOnce(&Hunt) -> Vec<DownloadFile>) -> Finished {
 
 async fn part_state(h: &Hunt, part: &PartId) -> PartState {
     let part = part.clone();
-    h.world
-        .store
+    h.store
         .call(move |c| Ok(bowerbird_wants::want::part(c, &part)?.state))
         .await
         .unwrap()
-}
-
-fn taken(h: &Hunt) -> Vec<String> {
-    h.world.client.added().into_iter().map(|r| r.name).collect()
 }
 
 /// The client names files Bowerbird cannot see: a path mapping missing, a share not mounted.
@@ -176,51 +163,40 @@ fn names_the_cause(steps: &[String], step: &str, file: &str) {
     assert!(!steps.iter().any(|s| s.contains("Rejected")), "{steps:#?}");
 }
 
+/// A file Bowerbird cannot see refuses no Release and has no other taken. A person fixes the
+/// mapping: the next search takes the Release again, the client answers with the Download it
+/// holds, and its file is placed.
 #[tokio::test]
-async fn a_file_bowerbird_cannot_see_refuses_no_release() {
+async fn a_download_bowerbird_cannot_see_refuses_nothing_and_is_placed_once_it_can() {
     for (file, step) in [
         ("sparks-dune.rar", "processor"),
-        ("sparks-dune.mkv", "verify"),
+        ("sparks-dune.avi", "verify"),
     ] {
         let Finished {
-            h, steps, state, ..
+            h,
+            steps,
+            state,
+            want,
+            part,
         } = unseen(file).await;
-        h.engine.tick().await.unwrap();
-        let taken = taken(&h);
-        assert_eq!(
-            taken.len(),
-            1,
-            "a second Release was taken: {taken:?} {steps:#?}"
-        );
-        assert_eq!(state, PartState::Missing, "{steps:#?}");
+        assert_eq!(state, PartState::Missing, "{file}: unseen: {steps:#?}");
         names_the_cause(&steps, step, file);
+        h.engine.tick().await.unwrap();
+        assert_eq!(h.taken(), [NAME], "{file}: unseen, no other: {steps:#?}");
+
+        let mapped = h.download(&format!("{NAME}/sparks-dune.avi"), FILM);
+        let download = ClientDownloadId::new("fake-1");
+        h.client.set_files(&download, vec![mapped]);
+        h.engine.search(want).await.unwrap();
+        h.engine.tick().await.unwrap();
+        h.engine.tick().await.unwrap();
+        assert_eq!(h.taken(), [NAME, NAME], "{file}: mapped, the same Release");
+        let removed = h.client.removed();
+        assert_eq!(removed, Vec::new(), "{file}: mapped, the Download stays");
+        let state = part_state(&h, &part).await;
+        assert_eq!(state, PartState::Available, "{file}: mapped");
+        assert_eq!(h.files().len(), 1, "{file}: mapped: {:?}", h.files());
     }
-}
-
-/// A person fixes the mapping: the next search takes the Release again, the
-/// client answers with the Download it holds, and its file is placed.
-#[tokio::test]
-async fn once_the_files_can_be_read_a_retry_places_the_same_download() {
-    let Finished {
-        h,
-        state,
-        want,
-        part,
-        ..
-    } = unseen("sparks-dune.avi").await;
-    assert_eq!(state, PartState::Missing);
-    let mapped = h.download(&format!("{NAME}/sparks-dune.avi"), FILM);
-    let download = ClientDownloadId::new("fake-1");
-    h.world.client.set_files(&download, vec![mapped]);
-
-    h.engine.search(want).await.unwrap();
-    h.engine.tick().await.unwrap();
-    h.engine.tick().await.unwrap();
-
-    assert_eq!(taken(&h), [NAME, NAME], "only the same Release again");
-    assert_eq!(h.world.client.removed(), Vec::new(), "the Download stays");
-    assert_eq!(part_state(&h, &part).await, PartState::Available);
-    assert_eq!(h.files().len(), 1, "{:?}", h.files());
 }
 
 /// Bytes Bowerbird read and found wrong still refuse the Release, and the next is taken.
@@ -243,6 +219,6 @@ async fn a_damaged_file_bowerbird_can_read_still_refuses_its_release() {
                 .any(|s| s.starts_with(&format!("{step} Rejected: "))),
             "{file}: {steps:#?}"
         );
-        assert_eq!(taken(&h).len(), 2, "{file}: the next Release is taken");
+        assert_eq!(h.taken().len(), 2, "{file}: the next Release is taken");
     }
 }

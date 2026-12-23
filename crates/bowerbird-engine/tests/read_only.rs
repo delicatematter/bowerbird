@@ -1,5 +1,5 @@
 //! A Media path the probe found read-only: nothing is added or searched for a Title placed there,
-//! until a probe finds it writable again (#523). CI runs as media path, where a directory's mode
+//! until a probe finds it writable again (#523). CI runs as root, where a directory's mode
 //! does not stop writes, so each test records the probe's result rather than running it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
@@ -13,19 +13,18 @@ use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
-    Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
+    SourcePath, StorageProbe,
 };
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Registry,
-    Release, Want, WarningAnswer, WarningKind,
+    ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Want, WarningAnswer,
+    WarningKind,
 };
-use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::PlacementError;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_wants::{want, warning};
-use common::{World, release_from};
+use common::{Rig, World, hd, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -55,100 +54,77 @@ async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> 
         .collect()
 }
 
-fn hd() -> bowerbird_profiles::Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{"resolution": "1080p"}],
-    }}))
+/// Answers `media_path`'s open Warning with `keep`.
+async fn keep(world: &World, media_path: &str) {
+    let open = world.open_warnings(WarningKind::ReadOnly).await;
+    let media_path = Some(MediaPathId::new(media_path));
+    let asked = open.iter().find(|open| open.media_path_id == media_path);
+    let (bus, id) = (world.bus.clone(), asked.unwrap().id.clone());
+    world
+        .store
+        .call(move |c| {
+            warning::answer(
+                c,
+                &bus,
+                &id,
+                WarningAnswer::Keep,
+                None,
+                bowerbird_profiles::Profiles::shipped().default_profile(),
+                &want::all_placeable(),
+                &media_path_storage::keep_read_only(),
+                "someone",
+            )
+        })
+        .await
+        .unwrap();
 }
 
-fn engine(world: &World, feed: &Arc<FakeFeed>) -> Engine {
-    let indexer: Arc<dyn IndexerProtocol> = feed.clone();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", indexer)]),
-        profiles: hd(),
-        ..world.plugins()
-    };
-    world.engine(world.settings(), plugins)
+/// The Media paths `films`, taking every Title, and `more`.
+fn films_and_more() -> World {
+    World::with_media_paths(|dir| vec![("films", dir.join("films")), ("more", dir.join("more"))])
 }
 
-async fn want_add(
-    registry: &Registry,
-    input: Value,
-) -> Result<Value, bowerbird_core::OperationError> {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    registry.call(context, "want_add", input).await
+/// `world` with a Tracker that finds nothing.
+fn with_tracker(world: World) -> Rig {
+    Rig::with(world, hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::new(false))]);
+    })
 }
 
 #[tokio::test]
 async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
-    let world = World::with_media_paths(|dir| {
-        vec![("films", dir.join("films")), ("more", dir.join("more"))]
-    });
-    let registry = world.registry(&hd());
-    probed(&world, "films", true).await;
+    let rig = Rig::with(films_and_more(), hd(), |_| {});
+    probed(&rig, "films", true).await;
 
-    let refused = want_add(&registry, json!({"kind": "film", "name": "Dune"}))
-        .await
-        .unwrap_err();
+    let dune = json!({"kind": "film", "name": "Dune"});
+    let refused = rig.try_call("want_add", dune).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
-    let films = world.path("films");
+    let films = rig.path("films");
     assert!(
         refused.message.contains("media path films")
             && refused.message.contains(&*films.to_string_lossy()),
         "{refused:?}"
     );
-    let wants = world
-        .store
-        .call(|c| {
-            let served = bowerbird_wants::testing::served();
-            bowerbird_wants::want::list(
-                c,
-                None,
-                None,
-                Default::default(),
-                &served,
-                &Default::default(),
-                0,
-                10,
-            )
-        })
-        .await
-        .unwrap();
-    assert_eq!(wants.total, 0, "nothing was added");
+    let wants = rig.call("want_list", json!({})).await;
+    assert_eq!(wants["total"], 0, "nothing was added");
 
     // Picked into a writable Media path it is added; moved by a later pick to the read-only one,
     // refused.
-    want_add(
-        &registry,
-        json!({"kind": "film", "name": "Dune", "media_path_id": "more"}),
-    )
-    .await
-    .unwrap();
-    let moved = want_add(
-        &registry,
-        json!({"kind": "film", "name": "Dune", "media_path_id": "films"}),
-    )
-    .await
-    .unwrap_err();
+    let into =
+        |media_path: &str| json!({"kind": "film", "name": "Dune", "media_path_id": media_path});
+    rig.call("want_add", into("more")).await;
+    let moved = rig.try_call("want_add", into("films")).await.unwrap_err();
     assert!(moved.message.contains("media path films"), "{moved:?}");
 
-    probed(&world, "films", false).await;
-    want_add(
-        &registry,
-        json!({"kind": "film", "name": "Arrival", "year": 2016}),
-    )
-    .await
-    .unwrap();
+    probed(&rig, "films", false).await;
+    let arrival = json!({"kind": "film", "name": "Arrival", "year": 2016});
+    rig.call("want_add", arrival).await;
 }
 
 /// #2127: a default takes a Title no rule takes, and is refused read-only like any other.
 #[tokio::test]
 async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
-    let mut world = World::with_media_paths(|dir| {
-        vec![("films", dir.join("films")), ("more", dir.join("more"))]
-    });
+    let mut world = films_and_more();
     let mut items =
         (*common::library(&[("films", world.path("films")), ("more", world.path("more"))])).clone();
     for library in items.values_mut() {
@@ -158,240 +134,28 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
     }
     world.library_config =
         bowerbird_library::LibraryConfig::new(tokio::sync::watch::channel(Arc::new(items)).1);
-    let registry = world.registry(&hd());
-    probed(&world, "more", true).await;
+    let rig = Rig::with(world, hd(), |_| {});
+    probed(&rig, "more", true).await;
 
-    let refused = want_add(&registry, json!({"kind": "film", "name": "Paper Lanterns"}))
+    let lanterns = json!({"kind": "film", "name": "Paper Lanterns"});
+    let refused = rig
+        .try_call("want_add", lanterns.clone())
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert!(refused.message.contains("media path more"), "{refused:?}");
 
-    probed(&world, "more", false).await;
-    want_add(&registry, json!({"kind": "film", "name": "Paper Lanterns"}))
-        .await
-        .unwrap();
-}
-
-#[tokio::test]
-async fn a_read_only_media_path_holds_back_jobs_until_a_probe_can_write() {
-    let world = World::new();
-    let feed = FakeFeed::new(false);
-    let engine = engine(&world, &feed);
-    let (want, _) = world
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
-    probed(&world, "films", true).await;
-
-    let refused = engine.search(want.id.clone()).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict);
-    assert!(refused.message.contains("media path films"), "{refused:?}");
-    engine.pace_at(common::now()).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), 0, "nothing was searched");
-    let jobs: i64 = world
-        .store
-        .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |r| r.get(0))?))
-        .await
-        .unwrap();
-    assert_eq!(jobs, 0);
-    let raised = world.open_warnings(WarningKind::ReadOnly).await;
-    assert_eq!(
-        raised.len(),
-        1,
-        "one per Media path, however often unplaceable"
-    );
-    assert_eq!(raised[0].media_path_id, Some(MediaPathId::new("films")));
-
-    // Still read-only at the next probe: the Warning stays as it is.
-    assert!(probed(&world, "films", true).await.is_empty());
-    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
-
-    let closed = probed(&world, "films", false).await;
-    assert!(
-        matches!(&closed[..], [Event::WarningClosed { warning }] if warning.kind == WarningKind::ReadOnly),
-        "{closed:?}"
-    );
-    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
-    engine.pace_at(common::now()).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), 1, "it searches once writable");
-}
-
-#[tokio::test]
-async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_raises_none() {
-    let world = World::with_media_paths(|dir| {
-        ["films", "shows", "standup"]
-            .map(|media_path| (media_path, dir.join(media_path)))
-            .to_vec()
-    });
-    let feed = FakeFeed::new(false);
-    let engine = engine(&world, &feed);
-    let mut registry = world.registry(&hd());
-    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
-    let (want, _) = world
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
-    for media_path in ["films", "shows", "standup"] {
-        let raised = probed(&world, media_path, true).await;
-        assert!(
-            matches!(&raised[..], [Event::WarningRaised { warning }] if warning.media_path_id == Some(MediaPathId::new(media_path))),
-            "{raised:?}"
-        );
-    }
-    let open = world.open_warnings(WarningKind::ReadOnly).await;
-    assert_eq!(open.len(), 3);
-    // Kept, so a read that raised Warnings would raise it again.
-    let films = open
-        .iter()
-        .find(|w| w.media_path_id == Some(MediaPathId::new("films")));
-    let (bus, id) = (world.bus.clone(), films.unwrap().id.clone());
-    world
-        .store
-        .call(move |c| {
-            warning::answer(
-                c,
-                &bus,
-                &id,
-                WarningAnswer::Keep,
-                None,
-                bowerbird_profiles::Profiles::shipped().default_profile(),
-                &want::all_placeable(),
-                &media_path_storage::keep_read_only(),
-                "someone",
-            )
-        })
-        .await
-        .unwrap();
-
-    let mut events = world.bus.subscribe();
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let planned = registry
-        .call(
-            context,
-            "want_search",
-            json!({"want_id": want.id, "plan": true}),
-        )
-        .await
-        .unwrap();
-    // #766: a plan answers why it would search nothing, never a conflict a page must hide.
-    assert_eq!(
-        (&planned["part_ids"], &planned["not_searched"]),
-        (&json!([]), &json!("read_only")),
-        "{planned}"
-    );
-    assert!(events.try_recv().is_err(), "a plan logs nothing");
-    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 2);
-}
-
-#[tokio::test]
-async fn a_kept_read_only_warning_stays_closed_until_the_root_turns_read_only_again() {
-    let world = World::new();
-    probed(&world, "films", true).await;
-    let open = world.open_warnings(WarningKind::ReadOnly).await;
-    assert_eq!(open[0].answers, vec![WarningAnswer::Keep]);
-    let bus = world.bus.clone();
-    let id = open[0].id.clone();
-    world
-        .store
-        .call(move |c| {
-            warning::answer(
-                c,
-                &bus,
-                &id,
-                WarningAnswer::Keep,
-                None,
-                bowerbird_profiles::Profiles::shipped().default_profile(),
-                &want::all_placeable(),
-                &media_path_storage::keep_read_only(),
-                "someone",
-            )
-        })
-        .await
-        .unwrap();
-    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
-
-    // Probed again, as every ten minutes and at each start: still read-only, still kept.
-    assert!(probed(&world, "films", true).await.is_empty());
-    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
-
-    probed(&world, "films", false).await;
-    probed(&world, "films", true).await;
-    assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
-}
-
-async fn keep(world: &World) {
-    let open = world.open_warnings(WarningKind::ReadOnly).await;
-    let (bus, id) = (world.bus.clone(), open[0].id.clone());
-    world
-        .store
-        .call(move |c| {
-            warning::answer(
-                c,
-                &bus,
-                &id,
-                WarningAnswer::Keep,
-                None,
-                bowerbird_profiles::Profiles::shipped().default_profile(),
-                &want::all_placeable(),
-                &media_path_storage::keep_read_only(),
-                "someone",
-            )
-        })
-        .await
-        .unwrap();
-}
-
-/// A mount that comes up late at boot fails the first probe; the `keep` outlives it (#799).
-#[tokio::test]
-async fn a_kept_read_only_warning_stays_closed_across_a_probe_error() {
-    let world = World::new();
-    probed(&world, "films", true).await;
-    keep(&world).await;
-    let (id, path) = (MediaPathId::new("films"), world.path("films"));
-    let failed = world
-        .store
-        .call(move |c| media_path_storage::record(c, &id, &path, &Err("not mounted".into())))
-        .await
-        .unwrap();
-    assert!(failed.is_empty(), "{failed:?}");
-    assert!(probed(&world, "films", true).await.is_empty());
-    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
-}
-
-/// A store from before #793 holds a read-only probe and no Warning; so does a Media path
-/// removed (its Warning closed) and added again. The next read-only probe raises one (#799).
-#[tokio::test]
-async fn a_read_only_media_path_with_no_warning_and_no_keep_gets_one() {
-    let world = World::new();
-    probed(&world, "films", true).await;
-    world
-        .store
-        .call(|c| Ok(c.execute("DELETE FROM warning", [])?))
-        .await
-        .unwrap();
-    let raised = probed(&world, "films", true).await;
-    assert!(
-        matches!(&raised[..], [Event::WarningRaised { .. }]),
-        "{raised:?}"
-    );
+    probed(&rig, "more", false).await;
+    rig.call("want_add", lanterns).await;
 }
 
 /// `(state, read_only_media_path)` as `want_list`, `want_get`, `title_get` and `title_list` give
 /// them; `title_list` serves no Media path.
-async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
-    let call = |name: &'static str, input: Value| async move {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, name, input).await.unwrap()
-    };
-    let listed = call("want_list", json!({})).await;
-    let got = call("want_get", json!({"want_id": want.id})).await;
-    let title = call("title_get", json!({"title_id": want.title.id})).await;
-    let titles = call("title_list", json!({"held": null})).await;
+async fn want_words(rig: &Rig, want: &Want) -> Vec<(Value, Value)> {
+    let listed = rig.call("want_list", json!({})).await;
+    let got = rig.call("want_get", json!({"want_id": want.id})).await;
+    let title = (rig.call("title_get", json!({"title_id": want.title.id}))).await;
+    let titles = rig.call("title_list", json!({"held": null})).await;
     vec![
         (
             listed["items"][0]["state"].clone(),
@@ -409,68 +173,145 @@ async fn want_words(registry: &Registry, want: &Want) -> Vec<(Value, Value)> {
     ]
 }
 
+/// The Want reads `read_only` and nothing is searched for it, with one Warning, until a probe can
+/// write. A Job started just before the Media path turned read-only searches and downloads
+/// nothing until it can write again.
 #[tokio::test]
-async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_write() {
-    let world = World::new();
-    let feed = FakeFeed::new(false);
-    let engine = engine(&world, &feed);
-    let mut registry = world.registry(&hd());
-    bowerbird_library::register(
-        &mut registry,
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        engine.library_scan(),
-        &Default::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
-        &engine.facts_of(),
-    )
-    .unwrap();
-    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
-    let (want, _) = world
+async fn a_read_only_media_path_holds_back_its_wants_and_jobs_until_a_probe_can_write() {
+    let tracker = FakeFeed::finding(vec![release_from(
+        "tracker",
+        "Dune.2021.1080p.WEB-DL.x264-GRP",
+    )]);
+    let rig = Rig::new(hd(), &tracker);
+    let (want, _) = rig
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
-    probed(&world, "films", false).await;
-    let missing = (json!("missing"), Value::Null);
-    assert_eq!(want_words(&registry, &want).await, vec![missing.clone(); 4]);
+    probed(&rig, "films", false).await;
+    let missing = vec![(json!("missing"), Value::Null); 4];
+    assert_eq!(want_words(&rig, &want).await, missing, "writable");
 
-    probed(&world, "films", true).await;
-    let read_only = (json!("read_only"), json!("films"));
-    let mut expected = vec![read_only.clone(); 3];
-    expected.push((json!("read_only"), Value::Null));
-    assert_eq!(want_words(&registry, &want).await, expected);
-    engine.pace_at(common::now()).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), 0, "no Job for it");
+    probed(&rig, "films", true).await;
+    let mut read_only = vec![(json!("read_only"), json!("films")); 3];
+    read_only.push((json!("read_only"), Value::Null));
+    assert_eq!(want_words(&rig, &want).await, read_only, "read-only");
+    let refused = rig.engine.search(want.id.clone()).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "read-only");
+    assert!(refused.message.contains("media path films"), "{refused:?}");
+    rig.pace(now()).await;
+    assert_eq!(tracker.searches(), 0, "read-only: nothing was searched");
+    assert_eq!(rig.jobs_made().await, 0, "read-only: no Job");
+    let raised = rig.open_warnings(WarningKind::ReadOnly).await;
+    let raised: Vec<_> = raised.iter().map(|open| &open.media_path_id).collect();
+    assert_eq!(
+        raised,
+        [&Some(MediaPathId::new("films"))],
+        "read-only: one per Media path, however often unplaceable"
+    );
 
-    probed(&world, "films", false).await;
-    assert_eq!(want_words(&registry, &want).await, vec![missing; 4]);
-}
+    assert!(
+        probed(&rig, "films", true).await.is_empty(),
+        "still read-only: the Warning stays as it is"
+    );
+    let open = rig.open_warnings(WarningKind::ReadOnly).await;
+    assert_eq!(open.len(), 1, "still read-only");
 
-fn release(name: &str) -> Release {
-    common::release_from("fake", name)
+    let closed = probed(&rig, "films", false).await;
+    assert!(
+        matches!(&closed[..], [Event::WarningClosed { warning }] if warning.kind == WarningKind::ReadOnly),
+        "writable again: {closed:?}"
+    );
+    let open = rig.open_warnings(WarningKind::ReadOnly).await;
+    assert!(open.is_empty(), "writable again");
+    assert_eq!(want_words(&rig, &want).await, missing, "writable again");
+    rig.engine.pace_at(now()).await;
+    assert_eq!(rig.jobs_made().await, 1, "writable again: a Job starts");
+
+    probed(&rig, "films", true).await;
+    rig.engine.tick().await.unwrap();
+    assert_eq!(tracker.searches(), 1, "read-only under a Job: it searches");
+    assert!(rig.taken().is_empty(), "read-only under a Job: no download");
+
+    probed(&rig, "films", false).await;
+    rig.engine.tick().await.unwrap();
+    assert_eq!(rig.taken().len(), 1, "writable at last");
 }
 
 #[tokio::test]
-async fn a_job_started_before_its_media_path_turned_read_only_downloads_nothing() {
-    let world = World::new();
-    let feed = FakeFeed::new(false);
-    feed.find(vec![release("Dune.2021.1080p.WEB-DL.x264-GRP")]);
-    let engine = engine(&world, &feed);
-    let (want, _) = world
+async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_raises_none() {
+    let world = World::with_media_paths(|dir| {
+        ["films", "shows", "standup"]
+            .map(|media_path| (media_path, dir.join(media_path)))
+            .to_vec()
+    });
+    let rig = with_tracker(world);
+    let (want, _) = rig
         .matched_film("Dune", 2021, "hd", PartState::Missing, None)
         .await;
-    probed(&world, "films", false).await;
-    engine.search(want.id.clone()).await.unwrap();
+    for media_path in ["films", "shows", "standup"] {
+        let raised = probed(&rig, media_path, true).await;
+        assert!(
+            matches!(&raised[..], [Event::WarningRaised { warning }] if warning.media_path_id == Some(MediaPathId::new(media_path))),
+            "{raised:?}"
+        );
+    }
+    let open = rig.open_warnings(WarningKind::ReadOnly).await;
+    assert_eq!(open.len(), 3);
+    // Kept, so a read that raised Warnings would raise it again.
+    keep(&rig, "films").await;
 
+    let mut events = rig.bus.subscribe();
+    let planned = rig
+        .call("want_search", json!({"want_id": want.id, "plan": true}))
+        .await;
+    // #766: a plan answers why it would search nothing, never a conflict a page must hide.
+    assert_eq!(
+        (&planned["part_ids"], &planned["not_searched"]),
+        (&json!([]), &json!("read_only")),
+        "{planned}"
+    );
+    assert!(events.try_recv().is_err(), "a plan logs nothing");
+    assert_eq!(rig.open_warnings(WarningKind::ReadOnly).await.len(), 2);
+}
+
+/// A kept Warning stays closed while probes, as every ten minutes and at each start, still find
+/// the Media path read-only, and across one that fails, as of a mount that comes up late at boot
+/// (#799). Writable again, the `keep` ends. A store from before #793 holds a read-only probe with
+/// no Warning and no `keep`, and so does a Media path removed and added again: the next read-only
+/// probe raises one (#799).
+#[tokio::test]
+async fn a_kept_read_only_warning_stays_closed_until_the_media_path_turns_read_only_again() {
+    let world = World::new();
+    let open = async || world.open_warnings(WarningKind::ReadOnly).await;
     probed(&world, "films", true).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), 1);
-    assert!(world.client.added().is_empty(), "no download started");
+    assert_eq!(open().await[0].answers, vec![WarningAnswer::Keep], "raised");
+    keep(&world, "films").await;
+    assert!(open().await.is_empty(), "kept");
+
+    assert!(probed(&world, "films", true).await.is_empty(), "again");
+    assert!(open().await.is_empty(), "again");
+
+    let (id, path) = (MediaPathId::new("films"), world.path("films"));
+    let failed = world
+        .store
+        .call(move |c| media_path_storage::record(c, &id, &path, &Err("not mounted".into())))
+        .await
+        .unwrap();
+    assert!(failed.is_empty(), "failed probe: {failed:?}");
+    let after = probed(&world, "films", true).await;
+    assert!(after.is_empty(), "after a failed probe: {after:?}");
+    assert!(open().await.is_empty(), "after a failed probe");
 
     probed(&world, "films", false).await;
-    engine.tick().await.unwrap();
-    assert_eq!(world.client.added().len(), 1);
+    probed(&world, "films", true).await;
+    assert_eq!(open().await.len(), 1, "writable, then read-only");
+
+    let forgotten = (world.store).call(|c| Ok(c.execute("DELETE FROM warning", [])?));
+    forgotten.await.unwrap();
+    let raised = probed(&world, "films", true).await;
+    assert!(
+        matches!(&raised[..], [Event::WarningRaised { .. }]),
+        "no Warning and no keep: {raised:?}"
+    );
 }
 
 /// A Title with no Want whose film file went from `media_path`, with its open `file_gone`
@@ -534,34 +375,16 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
         .unwrap()
 }
 
-async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, OperationError> {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    registry.call(context, name, input).await
-}
-
-/// #773: Die Hard's file was in writable `extra`; wanting it again must not send it to
+/// #773: Die Hard's file was in writable `more`; wanting it again must not send it to
 /// read-only `films`.
 #[tokio::test]
 async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one() {
-    let world = World::with_media_paths(|dir| {
-        vec![("films", dir.join("films")), ("extra", dir.join("extra"))]
-    });
-    let feed = FakeFeed::new(false);
-    let engine = engine(&world, &feed);
-    let mut registry = world.registry(&hd());
-    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
-    probed(&world, "films", true).await;
+    let rig = with_tracker(films_and_more());
+    probed(&rig, "films", true).await;
 
-    let (die_hard, asked) = gone_from(&world, "Die Hard", "extra").await;
-    let answered = call(
-        &registry,
-        "warning_answer",
-        json!({"warning_id": asked, "answer": "want"}),
-    )
-    .await
-    .unwrap();
+    let (die_hard, asked) = gone_from(&rig, "Die Hard", "more").await;
+    let answer = |asked: &WarningId| json!({"warning_id": asked, "answer": "want"});
+    let answered = rig.call("warning_answer", answer(&asked)).await;
     // #868: the answer says the search it started.
     assert_eq!(answered["not_searched"], Value::Null, "{answered:#}");
     assert_eq!(
@@ -569,36 +392,31 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
         json!(die_hard),
         "{answered:#}"
     );
-    let wants = call(&registry, "want_list", json!({})).await.unwrap();
+    let wants = rig.call("want_list", json!({})).await;
     assert_eq!(wants["items"][0]["title"]["id"], json!(die_hard));
     assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");
-    let picked = world
+    let picked = rig
         .store
         .call(move |c| want::media_paths_of_title(c, &die_hard).map(|placed| placed.picked))
         .await
         .unwrap();
-    assert_eq!(picked, Some(MediaPathId::new("extra")));
+    assert_eq!(picked, Some(MediaPathId::new("more")));
 
-    let (heat, asked) = gone_from(&world, "Heat", "films").await;
-    let refused = call(
-        &registry,
-        "warning_answer",
-        json!({"warning_id": asked, "answer": "want"}),
-    )
-    .await
-    .unwrap_err();
+    let (heat, asked) = gone_from(&rig, "Heat", "films").await;
+    let refused = rig.try_call("warning_answer", answer(&asked)).await;
+    let refused = refused.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert!(
         refused.message.contains("media path films") && refused.message.contains("media_path_id"),
         "{refused:?}"
     );
-    let heat_want = world
+    let heat_want = rig
         .store
         .call(move |c| want::of_title(c, &heat))
         .await
         .unwrap();
     assert!(heat_want.is_none(), "no Want");
-    let open = world.store.call(|c| warning::list(c)).await.unwrap();
+    let open = rig.store.call(|c| warning::list(c)).await.unwrap();
     assert!(open.iter().any(|w| w.id == asked), "still open");
 }
 
@@ -633,86 +451,55 @@ impl Placer for TurnsReadOnly {
     }
 }
 
-/// A wanted film whose finished Download `placer` could not place: the World, its Registry, the
-/// Want's state and why its Job failed.
-async fn not_placed(placer: TurnsReadOnly) -> (World, Registry, Value, Value) {
-    let world = World::new();
-    probed(&world, "films", false).await;
-    let feed = FakeFeed::finding(vec![release_from("fake", "Dune.2021.1080p.WEB-DL-GROUP")]);
-    let indexer: Arc<dyn IndexerProtocol> = feed;
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", indexer)]),
-        profiles: hd(),
-        placer: Arc::new(placer),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
-    let job = engine.search(want.id.clone()).await.unwrap().remove(0);
-    engine.tick().await.unwrap();
-    let path = world.path("downloads/Dune.2021.1080p.WEB-DL-GROUP.mkv");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, b"the film").unwrap();
-    let file = DownloadFile { path, bytes: 8 };
-    (world.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
-    engine.tick().await.unwrap();
-
-    let registry = world.registry_with(&hd(), &engine);
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let got = registry
-        .call(context, "want_get", json!({"want_id": want.id}))
-        .await
-        .unwrap();
-    let output = world.job_output(&engine, &job).await;
-    let step = (output["steps"].as_array().unwrap().iter())
-        .find(|step| step["step"] == "placer")
-        .unwrap()
-        .clone();
-    (world, registry, got["want"]["state"].clone(), step)
-}
-
-/// BEHAVIORS.md 5.6 holds from the first file the Media path refuses, with no restart.
+/// A finished Download its Media path refuses. When the probe finds the Media path read-only too,
+/// BEHAVIORS.md 5.6 holds from that first file, with no restart; when only the one folder refuses
+/// it, the Media path still takes Titles.
 #[tokio::test]
-async fn a_media_path_that_turns_read_only_is_known_at_the_first_failed_placement() {
-    for refuses in [
-        std::io::ErrorKind::PermissionDenied,
-        std::io::ErrorKind::ReadOnlyFilesystem,
+async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot_write() {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    for (refuses, folder, state, reason) in [
+        (PermissionDenied, false, "read_only", "read_only · "),
+        (ReadOnlyFilesystem, false, "read_only", "read_only · "),
+        (PermissionDenied, true, "missing", "no_permission · "),
     ] {
-        let (world, registry, state, step) = not_placed(TurnsReadOnly {
-            refuses,
-            folder: false,
-            turned: AtomicBool::new(false),
-        })
-        .await;
-        assert_eq!(state, "read_only", "{refuses:?}");
-        assert_eq!(world.open_warnings(WarningKind::ReadOnly).await.len(), 1);
-        let refused = want_add(&registry, json!({"kind": "film", "name": "Arrival"}))
-            .await
-            .unwrap_err();
-        assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-        let reason = step["reason"].as_str().unwrap();
-        assert!(reason.starts_with("read_only · "), "{step}");
-        assert_eq!(step["detail"]["name"], "not_placed", "{step}");
-    }
-}
+        let case = format!("{refuses:?}, one folder: {folder}");
+        let found = release_from("tracker", "Dune.2021.1080p.WEB-DL-GROUP");
+        let tracker = FakeFeed::finding(vec![found]);
+        let rig = Rig::with(World::new(), hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.placer = Arc::new(TurnsReadOnly {
+                refuses,
+                folder,
+                turned: AtomicBool::new(false),
+            });
+        });
+        probed(&rig, "films", false).await;
+        let (want, _) = rig
+            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .await;
+        let job = (rig.engine.search(want.id.clone()).await.unwrap()).remove(0);
+        rig.engine.tick().await.unwrap();
+        let path = rig.path("downloads/Dune.2021.1080p.WEB-DL-GROUP.mkv");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"the film").unwrap();
+        let file = DownloadFile { path, bytes: 8 };
+        (rig.client).complete(&ClientDownloadId::new("fake-1"), vec![file]);
+        rig.engine.tick().await.unwrap();
 
-#[tokio::test]
-async fn one_folder_refusing_a_file_does_not_make_its_media_path_read_only() {
-    let (world, registry, state, step) = not_placed(TurnsReadOnly {
-        refuses: std::io::ErrorKind::PermissionDenied,
-        folder: true,
-        turned: AtomicBool::new(false),
-    })
-    .await;
-    assert_eq!(state, "missing");
-    assert!(world.open_warnings(WarningKind::ReadOnly).await.is_empty());
-    want_add(&registry, json!({"kind": "film", "name": "Arrival"}))
-        .await
-        .unwrap();
-    let reason = step["reason"].as_str().unwrap();
-    assert!(reason.starts_with("no_permission · "), "{step}");
+        let got = rig.call("want_get", json!({"want_id": want.id})).await;
+        assert_eq!(got["want"]["state"], state, "{case}");
+        let open = rig.open_warnings(WarningKind::ReadOnly).await;
+        assert_eq!(open.len(), usize::from(!folder), "{case}");
+        let arrival = json!({"kind": "film", "name": "Arrival"});
+        let added = rig.try_call("want_add", arrival).await;
+        let refused = added.err().map(|error| error.kind);
+        assert_eq!(refused, (!folder).then_some(ErrorKind::Conflict), "{case}");
+        let output = rig.job_output(&rig.engine, &job).await;
+        let step = (output["steps"].as_array().unwrap().iter())
+            .find(|step| step["step"] == "placer")
+            .unwrap();
+        let why = step["reason"].as_str().unwrap();
+        assert!(why.starts_with(reason), "{case}: {step}");
+        assert_eq!(step["detail"]["name"], "not_placed", "{case}: {step}");
+    }
 }

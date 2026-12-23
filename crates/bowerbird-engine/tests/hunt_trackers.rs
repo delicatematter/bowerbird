@@ -5,25 +5,23 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ReleaseId, UserId};
+use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, IndexerProtocol};
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, PartState, Release, Span};
-use bowerbird_engine::{Engine, Indexers, Plugins};
-use common::{World, now};
+use bowerbird_core::{ErrorKind, Kind, OperationError, PartState, PlacementRule, Release, Span};
+use common::{GB, Rig, World, levels, now};
 use serde_json::json;
 
-const GB: u64 = 1_000_000_000;
 const HOUR: i64 = 3_600;
+const BEST: &str = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
+const NEXT: &str = "Glass.Orchard.2019.1080p.WEB-DL.x265-B";
 
 fn offer(indexer: &str, name: &str, gb: u64) -> Release {
-    let indexer_id = IndexerId::new(indexer);
     Release {
-        id: ReleaseId::of(&indexer_id, name),
-        indexer_id,
         bytes: Some(gb * GB),
         seeders: Some(50),
         published_at: Some(bowerbird_core::date::timestamp(now())),
@@ -31,222 +29,147 @@ fn offer(indexer: &str, name: &str, gb: u64) -> Release {
     }
 }
 
-/// The one Tracker, left out of Config while `off` is set, as `Indexers::build` does.
-fn switchable(tracker: &Arc<FakeFeed>, off: &Arc<AtomicBool>) -> Arc<Indexers> {
-    let (tracker, off) = (Arc::clone(tracker), Arc::clone(off));
-    Arc::new(move || {
-        if off.load(Ordering::SeqCst) {
-            return BTreeMap::new();
+/// `p` takes 2160p, else 1080p. One Tracker can be switched while the Engine runs.
+struct Switched {
+    rig: Rig,
+    on: Arc<AtomicBool>,
+    title: TitleId,
+}
+
+impl Deref for Switched {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
+}
+
+impl Switched {
+    /// A missing film, two hours long. `tracker` is in Config as `id` only while on, as
+    /// `Indexers::build` leaves one switched off out; `rest` always, but under `tracker` when
+    /// they share an id.
+    async fn new(
+        id: &'static str,
+        tracker: &Arc<FakeFeed>,
+        rest: Option<(&'static str, Arc<FakeFeed>)>,
+    ) -> Self {
+        let on = Arc::new(AtomicBool::new(true));
+        let (is_on, tracker) = (Arc::clone(&on), Arc::clone(tracker));
+        let profiles = json!({ "p": levels(&["2160p", "1080p"]) });
+        let rig = Rig::with(World::new(), profiles, |plugins| {
+            plugins.indexers = Arc::new(move || {
+                let on = is_on.load(Ordering::SeqCst);
+                (rest.clone().into_iter())
+                    .chain(on.then(|| (id, Arc::clone(&tracker))))
+                    .map(|(id, tracker)| (IndexerId::new(id), tracker as Arc<dyn IndexerProtocol>))
+                    .collect::<BTreeMap<_, _>>()
+            });
+        });
+        let missing = PartState::Missing;
+        let (want, _) = rig
+            .matched_film("Glass Orchard", 2019, "p", missing, Some(120))
+            .await;
+        Self {
+            rig,
+            on,
+            title: want.title.id,
         }
-        let tracker: Arc<dyn IndexerProtocol> = tracker.clone();
-        BTreeMap::from([(IndexerId::new("tracker"), tracker)])
-    })
-}
-
-/// A Feed's Release waits an hour for better.
-fn waiting(world: &World, plugins: Plugins) -> Engine {
-    world.engine_waiting(
-        Span::hours(1),
-        world.mode,
-        world.settings(),
-        plugins,
-        world.library_config.clone(),
-    )
-}
-
-/// A Feed's Release collected while its Tracker is on, then the Tracker switched off before
-/// the Job chooses: switched on again, the same Release is still taken.
-#[tokio::test]
-async fn a_release_chosen_while_its_tracker_is_off_is_still_taken_once_it_is_on() {
-    let world = World::new();
-    let tracker = Arc::new(FakeFeed {
-        has_feed: true,
-        ..FakeFeed::default()
-    });
-    let off = Arc::new(AtomicBool::new(false));
-    let plugins = Plugins {
-        indexers: switchable(&tracker, &off),
-        profiles: common::profiles(json!({"p": {
-            "levels": [{"resolution": "2160p"}],
-        }})),
-        ..world.plugins()
-    };
-    let engine = waiting(&world, plugins);
-    let start = now();
-    engine.follow(start).await;
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
-        .await;
-    let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
-    tracker.publish([offer("tracker", name, 20)]);
-    engine.follow(start + 60).await;
-    engine.tick_at(start + 60).await.unwrap();
-    assert!(world.client.added().is_empty(), "collecting");
-
-    off.store(true, Ordering::SeqCst);
-    for at in [start + 2 * HOUR, start + 2 * HOUR + 1] {
-        engine.tick_at(at).await.unwrap();
     }
-    assert!(world.client.added().is_empty(), "nothing fetched while off");
-    assert!(refusals(&world).await.is_empty(), "refused while off");
 
-    off.store(false, Ordering::SeqCst);
-    tracker.find(vec![offer("tracker", name, 20)]);
-    let later = start + 3 * HOUR;
-    engine.search_title(want.title.id.clone()).await.unwrap();
-    for at in [later, later + 1, later + 2] {
-        engine.tick_at(at).await.unwrap();
+    fn switch(&self, on: bool) {
+        self.on.store(on, Ordering::SeqCst);
     }
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(taken, [name], "switched on, its Release is taken");
+
+    async fn search(&self) {
+        let searched = self.engine.search_title(self.title.clone()).await;
+        searched.unwrap();
+    }
+
+    async fn ticks(&self, at: impl IntoIterator<Item = i64>) {
+        for at in at {
+            self.engine.tick_at(at).await.unwrap();
+        }
+    }
+
+    async fn refusals(&self) -> i64 {
+        self.count("SELECT count(*) FROM refusal").await
+    }
 }
 
-/// The one Tracker, used for every Title, then for shows only once `narrowed`.
-fn narrowing(
-    all: &Arc<FakeFeed>,
-    shows: &Arc<FakeFeed>,
-    narrowed: &Arc<AtomicBool>,
-) -> Arc<Indexers> {
-    let (all, shows, narrowed) = (Arc::clone(all), Arc::clone(shows), Arc::clone(narrowed));
-    Arc::new(move || {
-        let tracker: Arc<dyn IndexerProtocol> = if narrowed.load(Ordering::SeqCst) {
-            shows.clone()
-        } else {
-            all.clone()
-        };
-        BTreeMap::from([(IndexerId::new("tracker"), tracker)])
-    })
-}
-
-/// A Feed's Release collected for a film, then the Tracker's Used for narrowed to shows
-/// before the Job chooses: the Release is left out.
+/// A Feed's Release waits an hour for better, and its Tracker is switched off, or its Used for
+/// narrowed to shows, before the Job chooses: the Release is left out and not refused. Switched
+/// back, the same Release is still taken.
 #[tokio::test]
-async fn a_release_collected_before_used_for_narrowed_is_left_out() {
-    let world = World::new();
-    let all = Arc::new(FakeFeed {
-        has_feed: true,
-        ..FakeFeed::default()
-    });
+async fn a_release_collected_before_its_tracker_was_switched_waits_until_it_is_back() {
     let shows = Arc::new(FakeFeed {
         has_feed: true,
-        used_for: vec![bowerbird_core::PlacementRule {
-            kind: bowerbird_core::Kind::Show,
+        used_for: vec![PlacementRule {
+            kind: Kind::Show,
             tags: Vec::new(),
         }],
         ..FakeFeed::default()
     });
-    let narrowed = Arc::new(AtomicBool::new(false));
-    let plugins = Plugins {
-        indexers: narrowing(&all, &shows, &narrowed),
-        profiles: common::profiles(json!({"p": {
-            "levels": [{"resolution": "2160p"}],
-        }})),
-        ..world.plugins()
-    };
-    let engine = waiting(&world, plugins);
-    let start = now();
-    engine.follow(start).await;
-    world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
-        .await;
-    let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
-    all.publish([offer("tracker", name, 20)]);
-    engine.follow(start + 60).await;
-    engine.tick_at(start + 60).await.unwrap();
-    assert!(world.client.added().is_empty(), "collecting");
+    for (what, rest) in [("off", None), ("for shows only", Some(("tracker", shows)))] {
+        let tracker = FakeFeed::new(true);
+        let mut h = Switched::new("tracker", &tracker, rest).await;
+        h.rig.engine = h.engine_waiting(
+            Span::hours(1),
+            h.mode,
+            h.settings.clone(),
+            h.plugins.clone(),
+            h.library_config.clone(),
+        );
+        let start = now();
+        h.engine.follow(start).await;
+        tracker.publish([offer("tracker", BEST, 20)]);
+        h.engine.follow(start + 60).await;
+        h.ticks([start + 60]).await;
+        assert_eq!(h.taken(), [""; 0], "{what}: collecting");
 
-    narrowed.store(true, Ordering::SeqCst);
-    for at in [start + 2 * HOUR, start + 2 * HOUR + 1] {
-        engine.tick_at(at).await.unwrap();
+        h.switch(false);
+        h.ticks([start + 2 * HOUR, start + 2 * HOUR + 1]).await;
+        assert_eq!(h.taken(), [""; 0], "{what}: switched");
+        assert_eq!(h.refusals().await, 0, "{what}: switched");
+
+        h.switch(true);
+        tracker.find(vec![offer("tracker", BEST, 20)]);
+        h.search().await;
+        let later = start + 3 * HOUR;
+        h.ticks([later, later + 1, later + 2]).await;
+        assert_eq!(h.taken(), [BEST], "{what}: switched back");
     }
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-    assert!(
-        taken.is_empty(),
-        "taken from a Tracker not used for films: {taken:?}"
-    );
-}
-
-const BEST: &str = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
-const NEXT: &str = "Glass.Orchard.2019.1080p.WEB-DL.x265-B";
-
-/// `p` takes 2160p, else 1080p, at once.
-fn at_once() -> bowerbird_profiles::Profiles {
-    common::profiles(json!({"p": {
-        "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-    }}))
-}
-
-/// Tracker `a`, and `b` left out of Config while `off` is set.
-fn b_switchable(a: &Arc<FakeFeed>, b: &Arc<FakeFeed>, off: &Arc<AtomicBool>) -> Arc<Indexers> {
-    let (a, b, off) = (Arc::clone(a), Arc::clone(b), Arc::clone(off));
-    Arc::new(move || {
-        let a: Arc<dyn IndexerProtocol> = a.clone();
-        let mut on = BTreeMap::from([(IndexerId::new("a"), a)]);
-        if !off.load(Ordering::SeqCst) {
-            let b: Arc<dyn IndexerProtocol> = b.clone();
-            on.insert(IndexerId::new("b"), b);
-        }
-        on
-    })
-}
-
-async fn refusals(world: &World) -> Vec<String> {
-    world
-        .store
-        .call(|c| {
-            let mut statement = c.prepare("SELECT body FROM refusal")?;
-            let rows = statement.query_map([], |r| r.get(0))?;
-            Ok(rows.collect::<Result<Vec<String>, _>>()?)
-        })
-        .await
-        .unwrap()
 }
 
 /// A stuck Download's kept alternative from a Tracker switched off since does not replace
 /// it and is not refused: switched on again, it does.
 #[tokio::test]
 async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_on() {
-    let world = World::new();
     let a = FakeFeed::finding(vec![offer("a", BEST, 20)]);
     let b = FakeFeed::finding(vec![offer("b", NEXT, 8)]);
-    let off = Arc::new(AtomicBool::new(false));
-    let plugins = Plugins {
-        indexers: b_switchable(&a, &b, &off),
-        profiles: at_once(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
-        .await;
-    engine.search_title(want.title.id.clone()).await.unwrap();
+    let h = Switched::new("b", &b, Some(("a", a))).await;
+    h.search().await;
     tokio::time::pause();
-    engine.tick().await.unwrap();
-    let added = || -> Vec<String> { world.client.added().into_iter().map(|r| r.name).collect() };
-    assert_eq!(added(), [BEST]);
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken(), [BEST]);
 
-    off.store(true, Ordering::SeqCst);
+    h.switch(false);
     let figures = DownloadFigures {
         bytes: Some(20 * GB),
         bytes_done: Some(0),
         ..DownloadFigures::default()
     };
     let first = ClientDownloadId::new("fake-1");
-    (world.client).set_status(&first, DownloadState::Downloading, 0.0, figures);
-    engine.tick().await.unwrap();
+    (h.client).set_status(&first, DownloadState::Downloading, 0.0, figures);
+    h.engine.tick().await.unwrap();
     tokio::time::advance(std::time::Duration::from_secs(25 * HOUR.unsigned_abs())).await;
-    engine.tick().await.unwrap();
-    assert_eq!(added(), [BEST], "nothing taken from an off Tracker");
-    assert!(world.client.removed().is_empty(), "the stuck one stays");
-    assert!(refusals(&world).await.is_empty(), "nothing refused");
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken(), [BEST], "nothing taken from an off Tracker");
+    assert!(h.client.removed().is_empty(), "the stuck one stays");
+    assert_eq!(h.refusals().await, 0, "nothing refused");
 
-    off.store(false, Ordering::SeqCst);
-    engine.tick().await.unwrap();
-    assert_eq!(
-        added(),
-        [BEST, NEXT],
-        "switched on, it replaces the stuck one"
-    );
+    h.switch(true);
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken(), [BEST, NEXT], "on, it replaces the stuck one");
     tokio::time::resume();
 }
 
@@ -255,46 +178,23 @@ async fn a_kept_alternative_replaces_a_stuck_download_only_while_its_tracker_is_
 /// other Tracker stays on, so the ask reaches the pick.
 #[tokio::test(start_paused = true)]
 async fn a_pick_from_the_kept_list_waits_for_its_tracker_to_be_on() {
-    let world = World::new();
     let a = FakeFeed::finding(vec![offer("a", NEXT, 8)]);
     let b = FakeFeed::finding(vec![offer("b", BEST, 20)]);
-    let off = Arc::new(AtomicBool::new(false));
-    let plugins = Plugins {
-        indexers: b_switchable(&a, &b, &off),
-        profiles: at_once(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
-        .await;
-    let registry = world.registry_with(&at_once(), &engine);
-    let call = |name: &'static str, input: serde_json::Value| {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input)
-    };
-    let title = want.title.id.clone();
-    call("release_list", json!({ "title_id": title }))
-        .await
-        .unwrap();
+    let h = Switched::new("b", &b, Some(("a", a))).await;
+    h.call("release_list", json!({ "title_id": h.title })).await;
 
-    off.store(true, Ordering::SeqCst);
-    let pick = json!({ "title_id": title, "release_name": BEST });
-    let error = call("want_search", pick.clone()).await.unwrap_err();
+    h.switch(false);
+    let pick = json!({ "title_id": h.title, "release_name": BEST });
+    let error = h.try_call("want_search", pick.clone()).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::NotFound, "{error:?}");
-    engine.tick_at(now()).await.unwrap();
-    assert!(world.client.added().is_empty(), "nothing fetched while off");
-    assert!(refusals(&world).await.is_empty(), "nothing refused");
+    h.ticks([now()]).await;
+    assert_eq!(h.taken(), [""; 0], "nothing fetched while off");
+    assert_eq!(h.refusals().await, 0, "nothing refused");
 
-    off.store(false, Ordering::SeqCst);
-    call("want_search", pick).await.unwrap();
-    for at in [now(), now() + 1] {
-        engine.tick_at(at).await.unwrap();
-    }
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(taken, [BEST], "switched on, the pick is taken");
+    h.switch(true);
+    h.call("want_search", pick).await;
+    h.ticks([now(), now() + 1]).await;
+    assert_eq!(h.taken(), [BEST], "switched on, the pick is taken");
     assert_eq!(b.searches(), 1, "from the kept list");
 }
 
@@ -302,38 +202,23 @@ async fn a_pick_from_the_kept_list_waits_for_its_tracker_to_be_on() {
 /// again: the Job ends with nothing refused, and switched on again the Release is taken.
 #[tokio::test]
 async fn a_tracker_switched_off_while_an_add_is_held_back_refuses_nothing() {
-    let world = World::new();
     let tracker = FakeFeed::finding(vec![offer("tracker", BEST, 20)]);
-    let off = Arc::new(AtomicBool::new(false));
-    let plugins = Plugins {
-        indexers: switchable(&tracker, &off),
-        profiles: at_once(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
-        .await;
+    let h = Switched::new("tracker", &tracker, None).await;
     let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
-    world.client.fail_adds(Some(down));
-    engine.search_title(want.title.id.clone()).await.unwrap();
+    h.client.fail_adds(Some(down));
+    h.search().await;
     let start = now();
-    engine.tick_at(start).await.unwrap();
-    assert_eq!(world.client.added().len(), 1, "the add was tried");
+    h.ticks([start]).await;
+    assert_eq!(h.taken(), [BEST], "the add was tried");
 
-    off.store(true, Ordering::SeqCst);
-    world.client.fail_adds(None);
-    for at in [start + 1, start + 2] {
-        engine.tick_at(at).await.unwrap();
-    }
-    assert_eq!(world.client.added().len(), 1, "nothing fetched while off");
-    assert!(refusals(&world).await.is_empty(), "refused while off");
+    h.switch(false);
+    h.client.fail_adds(None);
+    h.ticks([start + 1, start + 2]).await;
+    assert_eq!(h.taken(), [BEST], "nothing fetched while off");
+    assert_eq!(h.refusals().await, 0, "nothing refused while off");
 
-    off.store(false, Ordering::SeqCst);
-    engine.search_title(want.title.id.clone()).await.unwrap();
-    for at in [start + 3, start + 4] {
-        engine.tick_at(at).await.unwrap();
-    }
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(taken, [BEST, BEST], "switched on, its Release is taken");
+    h.switch(true);
+    h.search().await;
+    h.ticks([start + 3, start + 4]).await;
+    assert_eq!(h.taken(), [BEST, BEST], "switched on, it is taken");
 }

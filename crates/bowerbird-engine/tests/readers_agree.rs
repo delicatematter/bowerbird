@@ -11,13 +11,12 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::UserId;
+use bowerbird_core::id::{JobId, TitleId};
 use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
-use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
-use bowerbird_engine::Plugins;
+use bowerbird_core::{ExternalIds, Language, PartState, Release, RuledOut, Tag, TagOrigin, Want};
 use bowerbird_profiles::{LANGUAGES, NAME_RULES};
 use bowerbird_wants::{tag, want};
-use common::{Uncached, World};
+use common::{GB, Rig, Uncached, World, hd, levels, release_gb};
 use serde_json::{Value, json};
 
 /// Name, its Tracker category's language, and whether a language is named at all. `MULTi`
@@ -56,20 +55,11 @@ const NAMES: [(&str, Option<Language>, bool); 14] = [
     ("Glass.Orchard.2019.1080p.COMPLETE.BLURAY-GRP", None, false),
 ];
 
-const BYTES: u64 = 4_000_000_000;
+const BYTES: u64 = 4 * GB;
 
-fn listed((name, category, _): (&str, Option<Language>, bool)) -> Release {
-    Release {
-        bytes: Some(BYTES),
-        category_language: category,
-        ..common::release_from("fake", name)
-    }
-}
-
-fn context() -> CallContext {
-    CallContext {
-        caller: Caller::User(UserId::generate()),
-    }
+/// `name` of [`BYTES`].
+fn sized(name: &str) -> Release {
+    release_gb(name, 4)
 }
 
 /// A Rule-chain answer: accepted, else the first name Rule's reason, as `(rule, reason)`.
@@ -100,60 +90,92 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
     }
 }
 
+/// The Title searched once: its Job's steps.
+async fn search(rig: &Rig, title_id: &TitleId) -> Value {
+    let jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
+    rig.engine.tick_at(common::now()).await.unwrap();
+    rig.job_output(&rig.engine, &jobs[0]).await["steps"].clone()
+}
+
+/// The step of `steps` that judged `name`.
+fn judged<'a>(steps: &'a Value, name: &str) -> &'a Value {
+    (steps.as_array().unwrap().iter())
+        .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
+        .unwrap_or_else(|| panic!("{name} not judged: {steps:#}"))
+}
+
+/// The pick list's row for `name`.
+fn row<'a>(list: &'a Value, name: &str) -> &'a Value {
+    (list["releases"].as_array().unwrap().iter())
+        .find(|listed| listed["name"] == name)
+        .unwrap_or_else(|| panic!("{name} not listed: {list:#}"))
+}
+
+/// `release_explain`'s answer for the one Release `input` holds.
+async fn explain(rig: &Rig, input: Value) -> Value {
+    rig.call("release_explain", input).await["releases"][0].clone()
+}
+
+/// A missing film wanted under `hd`.
+async fn film(rig: &Rig, name: &str) -> TitleId {
+    let (want, _) = rig
+        .matched_film(name, 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    want.title.id
+}
+
+/// Glass Orchard (2019), an English film.
+async fn glass_orchard(rig: &Rig) -> TitleId {
+    let title_id = film(rig, "Glass Orchard").await;
+    let id = title_id.clone();
+    rig.store
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    title_id
+}
+
 /// An English film under the default `engine.languages`. The Check and `release_explain`
 /// add no Tracker or metadata call.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
-    let mut world = World::new();
-    let tracker = FakeFeed::finding(NAMES.into_iter().map(listed).collect());
+    let listed = NAMES.into_iter().map(|(name, category, _)| Release {
+        category_language: category,
+        ..sized(name)
+    });
+    let tracker = FakeFeed::finding(listed.collect());
     let metadata = Arc::new(Uncached::new(Arc::new(FakeMetadataSource::default())));
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker.clone())]),
-        profiles: profiles.clone(),
-        metadata_source: metadata.clone(),
-        ..world.plugins()
-    };
+    let mut world = World::new();
     // A disc image is ruled out only while this is off.
     world.storage.allow_unchecked_files = false;
-    let engine = world.engine(world.settings(), plugins);
-    let (want, part_id) = world
-        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+    let rig = Rig::with(world, hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.metadata_source = metadata.clone();
+    });
+    let title_id = glass_orchard(&rig).await;
+    rig.store
+        .call(|c| {
             c.execute(
-                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
-                 WHERE id = ?1",
-                [&part_id],
+                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')",
+                [],
             )?;
             Ok(())
         })
         .await
         .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
 
     // The pick list before the search, so no row reads Running.
-    let list = call("release_list", json!({ "title_id": title_id })).await;
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick_at(common::now()).await.unwrap();
-    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+    let list = rig
+        .call("release_list", json!({ "title_id": title_id }))
+        .await;
+    let steps = search(&rig, &title_id).await;
     let (searches, metadata_calls) = (tracker.searches(), metadata.requests_sent());
 
-    for row @ (name, category, states) in NAMES {
-        let judged = (steps.as_array().unwrap().iter())
-            .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
-            .unwrap_or_else(|| panic!("{name} not judged: {steps:#}"));
+    for (name, category, states) in NAMES {
+        let judged = judged(&steps, name);
         let search = first_reject(&judged["detail"]["rules"]);
         assert_eq!(
             judged["detail"]["ruled_out"].is_null(),
@@ -161,16 +183,12 @@ async fn every_reader_gives_one_verdict_and_reason() {
             "{name}: the search"
         );
 
-        let explained = call(
-            "release_explain",
-            json!({
-                "profile_id": "hd", "name": "Glass Orchard", "year": 2019,
-                "own_languages": ["english"],
-                "releases": [{ "name": name, "bytes": BYTES, "category_language": category }],
-            }),
-        )
-        .await;
-        let explained = &explained["releases"][0];
+        let input = json!({
+            "profile_id": "hd", "name": "Glass Orchard", "year": 2019,
+            "own_languages": ["english"],
+            "releases": [{ "name": name, "bytes": BYTES, "category_language": category }],
+        });
+        let explained = explain(&rig, input).await;
         assert_eq!(first_reject(&explained["rules"]), search, "{name}: explain");
         assert_eq!(
             explained["verdict"] == "accept",
@@ -178,17 +196,15 @@ async fn every_reader_gives_one_verdict_and_reason() {
             "{name}: explain"
         );
 
-        let row_of = (list["releases"].as_array().unwrap().iter())
-            .find(|listed| listed["name"] == name)
-            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
+        let listed = row(&list, name);
         assert!(
-            same_pill(row_of["ruled_out"].as_str(), &search),
+            same_pill(listed["ruled_out"].as_str(), &search),
             "{name}: the pick list {} for {search:?}",
-            row_of["ruled_out"]
+            listed["ruled_out"]
         );
         let reason = search.as_ref().map(|_| judged["reason"].clone());
         assert_eq!(
-            row_of["reason"],
+            listed["reason"],
             reason.unwrap_or(Value::Null),
             "{name}: the pick list's reason"
         );
@@ -201,12 +217,12 @@ async fn every_reader_gives_one_verdict_and_reason() {
             if let Some(own) = own {
                 input["own_languages"] = json!(own);
             }
-            call("profile_check", input)
+            rig.call("profile_check", input)
         };
         let reason = |verdict: &Verdict| verdict.as_ref().map(|(_, reason)| reason.clone());
         let told = check(Some(&["english"])).await;
-        assert_eq!(told["level"], 1, "{name}");
-        assert_eq!(told["language_judged"], true, "{name}");
+        assert_eq!(told["level"], 1, "{name}: Check");
+        assert_eq!(told["language_judged"], true, "{name}: Check");
         assert_eq!(
             told["rule_reason"].as_str(),
             reason(&search).as_deref(),
@@ -215,19 +231,13 @@ async fn every_reader_gives_one_verdict_and_reason() {
 
         // Not told the film's own languages, a name stating one is not judged by it.
         let untold = check(None).await;
-        assert_eq!(untold["language_judged"], !states, "{name}");
-        let unjudged = search
-            .clone()
-            .filter(|(rule, _)| states && rule == LANGUAGES);
-        let expected = if unjudged.is_some() {
-            None
-        } else {
-            reason(&search)
-        };
+        assert_eq!(untold["language_judged"], !states, "{name}: Check untold");
+        let by_language = |(rule, _): &(String, String)| states && rule == LANGUAGES;
+        let expected = search.filter(|verdict| !by_language(verdict));
         assert_eq!(
             untold["rule_reason"].as_str(),
-            expected.as_deref(),
-            "{name}: Check untold {row:?}"
+            reason(&expected).as_deref(),
+            "{name}: Check untold"
         );
     }
     assert_eq!(tracker.searches(), searches, "the Check searched");
@@ -236,50 +246,51 @@ async fn every_reader_gives_one_verdict_and_reason() {
 
 /// A stand-in Tracker listing `names`, or answering with an error when `down`.
 fn tracker(names: &[&str], down: bool) -> Arc<dyn IndexerProtocol> {
-    let feed = FakeFeed::finding(
-        (names.iter())
-            .map(|name| common::release_from("fake", name))
-            .collect(),
-    );
+    let feed = FakeFeed::finding(names.iter().map(|name| sized(name)).collect());
     *feed.down.lock().unwrap() = down;
     feed
 }
 
-/// What each reader serves for a film's one search on `trackers`: History's (`job_list`)
-/// state and outcome, `job_get`'s outcome, the Want's last attempt and its miss's outcome.
-async fn search_outcomes(trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> [Value; 5] {
-    let world = World::new();
-    let profiles = common::profiles(json!({"uhd": {
-        "levels": [{ "resolution": "2160p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(trackers),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Lantern Field", 2019, "uhd", PartState::Missing, Some(120))
-        .await;
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
-    let jobs = engine.search_title(want.title.id.clone()).await.unwrap();
-    engine.tick_at(common::now()).await.unwrap();
-    let listed = call("job_list", json!({ "title_id": want.title.id })).await;
-    let job = &listed["items"][0];
-    assert_eq!(job["id"], jobs[0].id.as_str(), "{listed:#}");
-    let got = call("job_get", json!({ "job_id": jobs[0].id })).await;
-    let detail = call("want_get", json!({ "want_id": want.id })).await;
-    [
-        job["state"].clone(),
+/// What each reader serves for the one Job of `want`'s film: History's row (`job_list`) and
+/// its outcome, `job_get`'s outcome, the Want's last attempt and its miss's outcome.
+async fn job_outcomes(rig: &Rig, want: &Want, job_id: &JobId) -> (Value, [Value; 4]) {
+    let input = json!({ "title_id": want.title.id });
+    let listed = rig.call("job_list", input).await;
+    let job = listed["items"][0].clone();
+    assert_eq!(job["id"], job_id.as_str(), "{listed:#}");
+    let got = rig.call("job_get", json!({ "job_id": job_id })).await;
+    let detail = rig.call("want_get", json!({ "want_id": want.id })).await;
+    let outcomes = [
         job["outcome"].clone(),
         got["outcome"].clone(),
         detail["want"]["last_attempt"]["outcome"].clone(),
         detail["want"]["missed"][0]["outcome"].clone(),
-    ]
+    ];
+    (job, outcomes)
+}
+
+/// Lantern Field (2019) wanted under `profile` and searched once on `trackers`.
+async fn lantern_field(
+    trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>,
+    profile: &str,
+) -> (Rig, Want, JobId) {
+    let profiles = json!({ "uhd": levels(&["2160p"]), "hd": levels(&["1080p"]) });
+    let rig = Rig::with(World::new(), profiles, |plugins| {
+        plugins.indexers = common::indexers(trackers);
+    });
+    let (want, _) = rig
+        .matched_film(
+            "Lantern Field",
+            2019,
+            profile,
+            PartState::Missing,
+            Some(120),
+        )
+        .await;
+    let title_id = want.title.id.clone();
+    let jobs = rig.engine.search_title(title_id).await.unwrap();
+    rig.engine.tick_at(common::now()).await.unwrap();
+    (rig, want, jobs[0].id.clone())
 }
 
 /// BEHAVIORS.md 7.14 and 7.15 (#2104). The stored state stays `failed`; the outcome tells
@@ -287,37 +298,33 @@ async fn search_outcomes(trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> [Va
 #[tokio::test]
 async fn every_reader_gives_one_search_outcome() {
     let seen = ["Lantern.Field.2019.720p.WEB-DL-GRP"];
-    let rows = [
-        ("lists nothing", vec![("fake", tracker(&[], false))]),
-        ("answers with an error", vec![("fake", tracker(&[], true))]),
+    let one_down = vec![
+        ("answers", tracker(&[], false)),
+        ("down", tracker(&[], true)),
+    ];
+    let nothing = ["nothing_found", "nothing_found", "nothing_found_yet"];
+    for (case, trackers, [job, missed, attempt]) in [
         (
-            "one answers, one down",
-            vec![
-                ("answers", tracker(&[], false)),
-                ("down", tracker(&[], true)),
-            ],
+            "lists nothing",
+            vec![("tracker", tracker(&[], false))],
+            nothing,
         ),
-        ("lists none that fit", vec![("fake", tracker(&seen, false))]),
-    ];
-    let expected = [
-        ["nothing_found", "nothing_found", "nothing_found_yet"],
-        ["failed", "failed", "failed"],
-        ["nothing_found", "nothing_found", "nothing_found_yet"],
-        ["none_fit", "none_fit", "none_fit"],
-    ];
-    for ((case, trackers), [job, missed, attempt]) in rows.into_iter().zip(expected) {
-        let served = search_outcomes(trackers).await;
-        assert_eq!(
-            served,
-            [
-                json!("failed"),
-                json!(job),
-                json!(job),
-                json!(attempt),
-                json!(missed),
-            ],
-            "{case}"
-        );
+        (
+            "answers with an error",
+            vec![("tracker", tracker(&[], true))],
+            ["failed"; 3],
+        ),
+        ("one answers, one down", one_down, nothing),
+        (
+            "lists none that fit",
+            vec![("tracker", tracker(&seen, false))],
+            ["none_fit"; 3],
+        ),
+    ] {
+        let (rig, want, job_id) = lantern_field(trackers, "uhd").await;
+        let (row, served) = job_outcomes(&rig, &want, &job_id).await;
+        assert_eq!(row["state"], "failed", "{case}");
+        assert_eq!(served, [job, job, attempt, missed], "{case}");
     }
 }
 
@@ -325,58 +332,17 @@ async fn every_reader_gives_one_search_outcome() {
 /// canceled on History (`job_list`), `job_get` and the Want's last search, never failed.
 #[tokio::test]
 async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
-    let world = World::new();
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let found = Release {
-        bytes: Some(BYTES),
-        ..common::release_from("fake", "Lantern.Field.2019.1080p.WEB-DL-GRP")
-    };
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![found]))]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Lantern Field", 2019, "hd", PartState::Missing, Some(120))
+    let found = tracker(&["Lantern.Field.2019.1080p.WEB-DL-GRP"], false);
+    let (rig, want, job_id) = lantern_field(vec![("tracker", found)], "hd").await;
+    rig.tick().await;
+    assert_eq!(rig.taken().len(), 1, "sent");
+    rig.call("download_cancel", json!({ "job_id": job_id }))
         .await;
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
-    let jobs = engine.search_title(want.title.id.clone()).await.unwrap();
-    let job_id = jobs[0].id.clone();
-    for _ in 0..3 {
-        engine.tick_at(common::now()).await.unwrap();
-    }
-    assert_eq!(world.client.added().len(), 1, "sent");
-    call("download_cancel", json!({ "job_id": job_id })).await;
-    for _ in 0..3 {
-        engine.tick_at(common::now()).await.unwrap();
-    }
-    let listed = call("job_list", json!({ "title_id": want.title.id })).await;
-    let job = &listed["items"][0];
-    let got = call("job_get", json!({ "job_id": job_id })).await;
-    let detail = call("want_get", json!({ "want_id": want.id })).await;
-    assert_eq!(
-        [
-            &job["state"],
-            &job["outcome"],
-            &got["outcome"],
-            &detail["want"]["last_attempt"]["outcome"],
-        ],
-        [
-            &json!("failed"),
-            &json!("canceled"),
-            &json!("canceled"),
-            &json!("canceled"),
-        ],
-        "{listed:#} {detail:#}"
-    );
-    assert!(job["canceled"].is_object(), "who canceled: {listed:#}");
+    rig.tick().await;
+    let (row, served) = job_outcomes(&rig, &want, &job_id).await;
+    assert_eq!(row["state"], "failed", "{row:#}");
+    assert_eq!(served[..3], ["canceled"; 3], "{row:#}");
+    assert!(row["canceled"].is_object(), "who canceled: {row:#}");
 }
 
 /// #2106's band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
@@ -393,40 +359,28 @@ fn two_hours_at(tenths: u64) -> u64 {
     tenths * 2 * GB / 10
 }
 
-const GB: u64 = 1_000_000_000;
-
 /// BEHAVIORS.md 2.3 (#2106, #2488): the search, the pick list and `release_explain` give one
-/// verdict and one reason constant for a Release nearer the target, and the Check places it at the same Level
-/// and on or off target.
+/// verdict and one reason constant for a Release nearer the target, and the Check places it at the
+/// same Level and on or off target.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
-    let world = World::new();
-    let listed: Vec<Release> = (BAND.iter())
-        .map(|&(name, tenths, _)| Release {
-            bytes: Some(two_hours_at(tenths)),
-            ..common::release_from("fake", name)
-        })
-        .collect();
-    let tracker = FakeFeed::finding(listed);
-    let profiles = common::profiles(json!({"hd": {
+    let listed = BAND.map(|(name, tenths, _)| Release {
+        bytes: Some(two_hours_at(tenths)),
+        ..sized(name)
+    });
+    let band = json!({"hd": {
         "levels": [{ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h",
                      "target": "5GB/h" }],
         "tolerance": "10%",
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker.clone())]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let want = world
+    }});
+    let rig = Rig::new(band, &FakeFeed::finding(listed.into()));
+    let want = rig
         .matched_show("Glass Harbor", 2019, "hd", &[(1, 1)], Some(120))
         .await;
     let title_id = want.title.id.clone();
     let id = title_id.clone();
     let on_disk = "Glass.Harbor.S01E01.1080p.WEB-DL-Z.mkv";
-    world
-        .store
+    rig.store
         .call(move |c| {
             let part = want::parts(c, &id)?.remove(0).id;
             want::set_part_state(c, &part, PartState::Available)?;
@@ -436,38 +390,26 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         })
         .await
         .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
 
-    let list = call("release_list", json!({ "title_id": title_id, "season": 1 })).await;
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick_at(common::now()).await.unwrap();
-    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+    let input = json!({ "title_id": title_id, "season": 1 });
+    let list = rig.call("release_list", input).await;
+    let steps = search(&rig, &title_id).await;
 
     for (name, tenths, replaces) in BAND {
-        let judged = (steps.as_array().unwrap().iter())
-            .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
-            .unwrap_or_else(|| panic!("{name} not judged: {steps:#}"));
+        let judged = judged(&steps, name);
         let search = judged["reason"].as_str().unwrap();
         assert_eq!(
             judged["detail"]["ruled_out"].is_null(),
             replaces,
-            "{name}: {search}"
+            "{name}: the search: {search}"
         );
 
-        let explained = call(
-            "release_explain",
-            json!({
-                "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
-                "on_disk_name": on_disk, "on_disk": "6GB",
-                "releases": [{ "name": name, "bytes": two_hours_at(tenths) }],
-            }),
-        )
-        .await;
-        let explained = &explained["releases"][0];
+        let input = json!({
+            "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
+            "on_disk_name": on_disk, "on_disk": "6GB",
+            "releases": [{ "name": name, "bytes": two_hours_at(tenths) }],
+        });
+        let explained = explain(&rig, input).await;
         let upgrade = &explained["upgrade"];
         assert_eq!(upgrade["better"], replaces, "{name}: explain {upgrade}");
         let compared = &judged["detail"]["compared"][0];
@@ -485,9 +427,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
             assert_eq!(search, line, "{name}: the step's reason is the line");
         }
 
-        let row = (list["releases"].as_array().unwrap().iter())
-            .find(|listed| listed["name"] == name)
-            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
+        let row = row(&list, name);
         if replaces {
             assert!(row["ruled_out"].is_null(), "{name}: the pick list {row}");
         } else {
@@ -499,30 +439,24 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
             "{name}: the pick list's comparison"
         );
 
-        let check = call(
-            "profile_check",
-            json!({
-                "profile_id": "hd", "release_name": name, "bytes": two_hours_at(tenths),
-                "kind": "show", "running": "2h",
-            }),
-        )
-        .await;
-        assert_eq!(check["level"], 1, "{name}");
+        let input = json!({
+            "profile_id": "hd", "release_name": name, "bytes": two_hours_at(tenths),
+            "kind": "show", "running": "2h",
+        });
+        let check = rig.call("profile_check", input).await;
+        assert_eq!(check["level"], 1, "{name}: Check");
         assert_eq!(check["on_target"], explained["on_target"], "{name}: Check");
     }
 
     // A file of unknown size meets no Level with a size range, so any Level replaces it
     // (2.6). Only `release_explain` can be asked this: a held file's size is always known.
-    let size_unknown = call(
-        "release_explain",
-        json!({
-            "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
-            "on_disk_name": on_disk,
-            "releases": [{ "name": BAND[0].0, "bytes": two_hours_at(BAND[0].1) }],
-        }),
-    )
-    .await;
-    let upgrade = &size_unknown["releases"][0]["upgrade"];
+    let input = json!({
+        "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
+        "on_disk_name": on_disk,
+        "releases": [{ "name": BAND[0].0, "bytes": two_hours_at(BAND[0].1) }],
+    });
+    let size_unknown = explain(&rig, input).await;
+    let upgrade = &size_unknown["upgrade"];
     assert_eq!(upgrade["better"], true, "{upgrade}");
     assert_eq!(upgrade["reason"], "held_no_level", "{upgrade}");
     assert_eq!(upgrade["held"]["bytes_per_hour"], Value::Null, "{upgrade}");
@@ -534,25 +468,19 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
 /// against 9 ± 10%), one on target.
 #[tokio::test]
 async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
-    let world = World::new();
-    let profiles = common::profiles(json!({"uhd": {
+    let uhd = json!({"uhd": {
         "levels": [
             { "resolution": "2160p", "min": "4GB/h", "max": "20GB/h", "target": "9GB/h" },
             { "resolution": "1080p" },
         ],
         "tolerance": "10%",
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(Vec::new()))]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    }});
+    let rig = Rig::new(uhd, &FakeFeed::finding(Vec::new()));
     let episodes = [(1, 1), (1, 2), (1, 3)];
-    let want = (world.matched_show("Glass Harbor", 2019, "uhd", &episodes, Some(120))).await;
+    let want = (rig.matched_show("Glass Harbor", 2019, "uhd", &episodes, Some(120))).await;
     let (want_id, title_id) = (want.id.clone(), want.title.id.clone());
     let id = title_id.clone();
-    let lower = world
+    let lower = rig
         .store
         .call(move |c| {
             let held = [("1080p", 30), ("2160p", 100), ("2160p", 90)];
@@ -573,347 +501,172 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
         })
         .await
         .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
 
-    let got = call("want_get", json!({ "want_id": want_id })).await;
+    let got = rig.call("want_get", json!({ "want_id": want_id })).await;
     assert_eq!(got["want"]["state"], "off_target", "fulfilled");
     assert_eq!(got["want"]["progress"]["wants_better"], 2, "want_get");
     assert_eq!(got["want"]["progress"]["off_target"], 1, "want_get");
-    let listed = call("want_list", json!({ "states": ["off_target"] })).await;
+    let listed = rig
+        .call("want_list", json!({ "states": ["off_target"] }))
+        .await;
     let progress = &listed["items"][0]["progress"];
     assert_eq!(progress["wants_better"], 2, "want_list");
     assert_eq!(progress["off_target"], 1, "want_list");
-    let title = call("title_get", json!({ "title_id": title_id, "seasons": [1] })).await;
+    let input = json!({ "title_id": title_id, "seasons": [1] });
+    let title = rig.call("title_get", input).await;
     let flagged: Vec<&Value> = (title["media_files"].as_array().unwrap().iter())
         .filter(|file| file["wants_better"] == true)
         .map(|file| &file["part_id"])
         .collect();
     assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_get");
-    let searched = call("want_search", json!({ "want_id": want_id })).await;
+    let searched = rig.call("want_search", json!({ "want_id": want_id })).await;
     assert_eq!(searched["part_ids"], json!(lower), "want_search");
 }
 
-/// #2365: Decide takes a film's Release through the Title's alternative title, and
-/// `release_explain` given the Title takes it too, with the same `title_match` reason.
+/// Decide takes a film's Release through the Title's alternative title (#2365), or under a
+/// foreign title whose Tracker id is the Title's (#2760), and `release_explain` given the Title
+/// and that id takes it too, with the same `title_match` reason. Without the id, or with another
+/// film's, the foreign title is another Title. It holds the Title's name, as an agreeing id needs
+/// since #2916.
 #[tokio::test]
-async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does() {
-    const NAME: &str = "Rock.and.Roll.Harbor.2019.1080p.WEB-DL-GRP";
-    let world = World::new();
-    let tracker = FakeFeed::finding(vec![Release {
-        bytes: Some(BYTES),
-        ..common::release_from("fake", NAME)
-    }]);
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
+async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
+    const ALIAS: &str = "Rock.and.Roll.Harbor.2019.1080p.WEB-DL-GRP";
+    const FOREIGN: &str = "Uveg.Gyumolcsos.Glass.Orchard.2019.1080p.WEB-DL-GRP";
+    let imdb = |id: &str| ExternalIds {
+        imdb_id: Some(id.to_owned()),
+        ..ExternalIds::default()
     };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film(
-            "Rock n' Roll Harbor",
-            2019,
-            "hd",
-            PartState::Missing,
-            Some(120),
-        )
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.aliases',
-                     json('[\"Rock and Roll Harbor\"]')) WHERE id = ?1",
-                [&id],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick_at(common::now()).await.unwrap();
-    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
-    let judged = (steps.as_array().unwrap().iter())
-        .find(|step| step["release_name"] == NAME && step["detail"]["name"] == "judged")
-        .unwrap_or_else(|| panic!("not judged: {steps:#}"));
     let title_match = |rules: &Value| {
         (rules.as_array().unwrap().iter())
             .find(|rule| rule["rule"] == "title_match")
             .unwrap()
             .clone()
     };
-    let decided = title_match(&judged["detail"]["rules"]);
-    assert_eq!(decided["verdict"], "accept", "Decide: {judged:#}");
+    for (film_name, name, ids, others) in [
+        ("Rock n' Roll Harbor", ALIAS, ExternalIds::default(), vec![]),
+        (
+            "Glass Orchard",
+            FOREIGN,
+            imdb("tt0000042"),
+            vec![ExternalIds::default(), imdb("tt0000043")],
+        ),
+    ] {
+        let found = Release {
+            ids: ids.clone(),
+            ..sized(name)
+        };
+        let rig = Rig::new(hd(), &FakeFeed::finding(vec![found]));
+        let title_id = film(&rig, film_name).await;
+        let imdb_id = ids.imdb_id.clone();
+        rig.store
+            .call(move |c| {
+                match imdb_id {
+                    None => c.execute(
+                        "UPDATE title SET body = json_set(body, '$.aliases',
+                             json('[\"Rock and Roll Harbor\"]'))",
+                        [],
+                    )?,
+                    Some(id) => c.execute(
+                        "UPDATE title SET body = json_set(body, '$.ids.imdb_id', ?1)",
+                        [id],
+                    )?,
+                };
+                Ok(())
+            })
+            .await
+            .unwrap();
 
-    let explained = registry
-        .call(
-            context(),
-            "release_explain",
-            json!({
+        let steps = search(&rig, &title_id).await;
+        let decided = title_match(&judged(&steps, name)["detail"]["rules"]);
+        assert_eq!(decided["verdict"], "accept", "{name}: Decide: {steps:#}");
+
+        let explained = |ids: ExternalIds| {
+            let input = json!({
                 "profile_id": "hd", "title_id": title_id,
-                "releases": [{ "name": NAME, "bytes": BYTES }],
-            }),
-        )
-        .await
-        .unwrap_or_else(|error| panic!("release_explain: {}", error.message));
-    let explained = &explained["releases"][0];
-    assert_eq!(title_match(&explained["rules"]), decided, "{explained:#}");
-    assert_eq!(explained["verdict"], "accept", "{explained:#}");
+                "releases": [{ "name": name, "bytes": BYTES, "ids": ids }],
+            });
+            explain(&rig, input)
+        };
+        let given = explained(ids).await;
+        assert_eq!(title_match(&given["rules"]), decided, "{name}: {given:#}");
+        assert_eq!(given["verdict"], "accept", "{name}: {given:#}");
+        for ids in others {
+            let other = explained(ids.clone()).await;
+            let matched = title_match(&other["rules"]);
+            assert_eq!(matched["verdict"], "reject", "{name}, {ids:?}: {other:#}");
+        }
+    }
 }
 
 /// #2439: an English film under the default `engine.languages` (`[original]`). Given its
 /// `title_id`, the Check judges a name's language as Pick Release and `release_explain`
 /// do: one stating Hungarian is turned down for it with the same reason; one stating
-/// English, the film's own, or nothing is taken.
+/// English, the film's own, or nothing is taken. One stating Hungarian on a Tracker that marks
+/// it an added dub is taken by the list, and by the Check given that `added_dub`; without it,
+/// as on another Tracker, the Check turns the name down.
 #[tokio::test]
 async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() {
+    const HUN: &str = "Glass.Orchard.2019.1080p.BluRay.DD-EX.5.1.x264.HuN-GRP";
     const NAMES: [(&str, bool); 3] = [
-        (
-            "Glass.Orchard.2019.1080p.BluRay.DD-EX.5.1.x264.HuN-GRP",
-            false,
-        ),
+        (HUN, false),
         ("Glass.Orchard.2019.1080p.BluRay.x264.ENG-GRP", true),
         ("Glass.Orchard.2019.1080p.BluRay.x264-GRP", true),
     ];
-    let world = World::new();
-    let tracker = FakeFeed::finding(
-        (NAMES.iter())
-            .map(|(name, _)| Release {
-                bytes: Some(BYTES),
-                ..common::release_from("fake", name)
-            })
-            .collect(),
-    );
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
+    const DUB: &str = "Glass.Orchard.2019.1080p.BluRay.x264.HUN-GRP";
+    let added_dub = Release {
+        added_dub: Some(Language::Hungarian),
+        ..sized(DUB)
     };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
+    let mut found: Vec<Release> = NAMES.iter().map(|(name, _)| sized(name)).collect();
+    found.push(added_dub);
+    let rig = Rig::new(hd(), &FakeFeed::finding(found));
+    let title_id = glass_orchard(&rig).await;
 
-    let list = call("release_list", json!({ "title_id": title_id })).await;
-    for (name, taken) in NAMES {
-        let row = (list["releases"].as_array().unwrap().iter())
-            .find(|listed| listed["name"] == name)
-            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
-        let explained = call(
-            "release_explain",
-            json!({
-                "profile_id": "hd", "title_id": title_id,
-                "releases": [{ "name": name, "bytes": BYTES }],
-            }),
-        )
+    let list = rig
+        .call("release_list", json!({ "title_id": title_id }))
         .await;
-        let explained = &explained["releases"][0];
+    for (name, taken) in NAMES {
+        let input = json!({
+            "profile_id": "hd", "title_id": title_id,
+            "releases": [{ "name": name, "bytes": BYTES }],
+        });
+        let explained = explain(&rig, input).await;
         let verdict = first_reject(&explained["rules"]);
         assert_eq!(verdict.is_none(), taken, "{name}: explain {explained:#}");
+        let row = row(&list, name);
         assert!(
             same_pill(row["ruled_out"].as_str(), &verdict),
             "{name}: the pick list {row}"
         );
 
-        let check = call(
-            "profile_check",
-            json!({
-                "profile_id": "hd", "title_id": title_id,
-                "release_name": name, "bytes": BYTES,
-            }),
-        )
-        .await;
-        assert_eq!(check["language_judged"], true, "{name}");
+        let input = json!({
+            "profile_id": "hd", "title_id": title_id, "release_name": name, "bytes": BYTES,
+        });
+        let check = rig.call("profile_check", input).await;
+        assert_eq!(check["language_judged"], true, "{name}: Check");
         assert_eq!(
             check["rule_reason"].as_str(),
             verdict.as_ref().map(|(_, reason)| reason.as_str()),
             "{name}: Check"
         );
     }
-    let hun = (list["releases"].as_array().unwrap().iter())
-        .find(|listed| listed["name"] == NAMES[0].0)
-        .unwrap();
-    assert_eq!(hun["ruled_out"], "Hungarian audio", "{hun}");
-}
+    assert_eq!(row(&list, HUN)["ruled_out"], "Hungarian audio", "{HUN}");
 
-/// A Tracker that marks Hungarian as an added dub lists an English film's Release stating
-/// only Hungarian. The search takes it, and the Check given that `added_dub` agrees; without
-/// it, as on another Tracker, the Check turns the name down.
-#[tokio::test]
-async fn profile_check_given_an_added_dub_judges_its_language_as_pick_release_does() {
-    const NAME: &str = "Glass.Orchard.2019.1080p.BluRay.x264.HUN-GRP";
-    let world = World::new();
-    let tracker = FakeFeed::finding(vec![Release {
-        bytes: Some(BYTES),
-        added_dub: Some(Language::Hungarian),
-        ..common::release_from("fake", NAME)
-    }]);
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-    let call = async |operation: &str, input: Value| {
-        (registry.call(context(), operation, input).await)
-            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-    };
-
-    let list = call("release_list", json!({ "title_id": title_id })).await;
-    let row = &list["releases"][0];
-    assert_eq!(row["name"], NAME, "{list:#}");
-    assert_eq!(row["ruled_out"], Value::Null, "{row:#}");
-
+    assert_eq!(
+        row(&list, DUB)["ruled_out"],
+        Value::Null,
+        "{DUB}: added dub"
+    );
     for (added_dub, reason) in [
         (json!("hungarian"), Value::Null),
         (Value::Null, json!("Hungarian audio, not in languages")),
     ] {
-        let check = call(
-            "profile_check",
-            json!({
-                "profile_id": "hd", "title_id": title_id,
-                "release_name": NAME, "bytes": BYTES, "added_dub": added_dub,
-            }),
-        )
-        .await;
-        assert_eq!(check["language_judged"], true, "{added_dub}");
-        assert_eq!(check["rule_reason"], reason, "{added_dub}");
+        let input = json!({
+            "profile_id": "hd", "title_id": title_id,
+            "release_name": DUB, "bytes": BYTES, "added_dub": added_dub,
+        });
+        let check = rig.call("profile_check", input).await;
+        assert_eq!(check["language_judged"], true, "added dub {added_dub}");
+        assert_eq!(check["rule_reason"], reason, "added dub {added_dub}");
     }
-}
-
-/// #2760: a Release under a foreign title whose Tracker id is the Title's is taken by the
-/// search, and `release_explain` given that id gives the same Title match. Without the id,
-/// or with another film's, it is another Title. The foreign title holds the Title's name,
-/// as an agreeing id needs since #2916.
-#[tokio::test]
-async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_search_does() {
-    const NAME: &str = "Uveg.Gyumolcsos.Glass.Orchard.2019.1080p.WEB-DL-GRP";
-    let world = World::new();
-    let ids = |imdb: &str| bowerbird_core::ExternalIds {
-        imdb_id: Some(imdb.to_owned()),
-        ..Default::default()
-    };
-    let tracker = FakeFeed::finding(vec![Release {
-        bytes: Some(BYTES),
-        ids: ids("tt0000042"),
-        ..common::release_from("fake", NAME)
-    }]);
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", tracker)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
-        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    world
-        .store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.ids.imdb_id', 'tt0000042')
-                 WHERE id = ?1",
-                [&id],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let registry = world.registry_with(&profiles, &engine);
-
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick_at(common::now()).await.unwrap();
-    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
-    let judged = (steps.as_array().unwrap().iter())
-        .find(|step| step["release_name"] == NAME && step["detail"]["name"] == "judged")
-        .unwrap_or_else(|| panic!("not judged: {steps:#}"));
-    let title_match = |rules: &Value| {
-        (rules.as_array().unwrap().iter())
-            .find(|rule| rule["rule"] == "title_match")
-            .unwrap()
-            .clone()
-    };
-    let decided = title_match(&judged["detail"]["rules"]);
-    assert_eq!(decided["verdict"], "accept", "Decide: {judged:#}");
-
-    let explain = async |release: Value| {
-        let explained = registry
-            .call(
-                context(),
-                "release_explain",
-                json!({ "profile_id": "hd", "title_id": title_id, "releases": [release] }),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("release_explain: {}", error.message));
-        explained["releases"][0].clone()
-    };
-    let given = explain(json!({
-        "name": NAME, "bytes": BYTES, "ids": { "imdb_id": "tt0000042" }
-    }))
-    .await;
-    assert_eq!(title_match(&given["rules"]), decided, "{given:#}");
-    assert_eq!(given["verdict"], "accept", "{given:#}");
-
-    let bare = explain(json!({ "name": NAME, "bytes": BYTES })).await;
-    assert_eq!(title_match(&bare["rules"])["verdict"], "reject", "{bare:#}");
-    let other = explain(json!({
-        "name": NAME, "bytes": BYTES, "ids": { "imdb_id": "tt0000043" }
-    }))
-    .await;
-    assert_eq!(
-        title_match(&other["rules"])["verdict"],
-        "reject",
-        "{other:#}"
-    );
 }

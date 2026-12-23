@@ -21,9 +21,10 @@ tracing.workspace = true
 
 [features]
 # `testing::store`, for other crates' tests.
-testing = []
+testing = ["bowerbird-core/fake"]
 
 [dev-dependencies]
+bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 

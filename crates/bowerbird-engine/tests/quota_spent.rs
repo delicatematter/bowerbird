@@ -8,74 +8,53 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::{CallContext, Caller, PartState, Registry, date};
-use bowerbird_engine::{Engine, JobState, MissingSearch, Plugins};
-use common::{World, now};
+use bowerbird_core::{PartState, Want, date};
+use bowerbird_engine::{JobState, MissingSearch};
+use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
 
 struct Harness {
-    world: World,
+    rig: Rig,
     trackers: Vec<Arc<FakeFeed>>,
-    engine: Engine,
-    registry: Registry,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
-    /// Trackers with no Feed, named `tracker-0` and on.
-    fn new(trackers: usize) -> Self {
-        let world = World::new();
-        let trackers: Vec<Arc<FakeFeed>> = (0..trackers).map(|_| FakeFeed::new(false)).collect();
-        let named: Vec<String> = (0..trackers.len())
-            .map(|n| format!("tracker-{n}"))
-            .collect();
-        let plugins = Plugins {
-            indexers: common::indexers(
-                (named.iter().map(String::as_str))
-                    .zip(trackers.iter().map(|t| t.clone() as _))
-                    .collect(),
-            ),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "any" }],
-            }})),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins.clone());
-        let registry = world.registry_with(&plugins.profiles, &engine);
-        Self {
-            world,
-            trackers,
-            engine,
-            registry,
-        }
+    /// Two Trackers with no Feed, `tracker-0` and `tracker-1`, and a film to search.
+    async fn new() -> (Self, Want) {
+        let trackers = vec![FakeFeed::new(false), FakeFeed::new(false)];
+        let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
+            plugins.indexers = common::indexers(vec![
+                ("tracker-0", trackers[0].clone()),
+                ("tracker-1", trackers[1].clone()),
+            ]);
+        });
+        let (want, _) = rig
+            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .await;
+        (Self { rig, trackers }, want)
+    }
+
+    /// The Want, as `want_get` gives it.
+    async fn got(&self, want: &Want) -> Value {
+        self.call("want_get", json!({"want_id": want.id})).await["want"].clone()
     }
 
     fn spend(&self, tracker: usize, until: Option<i64>) {
         *self.trackers[tracker].quota_spent_until.lock().unwrap() = until;
-    }
-
-    async fn run(&self, at: i64) {
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let caller = Caller::User(bowerbird_core::id::UserId::generate());
-        self.registry
-            .call(CallContext { caller }, name, input)
-            .await
-            .unwrap()
-    }
-
-    async fn jobs(&self) -> i64 {
-        (self.world.store)
-            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |row| row.get(0))?))
-            .await
-            .unwrap()
     }
 }
 
@@ -84,32 +63,33 @@ impl Harness {
 /// quota resets, it is searched.
 #[tokio::test]
 async fn a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset() {
-    let h = Harness::new(2);
-    let (want, _) = (h.world)
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
+    let (h, want) = Harness::new().await;
     let start = now();
     h.spend(0, Some(start + 5 * HOUR));
     h.spend(1, Some(start + 3 * HOUR));
-    h.run(start).await;
-    assert_eq!(h.jobs().await, 0, "no Job");
+    h.pace(start).await;
+    assert_eq!(h.jobs_made().await, 0, "no Job");
     assert!(h.trackers.iter().all(|t| t.searches() == 0));
 
     let asked = h.call("want_search", json!({"want_id": want.id})).await;
     assert_eq!(asked["not_searched"], "quota_spent");
     assert_eq!(asked["jobs"], json!([]));
-    assert_eq!(h.jobs().await, 0, "a person's search starts none either");
+    assert_eq!(
+        h.jobs_made().await,
+        0,
+        "a person's search starts none either"
+    );
 
-    let got = h.call("want_get", json!({"want_id": want.id})).await["want"].clone();
+    let got = h.got(&want).await;
     assert_eq!(got["not_searched"], "quota_spent");
     assert_eq!(got["search_at"], date::timestamp(start + 3 * HOUR));
     assert_eq!(got["state"], "missing");
     assert_eq!(got["last_attempt"], Value::Null);
 
     h.spend(1, None);
-    h.run(start + 3 * HOUR + 60).await;
+    h.pace(start + 3 * HOUR + 60).await;
     assert_eq!(h.trackers[1].searches(), 1, "searched once a quota reset");
-    let got = h.call("want_get", json!({"want_id": want.id})).await["want"].clone();
+    let got = h.got(&want).await;
     assert_eq!(got["not_searched"], Value::Null);
 }
 
@@ -118,17 +98,14 @@ async fn a_spent_quota_starts_no_search_and_the_want_reads_it_until_the_reset() 
 /// than a day on.
 #[tokio::test]
 async fn a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search() {
-    let h = Harness::new(2);
-    let (want, _) = (h.world)
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
+    let (h, want) = Harness::new().await;
     let jobs = h.engine.search(want.id.clone()).await.unwrap();
     let start = now();
     h.spend(0, Some(start + 2 * HOUR));
     h.spend(1, Some(start + 4 * HOUR));
     h.engine.tick().await.unwrap();
 
-    let (job, steps) = h.world.job(&h.engine, &jobs[0]).await;
+    let (job, steps) = h.job(&h.engine, &jobs[0]).await;
     assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
     assert_eq!(job.searches, 1);
     let last = steps.last().unwrap();
@@ -136,14 +113,14 @@ async fn a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search() {
         (last.step.as_str(), last.reason.as_str()),
         ("quota", "quota spent")
     );
-    let output = h.world.job_output(&h.engine, &jobs[0]).await;
+    let output = h.job_output(&h.engine, &jobs[0]).await;
     let steps = output["steps"].as_array().unwrap();
     assert_eq!(
         steps.last().unwrap()["detail"],
         json!({"name": "quota_spent", "resets_at": date::timestamp(start + 2 * HOUR)})
     );
 
-    let got = h.call("want_get", json!({"want_id": want.id})).await["want"].clone();
+    let got = h.got(&want).await;
     assert_eq!(got["searched_at"], Value::Null, "no search dated");
     assert_eq!(got["last_attempt"], Value::Null, "no attempt");
     assert_eq!(got["missed"], json!([]));
@@ -151,7 +128,7 @@ async fn a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search() {
     assert_eq!(got["not_searched"], "quota_spent");
 
     h.spend(0, None);
-    h.run(start + 2 * HOUR + 60).await;
+    h.pace(start + 2 * HOUR + 60).await;
     assert_eq!(h.trackers[0].searches(), 1, "searched at the reset");
 }
 
@@ -159,17 +136,14 @@ async fn a_job_that_meets_spent_quotas_ends_canceled_and_counts_as_no_search() {
 /// one not searched.
 #[tokio::test]
 async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
-    let h = Harness::new(2);
-    let (want, _) = (h.world)
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
+    let (h, want) = Harness::new().await;
     h.spend(0, Some(now() + HOUR));
     let jobs = h.engine.search(want.id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
 
-    let (job, steps) = h.world.job(&h.engine, &jobs[0]).await;
+    let (job, steps) = h.job(&h.engine, &jobs[0]).await;
     assert_eq!(job.state, JobState::Failed, "{steps:#?}");
-    let got = h.call("want_get", json!({"want_id": want.id})).await["want"].clone();
+    let got = h.got(&want).await;
     assert_eq!(got["last_attempt"]["outcome"], "nothing_found_yet");
     assert_eq!(got["missed"][0]["unsearched"], json!(["tracker-0"]));
     assert_eq!(got["not_searched"], Value::Null);
@@ -180,16 +154,14 @@ async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
 /// no more (#3145).
 #[tokio::test]
 async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
-    let world = World::new();
     let feeds = [FakeFeed::new(true), FakeFeed::new(true)];
-    let plugins = Plugins {
-        indexers: common::indexers(vec![
+    let rig = Rig::with(World::new(), json!({}), |plugins| {
+        plugins.indexers = common::indexers(vec![
             ("down", feeds[0].clone()),
             ("spent", feeds[1].clone()),
-        ]),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+        ]);
+    });
+    let engine = &rig.engine;
     let start = now();
     let resets_at = start + 4 * HOUR;
     *feeds[0].quota_spent_until.lock().unwrap() = Some(resets_at + HOUR);

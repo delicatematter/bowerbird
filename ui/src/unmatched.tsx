@@ -8,7 +8,8 @@ import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { useFocusBack } from "./panel";
 import { FieldError } from "./fields";
 import { useRefusal } from "./form-hold";
-import { FileCopies, keepChange } from "./file-copies";
+import { FileCopies } from "./file-copies";
+import { keepChange } from "./file-keep";
 import { Candidates } from "./pick";
 import { Link, navigate, useLocation } from "./router";
 import type {

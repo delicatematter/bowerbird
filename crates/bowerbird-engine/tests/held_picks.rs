@@ -13,22 +13,18 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState,
-    Registry,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::{World, now, read, release_from};
+use common::{DAY, Rig, World, levels, now, read, release_from};
 use serde_json::{Value, json};
 
 /// What Bowerbird placed before: a 1080p file from this Release.
@@ -40,28 +36,19 @@ const OLD: &[u8] = b"the 1080p copy, held before the pick";
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1280x720.avi");
 const TMDB: u64 = 700_002;
-const DAY: i64 = 24 * 60 * 60;
-
-/// 1080p first, 720p after: a 720p file never betters a 1080p one.
-fn profiles() -> Profiles {
-    common::profiles(json!({"up": {
-        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-    }}))
-}
 
 struct Lib {
-    world: World,
-    engine: Engine,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
     title: TitleId,
     part: PartId,
 }
 
-impl std::ops::Deref for Lib {
-    type Target = World;
+impl Deref for Lib {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -72,6 +59,7 @@ async fn lib(wanted: bool) -> Lib {
     let own_folders =
         OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.storage.allow_unchecked_files = false;
     let tracker = Arc::new(FakeFeed {
         has_feed: true,
         film_points: 200,
@@ -81,24 +69,21 @@ async fn lib(wanted: bool) -> Lib {
         release_from("tracker", HELD),
         release_from("tracker", LOW),
     ]);
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", tracker.clone())]),
-        profiles: profiles(),
-        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        placer: Arc::new(bowerbird_files::placer::FilePlacer),
-        ..world.plugins()
-    };
-    world.storage.allow_unchecked_files = false;
-    let engine = world.engine(world.settings(), plugins);
+    // 1080p first, 720p after: a 720p file never betters a 1080p one.
+    let up = json!({ "up": levels(&["1080p", "720p"]) });
+    let rig = Rig::with(world, up, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.placer = Arc::new(bowerbird_files::placer::FilePlacer);
+    });
     let (title, part) = if wanted {
-        let (want, part) = world
+        let (want, part) = rig
             .matched_film("Larkspur", 2020, "up", PartState::Available, None)
             .await;
         (want.title.id, part)
     } else {
-        world
-            .store
+        rig.store
             .call(|c| {
                 let ids = ExternalIds {
                     tmdb_id: Some(TMDB),
@@ -114,8 +99,7 @@ async fn lib(wanted: bool) -> Lib {
             .unwrap()
     };
     let held = part.clone();
-    world
-        .store
+    rig.store
         .call(move |c| {
             let file = NewMediaFile {
                 quality: serde_json::from_str(
@@ -132,44 +116,45 @@ async fn lib(wanted: bool) -> Lib {
         })
         .await
         .unwrap();
-    let old = world.path("media").join(OLD_PATH);
+    let old = rig.path("media").join(OLD_PATH);
     std::fs::create_dir_all(old.parent().unwrap()).unwrap();
     std::fs::write(&old, OLD).unwrap();
     let lib = Lib {
-        world,
-        engine,
+        rig,
         tracker,
         title,
         part,
     };
     if !wanted {
-        let set = json!({"title_id": lib.title, "locked": true});
-        lib.call("title_set", set).await.unwrap();
+        lib.set(json!({ "locked": true })).await;
     }
     lib
 }
 
 impl Lib {
-    fn registry(&self) -> Registry {
-        self.world.registry_with(&profiles(), &self.engine)
+    /// `title_set` of `change` on the film.
+    async fn set(&self, mut change: Value) -> Value {
+        change["title_id"] = json!(self.title);
+        self.call("title_set", change).await
     }
 
-    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        self.registry().call(context, name, input).await
+    async fn title(&self) -> Value {
+        self.call("title_get", json!({ "title_id": self.title }))
+            .await
     }
 
     /// Lists the film from its Title's page and picks `name`.
     async fn pick(&self, name: &str) -> Value {
         let listed = self.list().await;
-        let row = (listed["releases"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .unwrap();
-        assert_eq!(row["pickable"], true, "{listed:#}");
+        assert_eq!(row(&listed, name)["pickable"], true, "{listed:#}");
         let input = json!({"title_id": self.title, "release_name": name});
-        self.call("want_search", input).await.unwrap()
+        self.call("want_search", input).await
+    }
+
+    /// [`Self::pick`], and its Download is sent.
+    async fn take(&self, name: &str) {
+        self.pick(name).await;
+        self.engine.tick().await.unwrap();
     }
 
     async fn events(&self, name: &'static str) -> i64 {
@@ -185,21 +170,13 @@ impl Lib {
 
     async fn list(&self) -> Value {
         let input = json!({ "title_id": self.title });
-        self.call("release_list", input).await.unwrap()
-    }
-
-    async fn run(&self, at: i64) {
-        self.engine.follow(at).await;
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
+        self.call("release_list", input).await
     }
 
     /// The first Download completes with `bytes` as its one video.
     async fn finish(&self, file: &str, bytes: &[u8]) {
         self.complete(1, LOW, file, bytes);
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
+        self.tick().await;
     }
 
     /// The `n`th Download, of `release`, completes with `bytes` as its one video.
@@ -216,18 +193,10 @@ impl Lib {
     }
 
     async fn cancel_download(&self) {
-        let jobs = self
-            .call("job_list", json!({ "state": "running" }))
-            .await
-            .unwrap();
+        let jobs = self.call("job_list", json!({ "state": "running" })).await;
         let job_id = jobs["items"][0]["id"].clone();
         self.call("download_cancel", json!({ "job_id": job_id }))
-            .await
-            .unwrap();
-    }
-
-    fn added(&self) -> Vec<String> {
-        self.client.added().into_iter().map(|r| r.name).collect()
+            .await;
     }
 
     fn old(&self) -> PathBuf {
@@ -253,128 +222,133 @@ impl Lib {
     }
 }
 
+fn row<'a>(listed: &'a Value, name: &str) -> &'a Value {
+    (listed["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == name)
+        .unwrap_or_else(|| panic!("{name} not listed: {listed:#}"))
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked() {
     let lib = lib(true).await;
     let listed = lib.list().await;
-    let row = |name: &str| {
-        (listed["releases"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(row(HELD)["held"], true, "{listed:#}");
-    assert_eq!(row(LOW)["held"], false);
-    assert_eq!(row(LOW)["ruled_out"], "Not better", "{listed:#}");
+    assert_eq!(row(&listed, HELD)["held"], true, "listed: {listed:#}");
+    let low = row(&listed, LOW);
+    assert_eq!(low["held"], false, "listed");
+    assert_eq!(low["ruled_out"], "Not better", "listed: {listed:#}");
 
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
-    assert_eq!(lib.added(), [LOW]);
+    lib.take(LOW).await;
+    assert_eq!(lib.taken(), [LOW], "picked");
     assert_eq!(read(&lib.old()), OLD, "held while the pick downloads");
 
     lib.finish(&format!("{LOW}.avi"), FILM).await;
-    assert!(!lib.old().exists(), "the held file is retired");
+    assert!(!lib.old().exists(), "placed: the held file is retired");
     let live = lib.live().await;
-    assert_eq!(live.len(), 1, "{live:?}");
-    assert!(
-        live[0].ends_with("[WEBDL-720p].avi"),
-        "the picked file: {live:?}"
-    );
-    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
-    assert!(lib.picked().await);
+    assert_eq!(live.len(), 1, "placed: {live:?}");
+    assert!(live[0].ends_with("[WEBDL-720p].avi"), "placed: {live:?}");
+    let of_live = lib.release_of_live().await;
+    assert_eq!(of_live, [Some(LOW.to_owned())], "placed");
+    assert!(lib.picked().await, "placed");
 
-    // A better Release from the Feed, a day of rounds: the pick stays.
+    // A better Release from the Feed, a day of rounds.
     lib.tracker.publish(vec![release_from("tracker", HELD)]);
     let start = now();
     for at in (0..DAY).step_by(common::LOOK) {
         lib.run(start + at).await;
     }
-    assert_eq!(lib.added(), [LOW], "nothing replaces a pick");
+    assert_eq!(lib.taken(), [LOW], "nothing replaces a pick");
 
     let input = json!({ "title_id": lib.title });
-    lib.call("want_search", input).await.unwrap();
+    lib.call("want_search", input).await;
     lib.run(start + DAY).await;
     assert_eq!(
-        lib.added(),
+        lib.taken(),
         [LOW, HELD],
         "Search now asks for the best again"
     );
 }
 
-/// The held file goes only after the new one passes Verify.
+/// The held file goes only after the new one passes Verify, and a pick that ends before then
+/// leaves it as it was: Bowerbird's choice, not the person's, so upgrades may still replace it
+/// (#1666, #1899).
 #[tokio::test(start_paused = true)]
-async fn a_pick_that_fails_verify_keeps_the_held_file() {
-    let lib = lib(true).await;
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
-    lib.finish(&format!("{LOW}.mkv"), SAMPLE).await;
-    assert_eq!(read(&lib.old()), OLD);
-    assert_eq!(lib.live().await, [format!("media:{OLD_PATH}")]);
-    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
+async fn a_pick_that_ends_unplaced_leaves_the_held_file_as_it_was() {
+    #[derive(Debug, PartialEq)]
+    enum Ends {
+        FailsVerify,
+        ClientRefuses,
+        Canceled,
     }
-    assert_eq!(lib.added(), [LOW], "a failed pick does not fall back");
+    for ends in [Ends::FailsVerify, Ends::ClientRefuses, Ends::Canceled] {
+        let lib = lib(true).await;
+        assert!(!lib.picked().await, "{ends:?}: Bowerbird chose it");
+        if ends == Ends::ClientRefuses {
+            lib.client.fail_adds_of(
+                LOW,
+                OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
+            );
+        }
+        lib.take(LOW).await;
+        match ends {
+            Ends::FailsVerify => lib.finish(&format!("{LOW}.mkv"), SAMPLE).await,
+            Ends::ClientRefuses => {}
+            Ends::Canceled => lib.cancel_download().await,
+        }
+        lib.tick().await;
+        if ends == Ends::Canceled {
+            assert_eq!(lib.client.removed(), [ClientDownloadId::new("fake-1")]);
+        }
+
+        assert_eq!(read(&lib.old()), OLD, "{ends:?}: untouched");
+        assert_eq!(lib.live().await, [format!("media:{OLD_PATH}")], "{ends:?}");
+        let of_live = lib.release_of_live().await;
+        assert_eq!(of_live, [Some(HELD.to_owned())], "{ends:?}");
+        assert!(!lib.picked().await, "{ends:?}: never picked");
+        assert_eq!(lib.taken(), [LOW], "{ends:?}: it does not fall back");
+
+        let part = lib.part.clone();
+        let (state, upgradable) = (lib.store)
+            .call(move |c| {
+                let upgradable = want::available(c)?.len() + want::available_done(c)?.len();
+                Ok((want::part(c, &part)?.state, upgradable))
+            })
+            .await
+            .unwrap();
+        assert_eq!(state, PartState::Available, "{ends:?}");
+        assert_eq!(upgradable, 1, "{ends:?}: a Feed may upgrade it");
+        let states = json!({ "states": ["available", "may_return"] });
+        let wants = lib.call("want_list", states).await;
+        let want = &wants["items"][0];
+        assert_eq!(want["state"], "available", "{ends:?}: {wants:#}");
+    }
 }
 
+/// A pick on a Locked film with no Want places, makes a Want and leaves it Locked; an agent's
+/// `want_add` naming another Release then picks again on that Want.
 #[tokio::test(start_paused = true)]
-async fn a_pick_whose_download_fails_keeps_the_held_file() {
-    let lib = lib(true).await;
-    lib.client.fail_adds_of(
-        LOW,
-        OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
-    );
-    lib.pick(LOW).await;
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
-    assert_eq!(read(&lib.old()), OLD);
-    assert_eq!(lib.live().await, [format!("media:{OLD_PATH}")]);
-    let part = lib.part.clone();
-    let state = lib
-        .store
-        .call(move |c| Ok(want::part(c, &part)?.state))
-        .await
-        .unwrap();
-    assert_eq!(state, PartState::Available);
-    assert_eq!(lib.added(), [LOW], "a failed pick does not fall back");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_locked() {
+async fn a_pick_on_a_locked_title_with_no_want_makes_one_an_agent_picks_on_again() {
     let lib = lib(false).await;
     let listed = lib.list().await;
-    let row = (listed["releases"].as_array().unwrap().iter())
-        .find(|row| row["name"] == HELD)
-        .unwrap();
-    assert_eq!(row["held"], true, "{listed:#}");
-    assert_eq!(row["ruled_out"], "Same file", "{listed:#}");
+    let held = row(&listed, HELD);
+    assert_eq!(held["held"], true, "listed: {listed:#}");
+    assert_eq!(held["ruled_out"], "Same file", "listed: {listed:#}");
     lib.pick(LOW).await;
     assert_eq!(
         lib.events("want_fulfilled").await,
         0,
-        "nothing is fetched yet"
+        "picked: nothing is fetched yet"
     );
     lib.engine.tick().await.unwrap();
     lib.finish(&format!("{LOW}.avi"), FILM).await;
-    assert!(!lib.old().exists(), "the held file is retired");
-    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
+    assert!(!lib.old().exists(), "placed: the held file is retired");
+    let of_live = lib.release_of_live().await;
+    assert_eq!(of_live, [Some(LOW.to_owned())], "placed");
 
-    let got = lib
-        .call("title_get", json!({ "title_id": lib.title }))
-        .await
-        .unwrap();
-    assert_eq!(got["title"]["locked"], true, "{got:#}");
-    assert_eq!(got["title"]["profile_id"], Value::Null);
+    let got = lib.title().await;
+    assert_eq!(got["title"]["locked"], true, "placed: {got:#}");
+    assert_eq!(got["title"]["profile_id"], Value::Null, "placed");
     assert!(got["want"].is_object(), "a pick is an ask: {got:#}");
-}
 
-#[tokio::test]
-async fn an_agent_picks_again_on_a_locked_title_a_pick_gave_a_want() {
-    let lib = lib(false).await;
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
-    lib.finish(&format!("{LOW}.avi"), FILM).await;
     let add = json!({
         "kind": "film",
         "name": "Larkspur",
@@ -382,28 +356,9 @@ async fn an_agent_picks_again_on_a_locked_title_a_pick_gave_a_want() {
         "ids": { "tmdb_id": TMDB },
         "release_name": HELD,
     });
-    let added = lib.call("want_add", add).await.unwrap();
-    assert_eq!(added["existed"], true, "{added:#}");
-    assert_eq!(added["picked"], true, "{added:#}");
-}
-
-/// #1666: a failed pick keeps the old file, and that file stays Bowerbird's choice, not the
-/// person's: upgrades may still replace it.
-#[tokio::test(start_paused = true)]
-async fn a_failed_pick_leaves_the_held_file_not_picked() {
-    let lib = lib(true).await;
-    assert!(!lib.picked().await, "Bowerbird chose the held file");
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
-    lib.finish(&format!("{LOW}.mkv"), SAMPLE).await;
-    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
-    assert!(!lib.picked().await, "the held file was never picked");
-    let upgradable = lib
-        .store
-        .call(|c| Ok(want::available(c)?.len() + want::available_done(c)?.len()))
-        .await
-        .unwrap();
-    assert_eq!(upgradable, 1, "a Feed may upgrade it");
+    let added = lib.call("want_add", add).await;
+    assert_eq!(added["existed"], true, "picked again: {added:#}");
+    assert_eq!(added["picked"], true, "picked again: {added:#}");
 }
 
 /// The dialog sorts by score and draws the held file once: as its listed Release, else as a
@@ -412,12 +367,7 @@ async fn a_failed_pick_leaves_the_held_file_not_picked() {
 async fn a_list_scores_each_release_and_the_held_file() {
     let lib = lib(true).await;
     let listed = lib.list().await;
-    let score = |name: &str| {
-        (listed["releases"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .and_then(|row| row["score"].as_i64())
-            .unwrap()
-    };
+    let score = |name: &str| row(&listed, name)["score"].as_i64().unwrap();
     assert!(score(HELD) > score(LOW), "{listed:#}");
     assert_eq!(listed["held_file"], Value::Null, "{listed:#}");
 
@@ -487,99 +437,45 @@ async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
     assert_eq!(best(&then), Some(json!(HELD)), "{then:#}");
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_pick_the_client_refuses_leaves_the_held_file_not_picked() {
-    let lib = lib(true).await;
-    lib.client.fail_adds_of(
-        LOW,
-        OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
-    );
-    lib.pick(LOW).await;
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
-    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
-    assert!(!lib.picked().await, "the held file was never picked");
-}
-
 /// A 1080p Release not held: a second pick after [`LOW`] was placed.
 const OTHER: &str = "Larkspur.2020.1080p.BluRay.x264-GROUP";
 
-/// [`LOW`] picked and placed, then [`OTHER`] picked: the person's earlier pick.
-async fn picked_twice() -> Lib {
+/// A canceled pick ends the person's choice of its Release, and a failed one puts nothing on
+/// the held file's mark: either way an earlier pick stays the person's.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_then_a_failed_pick_keep_an_earlier_pick() {
     let lib = lib(true).await;
     lib.tracker.find(vec![
         release_from("tracker", HELD),
         release_from("tracker", LOW),
         release_from("tracker", OTHER),
     ]);
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
+    lib.take(LOW).await;
     lib.finish(&format!("{LOW}.avi"), FILM).await;
     assert!(lib.picked().await, "the first pick was placed");
-    lib.pick(OTHER).await;
-    lib.engine.tick().await.unwrap();
-    assert_eq!(lib.added(), [LOW, OTHER], "the second pick is added");
-    lib
-}
 
-/// A failed pick puts nothing on the held file's mark: an earlier pick stays the person's.
-#[tokio::test(start_paused = true)]
-async fn a_failed_pick_keeps_an_earlier_pick() {
-    let lib = picked_twice().await;
-    lib.complete(2, OTHER, &format!("{OTHER}.mkv"), SAMPLE);
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
-    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
-    assert!(lib.picked().await, "the earlier pick stays");
-}
-
-/// A canceled pick ends the person's choice of its Release, not of the file held before.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_pick_keeps_an_earlier_pick() {
-    let lib = picked_twice().await;
+    lib.take(OTHER).await;
+    assert_eq!(lib.taken(), [LOW, OTHER], "the second pick is added");
     lib.cancel_download().await;
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
-    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
-    assert!(lib.picked().await, "the earlier pick stays");
-    assert_eq!(lib.added(), [LOW, OTHER], "nothing replaces a pick");
-}
+    lib.tick().await;
+    let first = [Some(LOW.to_owned())];
+    assert_eq!(lib.release_of_live().await, first, "canceled");
+    assert!(lib.picked().await, "canceled: the earlier pick stays");
+    assert_eq!(lib.taken(), [LOW, OTHER], "canceled: nothing replaces it");
 
-/// #1899: canceling a held film's pick never touches the held file. The Want reads what it
-/// holds.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_pick_on_a_held_film_leaves_its_file() {
-    let lib = lib(true).await;
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
-    lib.cancel_download().await;
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
-    assert_eq!(lib.client.removed(), [ClientDownloadId::new("fake-1")]);
-    assert_eq!(read(&lib.old()), OLD, "the held file is untouched");
-    assert_eq!(lib.live().await, [format!("media:{OLD_PATH}")]);
-    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
-
-    let wants = lib.call(
-        "want_list",
-        json!({ "states": ["available", "may_return"] }),
-    );
-    let wants = wants.await.unwrap();
-    let want = &wants["items"][0];
-    assert_eq!(want["state"], "available", "{wants:#}");
-    assert_eq!(read(&lib.old()), OLD);
+    lib.take(OTHER).await;
+    assert_eq!(lib.taken(), [LOW, OTHER, OTHER], "picked once more");
+    lib.complete(3, OTHER, &format!("{OTHER}.mkv"), SAMPLE);
+    lib.tick().await;
+    assert_eq!(lib.release_of_live().await, first, "failed");
+    assert!(lib.picked().await, "failed: the earlier pick stays");
 }
 
 /// BEHAVIORS.md 5.15.
 #[tokio::test(start_paused = true)]
 async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
     let lib = lib(true).await;
-    lib.pick(LOW).await;
-    lib.engine.tick().await.unwrap();
+    lib.take(LOW).await;
     lib.complete(1, LOW, &format!("{LOW}.avi"), FILM);
     lib.engine.round_at(now()).await.unwrap();
     let new = lib
@@ -592,65 +488,45 @@ async fn a_pick_being_placed_cannot_be_canceled_and_stays_picked() {
         tokio::time::advance(std::time::Duration::from_secs(60)).await;
     }
     let jobs = lib.call("job_list", json!({ "state": "running" })).await;
-    let job_id = jobs.unwrap()["items"][0]["id"].clone();
-    let refused = lib
-        .call("download_cancel", json!({ "job_id": job_id }))
-        .await;
+    let input = json!({ "job_id": jobs["items"][0]["id"] });
+    let refused = lib.try_call("download_cancel", input).await;
     assert_eq!(refused.unwrap_err().message, want::MOVING);
-    for _ in 0..3 {
-        lib.engine.tick().await.unwrap();
-    }
+    lib.tick().await;
     assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
     assert!(lib.picked().await);
 }
 
-/// #1802: a Profile picked for a held film with no Want asks for what it holds, a Want done
-/// at once; Locked stays as it was.
+/// A Profile picked for a held film with no Want asks for what it holds, a Want done at once,
+/// Locked as it was (#1802). None puts it back as it was: its Want canceled, so nothing is
+/// looked for, and no Profile. A Profile picked again asks on the same Want (#2619).
 #[tokio::test]
-async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
+async fn a_profile_for_a_held_film_asks_for_it_and_none_puts_it_back() {
     let lib = lib(false).await;
-    let set = json!({"title_id": lib.title, "profile_id": "up"});
-    let answer = lib.call("title_set", set).await.unwrap();
-    assert_eq!(answer["change"], "profile none → up", "{answer:#}");
-    let got = lib
-        .call("title_get", json!({ "title_id": lib.title }))
-        .await
-        .unwrap();
-    assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
-    assert_eq!(got["title"]["locked"], true);
-    assert_eq!(got["want"]["state"], "available", "{got:#}");
-    assert_eq!(lib.events("want_added").await, 1);
-}
+    let asked = lib.set(json!({ "profile_id": "up" })).await;
+    assert_eq!(asked["change"], "profile none → up", "asked: {asked:#}");
+    let got = lib.title().await;
+    assert_eq!(got["title"]["profile_id"], "up", "asked: {got:#}");
+    assert_eq!(got["title"]["locked"], true, "asked");
+    assert_eq!(got["want"]["state"], "available", "asked: {got:#}");
+    assert_eq!(lib.events("want_added").await, 1, "asked");
 
-/// #2619: None on a held film given a Profile puts it back as it was: its Want canceled, so
-/// nothing is looked for, and no Profile. A Profile picked again asks on the same Want.
-#[tokio::test]
-async fn none_puts_a_held_film_back_with_no_open_want_and_can_be_undone() {
-    let lib = lib(false).await;
-    let up = json!({"title_id": lib.title, "profile_id": "up"});
-    let asked = lib.call("title_set", up.clone()).await.unwrap();
-    let want_id = asked["want_added"].clone();
-    let none = json!({"title_id": lib.title, "profile_id": null});
-    let answer = lib.call("title_set", none).await.unwrap();
-    assert_eq!(answer["change"], "profile up → none", "{answer:#}");
-    let got = lib
-        .call("title_get", json!({ "title_id": lib.title }))
-        .await
-        .unwrap();
-    assert_eq!(got["title"]["profile_id"], Value::Null, "{got:#}");
-    assert_eq!(got["want"]["state"], "canceled", "{got:#}");
+    let answer = lib.set(json!({ "profile_id": null })).await;
+    assert_eq!(answer["change"], "profile up → none", "none: {answer:#}");
+    let got = lib.title().await;
+    assert_eq!(got["title"]["profile_id"], Value::Null, "none: {got:#}");
+    assert_eq!(got["want"]["state"], "canceled", "none: {got:#}");
     assert_eq!(got["want_state"], Value::Null, "reads as never asked for");
-    assert_eq!(lib.events("want_canceled").await, 1);
+    assert_eq!(lib.events("want_canceled").await, 1, "none");
 
-    let again = lib.call("title_set", up).await.unwrap();
-    assert_eq!(again["want_added"], want_id, "{again:#}");
-    let got = lib
-        .call("title_get", json!({ "title_id": lib.title }))
-        .await
-        .unwrap();
-    assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
-    assert_eq!(got["want"]["state"], "available", "{got:#}");
-    assert_eq!(lib.events("want_added").await, 1);
+    let again = lib.set(json!({ "profile_id": "up" })).await;
+    assert_eq!(
+        again["want_added"], asked["want_added"],
+        "asked again: {again:#}"
+    );
+    let got = lib.title().await;
+    assert_eq!(got["title"]["profile_id"], "up", "asked again: {got:#}");
+    assert_eq!(got["want"]["state"], "available", "asked again: {got:#}");
+    assert_eq!(lib.events("want_added").await, 1, "asked again");
 }
 
 /// #2619: None on a Title that holds no file is refused: there is nothing to put back.
@@ -663,7 +539,7 @@ async fn none_on_a_title_holding_no_file_is_refused() {
         .await
         .unwrap();
     let none = json!({"title_id": lib.title, "profile_id": null});
-    let refused = lib.call("title_set", none).await.unwrap_err();
+    let refused = lib.try_call("title_set", none).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
 }
 
@@ -673,12 +549,8 @@ async fn none_on_a_title_holding_no_file_is_refused() {
 async fn locked_keeps_the_profile_and_the_want() {
     let lib = lib(true).await;
     for on in [true, false] {
-        let set = json!({"title_id": lib.title, "locked": on});
-        lib.call("title_set", set).await.unwrap();
-        let got = lib
-            .call("title_get", json!({ "title_id": lib.title }))
-            .await
-            .unwrap();
+        lib.set(json!({ "locked": on })).await;
+        let got = lib.title().await;
         assert_eq!(got["title"]["locked"], on, "{got:#}");
         assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
         assert!(got["want"].is_object(), "{got:#}");
@@ -707,11 +579,11 @@ async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
         lib.run(later).await;
     }
     assert_eq!(lib.live().await, live, "nothing new is placed");
-    let jobs = lib.call("job_list", json!({})).await.unwrap();
+    let jobs = lib.call("job_list", json!({})).await;
     let newest = &jobs["items"][0];
     assert_eq!(newest["state"], "succeeded", "{jobs:#}");
     let got = lib.call("job_get", json!({ "job_id": newest["id"] }));
-    let got = got.await.unwrap();
+    let got = got.await;
     let placer: Vec<&str> = (got["steps"].as_array().unwrap().iter())
         .filter(|step| step["step"] == "placer")
         .map(|step| step["reason"].as_str().unwrap())
@@ -719,7 +591,7 @@ async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
     assert_eq!(placer.len(), 1, "{got:#}");
     assert!(placer[0].ends_with(", already in place"), "{got:#}");
 
-    let listed = lib.call("download_list", json!({})).await.unwrap();
+    let listed = lib.call("download_list", json!({})).await;
     let items = listed["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "{listed:#}");
     let since = items[0]["seeding_since"].as_str().unwrap();

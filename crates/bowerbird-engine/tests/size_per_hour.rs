@@ -14,83 +14,56 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFile, Picture, ReadFailure,
 };
-use bowerbird_core::{CallContext, Caller, PartState, Release};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::World;
+use common::{GB, Rig, World, levels, now, release_gb};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 const MB: u64 = 1_000_000;
-const GB: u64 = 1_000_000_000;
 
-fn release(name: &str, bytes: u64) -> Release {
-    Release {
-        bytes: Some(bytes),
-        ..common::release_from("fake", name)
-    }
-}
-
-/// The Judged detail of each Release a search for episodes 1 to 3 judges. The Title also
-/// has episode 5, skipped, so outside the Job. Every episode runs 25 minutes.
-async fn judged(releases: Vec<Release>) -> Vec<(String, Value)> {
-    let world = World::new();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "720p" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+/// A search for episodes 1 to 3. The Title also has episode 5, skipped, so outside the Job.
+/// Every episode runs 25 minutes.
+#[tokio::test(start_paused = true)]
+async fn a_release_for_other_episodes_reads_its_own_size_per_hour() {
+    let fifth = "Copper.Street.S01E05.720p.WEB-DL-GROUP";
+    let sixth = "Copper.Street.S01E06.720p.WEB-DL-GROUP";
+    let found = [fifth, sixth].map(|name| bowerbird_core::Release {
+        bytes: Some(740 * MB),
+        ..common::release_from("tracker", name)
+    });
+    let profiles = json!({ "hd": levels(&["720p"]) });
+    let rig = Rig::new(profiles, &FakeFeed::finding(found.to_vec()));
     let episodes = [(1, 1), (1, 2), (1, 3), (1, 5)];
-    let want = world
+    let want = rig
         .matched_show("Copper Street", 2019, "hd", &episodes, Some(25))
         .await;
     let title_id = want.title.id.clone();
-    world
-        .store
+    rig.store
         .call(move |c| {
-            let fifth = want::parts(c, &title_id)?
-                .into_iter()
+            let fifth = (want::parts(c, &title_id)?.into_iter())
                 .find(|part| part.number == Some(5))
                 .unwrap();
             want::set_part_state(c, &fifth.id, PartState::Skipped)
         })
         .await
         .unwrap();
-    let jobs = engine.search_title(want.title.id).await.unwrap();
+    let jobs = rig.engine.search_title(want.title.id).await.unwrap();
     assert_eq!(jobs.len(), 1, "one Job for episodes 1 to 3");
-    engine.tick_at(common::now()).await.unwrap();
-    let output = world.job_output(&engine, &jobs[0]).await;
-    (output["steps"].as_array().unwrap().iter())
-        .filter(|step| step["detail"]["name"] == "judged")
-        .map(|step| {
-            let name = step["release_name"].as_str().unwrap().to_owned();
-            (name, step["detail"].clone())
-        })
-        .collect()
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_release_for_other_episodes_reads_its_own_size_per_hour() {
-    let fifth = "Copper.Street.S01E05.720p.WEB-DL-GROUP";
-    let sixth = "Copper.Street.S01E06.720p.WEB-DL-GROUP";
-    let judged = judged(vec![release(fifth, 740 * MB), release(sixth, 740 * MB)]).await;
+    rig.engine.tick_at(now()).await.unwrap();
+    let output = rig.job_output(&rig.engine, &jobs[0]).await;
     let of = |name: &str| {
-        let (_, detail) = judged.iter().find(|(n, _)| n == name).unwrap();
-        (
-            detail["ruled_out"].clone(),
-            detail["per_hour"].clone(),
-            detail["size"].clone(),
-        )
+        let detail = (output["steps"].as_array().unwrap().iter())
+            .find(|step| step["detail"]["name"] == "judged" && step["release_name"] == name)
+            .map(|step| &step["detail"])
+            .unwrap();
+        let field = |key: &str| detail[key].clone();
+        (field("ruled_out"), field("per_hour"), field("size"))
     };
 
     // Over episode 5's 25 minutes, not the Job's 75.
@@ -119,141 +92,73 @@ impl ContainerReader for Hour {
     }
 }
 
-const PACK: &str = "Copper.Street.S01.1080p.WEB-DL-GROUP";
-
-struct Placed {
-    world: World,
-    engine: Engine,
-    profiles: Profiles,
-    feed: Arc<FakeFeed>,
-    title_id: TitleId,
-}
-
-impl Placed {
-    /// Ten hour-long episodes, the first eight held at 4 GB, under 1080p aiming at 4 GB an
-    /// hour up to `max`. A search finds a 40 GB pack of the season, 4 GB an hour, whose Job
-    /// takes episodes 9 and 10. Its ten 4 GB files are downloaded and placed.
-    async fn pack(max: &str) -> Self {
-        let world = World::new();
-        let feed = FakeFeed::finding(vec![release(PACK, 40 * GB)]);
-        let profiles = common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p", "min": "1GB/h", "max": max, "target": "4GB/h" }],
-        }}));
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("fake", feed.clone())]),
-            profiles: profiles.clone(),
-            container_reader: Arc::new(Hour),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        let episodes: Vec<(u32, u32)> = (1..=10).map(|number| (1, number)).collect();
-        let want = world
-            .matched_show("Copper Street", 2019, "hd", &episodes, Some(60))
-            .await;
-        let title_id = want.title.id.clone();
-        let (id, films) = (title_id.clone(), world.path("films"));
-        world
-            .store
-            .call(move |c| {
-                for part in want::parts(c, &id)? {
-                    let number = part.number.unwrap();
-                    if number > 8 {
-                        continue;
-                    }
-                    want::set_part_state(c, &part.id, PartState::Available)?;
-                    let path = format!("Copper Street/Season 01/S01E{number:02}.mkv");
-                    let on_disk = films.join(&path);
-                    std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
-                    std::fs::write(on_disk, b"video").unwrap();
-                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
-                    common::hold(c, &part.id, "films", &path, 4 * GB, quality)?;
-                }
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let jobs = engine.search_title(title_id.clone()).await.unwrap();
-        assert_eq!(jobs.len(), 1, "one Job for episodes 9 and 10");
-        engine.tick_at(common::now()).await.unwrap();
-        let added: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
-        assert_eq!(added, [PACK], "the pack is grabbed");
-        let files = (1..=10)
-            .map(|number| DownloadFile {
-                path: PathBuf::from(format!(
-                    "/downloads/{PACK}/Copper.Street.S01E{number:02}.1080p.WEB-DL-GROUP.mkv"
-                )),
-                bytes: 4 * GB,
-            })
-            .collect();
-        world
-            .client
-            .complete(&ClientDownloadId::new("fake-1"), files);
-        engine.tick_at(common::now()).await.unwrap();
-        Self {
-            world,
-            engine,
-            profiles,
-            feed,
-            title_id,
-        }
-    }
-
-    /// Episode `number`'s live file in `title_get`: its judged bytes, its Level and whether
-    /// its Profile looks for better.
-    async fn file(&self, number: u32) -> Option<(Value, Value, Value)> {
-        let registry = self.world.registry_with(&self.profiles, &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        let input = json!({ "title_id": self.title_id, "held_or_wanted": true });
-        let got = registry.call(context, "title_get", input).await.unwrap();
-        let episode = format!("S01E{number:02}");
-        (got["media_files"].as_array().unwrap().iter())
-            .find(|file| file["path"].as_str().unwrap().contains(&episode))
-            .map(|file| {
-                (
-                    file["judged_bytes"].clone(),
-                    file["level"].clone(),
-                    file["wants_better"].clone(),
-                )
-            })
-    }
-}
-
-/// #2395: each placed file's share of the pack is over the ten episodes Decide measured it
-/// over: 4 GB, 4 GB an hour, inside the Level's 10 GB/h.
+/// #2395: ten hour-long episodes, the first eight held at 4 GB. A 40 GB pack, 4 GB an hour, is
+/// taken for episodes 9 and 10. Each placed file's share is a tenth, as Decide measured it, so
+/// it is on target and a later 4 GB single is no better. Over the Job's two it would be 20 GB
+/// an hour, past the Level.
 #[tokio::test(start_paused = true)]
 async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
-    let placed = Placed::pack("10GB/h").await;
-    for number in [9, 10] {
-        let file = placed.file(number).await;
-        assert_eq!(
-            file,
-            Some((json!(4 * GB), json!(1), json!(false))),
-            "episode {number}"
-        );
-    }
-}
-
-/// #2395: a file placed from the pack is judged at the 4 GB an hour Decide measured: on
-/// target, so a later 4 GB single is no better.
-#[tokio::test(start_paused = true)]
-async fn a_file_placed_from_a_pack_is_judged_at_the_packs_size_per_hour() {
-    let placed = Placed::pack("30GB/h").await;
-    assert_eq!(
-        placed.file(9).await,
-        Some((json!(4 * GB), json!(1), json!(false)))
-    );
-    let single = "Copper.Street.S01E09.1080p.WEB-DL-OTHER";
-    placed.feed.find(vec![release(single, 4 * GB)]);
-    placed
-        .engine
-        .search_title(placed.title_id.clone())
+    let pack = "Copper.Street.S01.1080p.WEB-DL-GROUP";
+    let tracker = FakeFeed::finding(vec![release_gb(pack, 40)]);
+    let profiles = json!({ "hd": { "levels": [
+        { "resolution": "1080p", "min": "1GB/h", "max": "10GB/h", "target": "4GB/h" },
+    ] } });
+    let rig = Rig::with(World::new(), profiles, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.container_reader = Arc::new(Hour);
+    });
+    let episodes: Vec<(u32, u32)> = (1..=10).map(|number| (1, number)).collect();
+    let want = rig
+        .matched_show("Copper Street", 2019, "hd", &episodes, Some(60))
+        .await;
+    let title_id = want.title.id;
+    let (id, films) = (title_id.clone(), rig.path("films"));
+    rig.store
+        .call(move |c| {
+            for part in &want::parts(c, &id)?[..8] {
+                want::set_part_state(c, &part.id, PartState::Available)?;
+                let number = part.number.unwrap();
+                let path = format!("Copper Street/Season 01/S01E{number:02}.mkv");
+                let on_disk = films.join(&path);
+                std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+                std::fs::write(on_disk, b"video").unwrap();
+                let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                common::hold(c, &part.id, "films", &path, 4 * GB, quality)?;
+            }
+            Ok(())
+        })
         .await
         .unwrap();
-    placed.engine.tick_at(common::now()).await.unwrap();
-    let added: Vec<String> = (placed.world.client.added().into_iter())
-        .map(|release| release.name)
+    let jobs = rig.engine.search_title(title_id.clone()).await.unwrap();
+    assert_eq!(jobs.len(), 1, "one Job for episodes 9 and 10");
+    rig.engine.tick_at(now()).await.unwrap();
+    assert_eq!(rig.taken(), [pack], "the pack is grabbed");
+    let files = (1..=10)
+        .map(|number| DownloadFile {
+            path: PathBuf::from(format!(
+                "/downloads/{pack}/Copper.Street.S01E{number:02}.1080p.WEB-DL-GROUP.mkv"
+            )),
+            bytes: 4 * GB,
+        })
         .collect();
-    assert_eq!(added, [PACK]);
+    (rig.client).complete(&ClientDownloadId::new("fake-1"), files);
+    rig.engine.tick_at(now()).await.unwrap();
+
+    let input = json!({ "title_id": title_id, "held_or_wanted": true });
+    let got = rig.call("title_get", input).await;
+    for number in [9, 10] {
+        let episode = format!("S01E{number:02}");
+        let file = (got["media_files"].as_array().unwrap().iter())
+            .find(|file| file["path"].as_str().unwrap().contains(&episode))
+            .unwrap_or_else(|| panic!("placed: no {episode}: {got:#}"));
+        assert_eq!(file["judged_bytes"], 4 * GB, "placed: {episode}");
+        assert_eq!(file["level"], 1, "placed: {episode}");
+        assert_eq!(file["wants_better"], false, "placed: {episode}");
+    }
+
+    let single = "Copper.Street.S01E09.1080p.WEB-DL-OTHER";
+    tracker.find(vec![release_gb(single, 4)]);
+    rig.engine.search_title(title_id).await.unwrap();
+    rig.engine.tick_at(now()).await.unwrap();
+    assert_eq!(rig.taken(), [pack], "a single of the same size is left");
 }

@@ -21,10 +21,10 @@ use bowerbird_core::plugin::{
     SourcePath, StorageProbe,
 };
 use bowerbird_core::{OperationError, PartState, RemoveWhen, SeedingRule, Span};
-use bowerbird_engine::{JobState, Plugins};
+use bowerbird_engine::JobState;
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_files::process::{HeaderReader, Unpack};
-use common::{World, fixed};
+use common::{Rig, World, fixed, levels};
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -100,41 +100,33 @@ async fn removed_after_placing(method: PlacementMethod, managed: bool) {
         bytes: Some(files.iter().map(|file| file.bytes).sum()),
         ..common::release_from("tracker", RELEASE)
     };
-    let default = world.plugins();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]),
-        profiles: common::profiles(json!({"hd": {"levels": [{"resolution": "720p"}]}})),
-        container_reader: if unpacked {
-            Arc::new(HeaderReader)
-        } else {
-            default.container_reader.clone()
-        },
-        processor: Some(Arc::new(Unpack)),
-        placer: Arc::new(Only(method)),
-        seeding_rules: fixed(SeedingRule {
+    let rig = Rig::with(world, json!({ "hd": levels(&["720p"]) }), |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]);
+        if unpacked {
+            plugins.container_reader = Arc::new(HeaderReader);
+        }
+        plugins.processor = Some(Arc::new(Unpack));
+        plugins.placer = Arc::new(Only(method));
+        plugins.seeding_rules = fixed(SeedingRule {
             managed,
             ratio: None,
             seed_time: Some(Span::from_seconds(0)),
             remove_when: RemoveWhen::Any,
-        }),
-        ..default
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, _) = world
+        });
+    });
+    let (want, _) = rig
         .matched_film("Copper Meadow", 2019, "hd", PartState::Missing, None)
         .await;
-    let jobs = engine.search(want.id).await.unwrap();
-    engine.tick().await.unwrap();
+    let jobs = rig.engine.search(want.id).await.unwrap();
+    rig.engine.tick().await.unwrap();
     let id = ClientDownloadId::new("fake-1");
     let source = files[0].path.clone();
-    world.client.complete(&id, files);
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-    let (job, steps) = world.job(&engine, &jobs[0]).await;
+    rig.client.complete(&id, files);
+    rig.tick().await;
+    let (job, steps) = rig.job(&rig.engine, &jobs[0]).await;
     assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
 
-    let placed = world.path(PLACED);
+    let placed = rig.path(PLACED);
     let inode = |path: &Path| std::fs::metadata(path).unwrap().ino();
     assert_eq!(
         inode(&placed) == inode(&source),
@@ -143,8 +135,8 @@ async fn removed_after_placing(method: PlacementMethod, managed: bool) {
     );
     let before = common::read(&placed);
     if managed {
-        assert_eq!(world.client.removed(), [id], "{case}: {steps:#?}");
-        assert_eq!(world.client.kept_files(), [], "{case}: with its files");
+        assert_eq!(rig.client.removed(), [id], "{case}: {steps:#?}");
+        assert_eq!(rig.client.kept_files(), [], "{case}: with its files");
     }
     std::fs::remove_dir_all(&download).unwrap();
     assert_eq!(common::read(&placed), before, "{case}");

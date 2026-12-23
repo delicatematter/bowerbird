@@ -9,284 +9,172 @@
 use crate::common;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::id::{MediaPathId, TitleId};
+use bowerbird_core::{LibraryPath, PartState, Release};
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::World;
+use common::{GB, Rig, release_gb};
 use serde_json::{Value, json};
 
-const GB: u64 = 1_000_000_000;
 const HD: &str = r#"{"source":"web_dl","resolution":"1080p"}"#;
 
-struct Case {
-    world: World,
-    engine: Engine,
-    profiles: Profiles,
-    offered: Release,
+/// A Tracker that finds `offered`, under a Profile of 2160p over 1080p.
+fn finding(offered: &Release) -> Rig {
+    let profiles = json!({ "hd": common::levels(&["2160p", "1080p"]) });
+    Rig::new(profiles, &FakeFeed::finding(vec![offered.clone()]))
 }
 
-impl Case {
-    /// A Tracker that finds `name`, of `bytes`, under a Profile of 2160p over 1080p.
-    fn new(name: &str, bytes: u64) -> Self {
-        let world = World::new();
-        let offered = Release {
-            bytes: Some(bytes),
-            ..common::release_from("fake", name)
-        };
-        let tracker = FakeFeed::finding(vec![offered.clone()]);
-        let profiles = common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        }}));
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("fake", tracker)]),
-            profiles: profiles.clone(),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        Self {
-            world,
-            engine,
-            profiles,
-            offered,
-        }
+/// Once the search already asked for decides, every reader serves `reason` and one comparison:
+/// the Job's judged step, the pick list (of season 1 for a show) and `release_explain` given
+/// the Title, which names no Tracker for the Release. The last is returned.
+async fn agree(
+    rig: &Rig,
+    case: &str,
+    (title_id, season): (&TitleId, Option<u32>),
+    offered: &Release,
+    reason: &str,
+) -> Value {
+    let mut list = json!({ "title_id": title_id });
+    if let Some(season) = season {
+        list["season"] = json!(season);
     }
+    let list = rig.call("release_list", list).await;
+    rig.engine.tick_at(common::now()).await.unwrap();
+    let jobs = rig.call("job_list", json!({})).await;
+    let name = offered.name.as_str();
+    let mut step = None;
+    for job in jobs["items"].as_array().unwrap() {
+        let got = rig.call("job_get", json!({ "job_id": job["id"] })).await;
+        step = step.or_else(|| {
+            (got["steps"].as_array().unwrap().iter())
+                .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
+                .cloned()
+        });
+    }
+    let step = step.unwrap_or_else(|| panic!("{case}: not judged: {jobs:#}"));
+    let listed = (list["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == name)
+        .unwrap_or_else(|| panic!("{case}: not listed: {list:#}"));
+    let input = json!({
+        "profile_id": "hd", "title_id": title_id,
+        "releases": [{ "name": name, "bytes": offered.bytes }],
+    });
+    let explained = rig.call("release_explain", input).await;
+    let unlisted = |compared: &Value| {
+        let mut compared = compared.clone();
+        compared["release"]["tracker"] = Value::Null;
+        compared
+    };
+    let step = unlisted(&step["detail"]["compared"][0]);
+    let explained = unlisted(&explained["releases"][0]["upgrade"]);
+    assert_eq!(step["reason"], reason, "{case}: {step:#}");
+    let listed = unlisted(&listed["compared"][0]);
+    assert_eq!(listed, step, "{case}: the pick list");
+    assert_eq!(explained, step, "{case}: release_explain");
+    explained
+}
 
-    /// Glass Orchard (2019), out, `running` minutes long, its film held as an adopted 1080p
-    /// file of 8 GB.
-    async fn film(&self, running: u32) -> (TitleId, PartId) {
-        let (want, part_id) = (self.world)
+/// A 1080p film of 8 GB, held as an adopted file or as one placed from a Tracker's Release.
+#[tokio::test]
+async fn a_held_films_facts_read_the_same_in_every_reader() {
+    for (case, minutes, gb, placed, picked, reason) in [
+        // Nothing betters a Release a person picked.
+        ("picked", 120, 20, false, true, "picked"),
+        // Not over an assumed 2 hours.
+        ("90 minutes long", 90, 18, false, false, "level_up"),
+        ("placed", 120, 20, true, false, "level_up"),
+    ] {
+        let offered = release_gb("Glass.Orchard.2019.2160p.WEB-DL-GRP", gb);
+        let rig = finding(&offered);
+        let (want, part_id) = rig
             .matched_film(
                 "Glass Orchard",
                 2019,
                 "hd",
                 PartState::Missing,
-                Some(running),
+                Some(minutes),
             )
             .await;
+        let title_id = want.title.id;
         let id = part_id.clone();
-        self.store(move |c| {
-            c.execute(
-                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
-                 WHERE id = ?1",
-                [&id],
-            )?;
-            want::set_part_state(c, &id, PartState::Available)?;
-            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
-            common::hold(c, &id, "films", path, 8 * GB, HD)?;
-            Ok(())
-        })
-        .await;
-        (want.title.id, part_id)
+        rig.store
+            .call(move |c| {
+                want::set_part_state(c, &id, PartState::Available)?;
+                let file = NewMediaFile {
+                    quality: serde_json::from_str(HD)?,
+                    ..NewMediaFile::new(
+                        id,
+                        MediaPathId::new("films"),
+                        LibraryPath::new("Glass Orchard (2019)/Glass Orchard (2019).mkv"),
+                        8 * GB,
+                    )
+                };
+                if placed {
+                    let release =
+                        common::release_from("tracker", "Glass.Orchard.2019.1080p.WEB-DL-OLD");
+                    media_file::record_placed(c, &file, &release)?;
+                } else {
+                    media_file::record(c, &file)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        rig.engine.search_title(title_id.clone()).await.unwrap();
+        if picked {
+            // After the ask, which forgets picks.
+            (rig.store
+                .call(move |c| want::set_picked(c, &[part_id], true)))
+            .await
+            .unwrap();
+        }
+        let served = agree(&rig, case, (&title_id, None), &offered, reason).await;
+        match case {
+            "90 minutes long" => {
+                assert_eq!(served["release"]["bytes_per_hour"], 12 * GB, "{case}");
+            }
+            "placed" => {
+                let held = &served["held"];
+                assert_eq!(held["tracker"], "tracker", "{case}");
+                let preferred = &held["preferred"];
+                assert_eq!(preferred, &Value::Null, "written by no reader since #2657");
+            }
+            _ => {}
+        }
     }
+}
 
-    /// Copper Kettle season 1 of `count` hour-long episodes, all missing.
-    async fn show(&self, count: u32) -> (TitleId, Vec<PartId>) {
+/// A double episode of E01, missing, and E02, held, which it may not replace: the Title is
+/// Locked, or E02's file also holds E03 and would leave it without one.
+#[tokio::test]
+async fn a_held_episode_a_double_may_not_replace_reads_why_in_every_reader() {
+    for (reason, count, file) in [("locked", 2, "S01E02"), ("file_shared", 3, "S01E02-E03")] {
+        let offered = release_gb("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20);
+        let rig = finding(&offered);
         let episodes: Vec<(u32, u32)> = (1..=count).map(|number| (1, number)).collect();
-        let want = (self.world)
+        let want = rig
             .matched_show("Copper Kettle", 2024, "hd", &episodes, Some(60))
             .await;
-        let id = want.title.id.clone();
-        let parts = self
-            .store(move |c| Ok(want::parts(c, &id)?.into_iter().map(|p| p.id).collect()))
-            .await;
-        (want.title.id, parts)
+        let title_id = want.title.id;
+        let id = title_id.clone();
+        rig.store
+            .call(move |c| {
+                let parts = want::parts(c, &id)?;
+                let path = format!("Copper Kettle/Season 01/Copper Kettle - {file}.mkv");
+                let bytes = 3 * GB * (parts.len() as u64 - 1);
+                for part in &parts[1..] {
+                    want::set_part_state(c, &part.id, PartState::Available)?;
+                    common::hold(c, &part.id, "shows", &path, bytes, HD)?;
+                }
+                if reason == "locked" {
+                    want::set_locked_in(c, &id, true)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        // Locked, E02's file wants nothing better: E01 alone is searched.
+        rig.engine.search_title(title_id.clone()).await.unwrap();
+        agree(&rig, reason, (&title_id, Some(1)), &offered, reason).await;
     }
-
-    /// `parts` held by one adopted 1080p file at `path`, 3 GB for each.
-    async fn hold_episodes(&self, parts: &[PartId], path: &'static str) {
-        let parts = parts.to_vec();
-        self.store(move |c| {
-            for part in &parts {
-                want::set_part_state(c, part, PartState::Available)?;
-                common::hold(c, part, "shows", path, 3 * GB * parts.len() as u64, HD)?;
-            }
-            Ok(())
-        })
-        .await;
-    }
-
-    async fn store<T: Send + 'static>(
-        &self,
-        call: impl FnOnce(&mut rusqlite::Connection) -> Result<T, bowerbird_core::store::StoreError>
-        + Send
-        + 'static,
-    ) -> T {
-        self.world.store.call(call).await.unwrap()
-    }
-
-    /// The comparison each reader serves once the Title's search decides: the Job's judged
-    /// step, the pick list given `list_input`, and `release_explain` given the Title.
-    async fn served(&self, title_id: &TitleId, list_input: Value) -> Served {
-        let registry = self.world.registry_with(&self.profiles, &self.engine);
-        let call = async |operation: &str, input: Value| {
-            let context = CallContext {
-                caller: Caller::User(UserId::generate()),
-            };
-            (registry.call(context, operation, input).await)
-                .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
-        };
-        let list = call("release_list", list_input).await;
-        self.engine.tick_at(common::now()).await.unwrap();
-        let jobs = call("job_list", json!({})).await;
-        let name = self.offered.name.as_str();
-        let mut step = None;
-        for job in jobs["items"].as_array().unwrap() {
-            let got = call("job_get", json!({"job_id": job["id"]})).await;
-            step = step.or_else(|| {
-                (got["steps"].as_array().unwrap().iter())
-                    .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
-                    .cloned()
-            });
-        }
-        let step = step.unwrap_or_else(|| panic!("{name} not judged: {jobs:#}"));
-        let listed = (list["releases"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"))
-            .clone();
-        let explained = call(
-            "release_explain",
-            json!({
-                "profile_id": "hd", "title_id": title_id,
-                "releases": [{ "name": name, "bytes": self.offered.bytes }],
-            }),
-        )
-        .await;
-        Served {
-            step: step["detail"]["compared"][0].clone(),
-            listed: listed["compared"][0].clone(),
-            explained: explained["releases"][0]["upgrade"].clone(),
-        }
-    }
-}
-
-/// The comparison each reader serves.
-struct Served {
-    step: Value,
-    listed: Value,
-    explained: Value,
-}
-
-impl Served {
-    /// Every reader serves `reason` and the same comparison: `release_explain` names no
-    /// Tracker for the Release, which no Tracker listed there.
-    fn agree(&self, reason: &str) {
-        let unlisted = |compared: &Value| {
-            let mut compared = compared.clone();
-            compared["release"]["tracker"] = Value::Null;
-            compared
-        };
-        assert_eq!(self.step["reason"], reason, "{:#}", self.step);
-        for (reader, compared) in [
-            ("the pick list", &self.listed),
-            ("release_explain", &self.explained),
-        ] {
-            assert_eq!(unlisted(compared), unlisted(&self.step), "{reader}");
-        }
-    }
-}
-
-/// A person picked the held film's Release: nothing betters it, in every reader.
-#[tokio::test]
-async fn a_picked_films_file_reads_picked_in_every_reader() {
-    let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 20 * GB);
-    let (title_id, part_id) = case.film(120).await;
-    case.engine.search_title(title_id.clone()).await.unwrap();
-    // After the ask, which forgets picks.
-    case.store(move |c| want::set_picked(c, &[part_id], true))
-        .await;
-    let served = case
-        .served(&title_id, json!({ "title_id": title_id }))
-        .await;
-    served.agree("picked");
-}
-
-/// A Locked Title keeps its held episode: a double episode over it and a missing
-/// one reads `locked` in every reader.
-#[tokio::test]
-async fn a_locked_titles_held_episode_reads_locked_in_every_reader() {
-    let case = Case::new("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20 * GB);
-    let (title_id, parts) = case.show(2).await;
-    let path = "Copper Kettle/Season 01/Copper Kettle - S01E02.mkv";
-    case.hold_episodes(&parts[1..], path).await;
-    let id = title_id.clone();
-    case.store(move |c| want::set_locked_in(c, &id, true)).await;
-    // Searches E01 alone: E02's file wants nothing better.
-    case.engine.search_title(title_id.clone()).await.unwrap();
-    let list = json!({ "title_id": title_id, "season": 1 });
-    case.served(&title_id, list).await.agree("locked");
-}
-
-/// One file holds E02 and E03: a double episode of E01 and E02 would leave E03 without it,
-/// so it reads `file_shared` in every reader.
-#[tokio::test]
-async fn a_file_shared_with_an_episode_the_release_leaves_reads_file_shared_in_every_reader() {
-    let case = Case::new("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20 * GB);
-    let (title_id, parts) = case.show(3).await;
-    let path = "Copper Kettle/Season 01/Copper Kettle - S01E02-E03.mkv";
-    case.hold_episodes(&parts[1..], path).await;
-    case.engine.search_title(title_id.clone()).await.unwrap();
-    let list = json!({ "title_id": title_id, "season": 1 });
-    case.served(&title_id, list).await.agree("file_shared");
-}
-
-/// A film of 90 minutes: the Release is measured over the stored running time, not an
-/// assumed 2 hours, in every reader.
-#[tokio::test]
-async fn a_release_is_measured_over_the_films_stored_running_time_in_every_reader() {
-    let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 18 * GB);
-    let (title_id, _) = case.film(90).await;
-    case.engine.search_title(title_id.clone()).await.unwrap();
-    let served = case
-        .served(&title_id, json!({ "title_id": title_id }))
-        .await;
-    served.agree("level_up");
-    assert_eq!(served.explained["release"]["bytes_per_hour"], 12 * GB);
-}
-
-/// A film placed from a Tracker's Release: every reader names that Tracker on the held side
-/// and says whether it is preferred.
-#[tokio::test]
-async fn a_placed_files_tracker_is_on_the_held_side_in_every_reader() {
-    let case = Case::new("Glass.Orchard.2019.2160p.WEB-DL-GRP", 20 * GB);
-    let (want, part_id) = (case.world)
-        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
-        .await;
-    let id = part_id.clone();
-    case.store(move |c| {
-        c.execute(
-            "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
-             WHERE id = ?1",
-            [&id],
-        )?;
-        want::set_part_state(c, &id, PartState::Available)?;
-        let placed = NewMediaFile {
-            quality: serde_json::from_str(HD)?,
-            ..NewMediaFile::new(
-                id.clone(),
-                MediaPathId::new("films"),
-                LibraryPath::new("Glass Orchard (2019)/Glass Orchard (2019).mkv"),
-                8 * GB,
-            )
-        };
-        let release = common::release_from("fake", "Glass.Orchard.2019.1080p.WEB-DL-OLD");
-        media_file::record_placed(c, &placed, &release)?;
-        Ok(())
-    })
-    .await;
-    let title_id = want.title.id;
-    case.engine.search_title(title_id.clone()).await.unwrap();
-    let served = case
-        .served(&title_id, json!({ "title_id": title_id }))
-        .await;
-    served.agree("level_up");
-    let held = &served.explained["held"];
-    assert_eq!(held["tracker"], "fake");
-    assert_eq!(
-        held["preferred"],
-        Value::Null,
-        "written by no reader since #2657"
-    );
 }

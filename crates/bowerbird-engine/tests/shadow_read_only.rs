@@ -7,6 +7,7 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,19 +15,45 @@ use std::time::{Duration, SystemTime};
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
-use bowerbird_core::{CallContext, Caller, ErrorKind, Mode, OperationError, PartState, Registry};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_core::plugin::StorageProbe;
+use bowerbird_core::{ErrorKind, Mode, PartState};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_path_storage;
-use common::World;
+use common::{Rig, World, hd, release_from};
 use serde_json::{Value, json};
 
 const HELD: &str = "Paper Lanterns (2025)/Paper Lanterns (2025).mkv";
+const FOUND: &str = "Quiet.Harbour.2024.1080p.WEB-DL.x264-GRP";
 
-/// A Shadow World whose `films` holds one file and was probed read-only by an Active run,
-/// then had its write bit taken off.
-async fn read_only_shadow() -> World {
+/// A Shadow Rig whose `films` is read-only. Dropped, it gives the write bit back, so the temp
+/// folder can be removed.
+struct ReadOnly(Rig);
+
+impl Deref for ReadOnly {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.0
+    }
+}
+
+impl DerefMut for ReadOnly {
+    fn deref_mut(&mut self) -> &mut Rig {
+        &mut self.0
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        set_mode(&self.path("films"), 0o755);
+        set_mode(self.path("films").join(HELD).parent().unwrap(), 0o755);
+    }
+}
+
+/// `films` holds one file and was probed read-only by an Active run, then had its write bit
+/// taken off. The real Placer, a Tracker with [`FOUND`], and no download client: Shadow needs
+/// none.
+async fn read_only_shadow() -> ReadOnly {
     let mut world = World::new();
     world.mode = Mode::Shadow;
     let held = world.path("films").join(HELD);
@@ -47,17 +74,16 @@ async fn read_only_shadow() -> World {
     for dir in [held.parent().unwrap(), &world.path("films")] {
         set_mode(dir, 0o555);
     }
-    world
+    let feed = FakeFeed::finding(vec![release_from("fake", FOUND)]);
+    ReadOnly(Rig::with(world, hd(), |plugins| {
+        plugins.indexers = common::indexers(vec![("fake", feed)]);
+        plugins.download_client = Arc::new(|| None);
+        plugins.placer = Arc::new(FilePlacer);
+    }))
 }
 
 fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-}
-
-/// Gives the write bit back, so the temp folder can be removed.
-fn writable(world: &World) {
-    set_mode(&world.path("films"), 0o755);
-    set_mode(world.path("films").join(HELD).parent().unwrap(), 0o755);
 }
 
 /// Every entry under `root`: its bytes for a file, and when it last changed.
@@ -82,68 +108,38 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)> {
     found
 }
 
-fn hd() -> bowerbird_profiles::Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{"resolution": "1080p"}],
-    }}))
-}
-
-/// The real Placer, the Feed, and no download client: Shadow needs none.
-fn engine(world: &World, feed: &Arc<FakeFeed>, settings: EngineSettings) -> Engine {
-    let indexer: Arc<dyn IndexerProtocol> = feed.clone();
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", indexer)]),
-        profiles: hd(),
-        download_client: Arc::new(|| None),
-        placer: Arc::new(FilePlacer),
-        ..world.plugins()
-    };
-    world.engine(settings, plugins)
-}
-
-async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, OperationError> {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    registry.call(context, name, input).await
-}
-
+/// A Want is added and one is decided, with no new Probe and nothing written.
 #[tokio::test(start_paused = true)]
 async fn in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_under_it() {
-    let world = read_only_shadow().await;
-    let before = snapshot(&world.path("films"));
-    let probed = world
-        .store
-        .call(|c| media_path_storage::get(c, &MediaPathId::new("films")))
-        .await
-        .unwrap();
-    let feed = FakeFeed::new(false);
-    feed.find(vec![common::release_from(
-        "fake",
-        "Quiet.Harbour.2024.1080p.WEB-DL.x264-GRP",
-    )]);
-    let engine = engine(&world, &feed, world.settings());
-    let registry = world.registry_with(&hd(), &engine);
-    let (want, _) = world
+    let h = read_only_shadow().await;
+    let probed = || async {
+        h.store
+            .call(|c| media_path_storage::get(c, &MediaPathId::new("films")))
+            .await
+            .unwrap()
+    };
+    let (before, first_probe) = (snapshot(&h.path("films")), probed().await);
+    let add = json!({"kind": "film", "name": "Copper Fields", "year": 2024});
+    h.call("want_add", add).await;
+
+    let (want, _) = h
         .matched_film("Quiet Harbour", 2024, "hd", PartState::Missing, None)
         .await;
-    let got = call(&registry, "want_get", json!({"want_id": want.id}))
-        .await
-        .unwrap();
+    let get = json!({"want_id": want.id});
+    let got = h.call("want_get", get.clone()).await;
     assert_eq!(
         (&got["want"]["state"], &got["want"]["read_only_media_path"]),
         (&json!("missing"), &Value::Null),
-        "{got:#}"
+        "wanted: {got:#}"
     );
 
-    engine.start();
-    let picked = json!("Quiet.Harbour.2024.1080p.WEB-DL.x264-GRP");
+    h.engine.start();
     tokio::time::timeout(Duration::from_secs(60), async {
         let mut every = tokio::time::interval(Duration::from_secs(1));
         loop {
             every.tick().await;
-            let jobs = call(&registry, "job_list", json!({})).await.unwrap();
-            if jobs["items"][0]["release_name"] == picked {
+            let jobs = h.call("job_list", json!({})).await;
+            if jobs["items"][0]["release_name"] == FOUND {
                 return;
             }
         }
@@ -154,105 +150,56 @@ async fn in_shadow_a_read_only_media_path_is_decided_and_nothing_is_written_unde
     tokio::time::advance(Duration::from_secs(601)).await;
     tokio::task::yield_now().await;
 
-    let got = call(&registry, "want_get", json!({"want_id": want.id}))
-        .await
-        .unwrap();
-    assert_ne!(got["want"]["state"], json!("read_only"), "{got:#}");
-    let after = world
-        .store
-        .call(|c| media_path_storage::get(c, &MediaPathId::new("films")))
-        .await
-        .unwrap();
-    let written = snapshot(&world.path("films"));
-    writable(&world);
-    assert_eq!(after, probed, "no new probe");
-    assert_eq!(written, before);
+    let got = h.call("want_get", get).await;
+    assert_ne!(got["want"]["state"], json!("read_only"), "decided: {got:#}");
+    assert_eq!(probed().await, first_probe, "decided: no new probe");
+    assert_eq!(snapshot(&h.path("films")), before, "decided: written");
 }
 
+/// One Title holding a file, one holding none, with `delete_files_of_removed_titles` at its
+/// default, on; then off.
 #[tokio::test]
-async fn in_shadow_a_want_on_a_read_only_media_path_is_added() {
-    let world = read_only_shadow().await;
-    let added = call(
-        &world.registry(&hd()),
-        "want_add",
-        json!({"kind": "film", "name": "Copper Fields", "year": 2024}),
-    )
-    .await;
-    writable(&world);
-    added.unwrap();
-}
-
-/// A held Title on the read-only Media path, with `delete_files_of_removed_titles` as given, or its
-/// default.
-async fn remove_held(delete: Option<bool>) -> (World, Result<Value, OperationError>) {
-    let mut world = read_only_shadow().await;
-    let feed = FakeFeed::new(false);
-    if let Some(delete) = delete {
-        world.storage.delete_files_of_removed_titles = delete;
-    }
-    let engine = engine(&world, &feed, world.settings());
-    let registry = world.registry_with(&hd(), &engine);
-    let (want, part) = world
+async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
+    let mut h = read_only_shadow().await;
+    let (held, part) = h
         .matched_film("Paper Lanterns", 2025, "hd", PartState::Available, None)
         .await;
-    world
-        .store
+    h.store
         .call(move |c| common::hold(c, &part, "films", HELD, 5, "{}"))
         .await
         .unwrap();
-    let removed = call(
-        &registry,
-        "title_remove",
-        json!({"title_id": want.title.id}),
-    )
-    .await;
-    (world, removed)
-}
+    let (empty, _) = h
+        .matched_film("Copper Fields", 2024, "hd", PartState::Missing, None)
+        .await;
+    let kept = |h: &Rig| common::read(&h.path("films").join(HELD));
 
-#[tokio::test]
-async fn in_shadow_a_removal_that_deletes_files_is_refused() {
-    let (world, removed) = remove_held(None).await;
-    writable(&world);
-    let refused = removed.unwrap_err();
+    let remove = json!({"title_id": held.title.id});
+    let refused = h.try_call("title_remove", remove.clone()).await;
+    let refused = refused.expect_err("deleting: not refused");
     assert_eq!(
         (refused.kind, refused.message.as_str()),
-        (ErrorKind::Conflict, "Shadow deletes no files")
+        (ErrorKind::Conflict, "Shadow deletes no files"),
+        "deleting"
     );
-    assert_eq!(world.live().await.len(), 1, "nothing removed");
-    assert_eq!(common::read(&world.path("films").join(HELD)), b"video");
-}
+    assert_eq!(h.live().await.len(), 1, "deleting: nothing removed");
+    assert_eq!(kept(&h), b"video", "deleting");
 
-#[tokio::test]
-async fn in_shadow_a_removal_that_keeps_files_removes_the_title() {
-    let (world, removed) = remove_held(Some(false)).await;
-    writable(&world);
-    let removed = removed.unwrap();
-    assert_eq!(
-        (&removed["applied"], &removed["deletes_files"]),
-        (&json!(true), &json!(false))
-    );
-    assert_eq!(common::read(&world.path("films").join(HELD)), b"video");
-}
-
-#[tokio::test]
-async fn in_shadow_a_title_with_no_files_is_removed() {
-    let world = read_only_shadow().await;
-    let feed = FakeFeed::new(false);
-    let engine = engine(&world, &feed, world.settings());
-    let registry = world.registry_with(&hd(), &engine);
-    let (want, _) = world
-        .matched_film("Paper Lanterns", 2025, "hd", PartState::Missing, None)
+    let removed = h
+        .call("title_remove", json!({"title_id": empty.title.id}))
         .await;
-    let removed = call(
-        &registry,
-        "title_remove",
-        json!({"title_id": want.title.id}),
-    )
-    .await;
-    writable(&world);
-    let removed = removed.unwrap();
     assert_eq!(
         (&removed["applied"], &removed["files"]),
-        (&json!(true), &json!(0))
+        (&json!(true), &json!(0)),
+        "no files"
     );
+
+    h.world.storage.delete_files_of_removed_titles = false;
+    h.restart();
+    let removed = h.call("title_remove", remove).await;
+    assert_eq!(
+        (&removed["applied"], &removed["deletes_files"]),
+        (&json!(true), &json!(false)),
+        "keeping files"
+    );
+    assert_eq!(kept(&h), b"video", "keeping files");
 }

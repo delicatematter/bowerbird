@@ -11,59 +11,77 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ProfileId, TitleId, UserId};
-use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState,
-    Registry, Release, Scope, Span, Title,
+    ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState, Registry, Span,
 };
-use bowerbird_engine::{Engine, OWN, Plugins};
+use bowerbird_engine::{Engine, OWN};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use bowerbird_wants::want;
+use common::{Answering, Rig, World, levels};
 use futures::FutureExt;
-use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-fn profiles() -> Profiles {
-    common::profiles(json!({
-        "hd": {"levels": [{"resolution": "1080p"}]},
-        "uhd": {"levels": [{"resolution": "2160p"}]},
-    }))
+fn tracker_key() -> RateLimitKey {
+    RateLimitKey::Indexer(IndexerId::new("tracker"))
 }
+
+/// When each call went, and for which Title.
+type Calls = Arc<Mutex<Vec<(Instant, String)>>>;
 
 /// A Tracker that asks by IMDb id, then by name, and finds nothing: two calls a Title. Each
 /// call first takes its turn at the real limiter, at the default 10 a minute, burst 5.
 struct Limited {
-    feed: Arc<FakeFeed>,
+    indexer: Arc<Answering>,
     http: HttpClient,
-    /// When each call went, and for which Title.
-    calls: Mutex<Vec<(Instant, String)>>,
-    refused: Mutex<Vec<String>>,
+    calls: Calls,
+    refused: Arc<Mutex<Vec<String>>>,
     /// A search waits here, before its turn, while the gate is shut.
-    gate: tokio::sync::watch::Sender<bool>,
+    gate: watch::Sender<bool>,
 }
 
 impl Limited {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            feed: Arc::new(FakeFeed {
-                by_id: Some(Vec::new()),
-                ..FakeFeed::default()
-            }),
-            http: HttpClient::new().unwrap(),
-            calls: Mutex::default(),
-            refused: Mutex::default(),
-            gate: tokio::sync::watch::channel(true).0,
-        })
+    fn new() -> Self {
+        let feed = Arc::new(FakeFeed {
+            by_id: Some(Vec::new()),
+            ..FakeFeed::default()
+        });
+        let http = HttpClient::new().unwrap();
+        let gate = watch::channel(true).0;
+        let (calls, refused) = (Calls::default(), Arc::<Mutex<Vec<String>>>::default());
+        let (limiter, opens) = (http.clone(), gate.clone());
+        let (called, turned_away) = (Arc::clone(&calls), Arc::clone(&refused));
+        let indexer = Answering::over(feed, move |query| {
+            let (http, mut open, name) = (limiter.clone(), opens.subscribe(), query.name.clone());
+            let (called, turned_away) = (Arc::clone(&called), Arc::clone(&turned_away));
+            async move {
+                let _ = open.wait_for(|open| *open).await;
+                if let Err(error) = http.turn(&tracker_key()).await {
+                    turned_away.lock().unwrap().push(error.to_string());
+                    let kind = ErrorKind::Unavailable;
+                    return Err(OperationError::new(kind, error.to_string()));
+                }
+                called.lock().unwrap().push((Instant::now(), name));
+                Ok(Vec::new())
+            }
+            .boxed()
+        });
+        Self {
+            indexer,
+            http,
+            calls,
+            refused,
+            gate,
+        }
     }
 
     /// Holds every search at the gate until [`Limited::open`].
@@ -85,63 +103,18 @@ impl Limited {
     }
 }
 
-impl IndexerProtocol for Limited {
-    fn search<'a>(
-        &'a self,
-        query: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        async move {
-            let _ = self.gate.subscribe().wait_for(|open| *open).await;
-            let key = RateLimitKey::Indexer(IndexerId::new("tracker"));
-            if let Err(error) = self.http.turn(&key).await {
-                self.refused.lock().unwrap().push(error.to_string());
-                return Err(OperationError::new(
-                    ErrorKind::Unavailable,
-                    error.to_string(),
-                ));
-            }
-            (self.calls.lock().unwrap()).push((Instant::now(), query.name.clone()));
-            self.feed.search(query).await
-        }
-        .boxed()
-    }
-
-    fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
-        self.feed.search_terms(query)
-    }
-
-    fn has_feed(&self) -> bool {
-        false
-    }
-
-    fn used_for(&self, title: &Title) -> bool {
-        self.feed.used_for(title)
-    }
-
-    fn points(&self, kind: Kind) -> i64 {
-        self.feed.points(kind)
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        self.feed.feed_page(next)
-    }
-
-    fn fetch_link<'a>(
-        &'a self,
-        release: &'a Release,
-    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        self.feed.fetch_link(release)
-    }
+struct Lib {
+    rig: Rig,
+    tracker: Limited,
+    registry: Registry,
 }
 
-struct Lib {
-    world: World,
-    tracker: Arc<Limited>,
-    engine: Engine,
-    registry: Registry,
+impl Deref for Lib {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Lib {
@@ -153,46 +126,35 @@ impl Lib {
             ]
         });
         let tracker = Limited::new();
-        let engine = engine(&world, &tracker);
-        let registry = world.registry_with(&profiles(), &engine);
+        let profiles = json!({ "hd": levels(&["1080p"]), "uhd": levels(&["2160p"]) });
+        let rig = Rig::with(world, profiles, |plugins| {
+            plugins.placer = Arc::new(FilePlacer);
+            plugins.indexers = common::indexers(vec![("tracker", tracker.indexer.clone())]);
+        });
+        let registry = rig.registry();
         Self {
-            world,
+            rig,
             tracker,
-            engine,
             registry,
         }
     }
 
     /// A missing film under `hd`, with IMDb id `n`.
     async fn film(&self, name: &str, n: usize) -> TitleId {
-        let (bus, name) = (self.world.bus.clone(), name.to_owned());
-        let imdb = format!("tt{n:07}");
-        self.world
-            .store
+        let missing = PartState::Missing;
+        let (want, _) = self.matched_film(name, 2019, "hd", missing, None).await;
+        let (title_id, imdb) = (want.title.id.clone(), format!("tt{n:07}"));
+        self.store
             .call(move |c| {
-                let new = NewWant {
-                    kind: Kind::Film,
-                    name,
-                    year: Some(2019),
-                    ids: ExternalIds {
-                        imdb_id: Some(imdb),
-                        ..ExternalIds::default()
-                    },
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                let want = want::add(c, &bus, new, "local")?;
                 c.execute(
-                    "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
-                     WHERE id = ?1",
-                    [&want.id],
+                    "UPDATE title SET body = json_set(body, '$.ids.imdb_id', ?2) WHERE id = ?1",
+                    (&title_id, imdb),
                 )?;
-                let part_id = want::film_part(c, &want.title.id)?;
-                want::set_part_state(c, &part_id, PartState::Missing)?;
-                Ok(want.title.id)
+                Ok(())
             })
             .await
-            .unwrap()
+            .unwrap();
+        want.title.id
     }
 
     /// A film with IMDb id `n`, held in `films` at 1080p, which meets `hd`: so `uhd` searches it.
@@ -204,11 +166,11 @@ impl Lib {
     async fn held_at(&self, name: &str, n: usize, resolution: &'static str) -> TitleId {
         let title_id = self.film(name, n).await;
         let file = format!("{name} (2019)/{name} (2019).mkv");
-        let path = self.world.path(format!("films/{file}"));
+        let path = self.path(format!("films/{file}"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, name.as_bytes()).unwrap();
         let id = title_id.clone();
-        (self.world.store)
+        (self.store)
             .call(move |c| {
                 let part_id = want::film_part(c, &id)?;
                 want::set_part_state(c, &part_id, PartState::Available)?;
@@ -260,10 +222,7 @@ impl Lib {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        self.registry.call(context, name, input).await.unwrap()
+        common::call(&self.registry, name, input).await
     }
 
     /// The newest run's Tasks' states, in the order queued.
@@ -273,36 +232,28 @@ impl Lib {
             .map(|task| task["state"].as_str().unwrap().to_owned())
             .collect()
     }
-
-    async fn jobs(&self) -> i64 {
-        (self.world.store)
-            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |row| row.get(0))?))
-            .await
-            .unwrap()
-    }
 }
 
-fn engine(world: &World, tracker: &Arc<Limited>) -> Engine {
-    let plugins = Plugins {
-        placer: Arc::new(FilePlacer),
-        profiles: profiles(),
-        indexers: common::indexers(vec![("tracker", tracker.clone())]),
-        ..world.plugins()
-    };
-    world.engine(world.settings(), plugins)
-}
-
-/// The worker's rounds, once a second, as `Engine::start` runs them.
-fn work(engine: &Engine) -> JoinHandle<()> {
+/// The worker's rounds, one each `seconds`; `Engine::start` runs one a second.
+fn work(engine: &Engine, seconds: u64) -> JoinHandle<()> {
     let engine = engine.clone();
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(Duration::from_secs(1));
+        let mut every = tokio::time::interval(Duration::from_secs(seconds));
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
             engine.tick().await.unwrap();
         }
     })
+}
+
+impl Lib {
+    /// Runs every queued Task to its end, the worker beside it.
+    async fn run_queue(&self) {
+        let worker = work(&self.engine, 1);
+        self.engine.run_tasks().await;
+        worker.abort();
+    }
 }
 
 fn set_uhd(titles: &[TitleId]) -> Value {
@@ -328,12 +279,10 @@ async fn a_profile_change_over_many_titles_searches_each_within_the_rate_limit()
     assert!(lib.states().await.is_empty(), "a plan queues nothing");
 
     lib.call("task_add", json!({"changes": changes})).await;
-    let worker = work(&lib.engine);
-    lib.engine.run_tasks().await;
-    worker.abort();
+    lib.run_queue().await;
 
     assert_eq!(lib.states().await, vec!["done"; 30]);
-    assert_eq!(lib.jobs().await, 30, "the searches the plan counted");
+    assert_eq!(lib.jobs_made().await, 30, "the searches the plan counted");
     assert!(lib.tracker.refused.lock().unwrap().is_empty());
     let calls = lib.tracker.calls();
     assert_eq!(calls.len(), 60, "{calls:?}");
@@ -347,37 +296,42 @@ async fn a_profile_change_over_many_titles_searches_each_within_the_rate_limit()
     }
 }
 
-/// #2736: a restart while a Task waits for its search queues it again; its run again starts
-/// no second search and waits for the first. Each Title is searched once, and the Task says
-/// Searching while it waits.
+/// #2736: a Task that waits for its search reads Searching at the nudge it sends then, not at
+/// the once-a-minute alive mark (#2744). A restart while it waits queues it again; its run
+/// again starts no second search and waits for the first. Each Title is searched once.
 #[tokio::test(start_paused = true)]
 async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
-    let lib = Lib::new();
+    let mut lib = Lib::new();
+    let names = ["Amber Field", "Birch Lane", "Cedar Point"];
     let mut titles = Vec::new();
-    for (n, name) in ["Amber Field", "Birch Lane", "Cedar Point"]
-        .iter()
-        .enumerate()
-    {
+    for (n, name) in names.iter().enumerate() {
         titles.push(lib.film(name, n).await);
     }
-    lib.tracker.shut();
     lib.call("task_add", json!({"changes": set_uhd(&titles)}))
         .await;
+    let mut nudges = lib.bus.subscribe_nudges();
     let first = lib.engine.clone();
+    // No worker runs, so the search does not end.
     let running = tokio::spawn(async move { first.run_tasks().await });
-    assert_eq!(lib.searching().await, "Amber Field");
+    let searching = async {
+        loop {
+            if nudges.recv().await.unwrap() == Nudge::Task
+                && let Some(task) = lib.searching_now().await
+            {
+                return task["name"].clone();
+            }
+        }
+    };
+    let read = tokio::time::timeout(Duration::from_secs(59), searching).await;
     running.abort();
-    lib.tracker.open();
+    assert_eq!(read.unwrap(), "Amber Field", "before the alive mark");
 
-    let restarted = engine(&lib.world, &lib.tracker);
-    restarted.requeue_cut_short_tasks().await;
-    let worker = work(&restarted);
-    restarted.run_tasks().await;
-    worker.abort();
-
-    assert_eq!(lib.states().await, ["done", "done", "done"]);
-    assert_eq!(lib.jobs().await, 3);
-    for name in ["Amber Field", "Birch Lane", "Cedar Point"] {
+    lib.rig.restart();
+    lib.engine.requeue_cut_short_tasks().await;
+    lib.run_queue().await;
+    assert_eq!(lib.states().await, ["done"; 3], "after the restart");
+    assert_eq!(lib.jobs_made().await, 3, "after the restart");
+    for name in names {
         assert_eq!(lib.tracker.calls_for(name), 2, "{name}");
     }
 }
@@ -414,10 +368,10 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     let moved = lib.held("Amber Field", 100).await;
     let removed = lib.held("Birch Lane", 101).await;
     lib.tracker.shut();
-    let mut events = lib.world.bus.subscribe();
+    let mut events = lib.bus.subscribe();
     lib.call("task_add", json!({"changes": set_uhd(&titles)}))
         .await;
-    let worker = work(&lib.engine);
+    let worker = work(&lib.engine, 1);
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });
     assert_eq!(lib.searching().await, "Film 00");
@@ -458,95 +412,43 @@ async fn the_plan_counts_the_search_apply_starts_for_a_held_film() {
     assert_eq!(lib.planned(&changes).await, [1]);
 
     lib.call("task_add", json!({"changes": changes})).await;
-    let worker = work(&lib.engine);
-    lib.engine.run_tasks().await;
-    worker.abort();
+    lib.run_queue().await;
 
     assert_eq!(lib.states().await, ["done"]);
-    assert_eq!(lib.jobs().await, 1);
+    assert_eq!(lib.jobs_made().await, 1);
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
 }
 
-/// A Title with no Want and no file: `title_set` refuses it.
-async fn unasked(lib: &Lib) -> TitleId {
-    (lib.world.store)
-        .call(|c| {
-            let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
-            Ok(heat?.unwrap().0)
-        })
-        .await
-        .unwrap()
-}
-
-/// #2744: the plan refuses a Profile change `title_set` refuses, in its words, and counts no
-/// search. Under #2736 it planned no search and queued a Task that failed at its run.
+/// #2744: a Profile change `title_set` refuses, here for a Title with no Want and no file. The
+/// plan refuses it in the same words and counts no search. Under #2736 it planned no search
+/// and queued a Task that failed at its run. Asked for, it is answered refused, no Task is
+/// stored and no search starts (BEHAVIORS 8.39).
 #[tokio::test(start_paused = true)]
-async fn the_plan_refuses_what_title_set_refuses_in_its_words() {
+async fn the_plan_and_the_queue_refuse_what_title_set_refuses_in_its_words() {
     let lib = Lib::new();
-    let title_id = unasked(&lib).await;
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
+    let heat = lib.store.call(|c| {
+        let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
+        Ok(heat?.unwrap().0)
+    });
+    let title_id = heat.await.unwrap();
     let input = json!({"title_id": title_id, "profile_id": "uhd"});
-    let refusal = lib
-        .registry
-        .call(context, "title_set", input)
-        .await
-        .unwrap_err();
+    let refusal = common::try_call(&lib.registry, "title_set", input).await;
+    let refusal = refusal.unwrap_err().message;
+    assert!(refusal.contains("want_add"), "title_set: {refusal}");
 
     let changes = set_uhd(&[title_id]);
     let planned = (lib.call("task_add", json!({"changes": changes, "plan": true}))).await;
-
     let item = &planned["items"][0];
-    assert_eq!(item["refused"], json!(refusal.message), "{planned}");
-    assert_eq!(item["searches"], Value::Null, "{planned}");
-}
+    assert_eq!(item["refused"], refusal, "planned: {planned}");
+    assert_eq!(item["searches"], Value::Null, "planned: {planned}");
 
-/// #2744: such a change is not queued: `task_add` answers it refused and stores no Task, and
-/// no search starts (BEHAVIORS 8.39).
-#[tokio::test(start_paused = true)]
-async fn a_profile_change_title_set_refuses_is_not_queued() {
-    let lib = Lib::new();
-    let title_id = unasked(&lib).await;
-
-    let added = (lib.call("task_add", json!({"changes": set_uhd(&[title_id])}))).await;
+    let added = lib.call("task_add", json!({"changes": changes})).await;
     lib.engine.run_tasks().await;
-
     let item = &added["items"][0];
-    assert!(
-        item["refused"].as_str().unwrap().contains("want_add"),
-        "{added}"
-    );
-    assert_eq!(item["task_ids"], json!([]), "{added}");
-    assert!(lib.states().await.is_empty());
-    assert_eq!(lib.jobs().await, 0);
-}
-
-/// #2744: a Task that starts to wait on its search reads Searching at the nudge it sends
-/// then, not at the once-a-minute alive mark. No worker runs, so the search never ends.
-#[tokio::test(start_paused = true)]
-async fn a_task_waiting_on_its_search_reads_searching_before_its_alive_mark() {
-    let lib = Lib::new();
-    let title_id = lib.film("Amber Field", 0).await;
-    lib.call("task_add", json!({"changes": set_uhd(&[title_id])}))
-        .await;
-    let mut nudges = lib.world.bus.subscribe_nudges();
-    let engine = lib.engine.clone();
-    let running = tokio::spawn(async move { engine.run_tasks().await });
-
-    let searching = async {
-        loop {
-            if nudges.recv().await.unwrap() == Nudge::Task && lib.searching_now().await.is_some() {
-                return;
-            }
-        }
-    };
-    let read = tokio::time::timeout(Duration::from_secs(59), searching).await;
-    running.abort();
-    assert!(
-        read.is_ok(),
-        "no nudge read Searching before the alive mark"
-    );
+    assert_eq!(item["refused"], refusal, "asked: {added}");
+    assert_eq!(item["task_ids"], json!([]), "asked: {added}");
+    assert!(lib.states().await.is_empty(), "asked: no Task");
+    assert_eq!(lib.jobs_made().await, 0, "asked: no search");
 }
 
 /// #2757: turning Locked off for 3 held films whose 720p files meet no Level of `hd` plans
@@ -562,7 +464,7 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
             .await;
         titles.push(title_id);
     }
-    assert_eq!(lib.jobs().await, 0, "Locked searches nothing");
+    assert_eq!(lib.jobs_made().await, 0, "Locked searches nothing");
     let set = |locked: bool| -> Value {
         (titles.iter())
             .map(|title_id| json!({"kind": "title.set_locked", "title_id": title_id, "locked": locked}))
@@ -573,12 +475,10 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
     assert_eq!(lib.planned(&unlock).await, vec![1; 3]);
 
     lib.call("task_add", json!({"changes": unlock})).await;
-    let worker = work(&lib.engine);
-    lib.engine.run_tasks().await;
-    worker.abort();
+    lib.run_queue().await;
 
     assert_eq!(lib.states().await, vec!["done"; 3]);
-    assert_eq!(lib.jobs().await, 3, "the searches the plan counted");
+    assert_eq!(lib.jobs_made().await, 3, "the searches the plan counted");
     assert_eq!(lib.tracker.calls().len(), 6, "two calls a Title, all gone");
     for title_id in &titles {
         let got = lib.call("title_get", json!({"title_id": title_id})).await;
@@ -597,8 +497,9 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
         at_once: 1,
         daily: None,
     };
-    let key = RateLimitKey::Indexer(IndexerId::new("tracker"));
-    lib.tracker.http.set_rate_limit(&key, Some(hourly));
+    lib.tracker
+        .http
+        .set_rate_limit(&tracker_key(), Some(hourly));
     let names: Vec<String> = (0..8).map(|n| format!("Film {n}")).collect();
     let mut titles = Vec::new();
     for (n, name) in names.iter().enumerate() {
@@ -606,7 +507,8 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     }
     assert_eq!(lib.engine.queue_searches(titles, OWN).await.unwrap(), 8);
 
-    let worker = work(&lib.engine);
+    // The limiter sets the pace, not the rounds.
+    let worker = work(&lib.engine, 15);
     lib.engine.run_tasks().await;
     worker.abort();
 
@@ -634,7 +536,7 @@ async fn a_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_sec
         .await;
     let picked = lib.held("Birch Lane", 1).await;
     let id = picked.clone();
-    (lib.world.store)
+    (lib.store)
         .call(move |c| want::set_picked(c, &[want::film_part(c, &id)?], true))
         .await
         .unwrap();
@@ -646,9 +548,7 @@ async fn a_locked_and_a_picked_film_get_no_title_search_and_a_waiting_one_no_sec
     assert_eq!(lib.engine.queue_searches(searching, OWN).await.unwrap(), 1);
     assert_eq!(lib.engine.searching_titles(all).await.unwrap(), []);
 
-    let worker = work(&lib.engine);
-    lib.engine.run_tasks().await;
-    worker.abort();
+    lib.run_queue().await;
     assert_eq!(lib.states().await, ["done"]);
     let names = ["Amber Field", "Birch Lane", "Dune Road"];
     assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 2]);
@@ -675,7 +575,7 @@ async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish
         {"kind": "title.set_profile", "title_id": searched, "profile_id": "uhd"},
     ]);
     lib.call("task_add", json!({"changes": changes})).await;
-    let worker = work(&lib.engine);
+    let worker = work(&lib.engine, 1);
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });
 

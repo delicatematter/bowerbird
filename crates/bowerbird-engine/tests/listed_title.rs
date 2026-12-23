@@ -8,136 +8,73 @@
 
 use crate::common;
 
-use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, PartState, WarningKind};
-use bowerbird_profiles::Profiles;
+use bowerbird_core::{PartState, WarningKind};
 use bowerbird_wants::{want, warning};
-use common::World;
+use common::{GB, Rig, World};
 use serde_json::{Value, json};
 
-const GB: u64 = 1_000_000_000;
-
-/// One 1080p Level aiming at 4 GB an hour.
-fn profiles() -> Profiles {
-    common::profiles(json!({
-        "full": { "levels": [{ "resolution": "1080p", "target": "4GB/h" }] },
-    }))
-}
-
+/// A film of 90 minutes held at 7.5 GB, 5 GB an hour, over a Level that aims at 4, beside one
+/// only wanted. #2794: the list then reads the store alone. With both held and the Media path's
+/// folder gone, as a disk not mounted, each is still listed under it, and a row says the Warning
+/// filter keeps it.
 #[tokio::test(start_paused = true)]
-async fn a_held_film_lists_its_media_path_added_time_hdr_and_rate_against_target() {
-    let world = World::new();
-    let plugins = bowerbird_engine::Plugins {
-        profiles: profiles(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = world.registry_with(&profiles(), &engine);
-    let (held, part_id) = world
-        .matched_film("Glass Harbor", 2011, "full", PartState::Missing, Some(90))
+async fn a_film_lists_what_the_organizer_sorts_and_filters_by_from_the_store_alone() {
+    let profiles = json!({
+        "full": { "levels": [{ "resolution": "1080p", "target": "4GB/h" }] },
+    });
+    let rig = Rig::with(World::new(), profiles, |_| {});
+    let missing = PartState::Missing;
+    let (held, held_part) = rig
+        .matched_film("Glass Harbor", 2011, "full", missing, Some(90))
         .await;
-    // 7.5 GB over 90 minutes: 5 GB an hour.
-    world
-        .store
+    let part = held_part.clone();
+    rig.store
         .call(move |c| {
             let quality = r#"{"source": "blu_ray", "resolution": "1080p", "hdr": "dolby_vision"}"#;
-            common::hold(
-                c,
-                &part_id,
-                "films",
-                "Glass Harbor (2011)/a.mkv",
-                7_500_000_000,
-                quality,
-            )?;
-            want::set_part_state(c, &part_id, PartState::Available)
+            let path = "Glass Harbor (2011)/a.mkv";
+            common::hold(c, &part, "films", path, 7_500_000_000, quality)?;
+            want::set_part_state(c, &part, PartState::Available)
         })
         .await
         .unwrap();
-    let (wanted, _) = world
-        .matched_film(
-            "Paper Moon Road",
-            1999,
-            "full",
-            PartState::Missing,
-            Some(90),
-        )
+    let (wanted, wanted_part) = rig
+        .matched_film("Paper Moon Road", 1999, "full", missing, Some(90))
         .await;
 
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "title_list", json!({ "held": null }))
-        .await
-        .unwrap();
+    let listed = rig.call("title_list", json!({ "held": null })).await;
     let row = |id: &str| -> Value {
-        let items = listed["items"].as_array().unwrap();
+        let mut items = listed["items"].as_array().unwrap().iter();
         items
-            .iter()
             .find(|item| item["title"]["id"] == id)
             .unwrap()
             .clone()
     };
     let film = row(held.title.id.as_str());
-    assert_eq!(film["media_path_id"], "films", "{film}");
-    assert!(
-        film["added_at"]
-            .as_str()
-            .is_some_and(|at| at.ends_with('Z')),
-        "{film}"
-    );
-    assert_eq!(film["hdr"], "dolby_vision", "{film}");
-    assert_eq!(film["per_hour"], 5 * GB, "{film}");
-    assert_eq!(film["target"], 4 * GB, "{film}");
-
+    assert_eq!(film["media_path_id"], "films", "held: {film}");
+    let added = film["added_at"].as_str();
+    assert!(added.is_some_and(|at| at.ends_with('Z')), "held: {film}");
+    assert_eq!(film["hdr"], "dolby_vision", "held: {film}");
+    assert_eq!(film["per_hour"], 5 * GB, "held: {film}");
+    assert_eq!(film["target"], 4 * GB, "held: {film}");
     let nothing = row(wanted.title.id.as_str());
     for field in ["added_at", "hdr", "per_hour", "target"] {
-        assert_eq!(nothing[field], Value::Null, "{field}: {nothing}");
+        assert_eq!(nothing[field], Value::Null, "wanted: {field}: {nothing}");
     }
-}
 
-/// #2794: the Library lists from the store alone. With the Media path's folder gone, as a disk
-/// not mounted, a held film is still listed under it, and its row says the Warning filter keeps it.
-#[tokio::test(start_paused = true)]
-async fn the_list_reads_no_disk_and_says_which_filters_keep_a_row() {
-    let world = World::new();
-    let plugins = bowerbird_engine::Plugins {
-        profiles: profiles(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = world.registry_with(&profiles(), &engine);
-    let (warned, part_id) = world
-        .matched_film("Glass Harbor", 2011, "full", PartState::Missing, Some(90))
-        .await;
-    let (quiet, quiet_part) = world
-        .matched_film(
-            "Paper Moon Road",
-            1999,
-            "full",
-            PartState::Missing,
-            Some(90),
-        )
-        .await;
-    let title_id = warned.title.id.clone();
-    world
-        .store
+    let title_id = held.title.id.clone();
+    rig.store
         .call(move |c| {
             let quality = r#"{"source": "blu_ray", "resolution": "1080p"}"#;
-            for (part, path) in [
-                (&part_id, "Glass Harbor (2011)/a.mkv"),
-                (&quiet_part, "Paper Moon Road (1999)/a.mkv"),
-            ] {
-                common::hold(c, part, "films", path, 7 * GB, quality)?;
-                want::set_part_state(c, part, PartState::Available)?;
-            }
+            let path = "Paper Moon Road (1999)/a.mkv";
+            common::hold(c, &wanted_part, "films", path, 7 * GB, quality)?;
+            want::set_part_state(c, &wanted_part, PartState::Available)?;
             warning::raise(
                 c,
                 &warning::NewWarning {
                     kind: WarningKind::FileGone,
                     subject: warning::Subject::Title(title_id),
                     want_id: None,
-                    part_ids: vec![part_id],
+                    part_ids: vec![held_part],
                     paths: Vec::new(),
                     reason: None,
                     client: None,
@@ -154,33 +91,24 @@ async fn the_list_reads_no_disk_and_says_which_filters_keep_a_row() {
         clippy::disallowed_methods,
         reason = "the test unmounts its own Media path"
     )]
-    std::fs::remove_dir_all(world.path("films")).unwrap();
+    std::fs::remove_dir_all(rig.path("films")).unwrap();
 
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "title_list", json!({}))
-        .await
-        .unwrap();
-    let rows: Vec<(Value, Value, Value)> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let listed = rig.call("title_list", json!({})).await;
+    let rows: Vec<[&Value; 3]> = (listed["items"].as_array().unwrap().iter())
         .map(|item| {
-            (
-                item["title"]["id"].clone(),
-                item["media_path_id"].clone(),
-                item["warned"].clone(),
-            )
+            [
+                &item["title"]["id"],
+                &item["media_path_id"],
+                &item["warned"],
+            ]
         })
         .collect();
     assert_eq!(
         rows,
         [
-            (json!(warned.title.id), json!("films"), json!(true)),
-            (json!(quiet.title.id), json!("films"), json!(false)),
+            [&json!(held.title.id), &json!("films"), &json!(true)],
+            [&json!(wanted.title.id), &json!("films"), &json!(false)],
         ],
-        "{listed}"
+        "the disk gone: {listed}"
     );
 }

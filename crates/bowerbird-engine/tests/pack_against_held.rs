@@ -21,25 +21,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{ProfileId, UserId};
+use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
     ClientDownloadId, Color, Container, ContainerReader, DownloadFile, EpisodeOrder,
     EpisodeOrderName, OrderedEpisode, PartMetadata, Picture, ReadFailure, ReleaseDates,
     TitleMetadata,
 };
-use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, Mode, PartState, Profile, Release, Scoring,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ExternalIds, Kind, Mode, PartState, Profile, Scoring};
 use bowerbird_profiles::Profiles;
-use common::{World, now};
+use common::{GB, Rig, World, now, release_gb};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
-const GB: u64 = 1_000_000_000;
 type Saved = Arc<BTreeMap<ProfileId, Profile>>;
 
 const PACK: &str = "Reed.Hollow.S01.2160p.WEB-DL.x265-GRP";
@@ -61,21 +57,18 @@ enum File {
 }
 
 struct Harness {
-    world: World,
-    tracker: Arc<FakeFeed>,
+    rig: Rig,
     /// Sends a saved Profile, as a Config save does.
     save: watch::Sender<Saved>,
-    profiles: Profiles,
-    engine: Engine,
     pack: &'static str,
     mode: Mode,
 }
 
 impl std::ops::Deref for Harness {
-    type Target = World;
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -182,40 +175,34 @@ impl Harness {
         }
         let pack = if alternate { ALTERNATE_PACK } else { PACK };
         let tracker = FakeFeed::new(true);
-        tracker.find(vec![Release {
-            bytes: Some(54 * GB),
-            ..common::release_from("tracker", pack)
-        }]);
-        let engine = engine(&world, &tracker, &profiles, mode);
-        Self {
-            world,
-            tracker,
+        tracker.find(vec![release_gb(pack, 54)]);
+        // Rig's own Profiles are fixed; these follow `save`.
+        let mut rig = Rig::with(world, json!({}), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.profiles = profiles.clone();
+            plugins.container_reader = Arc::new(SdrHour);
+            // Shadow runs with no download client.
+            if mode == Mode::Shadow {
+                plugins.download_client = Arc::new(|| None);
+            }
+        });
+        rig.profiles = profiles;
+        let mut h = Self {
+            rig,
             save,
-            profiles,
-            engine,
             pack,
             mode,
-        }
+        };
+        h.start();
+        h
     }
 
-    /// A new build's first start: every waiting choice is judged again.
-    fn restart(&mut self) {
-        self.engine = engine(&self.world, &self.tracker, &self.profiles, self.mode);
-    }
-
-    async fn run(&self, at: i64) {
-        self.engine.follow(at).await;
-        self.engine.pace_at(at).await;
-        self.engine.tick_at(at).await.unwrap();
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self.registry_with(&self.profiles, &self.engine);
-        let caller = Caller::User(UserId::generate());
-        registry
-            .call(CallContext { caller }, name, input)
-            .await
-            .unwrap()
+    /// An Engine in the mode of the test: a new build's first start judges every waiting
+    /// choice again.
+    fn start(&mut self) {
+        let (settings, plugins) = (self.settings.clone(), self.plugins.clone());
+        let library = self.library_config.clone();
+        self.rig.engine = self.engine_as(self.mode, settings, plugins, library);
     }
 
     /// Every Job, as `job_get` serves it, with its Parts as episode labels.
@@ -332,21 +319,6 @@ fn profile(prefer_hdr: bool) -> Saved {
     Arc::new(serde_json::from_value(profiles).unwrap())
 }
 
-/// Shadow runs with no download client.
-fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Profiles, mode: Mode) -> Engine {
-    let mut plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", tracker.clone())]),
-        profiles: profiles.clone(),
-        container_reader: Arc::new(SdrHour),
-        ..world.plugins()
-    };
-    if mode == Mode::Shadow {
-        plugins.download_client = Arc::new(|| None);
-    }
-    let library = world.library_config.clone();
-    world.engine_as(mode, world.settings(), plugins, library)
-}
-
 /// Every video runs an hour of 2160p whose headers state no HDR.
 struct SdrHour;
 
@@ -369,13 +341,8 @@ impl ContainerReader for SdrHour {
     }
 }
 
-/// The newest `rule chain` step about [`PACK`].
-fn pack_step(job: &Value) -> Value {
-    step_of(job, PACK)
-}
-
 /// The newest `rule chain` step about `pack`.
-fn step_of(job: &Value, pack: &str) -> Value {
+fn pack_step(job: &Value, pack: &str) -> Value {
     (job["steps"].as_array().unwrap().iter())
         .rfind(|step| step["step"] == "rule chain" && step["release_name"] == pack)
         .cloned()
@@ -395,14 +362,14 @@ fn episodes(parts: &str) -> Vec<String> {
 }
 
 /// Each Job's pack step names in its Comparisons only Parts the Job holds.
-async fn comparisons_within_their_jobs(h: &Harness) {
+async fn comparisons_within_their_jobs(h: &Harness, at: &str) {
     for (job, labels) in h.jobs().await {
-        let step = pack_step(&job);
+        let step = pack_step(&job, PACK);
         for compared in step["detail"]["compared"].as_array().into_iter().flatten() {
             let named = episodes(compared["parts"].as_str().unwrap());
             assert!(
                 named.iter().all(|episode| labels.contains(episode)),
-                "{named:?} outside the Job's {labels:?}: {step}"
+                "{at}: {named:?} outside the Job's {labels:?}: {step}"
             );
         }
     }
@@ -420,7 +387,7 @@ async fn a_pack_worse_than_every_held_file_is_not_chosen() {
     let jobs = h.jobs().await;
     assert!(!jobs.is_empty(), "the held episodes are searched");
     for (job, _) in &jobs {
-        let step = pack_step(job);
+        let step = pack_step(job, PACK);
         assert_eq!(step["outcome"], "rejected", "{step}");
         assert_eq!(step["detail"]["compared"][0]["reason"], "score_short");
     }
@@ -442,152 +409,114 @@ async fn a_pack_judged_again_worse_than_every_held_file_ends() {
         .find(|(job, _)| job["job"]["release_name"] == PACK)
         .unwrap();
     assert_eq!(job["job"]["state"], "canceled", "{job}");
-    let step = pack_step(&job);
+    let step = pack_step(&job, PACK);
     assert_eq!(step["outcome"], "rejected", "{step}");
     assert_eq!(step["detail"]["compared"][0]["reason"], "score_short");
     assert!(h.chose_pack().await.is_none());
 }
 
-/// Four held HDR10+ files and two missing episodes: the pack is taken for the two, keeps the
-/// four, and its step serves only the two, at a first choice and judged again.
+/// The pack is taken for what it fills or betters and keeps the HDR10+ files it does not: its
+/// Job holds those episodes alone, and its Comparisons name the ones of them that are held.
+/// Judged again by a new build, it is the same choice.
 #[tokio::test(start_paused = true)]
-async fn a_pack_taken_for_missing_parts_keeps_the_better_held_files() {
-    let (hdr, missing) = (File::Hdr, File::Missing);
-    let mut h = Harness::new(true, [hdr, hdr, hdr, hdr, missing, missing]).await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    for round in [0, 1] {
-        let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
-        assert_eq!(labels, ["S01E05", "S01E06"], "round {round}");
-        let step = pack_step(&job);
-        assert_eq!(step["outcome"], "accepted");
-        assert!(
-            (step["reason"].as_str().unwrap()).ends_with("fills S01E05 and S01E06"),
-            "{step}"
-        );
-        assert_eq!(step["detail"].get("compared"), None, "{step}");
-        h.restart();
-        h.run(start + (10 + round) * MINUTE).await;
-    }
-    assert_eq!(h.shadowed().await, [PACK], "chosen once");
-}
-
-/// Two held HDR10+ files the pack does not better, two held SDR files it does, two missing.
-/// The Job that takes it holds the four it brings; its Comparisons name those, never the
-/// HDR10+ two. No Job's pack step names a Part outside it.
-#[tokio::test(start_paused = true)]
-async fn a_comparisons_parts_are_its_jobs_parts() {
+async fn a_pack_is_taken_for_what_it_fills_or_betters_and_keeps_the_better_held_files() {
     let (hdr, sdr, missing) = (File::Hdr, File::Sdr, File::Missing);
-    let mut h = Harness::new(true, [hdr, hdr, sdr, sdr, missing, missing]).await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
-    assert_eq!(labels, ["S01E03", "S01E04", "S01E05", "S01E06"]);
-    let step = pack_step(&job);
-    let compared = step["detail"]["compared"].as_array().unwrap();
-    let named: Vec<&Value> = compared.iter().map(|c| &c["parts"]).collect();
-    assert_eq!(named, [&json!("S01E03–E04")], "{step}");
-    comparisons_within_their_jobs(&h).await;
-
-    h.restart();
-    h.run(start + 10 * MINUTE).await;
-    comparisons_within_their_jobs(&h).await;
-}
-
-/// #2570: one episode missing, and one whose held file is cut short, which holds no copy to
-/// better. The pack fills both and keeps the four HDR10+ files it does not better.
-#[tokio::test(start_paused = true)]
-async fn a_pack_beside_a_missing_episode_and_a_file_cut_short_takes_both() {
-    let (hdr, short, missing) = (File::Hdr, File::CutShort, File::Missing);
-    let h = Harness::new(true, [short, hdr, hdr, hdr, hdr, missing]).await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
-    assert_eq!(labels, ["S01E01", "S01E06"]);
-    let step = pack_step(&job);
-    assert_eq!(step["outcome"], "accepted", "{step}");
-    assert!(
-        (step["reason"].as_str().unwrap()).ends_with("fills S01E01 and S01E06"),
-        "{step}"
-    );
-}
-
-/// What each reader serves for the alternate pack: the Job step's Comparisons, the season
-/// list's, and `release_explain`'s one, each with no Tracker named.
-async fn alternate_pack_read(h: &Harness, title_id: &Value) -> (Value, Value, Value) {
-    let unlisted = |compared: &Value| {
-        let mut compared = compared.clone();
-        for one in compared.as_array_mut().into_iter().flatten() {
-            one["release"]["tracker"] = Value::Null;
+    for (case, files, held, fills, compared) in [
+        (
+            "two missing",
+            [hdr, hdr, hdr, hdr, missing, missing],
+            &["S01E05", "S01E06"][..],
+            Some("fills S01E05 and S01E06"),
+            None,
+        ),
+        (
+            // #2570: a file cut short holds no copy to better.
+            "one cut short and one missing",
+            [File::CutShort, hdr, hdr, hdr, hdr, missing],
+            &["S01E01", "S01E06"],
+            Some("fills S01E01 and S01E06"),
+            Some("S01E01"),
+        ),
+        (
+            "two SDR and two missing",
+            [hdr, hdr, sdr, sdr, missing, missing],
+            &["S01E03", "S01E04", "S01E05", "S01E06"],
+            None,
+            Some("S01E03–E04"),
+        ),
+    ] {
+        let mut h = Harness::new(true, files).await;
+        let start = now();
+        h.run(start).await;
+        h.run(start + MINUTE).await;
+        for (round, at) in [("at first", 10), ("judged again", 11)] {
+            let at_step = format!("{case}, {round}");
+            let chosen = h.chose_pack().await;
+            let (job, labels) = chosen.unwrap_or_else(|| panic!("{at_step}: not chosen"));
+            assert_eq!(labels, held, "{at_step}");
+            let step = pack_step(&job, PACK);
+            assert_eq!(step["outcome"], "accepted", "{at_step}: {step}");
+            if let Some(fills) = fills {
+                let reason = step["reason"].as_str().unwrap();
+                assert!(reason.ends_with(fills), "{at_step}: {reason}");
+            }
+            let named: Vec<&str> = (step["detail"]["compared"].as_array().into_iter())
+                .flatten()
+                .map(|compared| compared["parts"].as_str().unwrap())
+                .collect();
+            assert_eq!(named, Vec::from_iter(compared), "{at_step}: {step}");
+            comparisons_within_their_jobs(&h, &at_step).await;
+            h.start();
+            h.run(start + at * MINUTE).await;
         }
-        compared
-    };
-    let list = h
-        .call("release_list", json!({"title_id": title_id, "season": 1}))
-        .await;
-    let row = (list["releases"].as_array().unwrap().iter())
-        .find(|row| row["name"] == ALTERNATE_PACK)
-        .unwrap_or_else(|| panic!("not listed: {list:#}"));
-    let explained = h
-        .call(
-            "release_explain",
-            json!({"profile_id": "hdr", "title_id": title_id,
-                   "releases": [{"name": ALTERNATE_PACK, "bytes": 54 * GB}]}),
-        )
-        .await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    let (job, _) = h.chose_pack().await.unwrap();
-    let step = step_of(&job, ALTERNATE_PACK);
-    let explained = json!([explained["releases"][0]["upgrade"].clone()]);
-    (
-        unlisted(&step["detail"]["compared"]),
-        unlisted(&row["compared"]),
-        unlisted(&explained),
-    )
+        assert_eq!(h.shadowed().await, [PACK], "{case}: chosen once");
+    }
 }
 
 /// #2571: a pack read under another order's season betters the held files of that season, as
 /// one read in the aired order does (4.5), though they are not its Job's. It is taken for the
-/// four SDR files and the two missing episodes.
+/// four SDR files and the two missing episodes, and the Job step, the season's Pick Release
+/// list and `release_explain` compare it with the same held files.
 #[tokio::test(start_paused = true)]
-async fn a_pack_under_another_order_betters_the_held_files_of_its_season() {
+async fn a_pack_under_another_order_betters_the_held_files_of_its_season_in_every_reader() {
     let (sdr, missing) = (File::Sdr, File::Missing);
     let h = Harness::alternate(true, [sdr, sdr, sdr, sdr, missing, missing]).await;
+    let title_id = h.title_id().await;
+    let input = json!({ "title_id": title_id, "season": 1 });
+    let list = h.call("release_list", input).await;
+    let listed = (list["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == ALTERNATE_PACK)
+        .unwrap_or_else(|| panic!("not listed: {list:#}"));
+    let input = json!({
+        "profile_id": "hdr", "title_id": title_id,
+        "releases": [{ "name": ALTERNATE_PACK, "bytes": 54 * GB }],
+    });
+    let explained = h.call("release_explain", input).await;
+
     let start = now();
     h.run(start).await;
     h.run(start + MINUTE).await;
     let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
     let season: Vec<String> = (1..=6).map(|n| format!("S01E{n:02}")).collect();
     assert_eq!(labels, season);
-    let step = step_of(&job, ALTERNATE_PACK);
+    let step = pack_step(&job, ALTERNATE_PACK);
     assert_eq!(step["outcome"], "accepted", "{step}");
-    let named: Vec<&Value> = (step["detail"]["compared"].as_array().unwrap().iter())
-        .map(|c| &c["parts"])
-        .collect();
-    assert_eq!(named, [&json!("S01E01–E04")], "{step}");
-}
 
-/// #2571: the Job step, the season's Pick Release list and `release_explain` compare a pack
-/// under another order with the same held files.
-#[tokio::test(start_paused = true)]
-async fn every_reader_compares_a_pack_under_another_order_with_the_same_held_files() {
-    let (sdr, missing) = (File::Sdr, File::Missing);
-    let h = Harness::alternate(true, [sdr, sdr, sdr, sdr, missing, missing]).await;
-    let title_id: Value = h
-        .store
-        .call(|c| Ok(c.query_row("SELECT id FROM title", [], |r| r.get::<_, String>(0))?))
-        .await
-        .unwrap()
-        .into();
-    let (step, listed, explained) = alternate_pack_read(&h, &title_id).await;
-    assert_eq!(step.as_array().map(Vec::len), Some(1), "{step:#}");
-    assert_eq!(listed, step, "the season's list");
-    assert_eq!(explained, step, "release_explain");
+    // With no Tracker named: `release_explain` knows none.
+    let unlisted = |compared: &Value| {
+        let mut compared = compared.clone();
+        compared["release"]["tracker"] = Value::Null;
+        compared
+    };
+    let compared = step["detail"]["compared"].as_array().unwrap();
+    assert_eq!(compared.len(), 1, "{step}");
+    assert_eq!(compared[0]["parts"], "S01E01–E04", "{step}");
+    let expected = unlisted(&compared[0]);
+    let rows = listed["compared"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "the season's list: {listed}");
+    assert_eq!(unlisted(&rows[0]), expected, "the season's list");
+    let explained = unlisted(&explained["releases"][0]["upgrade"]);
+    assert_eq!(explained, expected, "release_explain");
 }
 
 /// A 2160p SDR pack against HDR10+ files on E01, E02, E04 and E06 and 1080p files
@@ -602,13 +531,16 @@ const SILO: [File; 6] = [
 ];
 
 impl Harness {
-    /// Each episode, as `title_get` serves it: its label, its state and its live files' names.
-    async fn episodes(&self) -> Vec<(String, String, Vec<String>)> {
-        let title_id: String = (self.store)
+    async fn title_id(&self) -> String {
+        (self.store)
             .call(|c| Ok(c.query_row("SELECT id FROM title", [], |r| r.get(0))?))
             .await
-            .unwrap();
-        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+            .unwrap()
+    }
+
+    /// Each episode, as `title_get` serves it: its label, its state and its live files' names.
+    async fn episodes(&self) -> Vec<(String, String, Vec<String>)> {
+        let input = json!({ "title_id": self.title_id().await, "held_or_wanted": true });
         let title = self.call("title_get", input).await;
         let files = title["media_files"].as_array().unwrap();
         (title["seasons"][0]["parts"].as_array().unwrap().iter())
@@ -643,7 +575,7 @@ async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
     h.run(start + 10 * MINUTE).await;
     let (job, labels) = h.chose_pack().await.expect("still chosen");
     assert_eq!(labels, ["S01E03", "S01E05"], "{job}");
-    assert_eq!(pack_step(&job)["outcome"], "accepted");
+    assert_eq!(pack_step(&job, PACK)["outcome"], "accepted");
     for (label, state, names) in h.episodes().await {
         let held = format!("Reed.Hollow.{label}.mkv");
         assert_eq!(
@@ -659,100 +591,71 @@ async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
     assert_eq!(h.shadowed().await, [PACK], "chosen once");
 }
 
-/// #2871 in Active: the same pack, fetched and complete with all six episodes, places E03 and
-/// E05 and leaves the HDR10+ files of the other four in place.
+/// The Silo case in Active: the pack, complete with all six episodes, places E03 and E05, which
+/// it betters, and leaves the HDR10+ files of the other four. Fetched for the two alone
+/// (#2871), or for all six while HDR counted for nothing (#2873): then its Job refuses the four
+/// as it places, each with a step saying why.
 #[tokio::test(start_paused = true)]
 async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {
-    let h = Harness::active(true, SILO).await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(added, [PACK]);
-    let files = (1..=6)
-        .map(|number| DownloadFile {
-            path: PathBuf::from(format!("/downloads/{PACK}/Reed.Hollow.S01E{number:02}.mkv")),
-            bytes: 9 * GB,
-        })
-        .collect();
-    h.client.complete(&ClientDownloadId::new("fake-1"), files);
-    h.run(start + 2 * MINUTE).await;
-
-    let placed: Vec<String> = (h.placer.destinations().iter())
-        .map(|placed| placed.as_path().display().to_string())
-        .collect();
-    assert_eq!(placed.len(), 2, "{placed:#?}");
-    for (label, state, names) in h.episodes().await {
-        assert_eq!(state, "available", "{label}");
-        if ["S01E03", "S01E05"].contains(&label.as_str()) {
-            assert!(
-                placed.iter().any(|path| path.contains(&label)),
-                "{label}: {placed:#?}"
-            );
-            assert_eq!(names.len(), 1, "{label}: {names:?}");
-            assert_ne!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
-        } else {
-            assert_eq!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
-        }
-    }
-}
-
-/// #2873, the Silo case in Active: fetched for all six while HDR counted for nothing, the pack
-/// completes under a Profile preferring HDR. Its SDR files better the 1080p E03 and E05 and no
-/// HDR10+ file: it places those two, and its Job refuses the four, each with a step saying
-/// why, their HDR10+ files kept.
-#[tokio::test(start_paused = true)]
-async fn a_pack_no_better_for_some_held_episodes_places_the_rest_and_refuses_them() {
-    let h = Harness::active(false, SILO).await;
-    let start = now();
-    h.run(start).await;
-    h.run(start + MINUTE).await;
-    let (_, labels) = h.chose_pack().await.expect("the pack is fetched");
-    assert_eq!(labels.len(), 6, "{labels:?}");
-
-    h.save.send_replace(profile(true));
-    let files = (1..=6)
-        .map(|number| DownloadFile {
-            path: PathBuf::from(format!("/downloads/{PACK}/Reed.Hollow.S01E{number:02}.mkv")),
-            bytes: 9 * GB,
-        })
-        .collect();
-    h.client.complete(&ClientDownloadId::new("fake-1"), files);
-    h.run(start + 2 * MINUTE).await;
-
-    let placed: Vec<String> = (h.placer.destinations().iter())
-        .map(|placed| placed.as_path().display().to_string())
-        .collect();
-    assert_eq!(placed.len(), 2, "{placed:#?}");
-    let (job, labels) = (h.jobs().await.into_iter())
-        .find(|(job, _)| job["job"]["release_name"] == PACK)
-        .unwrap();
-    assert_eq!(labels, ["S01E03", "S01E05"], "{job}");
-    // Never taken again for the four (2.6).
-    let refusals = job["refusals"].as_array().unwrap();
-    assert_eq!(refusals.len(), 1, "{job}");
-    let rejected: Vec<&str> = (job["steps"].as_array().unwrap().iter())
-        .filter(|step| step["step"] == "verify" && step["outcome"] == "rejected")
-        .map(|step| step["reason"].as_str().unwrap())
-        .collect();
-    assert_eq!(rejected.len(), 4, "{job}");
-    for (label, reason) in ["S01E01", "S01E02", "S01E04", "S01E06"]
-        .iter()
-        .zip(&rejected)
+    for (case, prefer_hdr, fetched_for) in
+        [("fetched for two", true, 2), ("fetched for six", false, 6)]
     {
-        assert!(reason.starts_with(&format!("{label}: ")), "{reason}");
-        assert!(reason.contains("score_short"), "{reason}");
-    }
-    for (label, state, names) in h.episodes().await {
-        assert_eq!(state, "available", "{label}");
-        if ["S01E03", "S01E05"].contains(&label.as_str()) {
+        let h = Harness::active(prefer_hdr, SILO).await;
+        let start = now();
+        h.run(start).await;
+        h.run(start + MINUTE).await;
+        assert_eq!(h.taken(), [PACK], "{case}");
+        let (_, labels) = h.chose_pack().await.expect(case);
+        assert_eq!(labels.len(), fetched_for, "{case}: {labels:?}");
+
+        h.save.send_replace(profile(true));
+        let files = (1..=6)
+            .map(|number| DownloadFile {
+                path: PathBuf::from(format!("/downloads/{PACK}/Reed.Hollow.S01E{number:02}.mkv")),
+                bytes: 9 * GB,
+            })
+            .collect();
+        h.client.complete(&ClientDownloadId::new("fake-1"), files);
+        h.run(start + 2 * MINUTE).await;
+
+        let placed: Vec<String> = (h.placer.destinations().iter())
+            .map(|placed| placed.as_path().display().to_string())
+            .collect();
+        assert_eq!(placed.len(), 2, "{case}: {placed:#?}");
+        for (label, state, names) in h.episodes().await {
+            assert_eq!(state, "available", "{case}: {label}");
+            assert_eq!(names.len(), 1, "{case}: {label}: {names:?}");
+            let kept = names[0] == format!("Reed.Hollow.{label}.mkv");
+            let bettered = ["S01E03", "S01E05"].contains(&label.as_str());
+            assert_eq!(kept, !bettered, "{case}: {label}: {names:?}");
+            let arrived = placed.iter().any(|path| path.contains(&label));
+            assert_eq!(arrived, bettered, "{case}: {label}: {placed:#?}");
+        }
+
+        let (job, labels) = (h.jobs().await.into_iter())
+            .find(|(job, _)| job["job"]["release_name"] == PACK)
+            .unwrap();
+        assert_eq!(labels, ["S01E03", "S01E05"], "{case}: {job}");
+        let rejected: Vec<&str> = (job["steps"].as_array().unwrap().iter())
+            .filter(|step| step["step"] == "verify" && step["outcome"] == "rejected")
+            .map(|step| step["reason"].as_str().unwrap())
+            .collect();
+        if fetched_for == 2 {
+            continue;
+        }
+        // Never taken again for the four (2.6).
+        let refusals = job["refusals"].as_array().unwrap();
+        assert_eq!(refusals.len(), 1, "{case}: {job}");
+        assert_eq!(rejected.len(), 4, "{case}: {job}");
+        for (label, reason) in ["S01E01", "S01E02", "S01E04", "S01E06"]
+            .iter()
+            .zip(rejected)
+        {
             assert!(
-                placed.iter().any(|path| path.contains(&label)),
-                "{label}: {placed:#?}"
+                reason.starts_with(&format!("{label}: ")),
+                "{case}: {reason}"
             );
-            assert_ne!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
-        } else {
-            assert_eq!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
+            assert!(reason.contains("score_short"), "{case}: {reason}");
         }
     }
 }

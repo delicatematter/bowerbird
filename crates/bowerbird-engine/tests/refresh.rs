@@ -14,17 +14,15 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQuery};
 
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, Limit, Offset, OperationError, PartState,
-    Registry, Scope, WantState,
+    ErrorKind, ExternalIds, Kind, Limit, Offset, OperationError, PartState, Registry, Scope,
+    WantState,
 };
-use bowerbird_engine::{Engine, Plugins, TaskState};
+use bowerbird_engine::{Engine, TaskState};
 use bowerbird_wants::want;
-use common::{ChangingSource, WEEK, World, now, show};
+use common::{ChangingSource, DAY, Rig, WEEK, World, call, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::json;
-
-const DAY: i64 = 86_400;
 
 /// Each episode's `(season, number, air date)`.
 async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> {
@@ -46,11 +44,16 @@ async fn run(engine: &Engine, at: i64) {
     engine.pace_at(at).await;
 }
 
+/// An Engine over `world` that asks `source`.
+fn asking(world: World, source: Arc<dyn MetadataSource>) -> Rig {
+    Rig::with(world, json!({}), |plugins| plugins.metadata_source = source)
+}
+
 /// #2245: a running show with more to come is looked up once a week, and takes the
 /// source's new episode and changed air date. An ended one, every episode out, is looked
-/// up only by age.
+/// up only by age. #2260: a match is a lookup, and its stored time outlives the process.
 #[tokio::test(start_paused = true)]
-async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_age() {
+async fn a_show_with_more_to_come_is_looked_up_weekly_from_its_match_and_an_ended_one_by_age() {
     let world = World::new();
     let source = Arc::new(ChangingSource::default());
     let running = show(
@@ -69,21 +72,20 @@ async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_
     source.set(ended.clone());
     let running_id = world.wanted_show(&running, "any").await;
     world.wanted_show(&ended, "any").await;
-    let plugins = Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    let matched = now();
+    let mut rig = asking(world, source.clone());
+    let lookups = || (source.lookups(&running), source.lookups(&ended));
 
-    let start = now() + WEEK;
-    run(&engine, start).await;
-    assert_eq!(
-        (source.lookups(&running), source.lookups(&ended)),
-        (1, 0),
-        "the first run a week after the match looks up the running show"
-    );
-    engine.pace_at(start + 3600).await;
-    assert_eq!(source.lookups(&running), 1, "once per run");
+    run(&rig.engine, matched).await;
+    assert_eq!(lookups(), (0, 0), "just matched");
+    rig.restart();
+    run(&rig.engine, matched + DAY).await;
+    assert_eq!(lookups(), (0, 0), "a restart owes no lookup");
+    let start = matched + WEEK;
+    run(&rig.engine, start).await;
+    assert_eq!(lookups(), (1, 0), "a week after the match");
+    rig.engine.pace_at(start + 3600).await;
+    assert_eq!(lookups(), (1, 0), "once per run");
 
     // The source moves S01E02 earlier and announces S01E03.
     let changed = show(
@@ -98,60 +100,21 @@ async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_
     );
     source.set(changed);
     for day in 1..7 {
-        run(&engine, start + day * DAY).await;
+        run(&rig.engine, start + day * DAY).await;
     }
-    assert_eq!(
-        (source.lookups(&running), source.lookups(&ended)),
-        (1, 0),
-        "it rests a week"
-    );
+    assert_eq!(lookups(), (1, 0), "it rests a week");
 
-    run(&engine, start + 7 * DAY).await;
+    run(&rig.engine, start + 7 * DAY).await;
+    assert_eq!(lookups(), (2, 0), "a week on");
     assert_eq!(
-        (source.lookups(&running), source.lookups(&ended)),
-        (2, 0),
-        "a week on"
-    );
-    assert_eq!(
-        episodes(&world, &running_id).await,
+        episodes(&rig, &running_id).await,
         [
             (1, 1, "2025-03-01".to_owned()),
             (1, 2, "2099-04-01".to_owned()),
             (1, 3, "2099-04-08".to_owned()),
-        ]
+        ],
+        "a week on"
     );
-}
-
-/// #2260: a match is a lookup, and its stored time outlives the process. Neither a run right
-/// after the match nor a restart looks the show up before its week's rest is over.
-#[tokio::test(start_paused = true)]
-async fn a_match_starts_the_rest_and_a_restart_keeps_it() {
-    let world = World::new();
-    let source = Arc::new(ChangingSource::default());
-    let running = show(
-        "Paper Lanterns",
-        900_103,
-        ShowStatus::Continuing,
-        &[(1, 1, "2025-03-01"), (1, 2, "2099-05-01")],
-    );
-    source.set(running.clone());
-    world.wanted_show(&running, "any").await;
-    let start = now();
-    let plugins = || Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-
-    let before = world.engine(world.settings(), plugins());
-    run(&before, start).await;
-    assert_eq!(source.lookups(&running), 0, "just matched");
-
-    let after = world.engine(world.settings(), plugins());
-    run(&after, start + DAY).await;
-    assert_eq!(source.lookups(&running), 0, "a restart owes no lookup");
-
-    run(&after, start + WEEK).await;
-    assert_eq!(source.lookups(&running), 1, "a week after the match");
 }
 
 /// [`ChangingSource`]'s shows, each lookup held until the test lets it go. A show the source no
@@ -200,18 +163,18 @@ async fn tasks(engine: &Engine) -> Vec<(TaskState, String, String, Option<String
 }
 
 /// `title_refresh` with the engine's Task queue behind it.
-fn refreshing(world: &World, source: Arc<dyn MetadataSource>, engine: &Engine) -> Registry {
+fn refreshing(rig: &Rig) -> Registry {
     let mut registry = Registry::default();
     bowerbird_metadata::register(
         &mut registry,
-        &source,
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        &bowerbird_http::cache::Caches::new(world.dir.path().join("cache")),
+        &rig.plugins.metadata_source,
+        &rig.store,
+        &rig.bus,
+        &rig.library_config,
+        &bowerbird_http::cache::Caches::new(rig.path("cache")),
         &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
-        &engine.refresh_queue_of(),
+        &rig.engine.refresh_queue_of(),
     )
     .unwrap();
     registry
@@ -252,20 +215,14 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
         looking: tokio::sync::Notify::new(),
         gate: tokio::sync::Semaphore::new(0),
     });
-    let plugins = Plugins {
-        metadata_source: gated.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = refreshing(&world, gated.clone(), &engine);
-    let context = || CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
+    let rig = asking(world, gated.clone());
+    let engine = &rig.engine;
+    let registry = refreshing(&rig);
 
-    let started = registry.call(context(), "title_refresh", json!({})).await;
-    assert_eq!(started.unwrap(), json!({"refreshed": [], "refreshing": 2}));
-    let again = registry.call(context(), "title_refresh", json!({})).await;
-    assert_eq!(again.unwrap(), json!({"refreshed": [], "refreshing": 0}));
+    let started = call(&registry, "title_refresh", json!({})).await;
+    assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
+    let again = call(&registry, "title_refresh", json!({})).await;
+    assert_eq!(again, json!({"refreshed": [], "refreshing": 0}));
     assert_eq!(
         source.lookups(&running),
         0,
@@ -276,7 +233,7 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     engine.run_tasks().await;
 
     let refresh = || "title.refresh".to_owned();
-    let mut ended = tasks(&engine).await;
+    let mut ended = tasks(engine).await;
     ended.sort_by(|a, b| a.2.cmp(&b.2));
     assert_eq!(
         ended,
@@ -292,7 +249,7 @@ async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went(
     );
     assert_eq!((source.lookups(&running), source.lookups(&dropped)), (1, 1));
     assert_eq!(
-        episodes(&world, &running_id).await,
+        episodes(&rig, &running_id).await,
         [
             (1, 1, "2025-03-01".to_owned()),
             (1, 2, "2099-05-01".to_owned()),
@@ -313,11 +270,7 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
         ..Scope::default()
     };
     let title_id = world.wanted_show_scoped(&empty, "any", whole_only).await;
-    let plugins = Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    let rig = asking(world, source.clone());
 
     source.set(show(
         "Tin Harbor",
@@ -329,10 +282,10 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
             (1, 2, "2099-05-01"),
         ],
     ));
-    run(&engine, now() + WEEK).await;
+    run(&rig.engine, now() + WEEK).await;
 
     let id = title_id.clone();
-    let (want, parts) = (world.store)
+    let (want, parts) = (rig.store)
         .call(move |c| Ok((want::of_title(c, &id)?, want::parts(c, &id)?)))
         .await
         .unwrap();
@@ -363,13 +316,9 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
             (1, 3, "2099-05-08"),
         ],
     ));
-    run(&engine, now() + 2 * WEEK).await;
+    run(&rig.engine, now() + 2 * WEEK).await;
     let id = title_id.clone();
-    let parts = world
-        .store
-        .call(move |c| want::parts(c, &id))
-        .await
-        .unwrap();
+    let parts = rig.store.call(move |c| want::parts(c, &id)).await.unwrap();
     let third = parts.iter().find(|p| p.number == Some(3)).unwrap();
     assert_eq!(third.state, PartState::Skipped, "announced later");
 }
@@ -395,40 +344,28 @@ async fn refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not()
         ShowStatus::Continuing,
         &[(1, 1, "2025-03-01"), (2, 1, "2099-05-01")],
     ));
-    let plugins = Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = refreshing(&world, source.clone(), &engine);
-    let context = || CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
+    let rig = asking(world, source.clone());
+    let registry = refreshing(&rig);
     let past = || source.past_the_cache.load(Ordering::Relaxed);
     let before = source.lookups(&lanterns);
 
-    let input = json!({"title_id": title_id});
-    registry
-        .call(context(), "title_refresh", input)
-        .await
-        .unwrap();
+    call(&registry, "title_refresh", json!({"title_id": title_id})).await;
     assert_eq!(
         (source.lookups(&lanterns) - before, past()),
         (1, 1),
         "one lookup, past the cache"
     );
     assert_eq!(
-        episodes(&world, &title_id).await,
+        episodes(&rig, &title_id).await,
         [
             (1, 1, "2025-03-01".to_owned()),
             (2, 1, "2099-05-01".to_owned()),
         ]
     );
 
-    let every = registry.call(context(), "title_refresh", json!({}));
-    every.await.unwrap();
-    engine.run_tasks().await;
-    run(&engine, now() + WEEK).await;
+    call(&registry, "title_refresh", json!({})).await;
+    rig.engine.run_tasks().await;
+    run(&rig.engine, now() + WEEK).await;
     assert_eq!(
         (source.lookups(&lanterns) - before, past()),
         (3, 1),

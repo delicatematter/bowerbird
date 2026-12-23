@@ -12,31 +12,24 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, FeedPage, FetchedLink, IndexerProtocol, PageToken,
-    PartMetadata, ReleaseDates, SearchQuery, TitleMetadata,
+    ClientDownloadId, DownloadFile, IndexerProtocol, PartMetadata, ReleaseDates, SearchQuery,
+    TitleMetadata,
 };
-use bowerbird_core::{
-    ExternalIds, Kind, OperationError, PartState, Release, Scope, Selection, Tag, TagOrigin, Title,
-    Want, WantState,
-};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ExternalIds, Kind, PartState, Scope, Tag, TagOrigin, Want, WantState};
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
-use futures::future::BoxFuture;
+use common::{Answering, Rig, World, hd, unsized_release};
 use serde_json::json;
 
+/// Two seasons of three episodes, so S02E02 is Absolute number 5.
 fn metadata() -> TitleMetadata {
     let episode = |season, number| PartMetadata {
-        absolute: None,
-        running_minutes: None,
         season: Some(season),
         number: Some(number),
-        name: None,
         release_dates: ReleaseDates {
             air: Some(format!("2024-0{season}-0{number}")),
             ..ReleaseDates::default()
         },
-        tvdb_id: None,
+        ..PartMetadata::default()
     };
     TitleMetadata {
         ids: ExternalIds {
@@ -51,336 +44,180 @@ fn metadata() -> TitleMetadata {
     }
 }
 
-fn release(name: &str) -> Release {
-    Release {
-        bytes: None,
-        ..common::release_from("tracker", name)
-    }
-}
-
-/// A Want of season 2 of a show tagged `anime`, its three episodes missing, and a Tracker
-/// that finds `names` whatever it is asked.
-async fn season_two_wanted(names: &[&str]) -> (World, Engine, Arc<FakeFeed>, Want) {
-    let indexer = FakeFeed::finding(names.iter().map(|name| release(name)).collect());
-    let (world, engine, want) = anime_wanted(&[], indexer.clone()).await;
-    (world, engine, indexer, want)
-}
-
-fn season(season: u32) -> Selection {
-    Scope::seasons([season].into(), false).selection
-}
-
-/// A Want of season 2 of the show tagged `anime`, or `only` these of its episodes, searched on
-/// `indexer`.
-async fn anime_wanted(
-    only: &[(u32, u32)],
-    indexer: Arc<dyn IndexerProtocol>,
-) -> (World, Engine, Want) {
+fn rig(metadata: TitleMetadata, tracker: Arc<dyn IndexerProtocol>) -> Rig {
     let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-    let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource {
-            titles: vec![metadata()],
-        }),
-        indexers: common::indexers(vec![("tracker", indexer)]),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p" }],
-        }})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let scope = Scope {
-        selection: season(2),
-        future: false,
-        specials: false,
-    };
+    Rig::with(world, hd(), |plugins| {
+        plugins.metadata_source = Arc::new(FakeMetadataSource {
+            titles: vec![metadata],
+        });
+        plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+    })
+}
+
+/// A Want of season 2 of the show, tagged `anime` if `tagged`.
+async fn season_two_wanted(rig: &Rig, tagged: bool) -> Want {
     let input = NewWant {
         kind: Kind::Show,
         name: "Hollow Lantern".into(),
         year: Some(2023),
         ids: ExternalIds::default(),
-        scope,
+        scope: Scope {
+            selection: Scope::seasons([2].into(), false).selection,
+            future: false,
+            specials: false,
+        },
         profile_id: ProfileId::new("hd"),
     };
-    let bus = world.bus.clone();
-    let want = (world.store)
+    let bus = rig.bus.clone();
+    rig.store
         .call(move |c| {
             let want = want::add(c, &bus, input, "local")?;
-            let anime = Tag::new("anime").unwrap();
-            bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
+            if tagged {
+                let anime = Tag::new("anime").unwrap();
+                bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
+            }
             Ok(want)
-        })
-        .await
-        .unwrap();
-    if !only.is_empty() {
-        world.match_keeping(&want.id, metadata(), only).await;
-    }
-    engine.pace_at(common::now()).await;
-    (world, engine, want)
-}
-
-/// `(number, state)` of each Part of season 2, and the Want's state.
-async fn season_two(world: &World, want: &Want) -> (Vec<(u32, PartState)>, WantState) {
-    let title_id = want.title.id.clone();
-    let id = want.id.clone();
-    world
-        .store
-        .call(move |c| {
-            let states = want::parts(c, &title_id)?
-                .into_iter()
-                .filter(|p| p.season == Some(2))
-                .map(|p| (p.number.unwrap(), p.state))
-                .collect();
-            Ok((states, want::get(c, &id)?.state))
         })
         .await
         .unwrap()
 }
 
-#[tokio::test]
-async fn a_season_of_an_anime_is_found_by_name_and_placed_by_absolute_number() {
-    let batch = "[Group] Hollow Lantern (04-06) (1080p) [Batch]";
-    let (world, engine, indexer, want) = season_two_wanted(&[batch]).await;
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-    let asked: Vec<_> = indexer
-        .queries()
-        .into_iter()
-        .map(|q| (q.name, q.season, q.number, q.absolute))
-        .collect();
-    assert_eq!(
-        asked,
-        [("Hollow Lantern".to_owned(), None, None, None)],
-        "one Job for the season, by name"
-    );
-    let added = world.client.added();
-    assert_eq!(
-        added.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-        [batch]
-    );
-
-    let files = (4..=6)
-        .map(|n| DownloadFile {
-            path: PathBuf::from(format!(
-                "/downloads/{batch}/[Group] Hollow Lantern - {n:02} (1080p).mkv"
-            )),
-            bytes: 1000,
-        })
-        .collect();
-    world
-        .client
-        .complete(&ClientDownloadId::new("fake-1"), files);
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-
-    let (states, state) = season_two(&world, &want).await;
-    assert_eq!(
-        states,
-        [
-            (1, PartState::Available),
-            (2, PartState::Available),
-            (3, PartState::Available),
-        ],
-    );
-    assert_eq!(state, WantState::MayReturn, "season 2 is the last listed");
+/// Paces once, then ticks enough to send every Release found.
+async fn search(rig: &Rig) {
+    rig.engine.pace_at(common::now()).await;
+    rig.tick().await;
+    rig.tick().await;
 }
 
-/// The season search finds only single episodes, named both ways: each is taken, not
-/// just the best one.
+/// The names sent to the client, sorted.
+fn taken(rig: &Rig) -> Vec<String> {
+    let mut taken = rig.taken();
+    taken.sort();
+    taken
+}
+
+/// `(season, number, absolute)` of each query, all by the show's name.
+type Asked = Vec<(Option<u32>, Option<u32>, Option<u32>)>;
+
+fn asked(queries: Vec<SearchQuery>) -> Asked {
+    (queries.into_iter())
+        .map(|query| {
+            assert_eq!(query.name, "Hollow Lantern", "each query is by name");
+            (query.season, query.number, query.absolute)
+        })
+        .collect()
+}
+
+/// The season is one Job asking by name, whichever way the Releases are named: a batch, or
+/// single episodes, of which each is taken, not just the best one.
 #[tokio::test]
-async fn a_season_of_single_episodes_takes_each_from_one_search() {
-    // Sorted, as `added` is below.
-    let names = [
+async fn a_season_of_an_anime_is_one_search_by_name_and_each_file_is_placed_on_its_episode() {
+    let batch = "[Group] Hollow Lantern (04-06) (1080p) [Batch]";
+    let batch_files = (4..=6)
+        .map(|n| format!("{batch}/[Group] Hollow Lantern - {n:02} (1080p).mkv"))
+        .collect();
+    let singles = [
         "Hollow.Lantern.S02E03.1080p.WEB-DL.x264-Grp",
         "[Group] Hollow Lantern - 04 (1080p)",
         "[Group] Hollow Lantern - 05 (1080p)",
     ];
-    let (world, engine, indexer, want) = season_two_wanted(&names).await;
-    for _ in 0..6 {
-        engine.tick().await.unwrap();
-    }
-    assert_eq!(indexer.searches(), 1, "one search for the season");
-    let mut added: Vec<String> = (world.client.added().into_iter())
-        .map(|release| release.name)
-        .collect();
-    added.sort();
-    assert_eq!(added, names, "one Download per episode");
+    // Each Release, sorted, and the files of each Download.
+    for (names, downloads) in [
+        (&[batch][..], vec![batch_files]),
+        (
+            &singles[..],
+            (1..=3).map(|n| vec![format!("{n}/episode.mkv")]).collect(),
+        ),
+    ] {
+        let found = names.iter().map(|name| unsized_release(name)).collect();
+        let tracker = FakeFeed::finding(found);
+        let rig = rig(metadata(), tracker.clone());
+        let want = season_two_wanted(&rig, true).await;
+        search(&rig).await;
+        let queries = asked(tracker.queries());
+        assert_eq!(queries, [(None, None, None)], "{names:?}: one search");
+        assert_eq!(taken(&rig), names, "one Download per Release");
 
-    for n in 1..=3 {
-        let file = DownloadFile {
-            path: PathBuf::from(format!("/downloads/{n}/episode.mkv")),
-            bytes: 1000,
-        };
-        world
-            .client
-            .complete(&ClientDownloadId::new(format!("fake-{n}")), vec![file]);
+        for (index, files) in downloads.into_iter().enumerate() {
+            let files = (files.into_iter())
+                .map(|file| DownloadFile {
+                    path: PathBuf::from("/downloads").join(file),
+                    bytes: 1000,
+                })
+                .collect();
+            let id = ClientDownloadId::new(format!("fake-{}", index + 1));
+            rig.client.complete(&id, files);
+        }
+        rig.tick().await;
+        let (parts, state) = rig
+            .store
+            .call(move |c| {
+                let parts = want::parts(c, &want.title.id)?;
+                Ok((parts, want::get(c, &want.id)?.state))
+            })
+            .await
+            .unwrap();
+        let states: Vec<(u32, PartState)> = (parts.iter())
+            .filter(|part| part.season == Some(2))
+            .map(|part| (part.number.unwrap(), part.state))
+            .collect();
+        let placed = [1, 2, 3].map(|number| (number, PartState::Available));
+        assert_eq!(states, placed, "{names:?}: placed");
+        // Season 2 is the last listed.
+        assert_eq!(state, WantState::MayReturn, "{names:?}: placed");
     }
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-    let (states, state) = season_two(&world, &want).await;
-    assert_eq!(
-        states,
-        [
-            (1, PartState::Available),
-            (2, PartState::Available),
-            (3, PartState::Available),
-        ],
-    );
-    assert_eq!(state, WantState::MayReturn);
 }
 
-/// A site's word search, asked as an Adapter asks with `episode_tag`: the Absolute number
-/// when the query has one, else `SxxEyy`, else the name alone. It finds a Release when a
+/// A site's word search over `names`, asked as an Adapter asks with `episode_tag`: the Absolute
+/// number when the query has one, else `SxxEyy`, else the name alone. It finds a Release when a
 /// word of its name is that tag. A tag shorter than `shortest` is dropped, as some sites'
 /// full-text search does, so the name alone is searched.
-struct WordSearch {
-    feed: Arc<FakeFeed>,
-    shortest: usize,
-}
-
-impl WordSearch {
-    fn offering(names: &[&str], shortest: usize) -> Arc<Self> {
-        let feed = FakeFeed::finding(names.iter().map(|name| release(name)).collect());
-        Arc::new(Self { feed, shortest })
-    }
-
-    /// `(season, number, absolute)` of each search.
-    fn asked(&self) -> Vec<(Option<u32>, Option<u32>, Option<u32>)> {
-        (self.feed.queries().into_iter())
-            .map(|q| (q.season, q.number, q.absolute))
-            .collect()
-    }
-}
-
-impl IndexerProtocol for WordSearch {
-    fn search<'a>(
-        &'a self,
-        query: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+fn word_search(names: &'static [&'static str], shortest: usize) -> Arc<Answering> {
+    Answering::new(move |query| {
         let tag = match (query.absolute, query.season, query.number) {
             (Some(absolute), _, _) => Some(format!("{absolute:02}")),
             (None, Some(season), Some(number)) => Some(format!("S{season:02}E{number:02}")),
             _ => None,
         };
-        let tag = tag.filter(|tag| tag.len() >= self.shortest);
-        let has_tag = move |release: &Release| {
-            tag.as_ref().is_none_or(|tag| {
-                (release.name.split(|c: char| !c.is_ascii_alphanumeric()))
-                    .any(|word| word.eq_ignore_ascii_case(tag))
+        let tag = tag.filter(|tag| tag.len() >= shortest);
+        (names.iter())
+            .filter(|name| {
+                tag.as_ref().is_none_or(|tag| {
+                    (name.split(|c: char| !c.is_ascii_alphanumeric()))
+                        .any(|word| word.eq_ignore_ascii_case(tag))
+                })
             })
-        };
-        let search = self.feed.search(query);
-        Box::pin(async move {
-            let found = search.await?;
-            Ok(found.into_iter().filter(has_tag).collect())
-        })
-    }
-
-    fn has_feed(&self) -> bool {
-        false
-    }
-
-    fn used_for(&self, _: &Title) -> bool {
-        true
-    }
-
-    fn points(&self, _: Kind) -> i64 {
-        0
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        self.feed.feed_page(next)
-    }
-
-    fn fetch_link<'a>(
-        &'a self,
-        release: &'a Release,
-    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        self.feed.fetch_link(release)
-    }
+            .map(|name| unsized_release(name))
+            .collect()
+    })
 }
 
-type Asked = Vec<(Option<u32>, Option<u32>, Option<u32>)>;
-
-/// What a Want of season 2, or `only` these of its episodes, asked `site`, and the Releases it sent to the client, sorted.
-async fn searched(only: &[(u32, u32)], site: Arc<WordSearch>) -> (Asked, Vec<String>) {
-    let (world, engine, _want) = anime_wanted(only, site.clone()).await;
-    for _ in 0..6 {
-        engine.tick().await.unwrap();
-    }
-    let mut added: Vec<String> = (world.client.added().into_iter())
-        .map(|release| release.name)
-        .collect();
-    added.sort();
-    (site.asked(), added)
-}
-
-// Season 1 has three episodes, so S02E02 is Absolute number 5.
-const AS_EPISODE: &str = "Hollow.Lantern.S02E02.1080p.WEB.H264-Grp";
-const AS_ABSOLUTE: &str = "[Group] Hollow Lantern - 05 (1080p)";
-
+/// S02E02 alone is asked for by its Absolute number, and again as S02E02 only when the first
+/// answer holds no Release of it.
 #[tokio::test(start_paused = true)]
-async fn one_episode_named_sxxeyy_is_asked_for_again_as_sxxeyy() {
-    let site = WordSearch::offering(&[AS_EPISODE], 1);
-    let (asked, added) = searched(&[(2, 2)], site).await;
-    assert_eq!(
-        asked,
-        [(Some(2), Some(2), Some(5)), (Some(2), Some(2), None)],
-        "by Absolute number, then as S02E02"
-    );
-    assert_eq!(added, [AS_EPISODE]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn one_episode_named_by_absolute_number_is_asked_for_once() {
-    let site = WordSearch::offering(&[AS_ABSOLUTE], 1);
-    let (asked, added) = searched(&[(2, 2)], site).await;
-    assert_eq!(asked, [(Some(2), Some(2), Some(5))]);
-    assert_eq!(added, [AS_ABSOLUTE]);
-}
-
-/// The site drops the short tag `05` and answers by name: what it finds holds other
-/// episodes only, so the engine asks again as S02E02.
-#[tokio::test(start_paused = true)]
-async fn one_episode_is_asked_for_again_when_the_first_answer_holds_only_others() {
-    let other = "[Group] Hollow Lantern - 04 (1080p)";
-    let (asked, added) = searched(&[(2, 2)], WordSearch::offering(&[other], 3)).await;
-    assert_eq!(
-        asked,
-        [(Some(2), Some(2), Some(5)), (Some(2), Some(2), None)]
-    );
-    assert!(added.is_empty(), "{added:?}");
-
-    let site = WordSearch::offering(&[other, AS_EPISODE], 3);
-    let (asked, added) = searched(&[(2, 2)], site).await;
-    assert_eq!(
-        asked,
-        [(Some(2), Some(2), Some(5))],
-        "the name search held it"
-    );
-    assert_eq!(added, [AS_EPISODE]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn several_episodes_are_one_search_by_name_whichever_way_they_are_named() {
-    for names in [
-        [
-            "Hollow.Lantern.S02E01.1080p.WEB-Grp",
-            "Hollow.Lantern.S02E02.1080p.WEB-Grp",
-        ],
-        [
-            "[Group] Hollow Lantern - 04 (1080p)",
-            "[Group] Hollow Lantern - 05 (1080p)",
-        ],
+async fn one_episode_is_asked_for_as_sxxeyy_when_its_absolute_number_finds_none_of_it() {
+    const OTHER: &str = "[Group] Hollow Lantern - 04 (1080p)";
+    const AS_EPISODE: &str = "Hollow.Lantern.S02E02.1080p.WEB.H264-Grp";
+    const AS_ABSOLUTE: &str = "[Group] Hollow Lantern - 05 (1080p)";
+    // At 3 the site drops the short tag `05` and answers by name.
+    for (offered, shortest, again, sent) in [
+        (&[AS_EPISODE][..], 1, true, Some(AS_EPISODE)),
+        (&[AS_ABSOLUTE], 1, false, Some(AS_ABSOLUTE)),
+        (&[OTHER], 3, true, None),
+        (&[OTHER, AS_EPISODE], 3, false, Some(AS_EPISODE)),
     ] {
-        let (asked, added) = searched(&[], WordSearch::offering(&names, 1)).await;
-        assert_eq!(asked, [(None, None, None)], "one search by name: {names:?}");
-        assert_eq!(added, names);
+        let case = format!("{offered:?}, tags of {shortest}");
+        let site = word_search(offered, shortest);
+        let rig = rig(metadata(), site.clone());
+        let want = season_two_wanted(&rig, true).await;
+        rig.match_keeping(&want.id, metadata(), &[(2, 2)]).await;
+        search(&rig).await;
+        let mut expected = vec![(Some(2), Some(2), Some(5))];
+        if again {
+            expected.push((Some(2), Some(2), None));
+        }
+        assert_eq!(asked(site.asked()), expected, "{case}");
+        assert_eq!(taken(&rig), Vec::from_iter(sent), "{case}");
     }
 }
 
@@ -389,7 +226,7 @@ async fn several_episodes_are_one_search_by_name_whichever_way_they_are_named() 
 /// search by name and takes neither the unwanted episode nor a pack.
 #[tokio::test(start_paused = true)]
 async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
-    // Season 1 has three episodes, so 04 is S02E01 and 06 is S02E03.
+    // S02E01 and S02E03.
     let wanted = [
         "[Group] Hollow Lantern - 04 (1080p)",
         "[Group] Hollow Lantern - 06 (1080p)",
@@ -400,112 +237,46 @@ async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
         wanted[1],
         "[Group] Hollow Lantern (01-06) (1080p) [Batch]",
     ];
-    let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-    let indexer = FakeFeed::finding(offered.iter().map(|name| release(name)).collect());
-    let profiles = common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-    }}));
-    let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource {
-            titles: vec![metadata()],
-        }),
-        indexers: common::indexers(vec![("tracker", indexer.clone())]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let registry = world.registry_with(&profiles, &engine);
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
+    let tracker = FakeFeed::finding(offered.map(unsized_release).to_vec());
+    let rig = rig(metadata(), tracker.clone());
     let input = json!({
         "kind": "show", "name": "Hollow Lantern", "year": 2023, "profile_id": "hd",
         "tags": ["anime"],
-        "scope": {
-            "selection": {"seasons": [2]},
-            "future": false,
-        },
+        "scope": { "selection": {"seasons": [2]}, "future": false },
     });
-    let added = registry.call(context, "want_add", input).await.unwrap();
+    let added = rig.call("want_add", input).await;
     let want_id = serde_json::from_value(added["id"].clone()).unwrap();
-    let kept = [(2, 1), (2, 3)];
-    world.match_keeping(&want_id, metadata(), &kept).await;
-    engine.pace_at(common::now()).await;
-    for _ in 0..6 {
-        engine.tick().await.unwrap();
-    }
+    rig.match_keeping(&want_id, metadata(), &[(2, 1), (2, 3)])
+        .await;
+    search(&rig).await;
 
-    assert_eq!(indexer.searches(), 1, "one search for both episodes");
-    let asked: Vec<_> = (indexer.queries().into_iter())
-        .map(|q| (q.name, q.season, q.number, q.absolute))
-        .collect();
-    assert_eq!(asked, [("Hollow Lantern".to_owned(), None, None, None)]);
-    let mut added: Vec<String> = (world.client.added().into_iter())
-        .map(|release| release.name)
-        .collect();
-    added.sort();
-    assert_eq!(added, wanted);
+    let queries = asked(tracker.queries());
+    assert_eq!(queries, [(None, None, None)], "one search for both");
+    assert_eq!(taken(&rig), wanted);
 }
 
 /// Design #926: the Classifier never adds `anime`; a person or agent does. A show the
 /// source calls Anime, added with no Tag, is searched by season and episode (#1433).
 #[tokio::test]
 async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
-    let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-    let indexer = FakeFeed::finding(Vec::new());
+    let tracker = FakeFeed::finding(Vec::new());
     let mut anime = metadata();
     anime.facts.genres = vec!["Animation".into(), "Anime".into()];
-    let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource {
-            titles: vec![anime.clone()],
-        }),
-        indexers: common::indexers(vec![("tracker", indexer.clone())]),
-        profiles: common::profiles(json!({"hd": {"levels": [{ "resolution": "1080p" }]}})),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let input = NewWant {
-        kind: Kind::Show,
-        name: "Hollow Lantern".into(),
-        year: Some(2023),
-        ids: ExternalIds::default(),
-        scope: Scope {
-            selection: season(2),
-            future: false,
-            specials: false,
-        },
-        profile_id: ProfileId::new("hd"),
-    };
-    let bus = world.bus.clone();
-    let want = (world.store)
-        .call(move |c| want::add(c, &bus, input, "local"))
-        .await
-        .unwrap();
-    world.match_keeping(&want.id, anime, &[(2, 2)]).await;
-    engine.pace_at(common::now()).await;
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
+    let rig = rig(anime.clone(), tracker.clone());
+    let want = season_two_wanted(&rig, false).await;
+    rig.match_keeping(&want.id, anime, &[(2, 2)]).await;
+    search(&rig).await;
 
-    let title_id = want.title.id.clone();
-    let tags = (world.store)
-        .call(move |c| bowerbird_wants::tag::list(c, &title_id))
+    let tags = (rig.store)
+        .call(move |c| bowerbird_wants::tag::list(c, &want.title.id))
         .await
         .unwrap();
     let words: Vec<&str> = tags.iter().map(|t| t.tag.as_str()).collect();
     assert!(words.contains(&"animation"), "matched: {words:?}");
     assert!(!words.contains(&"anime"), "{words:?}");
-    let asked: Vec<_> = indexer
-        .queries()
-        .into_iter()
-        .map(|q| (q.name, q.season, q.number, q.absolute))
-        .collect();
     // Finding nothing, the episode is then asked as its season, as any show's is (#2784).
     assert_eq!(
-        asked,
-        [
-            ("Hollow Lantern".to_owned(), Some(2), Some(2), None),
-            ("Hollow Lantern".to_owned(), Some(2), None, None),
-        ]
+        asked(tracker.queries()),
+        [(Some(2), Some(2), None), (Some(2), None, None)]
     );
 }

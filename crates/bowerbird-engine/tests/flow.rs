@@ -1,4 +1,4 @@
-//! A film Want through the engine with fake plugins: the state transitions are the contract.
+//! A Want through the engine with fake plugins: the state transitions are the contract.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -7,57 +7,69 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource, FakeProcessor};
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource, FakeProcessor};
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
-    Processor, ReleaseDates, ShowStatus, TitleMetadata,
+    ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
+    ShowStatus, TitleMetadata,
 };
-use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope, TagOrigin,
-    Want, WantState,
+    Want, WantState, WarningKind,
 };
-use bowerbird_engine::{
-    Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
-};
-use bowerbird_profiles::Profiles;
+use bowerbird_engine::{EngineSettings, Indexers, Job, JobState, Stage, StepOutcome, StepResult};
 use bowerbird_wants::want::{self, NewWant};
-use common::{Uncached, WEEK, World};
+use common::{DAY, GB, Rig, Uncached, WEEK, World, levels};
 use rusqlite::OptionalExtension;
+use serde_json::{Value, json};
 
 /// `hd`: anything but a cam, never replaced. `up`: 1080p aiming at 4 GB an hour, then 720p.
 /// Both choose at once, so a search takes what it finds.
-fn profiles() -> Profiles {
-    common::profiles(serde_json::json!({
-        "hd": {
-            "levels": [{ "resolution": "any" }],
-        },
-        "up": {
-            "levels": [
-                { "resolution": "1080p", "target": "4GB/h" },
-                { "resolution": "720p" },
-            ],
-        },
-    }))
+fn profiles() -> Value {
+    json!({
+        "hd": levels(&["any"]),
+        "up": { "levels": [
+            { "resolution": "1080p", "target": "4GB/h" },
+            { "resolution": "720p" },
+        ]},
+    })
 }
 
 fn indexers(releases: Vec<Release>) -> Arc<Indexers> {
-    common::indexers(vec![("fake", FakeFeed::finding(releases))])
+    of_feed(&FakeFeed::finding(releases))
+}
+
+fn of_feed(feed: &Arc<FakeFeed>) -> Arc<Indexers> {
+    common::indexers(vec![("fake", feed.clone())])
+}
+
+fn no_indexers() -> Arc<Indexers> {
+    Arc::new(BTreeMap::new)
+}
+
+fn release(name: &str) -> Release {
+    common::release_from("fake", name)
+}
+
+fn sized(name: &str, bytes: u64) -> Release {
+    Release {
+        bytes: Some(bytes),
+        ..release(name)
+    }
 }
 
 /// Two films named Dune, so a Want without a year is ambiguous.
-fn metadata_source() -> Arc<dyn MetadataSource> {
+fn two_dunes() -> Arc<dyn MetadataSource> {
     let film = |year: u16, tmdb_id: u64| TitleMetadata {
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata {
-            running_minutes: None,
             release_dates: ReleaseDates {
                 digital: Some("2000-01-01".into()),
                 ..ReleaseDates::default()
@@ -71,142 +83,165 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
     })
 }
 
-fn no_indexers() -> Arc<Indexers> {
-    Arc::new(BTreeMap::new)
-}
+/// A show's name, year and tmdb id; its tvdb id is the next number.
+type Show = (&'static str, u16, u64);
+const SEVERANCE: Show = ("Severance", 2022, 95_396);
+const NIGHT_FERRY: Show = ("Night Ferry", 2024, 900_011);
+const AIRED: Option<&str> = Some("2022-02-18");
 
-const GB: u64 = 1_000_000_000;
-
-fn release(name: &str) -> Release {
-    common::release_from("fake", name)
-}
-
-fn sized(name: &str, bytes: u64) -> Release {
-    Release {
-        bytes: Some(bytes),
-        ..release(name)
-    }
-}
-
-struct Harness {
-    world: World,
-    processor: Arc<FakeProcessor>,
-    /// What [`Harness::engine`] was built with, for a test's own Engine to start from.
-    settings: EngineSettings,
-    plugins: Plugins,
-    engine: Engine,
-}
-
-impl std::ops::Deref for Harness {
-    type Target = World;
-
-    fn deref(&self) -> &World {
-        &self.world
-    }
-}
-
-fn harness(unpack: bool) -> Harness {
-    // FakeContainerReader reads no container.
-    harness_reading(
-        unpack,
-        vec![
-            release("Dune.2021.CAM-X"),
-            release("Dune.2021.1080p.WEB-DL-GROUP"),
-        ],
-        Arc::new(FakeContainerReader),
-        true,
-    )
-}
-
-fn harness_reading(
-    unpack: bool,
-    releases: Vec<Release>,
-    container_reader: Arc<dyn ContainerReader>,
-    allow_unchecked_files: bool,
-) -> Harness {
-    let mut world = World::new();
-    let processor = Arc::new(FakeProcessor::default());
-    let base = world.plugins();
-    let plugins = Plugins {
-        metadata_source: metadata_source(),
-        indexers: indexers(releases),
-        profiles: profiles(),
-        container_reader,
-        ..base
-    };
-    world.storage.allow_unchecked_files = allow_unchecked_files;
-    let settings = world.settings();
-    let engine = world.engine(
-        settings.clone(),
-        Plugins {
-            processor: unpack.then(|| processor.clone() as Arc<dyn Processor>),
-            ..plugins.clone()
+/// The source's `show` with these episodes, `None` for one with no air date.
+fn source(
+    (name, year, tmdb): Show,
+    status: Option<ShowStatus>,
+    episodes: &[(u32, u32, Option<&str>)],
+) -> Arc<dyn MetadataSource> {
+    let episode = |&(season, number, air): &(u32, u32, Option<&str>)| PartMetadata {
+        season: Some(season),
+        number: Some(number),
+        release_dates: ReleaseDates {
+            air: air.map(str::to_owned),
+            ..ReleaseDates::default()
         },
-    );
-    Harness {
-        world,
-        processor,
-        settings,
-        plugins,
-        engine,
+        ..PartMetadata::default()
+    };
+    Arc::new(FakeMetadataSource {
+        titles: vec![TitleMetadata {
+            status,
+            ids: ExternalIds {
+                tmdb_id: Some(tmdb),
+                tvdb_id: Some(tmdb + 1),
+                ..ExternalIds::default()
+            },
+            parts: episodes.iter().map(episode).collect(),
+            ..TitleMetadata::new(Kind::Show, name, Some(year))
+        }],
+    })
+}
+
+/// `show` with one season of `episodes`, all aired, its status not given.
+fn season(show: Show, episodes: u32) -> Arc<dyn MetadataSource> {
+    let episodes: Vec<_> = (1..=episodes).map(|number| (1, number, AIRED)).collect();
+    source(show, None, &episodes)
+}
+
+struct Harness(Rig);
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.0
     }
 }
+
+impl DerefMut for Harness {
+    fn deref_mut(&mut self) -> &mut Rig {
+        &mut self.0
+    }
+}
+
+const FILM: &str = "Dune.2021.1080p.WEB-DL-GROUP";
 
 impl Harness {
-    /// A fresh Engine over the same store and fakes, as after a restart.
-    fn engine_with(&self, settings: EngineSettings, plugins: Plugins) -> Engine {
-        self.world.engine(settings, plugins)
+    /// Finds a cam of Dune and [`FILM`].
+    fn film() -> Self {
+        Self::over(indexers(vec![release("Dune.2021.CAM-X"), release(FILM)]))
     }
 
-    /// A Want, then matched the way a metadata source leaves it: one missing Part.
+    fn over(indexers: Arc<Indexers>) -> Self {
+        Self(Rig::with(World::new(), profiles(), |plugins| {
+            plugins.metadata_source = two_dunes();
+            plugins.indexers = indexers;
+        }))
+    }
+
+    /// The Media path `shows` at `<dir>/films`.
+    fn shows(feed: &Arc<FakeFeed>, metadata: Arc<dyn MetadataSource>) -> Self {
+        let world = World::with_media_paths(|dir| vec![("shows", dir.join("films"))]);
+        Self(Rig::with(world, profiles(), |plugins| {
+            plugins.metadata_source = metadata;
+            plugins.indexers = of_feed(feed);
+        }))
+    }
+
+    /// Restarts with what the source answers from now on.
+    fn answers(&mut self, metadata: Arc<dyn MetadataSource>) {
+        self.plugins.metadata_source = metadata;
+        self.restart();
+    }
+
+    fn finds(&mut self, indexers: Arc<Indexers>) {
+        self.plugins.indexers = indexers;
+        self.restart();
+    }
+
+    /// Dune (2021) wanted, then matched the way a metadata source leaves it: one missing Part.
     async fn matched_want(&self) -> WantId {
-        self.matched_film(2021).await
-    }
-
-    async fn matched_film(&self, year: u16) -> WantId {
         let missing = PartState::Missing;
-        let (want, _) = self
-            .world
-            .matched_film("Dune", year, "hd", missing, None)
-            .await;
+        let (want, _) = self.matched_film("Dune", 2021, "hd", missing, None).await;
         want.id
     }
 
-    /// `None` once canceled.
-    async fn want(&self, id: WantId) -> Option<Want> {
+    /// A Want no metadata source has matched yet.
+    async fn add(&self, new: NewWant) -> Want {
+        let bus = self.bus.clone();
         self.store
-            .call(move |c| match want::get(c, &id) {
-                Ok(want) => Ok(Some(want)),
-                Err(StoreError::NotFound(_)) => Ok(None),
-                Err(error) => Err(error),
-            })
+            .call(move |c| want::add(c, &bus, new, "local"))
             .await
             .unwrap()
     }
 
-    /// From the event log, which outlives the Want.
-    async fn title_of(&self, id: WantId) -> TitleId {
-        self.store
-            .call(move |c| {
-                Ok(c.query_row(
-                    "SELECT json_extract(payload, '$.want.title.id') FROM event
-                     WHERE name = 'want_added' AND json_extract(payload, '$.want.id') = ?1",
-                    [&id],
-                    |row| row.get(0),
-                )?)
-            })
-            .await
-            .unwrap()
+    async fn add_show(&self, (name, year, _): Show, scope: Scope, profile: &str) -> Want {
+        self.add(NewWant {
+            kind: Kind::Show,
+            name: name.into(),
+            year: Some(year),
+            ids: ExternalIds::default(),
+            scope,
+            profile_id: ProfileId::new(profile),
+        })
+        .await
     }
 
-    async fn part_state(&self, id: WantId) -> PartState {
-        let title_id = self.title_of(id).await;
-        let parts = self
-            .store
-            .call(move |c| want::parts(c, &title_id))
+    async fn add_film(&self, name: &str, year: Option<u16>, profile: &str) -> Want {
+        self.add(NewWant {
+            kind: Kind::Film,
+            name: name.into(),
+            year,
+            ids: ExternalIds::default(),
+            scope: Scope::default(),
+            profile_id: ProfileId::new(profile),
+        })
+        .await
+    }
+
+    async fn cancel(&self, want: &Want) {
+        let (bus, want_id) = (self.bus.clone(), want.id.clone());
+        self.store
+            .call(move |c| want::cancel(c, &bus, &want_id, "local"))
             .await
             .unwrap();
-        parts[0].state
+    }
+
+    async fn want(&self, id: &WantId) -> Want {
+        let id = id.clone();
+        self.store.call(move |c| want::get(c, &id)).await.unwrap()
+    }
+
+    /// Each Part's season, number and state.
+    async fn parts(&self, title_id: &TitleId) -> Vec<(u32, u32, PartState)> {
+        let title_id = title_id.clone();
+        let parts = self.store.call(move |c| want::parts(c, &title_id));
+        (parts.await.unwrap().iter())
+            .map(|p| (p.season.unwrap(), p.number.unwrap(), p.state))
+            .collect()
+    }
+
+    /// The state of the Want's first Part.
+    async fn part_state(&self, id: &WantId) -> PartState {
+        let title_id = self.want(id).await.title.id;
+        let parts = self.store.call(move |c| want::parts(c, &title_id));
+        parts.await.unwrap()[0].state
     }
 
     async fn job(&self, job: &Job) -> (Job, Vec<StepResult>) {
@@ -217,6 +252,108 @@ impl Harness {
         );
         common::job_and_steps(&output)
     }
+
+    /// The client's `n`th Download is complete.
+    fn complete(&self, n: usize, files: Vec<DownloadFile>) {
+        (self.client).complete(&ClientDownloadId::new(format!("fake-{n}")), files);
+    }
+
+    /// Ticks, completes every Download the client was handed, and ticks again.
+    async fn place_all(&self) {
+        self.engine.tick().await.unwrap();
+        for (n, name) in self.taken().iter().enumerate() {
+            self.complete(n + 1, video(name));
+        }
+        self.engine.tick().await.unwrap();
+    }
+
+    /// The paths placed, in order.
+    fn placed(&self) -> Vec<PathBuf> {
+        let placed = self.placer.destinations();
+        placed.iter().map(|d| d.as_path().to_owned()).collect()
+    }
+
+    async fn events(&self, name: &'static str) -> i64 {
+        self.store
+            .call(move |c| {
+                let sql = "SELECT count(*) FROM event WHERE name = ?1";
+                Ok(c.query_row(sql, [name], |row| row.get(0))?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// The Refreshes due a week after the last lookup.
+    async fn refresh(&self) {
+        let at = common::now() + WEEK;
+        self.engine.refresh_titles_since(at, false).await.unwrap();
+        self.engine.pace_at(at).await;
+    }
+
+    /// Calls `title_refresh` for the show.
+    async fn refresh_asked(&self, title_id: &TitleId) {
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_metadata::register(
+            &mut registry,
+            &self.plugins.metadata_source,
+            &self.store,
+            &self.bus,
+            &self.library_config,
+            &bowerbird_http::cache::Caches::new(self.path("cache")),
+            &bowerbird_wants::testing::served(),
+            self.mode,
+            &bowerbird_wants::testing::no_refresh_queue(),
+        )
+        .unwrap();
+        common::call(&registry, "title_refresh", json!({ "title_id": title_id })).await;
+    }
+
+    /// The source's requests so far after each Refresh run, one run on each of `days`
+    /// counted from now, all on one Engine.
+    async fn lookups(&mut self, days: &[i64]) -> Vec<u64> {
+        let counted = Arc::new(Uncached::new(self.plugins.metadata_source.clone()));
+        self.answers(counted.clone());
+        let start = common::now();
+        let mut seen = Vec::new();
+        for day in days {
+            let at = start + day * DAY;
+            self.engine.refresh_titles_since(at, false).await.unwrap();
+            self.engine.pace_at(at).await;
+            seen.push(counted.requests_sent());
+        }
+        seen
+    }
+
+    /// `path` in `films`, recorded as the one Part's `available` 720p file.
+    async fn held_720p(&self, path: &'static str) {
+        let file = self.path("films").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"720p").unwrap();
+        self.store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'available')",
+                    [],
+                )?;
+                let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
+                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                common::hold(c, &part, "films", path, 4, quality)
+            })
+            .await
+            .unwrap();
+    }
+}
+
+fn file(path: &str, bytes: u64) -> DownloadFile {
+    DownloadFile {
+        path: PathBuf::from(path),
+        bytes,
+    }
+}
+
+/// One video named as its Release.
+fn video(name: &str) -> Vec<DownloadFile> {
+    vec![file(&format!("/downloads/{name}/{name}.mkv"), 1000)]
 }
 
 fn movie() -> Vec<DownloadFile> {
@@ -225,57 +362,76 @@ fn movie() -> Vec<DownloadFile> {
 
 fn movie_of(bytes: u64) -> Vec<DownloadFile> {
     vec![
-        DownloadFile {
-            path: PathBuf::from("/downloads/Dune/sample.mkv"),
-            bytes: 10,
-        },
-        DownloadFile {
-            path: PathBuf::from("/downloads/Dune/dune.mkv"),
-            bytes,
-        },
+        file("/downloads/Dune/sample.mkv", 10),
+        file("/downloads/Dune/dune.mkv", bytes),
     ]
 }
 
+/// Asked, searched, sent, restarted while it downloads, placed, seeding. `download_list` at
+/// each step names the Download's Title and its Release as the Tracker listed it, `name` being
+/// the client's own (#2443).
 #[tokio::test]
-async fn a_want_goes_from_pending_to_fulfilled() {
-    let h = harness(false);
+async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
+    let mut h = Harness::film();
+    let processor = Arc::new(FakeProcessor::default());
+    h.plugins.processor = Some(processor.clone());
+    h.restart();
     let mut events = h.bus.subscribe();
-    let want_id = h.matched_want().await;
-    assert_eq!(h.want(want_id.clone()).await.unwrap().progress.missing, 1);
+    let listed = h.call("download_list", json!({})).await;
+    assert_eq!(listed["client"], "ready", "before: {listed}");
+    assert_eq!(listed["items"], json!([]), "before");
 
+    let want_id = h.matched_want().await;
+    assert_eq!(h.want(&want_id).await.progress.missing, 1, "wanted");
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
-    assert_eq!(jobs.len(), 1, "{jobs:?}");
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Searching);
+    assert_eq!(jobs.len(), 1, "searching: {jobs:?}");
+    let state = h.part_state(&want_id).await;
+    assert_eq!(state, PartState::Searching, "searching");
     assert!(
         h.engine.search(want_id.clone()).await.unwrap().is_empty(),
-        "a Part got a second Job"
+        "searching: a Part got a second Job"
     );
 
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
-    let added = h.client.added();
-    assert_eq!(added.len(), 1);
-    assert_eq!(added[0].name, "Dune.2021.1080p.WEB-DL-GROUP");
-
+    assert_eq!(h.part_state(&want_id).await, PartState::Downloading, "sent");
+    assert_eq!(h.taken(), [FILM], "sent");
+    let listed = h.call("download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert_eq!(download["client_download_id"], "fake-1", "sent: {listed}");
+    assert_eq!(download["name"], FILM, "sent");
+    assert_eq!(download["state"], "queued", "sent");
+    assert_eq!(download["title"]["name"], "Dune", "sent");
+    assert!(download["job_id"].is_string(), "sent: {listed}");
+    assert_eq!(download["seeding_since"], Value::Null, "sent");
     h.engine.tick().await.unwrap();
     assert_eq!(
-        h.part_state(want_id.clone()).await,
+        h.part_state(&want_id).await,
         PartState::Downloading,
-        "still queued"
+        "sent: still queued"
     );
+    let torrent = "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GROUP";
+    let id = ClientDownloadId::new("fake-1");
+    h.client.set_name(&id, torrent);
+    let listed = h.call("download_list", json!({})).await;
+    let job = &h.call("job_list", json!({})).await["items"][0];
+    let download = &listed["items"][0];
+    assert_eq!(download["name"], torrent, "renamed: {listed}");
+    assert_eq!(download["release_name"], FILM, "renamed");
+    assert_eq!(job["release_name"], FILM, "renamed: {job}");
 
+    // Nothing left to search: the Job needs no Tracker to go on.
+    h.finds(no_indexers());
     h.placer.report(6 * GB);
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    h.client.complete(&id, movie());
+    let before = common::now();
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
-    let done = h.want(want_id).await.map(|want| want.state);
-    assert_eq!(done, Some(WantState::Available), "Done, and it stays");
-    let placed = h.placer.destinations();
-    assert_eq!(placed.len(), 1);
-    assert_eq!(
-        placed[0].as_path(),
-        h.path("films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
-    );
+    assert_eq!(h.part_state(&want_id).await, PartState::Available, "placed");
+    let state = h.want(&want_id).await.state;
+    assert_eq!(state, WantState::Available, "placed: Done, and it stays");
+    assert_eq!(processor.runs(), 1, "placed");
+    // The processor gave back the Download's own file, not one in an Unpack folder.
+    let path = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
+    assert_eq!(h.placed(), [h.path("films").join(path)], "placed");
     let media_file: (String, i64, String) = h
         .store
         .call(|c| {
@@ -290,56 +446,75 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(
         media_file,
-        (
-            "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv".to_owned(),
-            i64::try_from(6 * GB).unwrap(),
-            added[0].indexer_id.as_str().to_owned(),
-        ),
-        "kept with the Tracker it came from"
+        (path.to_owned(), 6_000_000_000, "fake".to_owned()),
+        "placed: kept with the Tracker it came from"
     );
+    let mut published = None;
+    while let Ok(logged) = events.try_recv() {
+        if let Event::PartAvailable { part, .. } = logged.event {
+            published = Some(part.state);
+        }
+    }
+    assert_eq!(published, Some(PartState::Available), "placed: its Event");
 
     let (job, steps) = h.job(&jobs[0]).await;
-    assert_eq!(job.state, JobState::Succeeded);
-    assert_eq!(
-        job.release_name.as_deref(),
-        Some("Dune.2021.1080p.WEB-DL-GROUP")
-    );
-    let rejected = steps
-        .iter()
+    assert_eq!(job.state, JobState::Succeeded, "the Job");
+    assert_eq!(job.release_name.as_deref(), Some(FILM), "the Job");
+    let rejected = (steps.iter())
         .find(|s| s.outcome == StepOutcome::Rejected)
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
         rejected.reason.starts_with("meets no Level of hd: CAM"),
-        "{}",
+        "the Job: {}",
         rejected.reason
     );
-    let stages: Vec<Stage> = steps.iter().map(|s| s.stage).collect();
     for stage in [Stage::Search, Stage::Decide, Stage::Fetch, Stage::Place] {
         assert!(
-            stages.contains(&stage),
-            "no step result for {stage}: {steps:?}"
+            steps.iter().any(|step| step.stage == stage),
+            "the Job: no step result for {stage}: {steps:?}"
         );
     }
-    let mut published = None;
-    while let Ok(logged) = events.try_recv() {
-        if let Event::PartAvailable { part, .. } = logged.event {
-            published = Some(part);
-        }
-    }
-    assert_eq!(published.map(|p| p.state), Some(PartState::Available));
+
+    let listed = h.call("download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert_eq!(download["state"], "completed", "seeding: {listed}");
+    assert_eq!(download["title"]["name"], "Dune", "seeding");
+    assert_eq!(download["release_name"], FILM, "seeding");
+    let since = download["seeding_since"].as_str().unwrap();
+    let since = bowerbird_core::date::seconds(since).unwrap();
+    assert!(
+        (before - 1..=common::now()).contains(&since),
+        "seeding: {listed}"
+    );
+
+    let refused = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    h.client.fail_lists(Some(refused));
+    let listed = h.call("download_list", json!({})).await;
+    assert_eq!(listed["client"], "down", "client down: {listed}");
+    assert_eq!(listed["error"], "connection refused", "client down");
+    assert_eq!(listed["items"], json!([]), "client down");
+
+    h.plugins.download_client = Arc::new(|| None);
+    h.restart();
+    let listed = h.call("download_list", json!({})).await;
+    assert_eq!(listed["client"], "off", "no client: {listed}");
+    assert_eq!(listed["items"], json!([]), "no client");
 }
 
 /// A link the Indexer turns down (401, 403) is its fault: the Job waits, the Indexer is
-/// marked failing once, and nothing is refused (#229). Other refusals stay refusals.
+/// marked failing once, and nothing is refused (#229). Other refusals stay refusals. Nothing
+/// calls a removed Indexer again to clear its failing, so the next tick closes its Warning, and
+/// one added back under its name starts clean (#430).
 #[tokio::test]
-async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
+async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
+    let fake = || IndexerId::new("fake");
     for (kind, refuses, failing) in [
         (ErrorKind::Forbidden, false, true),
         (ErrorKind::InvalidInput, true, false),
         (ErrorKind::Unavailable, false, false),
     ] {
-        let h = harness(false);
+        let mut h = Harness::film();
         let mut events = h.bus.subscribe();
         h.client
             .fail_adds(Some(OperationError::new(kind, "fake.test answered 403")));
@@ -348,18 +523,14 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
         h.engine.tick().await.unwrap();
         h.engine.tick().await.unwrap();
 
-        let refusals: u32 = h
-            .store
-            .call(|c| Ok(c.query_row("SELECT count(*) FROM refusal", [], |r| r.get(0))?))
-            .await
-            .unwrap();
+        let refusals = h.count("SELECT count(*) FROM refusal").await;
         assert_eq!(refusals > 0, refuses, "{kind}: {refusals} Refusals");
         let mut said = 0;
         while let Ok(logged) = events.try_recv() {
             if let Event::WarningRaised { warning } = logged.event
-                && warning.kind == bowerbird_core::WarningKind::IndexerFailing
+                && warning.kind == WarningKind::IndexerFailing
             {
-                assert_eq!(warning.indexer_id, Some(IndexerId::new("fake")));
+                assert_eq!(warning.indexer_id, Some(fake()), "{kind}");
                 said += 1;
             }
         }
@@ -370,102 +541,52 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
             failing.then_some("fake.test answered 403"),
             "{kind}"
         );
-        if failing {
-            assert_eq!(
-                h.client.added().len(),
-                1,
-                "the Job waits, not asks every tick"
-            );
-            assert_eq!(h.part_state(want_id).await, PartState::Searching);
+        if !failing {
+            continue;
         }
+        assert_eq!(h.taken().len(), 1, "the Job waits, not asks every tick");
+        let state = h.part_state(&want_id).await;
+        assert_eq!(state, PartState::Searching, "{kind}");
+        assert_eq!(h.failing().await, [fake()], "before the removal");
+
+        let back = h.plugins.indexers.clone();
+        h.finds(no_indexers());
+        h.engine.tick().await.unwrap();
+        assert!(h.failing().await.is_empty(), "removed");
+        let logged = events.try_recv().unwrap();
+        assert!(
+            matches!(&logged.event, Event::WarningClosed { warning }
+                if warning.indexer_id == Some(fake())),
+            "removed: {:?}",
+            logged.event
+        );
+        h.finds(back);
+        let feeds = h.engine.feeds().await.unwrap();
+        assert_eq!(feeds[0].failing, None, "added back");
     }
 }
 
-/// #430: nothing calls a removed Indexer again to clear its failing, so the next tick
-/// closes its Warning; one added back under its name starts clean.
-#[tokio::test]
-async fn removing_a_failing_indexer_closes_its_warning() {
-    let h = harness(false);
-    h.client.fail_adds(Some(OperationError::new(
-        ErrorKind::Forbidden,
-        "fake.test answered 403",
-    )));
-    let want_id = h.matched_want().await;
-    h.engine.search(want_id).await.unwrap();
-    h.engine.tick().await.unwrap();
-    h.engine.tick().await.unwrap();
-    let failing = || async {
-        h.store
-            .call(|c| bowerbird_wants::warning::failing_indexers(c))
-            .await
-            .unwrap()
-    };
-    assert_eq!(failing().await, [IndexerId::new("fake")]);
-
-    let mut events = h.bus.subscribe();
-    let none: Arc<Indexers> = Arc::new(BTreeMap::new);
-    let removed = Plugins {
-        indexers: none,
-        ..h.plugins.clone()
-    };
-    h.engine_with(h.settings.clone(), removed)
-        .tick()
-        .await
-        .unwrap();
-    assert!(failing().await.is_empty());
-    let logged = events.try_recv().unwrap();
-    assert!(
-        matches!(&logged.event, Event::WarningClosed { warning }
-            if warning.indexer_id == Some(IndexerId::new("fake"))),
-        "{:?}",
-        logged.event
-    );
-
-    let back = h.engine_with(h.settings.clone(), h.plugins.clone());
-    assert_eq!(back.feeds().await.unwrap()[0].failing, None);
-}
-
-#[tokio::test]
-async fn a_restart_resumes_a_download() {
-    let mut h = harness(true);
-    let want_id = h.matched_want().await;
-    h.engine.search(want_id.clone()).await.unwrap();
-    h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
-
-    // A new engine over the same store and client, as after a restart.
-    h.world.storage.allow_unchecked_files = true;
-    let restarted = h.engine_with(
-        h.settings.clone(),
-        Plugins {
-            indexers: no_indexers(),
-            processor: Some(h.processor.clone()),
-            ..h.plugins.clone()
-        },
-    );
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    restarted.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id).await, PartState::Available);
-    assert_eq!(h.processor.runs(), 1);
-    // It gave back the Download's own file, which is not under the Unpack folder.
-    assert_eq!(h.placer.destinations().len(), 1);
+impl Harness {
+    async fn failing(&self) -> Vec<IndexerId> {
+        let failing = (self.store).call(|c| bowerbird_wants::warning::failing_indexers(c));
+        failing.await.unwrap()
+    }
 }
 
 #[tokio::test]
 async fn a_part_leaving_the_scope_stops_its_download() {
-    let h = harness(false);
+    let h = Harness::film();
     let want_id = h.matched_want().await;
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
+    assert_eq!(h.part_state(&want_id).await, PartState::Downloading);
 
     h.store
         .call(|c| {
-            c.execute(
+            Ok(c.execute(
                 "UPDATE part SET body = json_set(body, '$.state', 'skipped')",
                 [],
-            )?;
-            Ok(())
+            )?)
         })
         .await
         .unwrap();
@@ -475,231 +596,114 @@ async fn a_part_leaving_the_scope_stops_its_download() {
     assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
     let reason = &steps.last().unwrap().reason;
     assert!(reason.contains("wanted"), "{reason}");
-    assert_eq!(h.part_state(want_id).await, PartState::Skipped);
-    assert!(h.placer.destinations().is_empty());
+    assert_eq!(h.part_state(&want_id).await, PartState::Skipped);
+    assert!(h.placed().is_empty());
 }
 
 #[tokio::test]
 async fn a_failed_processor_ends_its_job_and_leaves_the_film_missing() {
-    let mut h = harness(false);
+    let mut h = Harness::film();
+    let corrupt = OperationError::new(ErrorKind::Internal, "corrupt archive");
+    h.plugins.processor = Some(Arc::new(FakeProcessor::failing(corrupt)));
+    h.restart();
     let want_id = h.matched_want().await;
-    let failing = Arc::new(FakeProcessor::failing(OperationError::new(
-        ErrorKind::Internal,
-        "corrupt archive",
-    )));
-    h.world.storage.allow_unchecked_files = true;
-    let engine = h.engine_with(
-        h.settings.clone(),
-        Plugins {
-            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            processor: Some(failing),
-            ..h.plugins.clone()
-        },
-    );
-    let jobs = engine.search(want_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    engine.tick().await.unwrap();
+    let jobs = h.engine.search(want_id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.complete(1, movie());
+    h.engine.tick().await.unwrap();
 
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Missing);
-    assert_eq!(h.want(want_id).await.unwrap().progress.missing, 1);
+    assert_eq!(h.part_state(&want_id).await, PartState::Missing);
+    assert_eq!(h.want(&want_id).await.progress.missing, 1);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
     let last = steps.last().unwrap();
     assert_eq!(last.step, "processor");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
     let unpack_folder = h.path(format!("films/.bowerbird-unpack-{}", job.id));
-    let left: Option<()> = std::fs::metadata(&unpack_folder).ok().map(|_| ());
-    assert!(left.is_none(), "the Unpack folder was left behind");
+    assert!(!unpack_folder.exists(), "the Unpack folder was left behind");
 }
 
-#[tokio::test]
-async fn a_job_whose_placing_failed_reads_failed() {
-    let mut h = harness(false);
-    let want_id = h.matched_want().await;
-    // A Media path not on disk: the Guard places nothing in it.
-    h.world.storage.allow_unchecked_files = true;
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("films", h.path("not-mounted"))]),
-    );
-    let jobs = engine.search(want_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    engine.tick().await.unwrap();
-
-    assert_eq!(h.part_state(want_id).await, PartState::Missing);
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "job_list", serde_json::json!({}))
-        .await
-        .unwrap();
-    let job = &listed["items"][0];
-    assert_eq!(job["id"], jobs[0].id.as_str(), "{listed}");
-    assert_eq!(job["state"], "failed", "{job}");
-    assert_eq!(job["outcome"], "failed", "{job}");
-}
-
-/// BEHAVIORS.md 7.1: a film it could not place is searched again on the usual schedule, and
-/// placed once the Media path is back.
+/// BEHAVIORS.md 7.1: with its Media path not on disk the Guard places nothing and the Job reads
+/// failed. The film is searched again on the usual schedule, and placed once the path is back.
 #[tokio::test]
 async fn a_film_it_could_not_place_is_searched_again_by_itself() {
-    let h = harness(false);
-    let (want, _) = (h.world)
-        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
-        .await;
-    let feed = FakeFeed::finding(vec![release("Dune.2021.1080p.WEB-DL")]);
+    let feed = FakeFeed::finding(vec![release(FILM)]);
+    let mut h = Harness::over(of_feed(&feed));
     let media_path = h.path("not-mounted");
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            indexers: common::indexers(vec![("fake", feed.clone())]),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("films", media_path.clone())]),
-    );
-    engine.search(want.id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id.clone()).await, PartState::Missing);
+    h.world.library_config = common::library_config(&[("films", media_path.clone())]);
+    h.restart();
+    let want_id = h.matched_want().await;
+    let jobs = h.engine.search(want_id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.complete(1, movie());
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(&want_id).await, PartState::Missing, "absent");
+    let listed = h.call("job_list", json!({})).await;
+    let job = &listed["items"][0];
+    assert_eq!(job["id"], jobs[0].id.as_str(), "absent: {listed}");
+    assert_eq!(job["state"], "failed", "absent: {job}");
+    assert_eq!(job["outcome"], "failed", "absent: {job}");
 
     std::fs::create_dir_all(&media_path).unwrap();
     let searched = feed.searches();
-    let later = common::now() + 24 * 60 * 60;
-    engine.search_missing(later, true).await.unwrap();
-    engine.pace_at(later + 60).await;
-    engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), searched + 1, "searched again");
-    h.client.complete(&ClientDownloadId::new("fake-2"), movie());
-    engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id).await, PartState::Available);
+    let later = common::now() + DAY;
+    h.engine.search_missing(later, true).await.unwrap();
+    h.engine.pace_at(later + 60).await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), searched + 1, "back: searched again");
+    h.complete(2, movie());
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(&want_id).await, PartState::Available, "back");
 }
 
 #[tokio::test]
-async fn nothing_acceptable_sends_the_part_back_to_missing() {
-    let h = harness(false);
+async fn a_search_under_an_unknown_profile_sends_the_part_back_to_missing() {
+    let h = Harness::film();
     let want_id = h.matched_want().await;
-    let bus = h.bus.clone();
-    let other = h
-        .store
-        .call(move |connection| {
-            want::add(
-                connection,
-                &bus,
-                NewWant {
-                    kind: Kind::Film,
-                    name: "Other".into(),
-                    year: None,
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("unknown"),
-                },
-                "local",
-            )
-        })
-        .await
-        .unwrap();
+    let other = h.add_film("Other", None, "unknown").await;
     let pending = h.engine.search(other.id).await.unwrap_err();
-    assert_eq!(pending.kind, ErrorKind::Conflict);
+    assert_eq!(pending.kind, ErrorKind::Conflict, "not matched yet");
 
-    // Swap the Profile to one that does not exist.
     let id = want_id.clone();
     h.store
         .call(move |c| {
-            c.execute(
+            Ok(c.execute(
                 "UPDATE title SET body = json_set(body, '$.profile_id', 'unknown')
                  WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
                 [&id],
-            )?;
-            Ok(())
+            )?)
         })
         .await
         .unwrap();
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want_id).await, PartState::Missing);
+    assert_eq!(h.part_state(&want_id).await, PartState::Missing);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
-    assert!(
-        steps
-            .last()
-            .unwrap()
-            .reason
-            .contains("no Profile named unknown"),
-        "{steps:?}"
-    );
-    let running: Option<i64> = h
-        .store
-        .call(|c| {
-            Ok(c.query_row(
-                "SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?)
-        })
-        .await
-        .unwrap();
-    assert_eq!(running, None);
+    let last = &steps.last().unwrap().reason;
+    assert!(last.contains("no Profile named unknown"), "{steps:?}");
+    let running = "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'running'";
+    assert_eq!(h.count(running).await, 0);
 }
 
 #[tokio::test]
 async fn the_worker_matches_and_searches_on_its_own() {
-    let h = harness(false);
-    let mut ids = Vec::new();
-    for year in [Some(2021), None] {
-        let bus = h.bus.clone();
-        let want = h
-            .store
-            .call(move |connection| {
-                let input = NewWant {
-                    kind: Kind::Film,
-                    name: "dune".into(),
-                    year,
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                want::add(connection, &bus, input, "local")
-            })
-            .await
-            .unwrap();
-        ids.push(want.id);
-    }
-    let (dated, undated) = (ids[0].clone(), ids[1].clone());
+    let h = Harness::film();
+    let dated = h.add_film("dune", Some(2021), "hd").await.id;
+    let undated = h.add_film("dune", None, "hd").await.id;
 
     h.engine.pace().await;
     h.engine.tick().await.unwrap();
-    assert!(!h.want(undated.clone()).await.unwrap().matched, "ambiguous");
-    assert!(h.want(dated.clone()).await.unwrap().matched);
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
-    let context = || bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let jobs = registry
-        .call(context(), "job_list", serde_json::json!({}))
-        .await
-        .unwrap();
+    assert!(!h.want(&undated).await.matched, "ambiguous");
+    assert!(h.want(&dated).await.matched);
+    let jobs = h.call("job_list", json!({})).await;
     let jobs: Vec<Job> = serde_json::from_value(jobs["items"].clone()).unwrap();
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     assert_eq!(
         (jobs[0].want_id.clone(), jobs[0].state),
         (Some(dated), JobState::Running)
     );
-    let attempts = registry
-        .call(context(), "match_attempt_list", serde_json::json!({}))
-        .await
-        .unwrap();
+    let attempts = h.call("match_attempt_list", json!({})).await;
     let attempts = &attempts["items"];
     assert_eq!(attempts.as_array().map(Vec::len), Some(1), "{attempts}");
     assert_eq!(attempts[0]["want_id"], undated.as_str());
@@ -712,63 +716,44 @@ async fn the_worker_matches_and_searches_on_its_own() {
 #[tokio::test]
 async fn a_pending_want_says_when_its_match_is_due() {
     let world = World::new();
-    let plugins = Plugins {
-        profiles: profiles(),
-        ..world.plugins()
-    };
     let settings = EngineSettings {
         start_spacing_seconds: 60,
         ..world.settings()
     };
-    let engine = world.engine(settings, plugins);
-    let registry = world.registry_with(&profiles(), &engine);
-    let context = || bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let at = |answer: &serde_json::Value| {
+    let rig = Rig::with_settings(world, settings, profiles(), |_| {});
+    let at = |answer: &Value| {
         bowerbird_core::date::seconds(answer["match_at"].as_str().unwrap()).unwrap()
     };
-    let before = bowerbird_core::date::now_seconds();
+    let before = common::now();
     let mut ids = Vec::new();
     for name in ["Dune", "Arrival", "Sicario"] {
-        let input = serde_json::json!({"kind": "film", "name": name, "profile_id": "hd"});
-        let added = registry.call(context(), "want_add", input).await.unwrap();
+        let input = json!({"kind": "film", "name": name, "profile_id": "hd"});
+        let added = rig.call("want_add", input).await;
         ids.push(added["id"].clone());
         if name == "Dune" {
             assert!(at(&added) >= before, "{added}");
-            assert!(at(&added) <= bowerbird_core::date::now_seconds(), "due now");
+            assert!(at(&added) <= common::now(), "due now");
         }
     }
-    let due = |listed: &serde_json::Value| -> Vec<i64> {
+    let due = async || -> [i64; 3] {
+        let listed = rig.call("want_list", json!({})).await;
         let items = listed["items"].as_array().unwrap();
-        (ids.iter())
+        let due: Vec<i64> = (ids.iter())
             .map(|id| at(items.iter().find(|want| want["id"] == *id).unwrap()))
-            .collect()
+            .collect();
+        due.try_into().unwrap()
     };
-    let listed = (registry.call(context(), "want_list", serde_json::json!({})))
-        .await
-        .unwrap();
-    let [dune, arrival, sicario] = due(&listed).try_into().unwrap();
-    assert_eq!((arrival - dune, sicario - dune), (60, 120), "{listed}");
+    let [dune, arrival, sicario] = due().await;
+    assert_eq!((arrival - dune, sicario - dune), (60, 120), "added");
 
     // A second on, so the try is not older than the Want, which forgets it.
-    let now = bowerbird_core::date::now_seconds() + 1;
-    engine.pace_at(now).await;
-    let listed = (registry.call(context(), "want_list", serde_json::json!({})))
-        .await
-        .unwrap();
-    let [dune, arrival, sicario] = due(&listed).try_into().unwrap();
-    assert_eq!((arrival, sicario), (now + 60, now + 120), "{listed}");
-    assert!(dune > sicario, "Dune waits out its backoff: {listed}");
-    let got = registry
-        .call(
-            context(),
-            "want_get",
-            serde_json::json!({"want_id": ids[1]}),
-        )
-        .await
-        .unwrap();
-    assert_eq!(at(&got["want"]), now + 60);
+    let now = common::now() + 1;
+    rig.engine.pace_at(now).await;
+    let [dune, arrival, sicario] = due().await;
+    assert_eq!((arrival, sicario), (now + 60, now + 120), "Dune tried");
+    assert!(dune > sicario, "Dune waits out its backoff: {dune}");
+    let got = rig.call("want_get", json!({"want_id": ids[1]})).await;
+    assert_eq!(at(&got["want"]), now + 60, "Dune tried");
 }
 
 /// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
@@ -776,186 +761,95 @@ async fn a_pending_want_says_when_its_match_is_due() {
 /// Job's `job_list` row names what it took and the file it replaced (#775).
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
-    let mut h = harness(false);
+    let feed = FakeFeed::finding(Vec::new());
+    let h = Harness::over(of_feed(&feed));
     // An episode of a running show, two hours long: its Want stays open, so it chases the
     // target as well as the Levels.
     let want = h
-        .world
         .matched_show("Dune", 2021, "up", &[(1, 1)], Some(120))
         .await;
     let (want_id, title_id) = (want.id, want.title.id);
-    let library = h.path("films");
     let old_path = "Dune (2021)/Season 01/Dune - S01E01 [WEBDL-720p].mkv";
-    std::fs::create_dir_all(library.join("Dune (2021)/Season 01")).unwrap();
-    std::fs::write(library.join(old_path), b"720p").unwrap();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE part SET body = json_set(body, '$.state', 'available')",
-                [],
-            )?;
-            let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
-            common::hold(
-                c,
-                &part,
-                "films",
-                old_path,
-                4,
-                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-
-    let offered = Arc::new(std::sync::Mutex::new(Vec::<Release>::new()));
-    let shared = Arc::clone(&offered);
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let releases = shared.lock().unwrap().clone();
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
-        BTreeMap::from([(IndexerId::new("fake"), indexer)])
-    });
-    h.world.storage.allow_unchecked_files = true;
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            indexers,
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("films", library.clone())]),
-    );
-    let live = || {
-        h.store.call(|c| {
-            let mut statement = c.prepare(
-                "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
-                 ORDER BY id",
-            )?;
-            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-            Ok(rows.collect::<Result<Vec<String>, _>>()?)
-        })
-    };
+    h.held_720p(old_path).await;
 
     let rounds = [
         ("Dune.S01E01.1080p.WEB-DL-GROUP", "WEBDL-1080p", 6 * GB),
         ("Dune.S01E01.1080p.BluRay-GROUP", "Bluray-1080p", 8 * GB),
     ];
-    for (round, (name, quality, bytes)) in rounds.iter().enumerate() {
-        *offered.lock().unwrap() = vec![
+    for (round, (name, quality, bytes)) in rounds.into_iter().enumerate() {
+        feed.find(vec![
             release("Dune.S01E01.720p.BluRay-GROUP"),
-            sized(name, *bytes),
+            sized(name, bytes),
             release("Dune.S01E01.2160p.BluRay-GROUP"),
-        ];
-        let jobs = engine.search_title(title_id.clone()).await.unwrap();
+        ]);
+        let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "round {round}");
-        assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
-        engine.tick().await.unwrap();
+        assert_eq!(h.part_state(&want_id).await, PartState::Available);
+        h.engine.tick().await.unwrap();
         let (_, steps) = h.job(&jobs[0]).await;
-        assert_eq!(h.client.added()[round].name, *name, "{steps:#?}");
-        assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
-        h.placer.report(*bytes);
-        h.client.complete(
-            &ClientDownloadId::new(format!("fake-{}", round + 1)),
-            movie_of(*bytes),
-        );
-        engine.tick().await.unwrap();
+        assert_eq!(h.taken()[round], name, "round {round}: {steps:#?}");
+        assert_eq!(h.part_state(&want_id).await, PartState::Available);
+        h.placer.report(bytes);
+        h.complete(round + 1, movie_of(bytes));
+        h.engine.tick().await.unwrap();
         let (job, steps) = h.job(&jobs[0]).await;
-        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-        assert_eq!(
-            live().await.unwrap(),
-            [format!(
-                "Dune (2021)/Season 01/Dune - S01E01 [{quality}].mkv"
-            )]
-        );
+        assert_eq!(job.state, JobState::Succeeded, "round {round}: {steps:#?}");
+        let path = format!("films:Dune (2021)/Season 01/Dune - S01E01 [{quality}].mkv");
+        assert_eq!(h.live().await, [path], "round {round}");
     }
     assert!(
-        !library.join(old_path).exists(),
+        !h.path("films").join(old_path).exists(),
         "the 720p file is still in the Library"
     );
 
-    *offered.lock().unwrap() = vec![sized("Dune.S01E01.1080p.BluRay.REMUX-GROUP", 8 * GB)];
-    assert!(
-        engine
-            .search_title(title_id.clone())
-            .await
-            .unwrap()
-            .is_empty(),
-        "searched past a file on target"
-    );
+    feed.find(vec![sized("Dune.S01E01.1080p.BluRay.REMUX-GROUP", 8 * GB)]);
+    let past = h.engine.search_title(title_id.clone()).await.unwrap();
+    assert!(past.is_empty(), "searched past a file on target");
 
     // #775: the Title page's History, from `job_list`, newest first; it reads no step
-    // result, so Retention's trim changes nothing.
+    // result, so Retention's trim changes nothing. #914: a replaced file names its Media path.
+    // #820: only the Job whose file is held reads In Library; the 2nd replaced the 1st's.
     h.store
         .call(|c| Ok(c.execute("DELETE FROM step_result", [])?))
         .await
         .unwrap();
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(
-            context,
-            "job_list",
-            serde_json::json!({"title_id": title_id}),
-        )
-        .await
-        .unwrap();
-    let rows: Vec<_> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let listed = h.call("job_list", json!({"title_id": title_id})).await;
+    let rows: Vec<Value> = (listed["items"].as_array().unwrap().iter())
         .map(|job| {
             let replaced = &job["replaced"][0];
-            (
-                job["state"].as_str().unwrap().to_owned(),
-                job["release_name"].as_str().unwrap().to_owned(),
-                job["release_quality"]["resolution"].clone(),
-                job["release_size"].as_str().map(str::to_owned),
-                job["indexer_id"].as_str().unwrap().to_owned(),
-                replaced["quality"]["resolution"].clone(),
-                replaced["bytes"].as_u64(),
-            )
+            json!([
+                job["state"],
+                job["release_name"],
+                job["release_quality"]["resolution"],
+                job["release_size"],
+                job["indexer_id"],
+                job["placed"],
+                replaced["quality"]["resolution"],
+                replaced["bytes"],
+                replaced["media_path_id"],
+            ])
         })
         .collect();
+    let row = |name, size, placed, resolution, bytes| {
+        json!([
+            "succeeded",
+            name,
+            "1080p",
+            size,
+            "fake",
+            placed,
+            resolution,
+            bytes,
+            "films"
+        ])
+    };
     assert_eq!(
         rows,
         [
-            (
-                "succeeded".to_owned(),
-                "Dune.S01E01.1080p.BluRay-GROUP".to_owned(),
-                serde_json::json!("1080p"),
-                Some("8GB".to_owned()),
-                "fake".to_owned(),
-                serde_json::json!("1080p"),
-                Some(6 * GB),
-            ),
-            (
-                "succeeded".to_owned(),
-                "Dune.S01E01.1080p.WEB-DL-GROUP".to_owned(),
-                serde_json::json!("1080p"),
-                Some("6GB".to_owned()),
-                "fake".to_owned(),
-                serde_json::json!("720p"),
-                Some(4),
-            ),
+            row(rounds[1].0, "8GB", "held", "1080p", 6 * GB),
+            row(rounds[0].0, "6GB", "replaced", "720p", 4),
         ],
         "{listed}"
-    );
-    // #914: a replaced file names its Media path.
-    for job in listed["items"].as_array().unwrap() {
-        assert_eq!(job["replaced"][0]["media_path_id"], "films", "{job}");
-    }
-    // #820: only the Job whose file is held reads In Library; the 2nd replaced the 1st's.
-    let placed: Vec<_> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|job| job["placed"].clone())
-        .collect();
-    assert_eq!(
-        placed,
-        [serde_json::json!("held"), serde_json::json!("replaced")]
     );
 }
 
@@ -963,16 +857,15 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 /// second In Library.
 #[tokio::test]
 async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
-    let h = harness(false);
+    let h = Harness::film();
     let want_id = h.matched_want().await;
-    let title_id = h.title_of(want_id.clone()).await;
+    let title_id = h.want(&want_id).await.title.id;
     for round in 1..=2 {
         let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "round {round}");
         h.engine.tick().await.unwrap();
         h.placer.report(6 * GB);
-        h.client
-            .complete(&ClientDownloadId::new(format!("fake-{round}")), movie());
+        h.complete(round, movie());
         h.engine.tick().await.unwrap();
         let (job, steps) = h.job(&jobs[0]).await;
         assert_eq!(job.state, JobState::Succeeded, "round {round}: {steps:#?}");
@@ -980,9 +873,9 @@ async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
             break;
         }
         // A scan found it missing; moved so the next placement is a new row, not a takeover.
-        for placed in h.placer.destinations() {
+        for placed in h.placed() {
             #[allow(clippy::disallowed_methods, reason = "the file the fake placed")]
-            std::fs::remove_file(placed.as_path()).unwrap();
+            std::fs::remove_file(placed).unwrap();
         }
         h.store
             .call(|c| {
@@ -1001,128 +894,43 @@ async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
             .unwrap();
     }
 
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(
-            context,
-            "job_list",
-            serde_json::json!({"title_id": title_id}),
-        )
-        .await
-        .unwrap();
-    let placed: Vec<_> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|job| job["placed"].clone())
-        .collect();
-    assert_eq!(
-        placed,
-        [serde_json::json!("held"), serde_json::json!("gone")],
-        "{listed}"
-    );
+    let listed = h.call("job_list", json!({"title_id": title_id})).await;
+    let items = listed["items"].as_array().unwrap();
+    let placed: Vec<&Value> = items.iter().map(|job| &job["placed"]).collect();
+    assert_eq!(placed, [&json!("held"), &json!("gone")], "{listed}");
 }
 
-/// One season of `episodes`, all aired, under `name`.
-fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
-    let episode = |number| PartMetadata {
-        absolute: None,
-        running_minutes: None,
-        season: Some(1),
-        number: Some(number),
-        name: None,
-        release_dates: ReleaseDates {
-            air: Some("2022-02-18".into()),
-            ..ReleaseDates::default()
-        },
-        tvdb_id: None,
-    };
-    Arc::new(FakeMetadataSource {
-        titles: vec![TitleMetadata {
-            ids: ExternalIds {
-                tmdb_id: Some(95_396),
-                tvdb_id: Some(371_980),
-                ..ExternalIds::default()
-            },
-            parts: (1..=episodes).map(episode).collect(),
-            ..TitleMetadata::new(Kind::Show, name, Some(2022))
-        }],
-    })
-}
-
-/// #1082: a show its source names "Copper Street (US)", 2022, matched and wanted, with an
-/// Engine over `indexer`. Each name but the last is the same name with another year or
-/// country, and better than the last, so only the title check keeps them out.
-async fn copper_street(h: &Harness, indexer: &Arc<FakeFeed>) -> (Engine, Want) {
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            metadata_source: show("Copper Street (US)", 1),
-            indexers: Arc::new(move || all.clone()),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("shows", h.path("shows"))]),
-    );
-    let bus = h.bus.clone();
-    let want = h
-        .store
-        .call(move |connection| {
-            let input = NewWant {
-                kind: Kind::Show,
-                name: "Copper Street (US)".into(),
-                year: Some(2022),
-                ids: ExternalIds::default(),
-                scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
-            };
-            want::add(connection, &bus, input, "local")
-        })
-        .await
-        .unwrap();
-    (engine, want)
-}
-
-const COPPER_STREET: [&str; 3] = [
-    "Copper.Street.2009.S01E01.1080p.WEB-DL-GRP",
-    "Copper.Street.UK.S01E01.1080p.WEB-DL-GRP",
-    "Copper.Street.2022.S01E01.720p.HDTV.x264-GRP",
-];
-
+/// #1082: a show its source names "Copper Street (US)", 2022, is searched by the bare name, and
+/// what a search or the Feed brings under it is taken. Each name but the last is the same name
+/// with another year or country, and better than the last, so only the title check keeps them
+/// out.
 #[tokio::test]
 async fn a_show_named_with_its_country_is_searched_bare_and_taken() {
-    let h = harness(false);
-    let indexer = FakeFeed::finding(COPPER_STREET.into_iter().map(release).collect());
-    let (engine, want) = copper_street(&h, &indexer).await;
-    engine.pace().await;
-    assert!(h.want(want.id).await.unwrap().matched);
-    engine.tick().await.unwrap();
-    assert_eq!(indexer.queries()[0].name, "Copper Street");
-    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(added, [COPPER_STREET[2]]);
-}
-
-#[tokio::test]
-async fn a_show_named_with_its_country_is_taken_from_the_feed() {
-    let h = harness(false);
-    let indexer = FakeFeed::new(true);
-    let (engine, _) = copper_street(&h, &indexer).await;
-    let start = bowerbird_core::date::now_seconds();
-    engine.follow(start).await;
-    engine.pace_at(start).await;
-    engine.tick_at(start).await.unwrap();
-    assert!(h.client.added().is_empty(), "the search found nothing");
-
-    indexer.publish(COPPER_STREET.into_iter().map(release));
-    engine.follow(start + 900).await;
-    engine.tick_at(start + 900).await.unwrap();
-    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(added, [COPPER_STREET[2]]);
+    const COPPER_STREET: Show = ("Copper Street (US)", 2022, 95_396);
+    let found = [
+        "Copper.Street.2009.S01E01.1080p.WEB-DL-GRP",
+        "Copper.Street.UK.S01E01.1080p.WEB-DL-GRP",
+        "Copper.Street.2022.S01E01.720p.HDTV.x264-GRP",
+    ];
+    for by_feed in [false, true] {
+        let feed = FakeFeed::new(by_feed);
+        if !by_feed {
+            feed.find(found.map(release).to_vec());
+        }
+        let h = Harness::shows(&feed, season(COPPER_STREET, 1));
+        let want = h.add_show(COPPER_STREET, Scope::default(), "hd").await;
+        let start = common::now();
+        h.run(start).await;
+        assert!(h.want(&want.id).await.matched, "by_feed {by_feed}");
+        assert_eq!(feed.queries()[0].name, "Copper Street");
+        if by_feed {
+            assert!(h.taken().is_empty(), "the search found nothing");
+            feed.publish(found.map(release));
+            h.engine.follow(start + 900).await;
+            h.engine.tick_at(start + 900).await.unwrap();
+        }
+        assert_eq!(h.taken(), [found[2]], "by_feed {by_feed}");
+    }
 }
 
 /// Issues #89 and #84: the worker matches a show, searches its one episode by season and
@@ -1130,146 +938,50 @@ async fn a_show_named_with_its_country_is_taken_from_the_feed() {
 /// Want stays while the show runs, and the episode a refresh finds later joins it.
 #[tokio::test(start_paused = true)]
 async fn a_show_episode_goes_from_want_to_its_season_folder() {
-    let h = harness(false);
-    let indexer = FakeFeed::finding(vec![
+    let feed = FakeFeed::finding(vec![
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         // Holds no more than the single for a one-episode season, so it loses the tie.
         release("Severance.S01.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.CAM-X"),
     ]);
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let shows = |metadata_source| {
-        let all = all.clone();
-        h.world.engine_in(
-            EngineSettings {
-                ..h.settings.clone()
-            },
-            Plugins {
-                metadata_source,
-                indexers: Arc::new(move || all.clone()),
-                ..h.plugins.clone()
-            },
-            common::library_config(&[("shows", h.path("films"))]),
-        )
-    };
-    let engine = shows(show("Severance", 1));
-    let bus = h.bus.clone();
-    let want = h
-        .store
-        .call(move |connection| {
-            let input = NewWant {
-                kind: Kind::Show,
-                name: "Severance".into(),
-                year: Some(2022),
-                ids: ExternalIds::default(),
-                scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
-            };
-            want::add(connection, &bus, input, "local")
-        })
-        .await
-        .unwrap();
+    let mut h = Harness::shows(&feed, season(SEVERANCE, 1));
+    let want = h.add_show(SEVERANCE, Scope::default(), "hd").await;
 
-    engine.pace().await;
-    assert!(h.want(want.id.clone()).await.unwrap().matched);
-    engine.tick().await.unwrap();
-    let query = &indexer.queries()[0];
+    h.engine.pace().await;
+    assert!(h.want(&want.id).await.matched);
+    h.engine.tick().await.unwrap();
+    let query = &feed.queries()[0];
     assert_eq!((query.season, query.number), (Some(1), Some(1)));
-    assert_eq!(query.ids.tvdb_id, Some(371_980));
-    let added = h.client.added();
-    assert_eq!(added.len(), 1);
-    assert_eq!(added[0].name, "Severance.S01E01.1080p.WEB-DL-GROUP");
+    assert_eq!(query.ids.tvdb_id, Some(SEVERANCE.2 + 1));
+    assert_eq!(h.taken(), ["Severance.S01E01.1080p.WEB-DL-GROUP"]);
 
-    let file = |path: &str, bytes| DownloadFile {
-        path: PathBuf::from(path),
-        bytes,
-    };
-    h.client.complete(
-        &ClientDownloadId::new("fake-1"),
+    h.complete(
+        1,
         vec![
             file("/downloads/Severance.S01E01/sample.mkv", 10),
             file("/downloads/Severance.S01E01/Severance.S01E01.mkv", 1000),
         ],
     );
-    engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id.clone()).await, PartState::Available);
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(&want.id).await, PartState::Available);
     assert_eq!(
-        h.placer.destinations()[0].as_path(),
-        h.path("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
+        h.placed(),
+        [h.path("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")]
     );
-
-    let held = h.want(want.id.clone()).await.unwrap();
-    assert_eq!(held.state, WantState::MayReturn);
+    assert_eq!(h.want(&want.id).await.state, WantState::MayReturn);
 
     // E02 announced since: the Want's `future` takes it, and the worker searches it.
-    let later = shows(show("Severance", 2));
-    let at = bowerbird_core::date::now_seconds() + WEEK;
-    later.refresh_titles_since(at, false).await.unwrap();
-    later.pace_at(at).await;
-    let title_id = want.title.id;
-    let parts = h
-        .store
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap();
-    let states: Vec<(Option<u32>, PartState)> = parts.iter().map(|p| (p.number, p.state)).collect();
+    h.answers(season(SEVERANCE, 2));
+    h.refresh().await;
     assert_eq!(
-        states,
-        [
-            (Some(1), PartState::Available),
-            (Some(2), PartState::Searching)
-        ]
+        h.parts(&want.title.id).await,
+        [(1, 1, PartState::Available), (1, 2, PartState::Searching)],
+        "refreshed"
     );
-    let wants: Vec<WantId> = h
-        .store
-        .call(|c| {
-            let mut statement = c.prepare("SELECT id FROM want")?;
-            let ids = statement.query_map([], |row| row.get(0))?;
-            Ok(ids.collect::<Result<_, _>>()?)
-        })
-        .await
-        .unwrap();
-    assert_eq!(wants, [want.id], "the same Want, and no other");
-}
-
-/// A show's name, year and tmdb id; its tvdb id is the next number.
-type Show = (&'static str, u16, u64);
-const HARBOUR_LIGHTS: Show = ("Harbour Lights", 2023, 900_001);
-const NIGHT_FERRY: Show = ("Night Ferry", 2024, 900_011);
-const AIRED: Option<&str> = Some("2025-03-01");
-
-/// The source's `show` with these episodes, `None` for one with no air date.
-fn show_source(
-    (name, year, tmdb): Show,
-    status: ShowStatus,
-    episodes: &[(u32, u32, Option<&str>)],
-) -> Arc<dyn MetadataSource> {
-    let episode = |&(season, number, air): &(u32, u32, Option<&str>)| PartMetadata {
-        absolute: None,
-        running_minutes: None,
-        season: Some(season),
-        number: Some(number),
-        name: None,
-        release_dates: ReleaseDates {
-            air: air.map(str::to_owned),
-            ..ReleaseDates::default()
-        },
-        tvdb_id: None,
-    };
-    Arc::new(FakeMetadataSource {
-        titles: vec![TitleMetadata {
-            status: Some(status),
-            ids: ExternalIds {
-                tmdb_id: Some(tmdb),
-                tvdb_id: Some(tmdb + 1),
-                ..ExternalIds::default()
-            },
-            parts: episodes.iter().map(episode).collect(),
-            ..TitleMetadata::new(Kind::Show, name, Some(year))
-        }],
-    })
+    let wants = h.count("SELECT count(*) FROM want").await;
+    assert_eq!(wants, 1, "refreshed: the same Want, and no other");
+    assert_eq!(h.want(&want.id).await.id, want.id, "refreshed");
 }
 
 /// Issue #1011: a chosen season is the whole season. With new episodes off, its Want stays
@@ -1277,390 +989,182 @@ fn show_source(
 /// fetched; one of the next season is not.
 #[tokio::test(start_paused = true)]
 async fn a_chosen_season_fetches_its_episode_announced_later() {
-    let h = harness(false);
-    let indexer = FakeFeed::finding(vec![
-        release("Harbour.Lights.S03E01.1080p.WEB-DL-GROUP"),
-        release("Harbour.Lights.S03E02.1080p.WEB-DL-GROUP"),
+    const HARBOUR_LIGHTS: Show = ("Harbour Lights", 2023, 900_001);
+    let (e1, e2) = (
+        "Harbour.Lights.S03E01.1080p.WEB-DL-GROUP",
+        "Harbour.Lights.S03E02.1080p.WEB-DL-GROUP",
+    );
+    let feed = FakeFeed::finding(vec![
+        release(e1),
+        release(e2),
         release("Harbour.Lights.S04E01.1080p.WEB-DL-GROUP"),
     ]);
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let shows = |metadata_source| {
-        let all = all.clone();
-        h.world.engine_in(
-            h.settings.clone(),
-            Plugins {
-                metadata_source,
-                indexers: Arc::new(move || all.clone()),
-                ..h.plugins.clone()
-            },
-            common::library_config(&[("shows", h.path("films"))]),
-        )
+    let running = Some(ShowStatus::Continuing);
+    let first = [(2, 1, AIRED), (3, 1, AIRED)];
+    let mut h = Harness::shows(&feed, source(HARBOUR_LIGHTS, running, &first));
+    let scope = Scope {
+        selection: bowerbird_core::Selection::Chosen {
+            seasons: [3].into(),
+            seasonless: false,
+        },
+        future: false,
+        specials: false,
     };
-    let engine = shows(show_source(
-        HARBOUR_LIGHTS,
-        ShowStatus::Continuing,
-        &[(2, 1, AIRED), (3, 1, AIRED)],
-    ));
-    let bus = h.bus.clone();
-    let want = h
-        .store
-        .call(move |connection| {
-            let input = NewWant {
-                kind: Kind::Show,
-                name: "Harbour Lights".into(),
-                year: Some(2023),
-                ids: ExternalIds::default(),
-                scope: Scope {
-                    selection: bowerbird_core::Selection::Chosen {
-                        seasons: [3].into(),
-                        seasonless: false,
-                    },
-                    future: false,
-                    specials: false,
-                },
-                profile_id: ProfileId::new("hd"),
-            };
-            want::add(connection, &bus, input, "local")
-        })
-        .await
-        .unwrap();
+    let want = h.add_show(HARBOUR_LIGHTS, scope, "hd").await;
 
-    engine.pace().await;
-    engine.tick().await.unwrap();
-    assert_eq!(
-        h.client.added()[0].name,
-        "Harbour.Lights.S03E01.1080p.WEB-DL-GROUP"
-    );
-    h.client.complete(
-        &ClientDownloadId::new("fake-1"),
-        vec![DownloadFile {
-            path: PathBuf::from("/downloads/Harbour.Lights.S03E01/Harbour.Lights.S03E01.mkv"),
-            bytes: 1000,
-        }],
-    );
-    engine.tick().await.unwrap();
-    let held = h.want(want.id.clone()).await.unwrap();
-    assert_eq!(held.state, WantState::MayReturn, "season 3 may still grow");
+    h.engine.pace().await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken(), [e1]);
+    h.complete(1, video(e1));
+    h.engine.tick().await.unwrap();
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::MayReturn, "season 3 may still grow");
 
-    let later = shows(show_source(
-        HARBOUR_LIGHTS,
-        ShowStatus::Continuing,
-        &[(2, 1, AIRED), (3, 1, AIRED), (3, 2, AIRED), (4, 1, AIRED)],
-    ));
-    let at = bowerbird_core::date::now_seconds() + WEEK;
-    later.refresh_titles_since(at, false).await.unwrap();
-    later.pace_at(at).await;
-    later.tick().await.unwrap();
-    let title_id = want.title.id.clone();
-    let parts = h
-        .store
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap();
-    let states: Vec<(Option<u32>, Option<u32>, PartState)> = parts
-        .iter()
-        .map(|p| (p.season, p.number, p.state))
-        .collect();
+    let later = [first[0], first[1], (3, 2, AIRED), (4, 1, AIRED)];
+    h.answers(source(HARBOUR_LIGHTS, running, &later));
+    h.refresh().await;
+    h.engine.tick().await.unwrap();
     assert_eq!(
-        states,
+        h.parts(&want.title.id).await,
         [
-            (Some(2), Some(1), PartState::Skipped),
-            (Some(3), Some(1), PartState::Available),
-            (Some(3), Some(2), PartState::Downloading),
-            (Some(4), Some(1), PartState::Skipped),
-        ]
+            (2, 1, PartState::Skipped),
+            (3, 1, PartState::Available),
+            (3, 2, PartState::Downloading),
+            (4, 1, PartState::Skipped),
+        ],
+        "refreshed"
     );
-    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-    assert_eq!(
-        added,
-        [
-            "Harbour.Lights.S03E01.1080p.WEB-DL-GROUP",
-            "Harbour.Lights.S03E02.1080p.WEB-DL-GROUP"
-        ]
-    );
-    assert_eq!(h.want(want.id.clone()).await.unwrap().id, want.id);
+    assert_eq!(h.taken(), [e1, e2], "refreshed");
+    assert_eq!(h.want(&want.id).await.id, want.id, "refreshed");
 }
 
-/// A show Want through Night Ferry's engines, each over the metadata the source gives then.
-struct ShowLife {
-    h: Harness,
-    all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
-    want: Want,
-}
-
-impl ShowLife {
-    async fn new(found: &[&str], metadata: Arc<dyn MetadataSource>) -> Self {
-        Self::taking(found, metadata, true).await
-    }
-
-    /// [`ShowLife::new`] with the Want's `future` as given.
-    async fn taking(found: &[&str], metadata: Arc<dyn MetadataSource>, future: bool) -> Self {
-        let h = harness(false);
-        let indexer = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
-        let protocol: Arc<dyn IndexerProtocol> = indexer;
-        let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-        let bus = h.bus.clone();
-        let want = h
-            .store
-            .call(move |connection| {
-                let input = NewWant {
-                    kind: Kind::Show,
-                    name: "Night Ferry".into(),
-                    year: Some(2024),
-                    ids: ExternalIds::default(),
-                    scope: Scope {
-                        future,
-                        ..Scope::default()
-                    },
-                    profile_id: ProfileId::new("up"),
-                };
-                want::add(connection, &bus, input, "local")
-            })
-            .await
-            .unwrap();
-        let life = Self { h, all, want };
-        life.engine(metadata).pace().await;
-        life
-    }
-
-    fn engine(&self, metadata_source: Arc<dyn MetadataSource>) -> Engine {
-        let all = self.all.clone();
-        self.h.world.engine_in(
-            self.h.settings.clone(),
-            Plugins {
-                metadata_source,
-                indexers: Arc::new(move || all.clone()),
-                ..self.h.plugins.clone()
-            },
-            common::library_config(&[("shows", self.h.path("films"))]),
-        )
-    }
-
-    /// Ticks `engine` and completes every Download the client was handed, until none is left.
-    async fn place_all(&self, engine: &Engine) {
-        engine.tick().await.unwrap();
-        for (n, added) in self.h.client.added().iter().enumerate() {
-            let id = ClientDownloadId::new(format!("fake-{}", n + 1));
-            let file = format!("/downloads/{0}/{0}.mkv", added.name);
-            self.h.client.complete(
-                &id,
-                vec![DownloadFile {
-                    path: PathBuf::from(file),
-                    bytes: 1000,
-                }],
-            );
-        }
-        engine.tick().await.unwrap();
-    }
-
-    async fn state(&self) -> WantState {
-        self.h.want(self.want.id.clone()).await.unwrap().state
-    }
-
-    async fn events(&self, name: &'static str) -> i64 {
-        self.h
-            .store
-            .call(move |c| {
-                Ok(c.query_row(
-                    "SELECT count(*) FROM event WHERE name = ?1",
-                    [name],
-                    |row| row.get(0),
-                )?)
-            })
-            .await
-            .unwrap()
-    }
-
-    async fn parts(&self) -> Vec<(u32, u32, PartState)> {
-        let title_id = self.want.title.id.clone();
-        let parts = self.h.store.call(move |c| want::parts(c, &title_id));
-        let parts = parts.await.unwrap();
-        parts
-            .iter()
-            .map(|p| (p.season.unwrap(), p.number.unwrap(), p.state))
-            .collect()
-    }
-
-    /// What a manual search of the show would search now, by season and number.
-    async fn plan(&self, engine: &Engine) -> Vec<(u32, u32)> {
-        let title_id = self.want.title.id.clone();
-        let (plan, _) = engine.search_plan(title_id.clone()).await.unwrap();
-        let parts = self.h.store.call(move |c| want::parts(c, &title_id));
-        let parts = parts.await.unwrap();
-        parts
-            .iter()
-            .filter(|p| plan.contains(&p.id))
-            .map(|p| (p.season.unwrap(), p.number.unwrap()))
-            .collect()
-    }
-
-    /// Calls `title_refresh` for the show, looking it up in `metadata`.
-    async fn refresh_asked(&self, metadata: Arc<dyn MetadataSource>) {
-        let world = &self.h.world;
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_metadata::register(
-            &mut registry,
-            &metadata,
-            &world.store,
-            &world.bus,
-            &world.library_config,
-            &bowerbird_http::cache::Caches::new(world.dir.path().join("cache")),
-            &bowerbird_wants::testing::served(),
-            world.mode,
-            &bowerbird_wants::testing::no_refresh_queue(),
-        )
-        .unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let input = serde_json::json!({ "title_id": self.want.title.id });
-        registry
-            .call(context, "title_refresh", input)
-            .await
-            .unwrap();
-    }
-
-    /// A `title_refresh` run a week after the last lookup.
-    async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
-        let engine = self.engine(metadata);
-        let at = bowerbird_core::date::now_seconds() + WEEK;
-        engine.refresh_titles_since(at, false).await.unwrap();
-        engine.pace_at(at).await;
-        engine
-    }
+/// Night Ferry wanted under `up` and matched to `episodes`, a 720p Release found of each
+/// of `found`'s.
+async fn night_ferry(
+    found: &[(u32, u32)],
+    status: ShowStatus,
+    episodes: &[(u32, u32, Option<&str>)],
+    future: bool,
+) -> (Harness, Want) {
+    let found = found.iter().map(|&(season, number)| {
+        release(&format!(
+            "Night.Ferry.S{season:02}E{number:02}.720p.WEB-DL-GROUP"
+        ))
+    });
+    let metadata = source(NIGHT_FERRY, Some(status), episodes);
+    let h = Harness::shows(&FakeFeed::finding(found.collect()), metadata);
+    let scope = Scope {
+        future,
+        ..Scope::default()
+    };
+    let want = h.add_show(NIGHT_FERRY, scope, "up").await;
+    h.engine.pace().await;
+    (h, want)
 }
 
 /// #1060: a show's Want is Done only once the source says it ended, and stays the same
-/// Want; the show coming back reopens it.
+/// Want; the show coming back reopens it. Done, it is not looked up by the run (#2245).
 #[tokio::test(start_paused = true)]
 async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     let two = [(1, 1, AIRED), (2, 1, AIRED)];
-    let life = ShowLife::new(
-        &[
-            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S03E01.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &two),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &two));
-    life.place_all(&engine).await;
+    let found = [(1, 1), (2, 1), (3, 1)];
+    let (mut h, want) = night_ferry(&found, ShowStatus::Continuing, &two, true).await;
+    h.place_all().await;
     assert_eq!(
-        life.parts().await,
-        [(1, 1, PartState::Available), (2, 1, PartState::Available)]
+        h.parts(&want.title.id).await,
+        [(1, 1, PartState::Available), (2, 1, PartState::Available)],
+        "running"
     );
-    assert_eq!(life.state().await, WantState::MayReturn, "running");
-    assert_eq!(life.events("want_fulfilled").await, 0);
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::MayReturn, "running");
+    assert_eq!(h.events("want_fulfilled").await, 0, "running");
 
-    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
-        .await;
-    assert_eq!(life.state().await, WantState::Available, "ended");
-    assert_eq!(life.events("want_fulfilled").await, 1);
-    // Out and ended, it is looked up only by age (#2245): these are asked for.
-    life.refresh_asked(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
-        .await;
-    assert_eq!(life.events("want_fulfilled").await, 1, "logged once");
+    h.answers(source(NIGHT_FERRY, Some(ShowStatus::Ended), &two));
+    h.refresh().await;
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::Available, "ended");
+    assert_eq!(h.events("want_fulfilled").await, 1, "ended");
+    assert_eq!(h.lookups(&[0, 1, 7]).await, [0, 0, 0], "ended: looked up");
+    // Out and ended, it is looked up only by age: these are asked for.
+    h.refresh_asked(&want.title.id).await;
+    assert_eq!(h.events("want_fulfilled").await, 1, "ended: logged once");
 
     let three = [two[0], two[1], (3, 1, AIRED)];
-    life.refresh_asked(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three))
-        .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three));
-    engine.pace().await;
-    assert_ne!(life.state().await, WantState::Available, "reopened");
-    life.place_all(&engine).await;
-    assert_eq!(life.parts().await[2], (3, 1, PartState::Available));
-    assert_eq!(life.state().await, WantState::MayReturn);
+    h.answers(source(NIGHT_FERRY, Some(ShowStatus::Continuing), &three));
+    h.refresh_asked(&want.title.id).await;
+    h.engine.pace().await;
+    let state = h.want(&want.id).await.state;
+    assert_ne!(state, WantState::Available, "returned");
+    h.place_all().await;
     assert_eq!(
-        life.h.want(life.want.id.clone()).await.unwrap().id,
-        life.want.id,
-        "the same Want throughout"
+        h.parts(&want.title.id).await[2],
+        (3, 1, PartState::Available),
+        "returned"
+    );
+    let again = h.want(&want.id).await;
+    assert_eq!(
+        (again.id, again.state),
+        (want.id, WantState::MayReturn),
+        "returned: the same Want throughout"
     );
 }
 
 /// #1061: canceling while S03E01 downloads stops its Job; the held episodes stay and the
-/// same Want reads Canceled. One episode a season, so each is its own search.
+/// same Want reads Canceled. One episode a season, so each is its own search. The show is not
+/// looked up after, so its new episodes never surface (#1057).
 #[tokio::test(start_paused = true)]
 async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     let three = [(1, 1, AIRED), (2, 1, AIRED), (3, 1, AIRED)];
-    let life = ShowLife::new(
-        &[
-            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S03E01.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &three),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three));
-    engine.tick().await.unwrap();
+    let found = [(1, 1), (2, 1), (3, 1)];
+    let (mut h, want) = night_ferry(&found, ShowStatus::Continuing, &three, true).await;
+    h.engine.tick().await.unwrap();
     let mut s03 = None;
-    for (n, added) in life.h.client.added().iter().enumerate() {
-        let id = ClientDownloadId::new(format!("fake-{}", n + 1));
-        if added.name.contains("S03E01") {
-            s03 = Some(id);
-            continue;
+    for (n, name) in h.taken().iter().enumerate() {
+        if name.contains("S03E01") {
+            s03 = Some(ClientDownloadId::new(format!("fake-{}", n + 1)));
+        } else {
+            h.complete(n + 1, video(name));
         }
-        let file = format!("/downloads/{0}/{0}.mkv", added.name);
-        life.h.client.complete(
-            &id,
-            vec![DownloadFile {
-                path: PathBuf::from(file),
-                bytes: 1000,
-            }],
-        );
     }
-    engine.tick().await.unwrap();
-    assert_eq!(
-        life.parts().await,
+    h.engine.tick().await.unwrap();
+    let states = |third| {
         [
             (1, 1, PartState::Available),
             (2, 1, PartState::Available),
-            (3, 1, PartState::Downloading)
+            (3, 1, third),
         ]
+    };
+    assert_eq!(
+        h.parts(&want.title.id).await,
+        states(PartState::Downloading),
+        "before"
     );
 
-    let (bus, want_id) = (life.h.bus.clone(), life.want.id.clone());
-    life.h
-        .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    engine.tick().await.unwrap();
-    assert_eq!(life.h.client.removed(), [s03.unwrap()], "its Job stopped");
+    h.cancel(&want).await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.client.removed(), [s03.unwrap()], "canceled: its Job");
     assert_eq!(
-        life.parts().await,
-        [
-            (1, 1, PartState::Available),
-            (2, 1, PartState::Available),
-            (3, 1, PartState::Skipped)
-        ],
-        "the held files stay"
+        h.parts(&want.title.id).await,
+        states(PartState::Skipped),
+        "canceled: the held files stay"
     );
-    assert_eq!(life.state().await, WantState::Canceled);
-    assert_eq!(life.events("want_canceled").await, 1);
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::Canceled, "canceled");
+    assert_eq!(h.events("want_canceled").await, 1, "canceled");
+    assert_eq!(h.lookups(&[0, 1, 7]).await, [0, 0, 0], "looked up after");
 }
 
 /// #1062: a followed show an older store left held with no Want gets its one Want at the
 /// first start, and the episode a refresh finds later joins it and is fetched.
 #[tokio::test(start_paused = true)]
 async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it() {
-    let one = [(1, 1, AIRED)];
-    let life = ShowLife::new(
-        &[
-            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &one),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &one));
-    life.place_all(&engine).await;
+    let two = [(1, 1, AIRED), (2, 1, AIRED)];
+    let running = ShowStatus::Continuing;
+    let (mut h, want) = night_ferry(&[(1, 1), (2, 1)], running, &two[..1], true).await;
+    h.place_all().await;
     // As an older store left it: the Want deleted once fulfilled, `follow` on the Title.
-    let title_id = life.want.title.id.clone();
-    let want = life
-        .h
+    let title_id = want.title.id.clone();
+    let want = h
         .store
         .call(move |c| {
             c.execute("DELETE FROM want WHERE title_id = ?1", [&title_id])?;
@@ -1676,53 +1180,79 @@ async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it
         })
         .await
         .unwrap();
-    assert_eq!(want.state, WantState::MayReturn);
-    assert!(want.scope.future);
+    assert_eq!(want.state, WantState::MayReturn, "first start");
+    assert!(want.scope.future, "first start");
 
-    let two = [(1, 1, AIRED), (2, 1, AIRED)];
-    let engine = life
-        .refresh(show_source(NIGHT_FERRY, ShowStatus::Continuing, &two))
-        .await;
-    life.place_all(&engine).await;
+    h.answers(source(NIGHT_FERRY, Some(running), &two));
+    h.refresh().await;
+    h.place_all().await;
     assert_eq!(
-        life.parts().await,
-        [(1, 1, PartState::Available), (2, 1, PartState::Available)]
+        h.parts(&want.title.id).await,
+        [(1, 1, PartState::Available), (2, 1, PartState::Available)],
+        "refreshed"
     );
-    let again = life.h.want(want.id.clone()).await.unwrap();
-    assert_eq!((again.id, again.state), (want.id, WantState::MayReturn));
+    let again = h.want(&want.id).await;
+    assert_eq!(
+        (again.id, again.state),
+        (want.id, WantState::MayReturn),
+        "refreshed"
+    );
 }
 
-/// #1045: an ended show whose source drops an episode with no file, and lists one with no
-/// date, is Done once every other episode is held; the dropped one is not searched again.
+/// An ended show with S02E05 missing. One answer with no episodes is a failed refresh: nothing
+/// is dropped, and S02E05 is still searched (#1172). Once the source drops S02E05 and lists one
+/// with no date, the Want is Done, and the dropped one is not searched again (#1045).
 #[tokio::test(start_paused = true)]
-async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
+async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer() {
     let listed = [(2, 4, AIRED), (2, 5, AIRED)];
-    let life = ShowLife::new(
-        &["Night.Ferry.S02E04.720p.WEB-DL-GROUP"],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
-    life.place_all(&engine).await;
+    let (mut h, want) = night_ferry(&[(2, 4)], ShowStatus::Continuing, &listed, true).await;
+    h.place_all().await;
     assert_eq!(
-        life.parts().await,
+        h.parts(&want.title.id).await,
         [(2, 4, PartState::Available), (2, 5, PartState::Missing)],
         "nothing found for S02E05"
     );
 
-    let ended = [(2, 4, AIRED), (2, 6, None)];
-    let engine = life
-        .refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &ended))
-        .await;
-    assert_eq!(life.state().await, WantState::Available);
-    assert_eq!(life.events("want_fulfilled").await, 1);
-    let searched = life.h.store.call(|c| want::missing(c)).await.unwrap();
-    assert!(searched.is_empty(), "S02E05 is not searched");
-    engine.tick().await.unwrap();
-    assert_eq!(life.state().await, WantState::Available);
+    let ended = |episodes: &[(u32, u32, Option<&str>)]| {
+        source(NIGHT_FERRY, Some(ShowStatus::Ended), episodes)
+    };
+    h.answers(ended(&[]));
+    h.refresh().await;
+    let state = h.want(&want.id).await.state;
+    assert_ne!(state, WantState::Available, "empty answer: not Done");
     assert_eq!(
-        life.plan(&engine).await,
-        [(2, 4)],
+        h.parts(&want.title.id).await[1],
+        (2, 5, PartState::Searching),
+        "empty answer: the backlog search searches S02E05 again"
+    );
+
+    h.answers(ended(&listed));
+    h.refresh().await;
+    let state = h.want(&want.id).await.state;
+    assert_ne!(state, WantState::Available, "ended: not Done");
+    assert_eq!(h.events("want_fulfilled").await, 0, "ended");
+    h.engine.tick().await.unwrap();
+
+    h.answers(ended(&[(2, 4, AIRED), (2, 6, None)]));
+    h.refresh_asked(&want.title.id).await;
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::Available, "S02E05 dropped");
+    assert_eq!(h.events("want_fulfilled").await, 1, "S02E05 dropped");
+    let searched = h.store.call(|c| want::missing(c)).await.unwrap();
+    assert!(searched.is_empty(), "S02E05 dropped: searched");
+    h.engine.tick().await.unwrap();
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::Available, "a round after");
+    let title_id = want.title.id;
+    let (plan, _) = h.engine.search_plan(title_id.clone()).await.unwrap();
+    let parts = h.store.call(move |c| want::parts(c, &title_id));
+    let planned: Vec<_> = (parts.await.unwrap().into_iter())
+        .filter(|part| plan.contains(&part.id))
+        .map(|part| (part.season, part.number))
+        .collect();
+    assert_eq!(
+        planned,
+        [(Some(2), Some(4))],
         "an ask searches a done Want only for a higher Level (#1365), never the dropped S02E05"
     );
 }
@@ -1732,19 +1262,11 @@ async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
 #[tokio::test(start_paused = true)]
 async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one() {
     let listed = [(2, 4, AIRED), (2, 5, None), (2, 6, AIRED)];
-    let life = ShowLife::new(
-        &[
-            "Night.Ferry.S02E04.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E06.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed));
-    life.place_all(&engine).await;
-    life.place_all(&engine).await;
+    let (h, want) = night_ferry(&[(2, 4), (2, 6)], ShowStatus::Ended, &listed, true).await;
+    h.place_all().await;
+    h.place_all().await;
     assert_eq!(
-        life.parts().await,
+        h.parts(&want.title.id).await,
         [
             (2, 4, PartState::Available),
             (2, 5, PartState::Missing),
@@ -1752,188 +1274,68 @@ async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_on
         ],
         "nothing found for S02E05"
     );
-    assert_ne!(life.state().await, WantState::Available, "not Done");
+    let state = h.want(&want.id).await.state;
+    assert_ne!(state, WantState::Available, "not Done");
 }
 
-/// #1172: one answer with no episodes for a show that had them is a failed refresh: nothing
-/// is dropped, the show is not `available`, and its missing episode is still searched.
+/// How often the Refresh run looks a show up (#2245). Between seasons: weekly, counted from the
+/// match (#2260). With an episode airing within a week: daily, so it is listed the day it comes
+/// out, then a week from the last. Ended with all episodes out: only by age, at five months
+/// (6.15), as often as the source's license asks. Done and taking no new episodes: never, as it
+/// waits for nothing (#1057).
 #[tokio::test(start_paused = true)]
-async fn an_empty_refresh_drops_no_episode() {
-    let listed = [(2, 4, AIRED), (2, 5, AIRED)];
-    let life = ShowLife::new(
-        &["Night.Ferry.S02E04.720p.WEB-DL-GROUP"],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
-    life.place_all(&engine).await;
-    assert_eq!(life.parts().await[1], (2, 5, PartState::Missing));
-
-    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &[]))
-        .await;
-    assert_ne!(life.state().await, WantState::Available, "not Done");
-    assert_eq!(
-        life.parts().await[1],
-        (2, 5, PartState::Searching),
-        "the backlog search searches S02E05 again"
-    );
-
-    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
-        .await;
-    assert_ne!(life.state().await, WantState::Available, "not Done");
-    assert_eq!(life.events("want_fulfilled").await, 0);
-}
-
-impl ShowLife {
-    /// The source's requests so far after each `title_refresh` run, one run on each of
-    /// `days` counted from now, all on one Engine.
-    async fn lookups(&self, metadata: Arc<dyn MetadataSource>, days: &[i64]) -> Vec<u64> {
-        let counted = Arc::new(Uncached::new(metadata));
-        let engine = self.engine(counted.clone());
-        let start = bowerbird_core::date::now_seconds();
-        let mut seen = Vec::new();
-        for day in days {
-            let at = start + day * 86_400;
-            engine.refresh_titles_since(at, false).await.unwrap();
-            engine.pace_at(at).await;
-            seen.push(counted.requests_sent());
-        }
-        seen
-    }
-}
-
-/// #2245: a Title not out yet is looked up more often, about weekly. A
-/// continuing show between seasons, its Want open, is looked up once a week.
-#[tokio::test(start_paused = true)]
-async fn a_continuing_show_between_seasons_is_looked_up_weekly() {
-    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
-    let life = ShowLife::new(
-        &[],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    assert_eq!(life.state().await, WantState::Searching);
-    let lookups = life
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-            &[0, 1, 6, 7, 8, 14],
-        )
-        .await;
-    assert_eq!(lookups, [0, 0, 0, 1, 1, 2], "a week from the match (#2260)");
-}
-
-/// #2245: a show in mid-season is looked up daily while an episode airs within 7 days, so
-/// each new one is listed the day it comes out; weekly once none does.
-#[tokio::test(start_paused = true)]
-async fn a_show_with_an_episode_airing_within_a_week_is_looked_up_daily() {
-    let today = bowerbird_core::date::now_seconds().div_euclid(86_400);
-    let in_three_days = bowerbird_core::date::date(today + 3);
-    let listed = [(1, 1, AIRED), (1, 2, Some(in_three_days.as_str()))];
-    let life = ShowLife::new(
-        &[],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    let lookups = life
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+async fn a_show_is_looked_up_as_often_as_it_may_change() {
+    let in_three_days = bowerbird_core::date::date(common::now().div_euclid(DAY) + 3);
+    let two = [(1, 1, AIRED), (2, 1, AIRED)];
+    let airing = [(1, 1, AIRED), (1, 2, Some(in_three_days.as_str()))];
+    let (running, ended) = (ShowStatus::Continuing, ShowStatus::Ended);
+    for (case, status, listed, done, days, lookups) in [
+        (
+            "between seasons",
+            running,
+            two,
+            false,
+            &[0, 1, 6, 7, 8, 14][..],
+            &[0, 0, 0, 1, 1, 2][..],
+        ),
+        (
+            "an episode within a week",
+            running,
+            airing,
+            false,
             &[1, 2, 3, 4, 9, 10],
-        )
-        .await;
-    assert_eq!(
-        lookups,
-        [1, 2, 3, 3, 3, 4],
-        "daily up to the day it airs, then a week from the last"
-    );
-}
-
-/// #2245: a Title long out is looked up only as often as the source's license asks. An ended show whose
-/// episodes are all out is not looked up by the run, its Want open or done taking new
-/// episodes; only by age, at five months (6.15).
-#[tokio::test(start_paused = true)]
-async fn an_ended_show_is_looked_up_only_by_age() {
-    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
-    let open = ShowLife::new(&[], show_source(NIGHT_FERRY, ShowStatus::Ended, &listed)).await;
-    assert_eq!(open.state().await, WantState::Searching);
-    let lookups = open
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
+            &[1, 2, 3, 3, 3, 4],
+        ),
+        (
+            "ended, its Want open",
+            ended,
+            two,
+            false,
             &[0, 1, 7, 149, 151],
-        )
-        .await;
-    assert_eq!(lookups, [0, 0, 0, 0, 1], "an open Want");
-
-    let done = ShowLife::new(
-        &[
-            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    let engine = done.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
-    done.place_all(&engine).await;
-    done.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
-        .await;
-    assert_eq!(done.state().await, WantState::Available);
-    let lookups = done
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
+            &[0, 0, 0, 0, 1],
+        ),
+        (
+            "done, taking no new episodes",
+            running,
+            two,
+            true,
             &[0, 1, 7],
-        )
-        .await;
-    assert_eq!(lookups, [0, 0, 0], "a done Want taking new episodes");
-}
-
-/// #1057: only "shows whose Want is not done or cancelled, plus done ones with `future`
-/// on" are looked up. A done Want that takes no new episodes waits for nothing.
-#[tokio::test(start_paused = true)]
-async fn a_done_show_taking_no_new_episodes_is_not_looked_up() {
-    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
-    let life = ShowLife::taking(
-        &[
-            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
-            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
-        ],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-        false,
-    )
-    .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
-    life.place_all(&engine).await;
-    assert_eq!(life.state().await, WantState::Available);
-    let lookups = life
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-            &[0, 1, 7],
-        )
-        .await;
-    assert_eq!(lookups, [0, 0, 0]);
-}
-
-/// #1057: a canceled Want's show is not looked up, so its new episodes never surface.
-#[tokio::test(start_paused = true)]
-async fn a_canceled_show_is_not_looked_up() {
-    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
-    let life = ShowLife::new(
-        &[],
-        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-    )
-    .await;
-    let (bus, want_id) = (life.h.bus.clone(), life.want.id.clone());
-    life.h
-        .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    assert_eq!(life.state().await, WantState::Canceled);
-    let lookups = life
-        .lookups(
-            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-            &[0, 1, 7],
-        )
-        .await;
-    assert_eq!(lookups, [0, 0, 0]);
+            &[0, 0, 0],
+        ),
+    ] {
+        let found: &[(u32, u32)] = if done { &[(1, 1), (2, 1)] } else { &[] };
+        let (mut h, want) = night_ferry(found, status, &listed, !done).await;
+        if done {
+            h.place_all().await;
+        }
+        let expected = if done {
+            WantState::Available
+        } else {
+            WantState::Searching
+        };
+        assert_eq!(h.want(&want.id).await.state, expected, "{case}");
+        assert_eq!(h.lookups(days).await, lookups, "{case}");
+    }
 }
 
 /// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the
@@ -1941,217 +1343,110 @@ async fn a_canceled_show_is_not_looked_up() {
 /// its files are already in.
 #[tokio::test]
 async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
-    let h = harness(false);
-    let indexer = FakeFeed::new(true);
-    indexer.find(vec![release("Night.Ferry.S01E01.1080p.WEB-DL-GROUP")]);
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let shows = |metadata_source| {
-        let all = all.clone();
-        h.world.engine_in(
-            h.settings.clone(),
-            Plugins {
-                metadata_source,
-                indexers: Arc::new(move || all.clone()),
-                ..h.plugins.clone()
-            },
-            common::library_config(&[("shows", h.path("films"))]),
-        )
-    };
+    const OLD_NAME: Show = ("Night Ferry", 2022, 95_396);
+    let feed = FakeFeed::new(true);
+    feed.find(vec![release("Night.Ferry.S01E01.1080p.WEB-DL-GROUP")]);
+    let mut h = Harness::shows(&feed, season(OLD_NAME, 1));
     let start = common::now();
-    let engine = shows(show("Night Ferry", 1));
-    engine.follow(start).await;
-    let bus = h.bus.clone();
-    let want = h
-        .store
-        .call(move |connection| {
-            let input = NewWant {
-                kind: Kind::Show,
-                name: "Night Ferry".into(),
-                year: Some(2022),
-                ids: ExternalIds::default(),
-                scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
-            };
-            want::add(connection, &bus, input, "local")
-        })
-        .await
-        .unwrap();
-    engine.pace().await;
-    engine.tick().await.unwrap();
-    let file = |path: &str| DownloadFile {
-        path: PathBuf::from(path),
-        bytes: 1000,
-    };
-    h.client.complete(
-        &ClientDownloadId::new("fake-1"),
-        vec![file("/downloads/Night.Ferry.S01E01.mkv")],
-    );
-    engine.tick().await.unwrap();
+    h.engine.follow(start).await;
+    let want = h.add_show(OLD_NAME, Scope::default(), "hd").await;
+    h.engine.pace().await;
+    h.engine.tick().await.unwrap();
+    h.complete(1, video("Night.Ferry.S01E01"));
+    h.engine.tick().await.unwrap();
     let folder = h.path("films/Night Ferry (2022)/Season 01");
-    assert_eq!(
-        h.placer.destinations()[0].as_path(),
-        folder.join("Night Ferry - S01E01 [WEBDL-1080p].mkv")
-    );
+    let first = folder.join("Night Ferry - S01E01 [WEBDL-1080p].mkv");
+    assert_eq!(h.placed(), std::slice::from_ref(&first), "the old name");
 
     // The search for the new episodes finds nothing: the Feed brings them.
-    indexer.find(Vec::new());
-    let later = shows(show("The Night Ferry", 3));
-    let refreshed_at = common::now() + WEEK;
-    later
-        .refresh_titles_since(refreshed_at, false)
-        .await
-        .unwrap();
-    later.pace_at(refreshed_at).await;
-    later.tick().await.unwrap();
-    let title_id = want.title.id;
-    let title = h
-        .store
-        .call(move |c| want::title(c, &title_id))
-        .await
-        .unwrap();
-    assert_eq!(title.name, "The Night Ferry");
+    feed.find(Vec::new());
+    h.answers(season(("The Night Ferry", OLD_NAME.1, OLD_NAME.2), 3));
+    h.refresh().await;
+    h.engine.tick().await.unwrap();
+    let name = h.want(&want.id).await.title.name;
+    assert_eq!(name, "The Night Ferry", "refreshed");
 
     for (at, name) in [
         (15, "Night.Ferry.S01E02.1080p.WEB-DL-GROUP"),
         (30, "The.Night.Ferry.S01E03.1080p.WEB-DL-GROUP"),
     ] {
-        indexer.publish([release(name)]);
-        later.follow(start + at * 60).await;
-        later.tick().await.unwrap();
-        assert_eq!(h.client.added().last().unwrap().name, name);
+        feed.publish([release(name)]);
+        h.engine.follow(start + at * 60).await;
+        h.engine.tick().await.unwrap();
+        assert_eq!(h.taken().last().unwrap(), name);
     }
-    h.client.complete(
-        &ClientDownloadId::new("fake-2"),
-        vec![file("/downloads/Night.Ferry.S01E02.mkv")],
-    );
-    h.client.complete(
-        &ClientDownloadId::new("fake-3"),
-        vec![file("/downloads/The.Night.Ferry.S01E03.mkv")],
-    );
-    later.tick().await.unwrap();
-    let placed: Vec<PathBuf> = h
-        .placer
-        .destinations()
-        .iter()
-        .map(|d| d.as_path().to_owned())
-        .collect();
+    h.complete(2, video("Night.Ferry.S01E02"));
+    h.complete(3, video("The.Night.Ferry.S01E03"));
+    h.engine.tick().await.unwrap();
     assert_eq!(
-        placed[1..],
+        h.placed(),
         [
+            first,
             folder.join("The Night Ferry - S01E02 [WEBDL-1080p].mkv"),
             folder.join("The Night Ferry - S01E03 [WEBDL-1080p].mkv"),
-        ]
+        ],
+        "the new episodes"
     );
 }
 
 /// Issue #1017: one Feed pass brings an upload of each of two missing episodes. Each gets
 /// its own Job and both are placed, also when each episode's best upload is one the client
 /// will not take.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
+    const LANTERN_BAY: Show = ("Lantern Bay", 2022, 95_396);
     for bad_first in [false, true] {
-        let h = harness(false);
-        let indexer = FakeFeed::new(true);
-        let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-        let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-        let engine = h.world.engine_in(
-            h.settings.clone(),
-            Plugins {
-                metadata_source: show("Lantern Bay", 2),
-                indexers: Arc::new(move || all.clone()),
-                ..h.plugins.clone()
-            },
-            common::library_config(&[("shows", h.path("films"))]),
-        );
-        tokio::time::pause();
+        let feed = FakeFeed::new(true);
+        let h = Harness::shows(&feed, season(LANTERN_BAY, 2));
         let start = common::now();
-        engine.follow(start).await;
-        let bus = h.bus.clone();
-        h.store
-            .call(move |connection| {
-                let input = NewWant {
-                    kind: Kind::Show,
-                    name: "Lantern Bay".into(),
-                    year: Some(2022),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                want::add(connection, &bus, input, "local")
-            })
-            .await
-            .unwrap();
-        engine.pace().await;
-        engine.tick().await.unwrap();
-        assert_eq!(h.client.added(), [], "the search finds nothing");
+        h.engine.follow(start).await;
+        h.add_show(LANTERN_BAY, Scope::default(), "hd").await;
+        h.engine.pace().await;
+        h.engine.tick().await.unwrap();
+        assert!(h.taken().is_empty(), "the search finds nothing");
 
         // With no target, the larger wins: the 1080p is each episode's best.
-        let mut uploads = vec![
-            sized("Lantern.Bay.S01E01.1080p.WEB-DL-GROUP", 2 * GB),
-            sized("Lantern.Bay.S01E02.1080p.WEB-DL-GROUP", 2 * GB),
-        ];
+        let names = |resolution: &str| {
+            [1, 2].map(|n| format!("Lantern.Bay.S01E0{n}.{resolution}.WEB-DL-GROUP"))
+        };
+        let mut uploads: Vec<Release> = (names("1080p").iter())
+            .map(|name| sized(name, 2 * GB))
+            .collect();
         if bad_first {
             for upload in &uploads {
-                h.client.fail_adds_of(
-                    &upload.name,
-                    OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
-                );
+                let refused = OperationError::new(ErrorKind::InvalidInput, "not a torrent");
+                h.client.fail_adds_of(&upload.name, refused);
             }
-            uploads.push(sized("Lantern.Bay.S01E01.720p.WEB-DL-GROUP", GB));
-            uploads.push(sized("Lantern.Bay.S01E02.720p.WEB-DL-GROUP", GB));
+            uploads.extend(names("720p").iter().map(|name| sized(name, GB)));
         }
         // A refused add sends its Job back to search, which finds the uploads too.
-        indexer.find(uploads.clone());
-        indexer.publish(uploads);
-        engine.follow(start + 15 * 60).await;
-        engine.tick().await.unwrap();
-        let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-        let taken: Vec<&str> = if bad_first {
-            vec![
-                "Lantern.Bay.S01E01.720p.WEB-DL-GROUP",
-                "Lantern.Bay.S01E02.720p.WEB-DL-GROUP",
-            ]
-        } else {
-            vec![
-                "Lantern.Bay.S01E01.1080p.WEB-DL-GROUP",
-                "Lantern.Bay.S01E02.1080p.WEB-DL-GROUP",
-            ]
-        };
-        for name in &taken {
-            assert!(added.iter().any(|a| a == name), "{bad_first}: {added:?}");
-        }
-        assert_eq!(added.len(), if bad_first { 4 } else { 2 }, "{added:?}");
+        feed.find(uploads.clone());
+        feed.publish(uploads);
+        h.engine.follow(start + 15 * 60).await;
+        h.engine.tick().await.unwrap();
+        let taken = h.taken();
+        assert_eq!(taken.len(), if bad_first { 4 } else { 2 }, "{taken:?}");
 
-        for (episode, name) in taken.iter().enumerate() {
-            let index = added.iter().position(|a| a == name).unwrap();
-            h.client.complete(
-                &ClientDownloadId::new(format!("fake-{}", index + 1)),
-                vec![DownloadFile {
-                    path: PathBuf::from(format!("/downloads/Lantern.Bay.S01E0{}.mkv", episode + 1)),
-                    bytes: if bad_first { GB } else { 2 * GB },
-                }],
-            );
+        let (resolution, bytes) = if bad_first {
+            ("720p", GB)
+        } else {
+            ("1080p", 2 * GB)
+        };
+        for (episode, name) in names(resolution).iter().enumerate() {
+            let index = taken.iter().position(|taken| taken == name);
+            let index = index.unwrap_or_else(|| panic!("{bad_first}: {name} not in {taken:?}"));
+            let path = format!("/downloads/Lantern.Bay.S01E0{}.mkv", episode + 1);
+            h.complete(index + 1, vec![file(&path, bytes)]);
         }
-        engine.tick().await.unwrap();
-        let mut placed: Vec<PathBuf> = h
-            .placer
-            .destinations()
-            .iter()
-            .map(|d| d.as_path().to_owned())
-            .collect();
+        h.engine.tick().await.unwrap();
+        let mut placed = h.placed();
         placed.sort();
         let folder = h.path("films/Lantern Bay (2022)/Season 01");
-        let resolution = if bad_first { "720p" } else { "1080p" };
         assert_eq!(
             placed,
-            [
-                folder.join(format!("Lantern Bay - S01E01 [WEBDL-{resolution}].mkv")),
-                folder.join(format!("Lantern Bay - S01E02 [WEBDL-{resolution}].mkv")),
-            ],
+            [1, 2].map(|n| folder.join(format!("Lantern Bay - S01E0{n} [WEBDL-{resolution}].mkv"))),
             "{bad_first}"
         );
-        tokio::time::resume();
     }
 }
 
@@ -2159,225 +1454,111 @@ async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
 /// over the singles, and places one file per episode.
 #[tokio::test]
 async fn a_season_pack_goes_from_want_to_three_placed_files() {
-    let mut h = harness(false);
-    let indexer = FakeFeed::finding(vec![
+    let feed = FakeFeed::finding(vec![
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         release("Severance.S01.720p.WEB-DL-GROUP"),
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
     ]);
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    h.world.storage.allow_unchecked_files = true;
-    let engine = h.world.engine_in(
-        EngineSettings {
-            start_spacing_seconds: 1,
-            ..h.settings.clone()
-        },
-        Plugins {
-            metadata_source: show("Severance", 3),
-            indexers: Arc::new(move || all.clone()),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("shows", h.path("films"))]),
-    );
-    let bus = h.bus.clone();
-    let want = h
-        .store
-        .call(move |connection| {
-            let input = NewWant {
-                kind: Kind::Show,
-                name: "Severance".into(),
-                year: Some(2022),
-                ids: ExternalIds::default(),
-                scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
-            };
-            want::add(connection, &bus, input, "local")
-        })
-        .await
-        .unwrap();
+    let h = Harness::shows(&feed, season(SEVERANCE, 3));
+    let want = h.add_show(SEVERANCE, Scope::default(), "hd").await;
 
-    engine.pace().await;
-    engine.tick().await.unwrap();
-    let queries = indexer.queries();
+    h.engine.pace().await;
+    h.engine.tick().await.unwrap();
+    let queries = feed.queries();
     assert_eq!(queries.len(), 1, "one search for the season: {queries:?}");
     assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
-    let added = h.client.added();
-    assert_eq!(added.len(), 1);
-    assert_eq!(added[0].name, "Severance.S01.720p.WEB-DL-GROUP");
+    assert_eq!(h.taken(), ["Severance.S01.720p.WEB-DL-GROUP"]);
 
-    let file = |path: &str| DownloadFile {
-        path: PathBuf::from(format!("/downloads/Severance.S01/{path}")),
-        bytes: 1000,
-    };
-    h.client.complete(
-        &ClientDownloadId::new("fake-1"),
-        vec![
-            file("Severance.S01E01.mkv"),
-            file("Severance.S01E02.mkv"),
-            file("Severance.S01E03.mkv"),
-            file("Sample/Severance.S01E01.sample.mkv"),
-        ],
+    let files = [
+        "Severance.S01E01.mkv",
+        "Severance.S01E02.mkv",
+        "Severance.S01E03.mkv",
+        "Sample/Severance.S01E01.sample.mkv",
+    ];
+    let files = files.map(|path| file(&format!("/downloads/Severance.S01/{path}"), 1000));
+    h.complete(1, files.to_vec());
+    h.engine.tick().await.unwrap();
+    let folder = h.path("films/Severance (2022)/Season 01");
+    assert_eq!(
+        h.placed(),
+        [1, 2, 3].map(|n| folder.join(format!("Severance - S01E0{n} [WEBDL-720p].mkv")))
     );
-    engine.tick().await.unwrap();
-    let placed: Vec<PathBuf> = h
-        .placer
-        .destinations()
-        .iter()
-        .map(|d| d.as_path().to_path_buf())
-        .collect();
-    let episode = |n| {
-        h.path(format!(
-            "films/Severance (2022)/Season 01/Severance - S01E0{n} [WEBDL-720p].mkv"
-        ))
-    };
-    assert_eq!(placed, [episode(1), episode(2), episode(3)]);
-    let title_id = want.title.id;
-    let states: Vec<PartState> = h
-        .store
-        .call(move |c| want::parts(c, &title_id))
-        .await
-        .unwrap()
-        .iter()
-        .map(|p| p.state)
-        .collect();
-    assert_eq!(states, [PartState::Available; 3]);
-    let media_files: i64 = h
-        .store
-        .call(|c| Ok(c.query_row("SELECT count(*) FROM media_file", [], |r| r.get(0))?))
-        .await
-        .unwrap();
-    assert_eq!(media_files, 3);
-    let held = h.want(want.id).await.unwrap();
-    assert_eq!(held.state, WantState::MayReturn, "the show may get more");
+    assert_eq!(
+        h.parts(&want.title.id).await,
+        [1, 2, 3].map(|n| (1, n, PartState::Available))
+    );
+    assert_eq!(h.count("SELECT count(*) FROM media_file").await, 3);
+    let state = h.want(&want.id).await.state;
+    assert_eq!(state, WantState::MayReturn, "the show may get more");
 }
 
-/// #929: `want_add` with the Tag `daily` gives the show that Tag as a person's, and its
-/// first search asks by air date, never for the season.
-#[tokio::test]
-async fn a_show_added_tagged_daily_is_searched_by_air_date() {
-    let h = harness(false);
-    let indexer = FakeFeed::finding(Vec::new());
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let engine = h.world.engine_in(
-        EngineSettings {
-            start_spacing_seconds: 1,
-            ..h.settings.clone()
-        },
-        Plugins {
-            metadata_source: show("Severance", 2),
-            indexers: Arc::new(move || all.clone()),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("shows", h.path("films"))]),
-    );
-    let registry = h.world.registry_with(&h.plugins.profiles, &engine);
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = serde_json::json!({
-        "kind": "show", "name": "Severance", "year": 2022, "profile_id": "hd", "tags": ["daily"],
-    });
-    let added = registry.call(context, "want_add", input).await.unwrap();
-    let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
-    let tags = h
-        .store
-        .call(move |c| bowerbird_wants::tag::list(c, &title_id))
-        .await
-        .unwrap();
-    assert!(
-        tags.iter()
-            .any(|t| t.tag.as_str() == "daily" && t.origin == TagOrigin::Added),
-        "{tags:?}"
-    );
-
-    engine.pace().await;
-    engine.tick().await.unwrap();
-    let queries = indexer.queries();
-    assert!(!queries.is_empty());
-    for query in &queries {
-        assert_eq!(query.air_date.as_deref(), Some("2022-02-18"), "{query:?}");
-        assert_eq!(query.season, None, "{query:?}");
-    }
-}
-
-/// #466: each episode of a show tagged `daily` is searched by its air date and takes the
-/// Release dated that day, though the stand-in Tracker answers both dates to each search.
+/// `want_add` with the Tag `daily` gives the show that Tag as a person's, and its first search
+/// asks for each episode by air date, never for the season (#929). Each takes the Release dated
+/// that day, though the stand-in Tracker answers both dates to each search (#466).
 #[tokio::test(start_paused = true)]
-async fn a_daily_show_takes_the_release_dated_its_air_date() {
+async fn a_show_added_tagged_daily_takes_the_release_dated_each_air_date() {
     const DATED: [&str; 2] = [
         "Night.Desk.Tonight.2024.03.02.1080p.WEB-DL-GROUP",
         "Night.Desk.Tonight.2024.03.01.1080p.WEB-DL-GROUP",
     ];
-    let h = harness(false);
-    let indexer = FakeFeed::finding(DATED.into_iter().map(release).collect());
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            metadata_source: show_source(
-                ("Night Desk Tonight", 2019, 900_021),
-                ShowStatus::Continuing,
-                &[(1, 1, Some("2024-03-01")), (1, 2, Some("2024-03-02"))],
-            ),
-            indexers: Arc::new(move || all.clone()),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("shows", h.path("films"))]),
+    let feed = FakeFeed::finding(DATED.map(release).to_vec());
+    let metadata = source(
+        ("Night Desk Tonight", 2019, 900_021),
+        Some(ShowStatus::Continuing),
+        &[(1, 1, Some("2024-03-01")), (1, 2, Some("2024-03-02"))],
     );
-    let registry = h.world.registry_with(&h.plugins.profiles, &engine);
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = serde_json::json!({
+    let h = Harness::shows(&feed, metadata);
+    let input = json!({
         "kind": "show", "name": "Night Desk Tonight", "year": 2019, "profile_id": "hd",
         "tags": ["daily"],
     });
-    registry.call(context, "want_add", input).await.unwrap();
+    let added = h.call("want_add", input).await;
+    let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
+    let tags = (h.store).call(move |c| bowerbird_wants::tag::list(c, &title_id));
+    let tags = tags.await.unwrap();
+    assert!(
+        (tags.iter()).any(|t| t.tag.as_str() == "daily" && t.origin == TagOrigin::Added),
+        "added: {tags:?}"
+    );
 
-    engine.pace().await;
-    engine.tick().await.unwrap();
-    let mut dates: Vec<Option<String>> =
-        indexer.queries().into_iter().map(|q| q.air_date).collect();
+    h.engine.pace().await;
+    h.engine.tick().await.unwrap();
+    let queries = feed.queries();
+    assert!(
+        queries.iter().all(|query| query.season.is_none()),
+        "searched: {queries:?}"
+    );
+    let mut dates: Vec<_> = queries.into_iter().map(|query| query.air_date).collect();
     dates.sort();
     assert_eq!(
         dates,
-        [Some("2024-03-01".into()), Some("2024-03-02".into())]
+        [Some("2024-03-01".into()), Some("2024-03-02".into())],
+        "searched"
     );
-    let mut added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
-    added.sort();
-    assert_eq!(added, [DATED[1], DATED[0]]);
+    let mut taken = h.taken();
+    taken.sort();
+    assert_eq!(taken, [DATED[1], DATED[0]], "taken");
 }
 
 /// One Download of real files under the Harness's directory, read by `HeaderReader`: the
 /// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
 async fn read_and_place(
-    files: &[(&str, Vec<u8>)],
+    name: &str,
+    bytes: &[u8],
     allow_unchecked_files: bool,
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
-    let h = harness_reading(
-        false,
-        vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
-        Arc::new(bowerbird_files::process::HeaderReader),
-        allow_unchecked_files,
-    );
-    let mut download = Vec::new();
-    for (name, bytes) in files {
-        let path = h.path("downloads").join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bytes).unwrap();
-        download.push(DownloadFile {
-            path,
-            bytes: bytes.len() as u64,
-        });
-    }
+    let mut h = Harness::over(indexers(vec![release(FILM)]));
+    h.world.storage.allow_unchecked_files = allow_unchecked_files;
+    h.plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+    h.restart();
+    let path = h.path("downloads").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
     let want_id = h.matched_want().await;
     let jobs = h.engine.search(want_id).await.unwrap();
     h.engine.tick().await.unwrap();
-    h.client
-        .complete(&ClientDownloadId::new("fake-1"), download);
+    let bytes = bytes.len() as u64;
+    h.complete(1, vec![DownloadFile { path, bytes }]);
     h.engine.tick().await.unwrap();
     let (_, steps) = h.job(&jobs[0]).await;
     let (cause, unchecked) = h
@@ -2411,23 +1592,21 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
     let samples = [
         (
             "dune.mkv",
-            include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec(),
+            &include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv")[..],
             "1 min",
         ),
         (
             "dune.avi",
-            include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi").to_vec(),
+            include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi"),
             "1 min 4 secs",
         ),
     ];
     for (name, bytes, runs) in samples {
-        let (steps, cause, placed) = read_and_place(&[(name, bytes)], false).await;
+        let (steps, cause, placed) = read_and_place(name, bytes, false).await;
+        let reason = format!("{name}: sample · runs {runs} · shortest 20 mins");
         assert_eq!(
             verify_step(&steps),
-            (
-                StepOutcome::Rejected,
-                format!("{name}: sample · runs {runs} · shortest 20 mins").as_str()
-            ),
+            (StepOutcome::Rejected, reason.as_str()),
             "{steps:#?}"
         );
         assert_eq!(cause.as_deref(), Some("sample"), "{name}");
@@ -2437,8 +1616,8 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
         let detail = serde_json::to_value(&refuse.detail).unwrap();
         assert_eq!(detail["compared"]["decided"], "running", "{detail}");
     }
-    let film = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi").to_vec();
-    let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;
+    let film = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
+    let (steps, cause, placed) = read_and_place("Dune/dune.avi", film, false).await;
     assert_eq!(
         verify_step(&steps),
         (StepOutcome::Ok, "dune.avi: 1 hr 52 mins, 1920x800"),
@@ -2451,113 +1630,59 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
     );
 }
 
+/// A disc image, or a container Bowerbird does not read (WMV, MPEG-PS):
+/// `allow_unchecked_files` alone decides, and a placed one is marked on its media file.
 #[tokio::test]
-async fn a_disc_image_is_placed_only_when_the_setting_allows() {
-    let iso = || vec![("Dune/dune.iso", b"CD001".to_vec())];
-    let (steps, cause, placed) = read_and_place(&iso(), false).await;
-    assert_eq!(
-        verify_step(&steps),
-        (StepOutcome::Rejected, "dune.iso: a disc image, not read"),
-        "{steps:#?}"
-    );
-    assert_eq!(cause.as_deref(), Some("unchecked"));
-    assert!(placed.is_empty(), "refused by default");
-
-    let (steps, cause, placed) = read_and_place(&iso(), true).await;
-    assert_eq!(
-        verify_step(&steps),
-        (
-            StepOutcome::Ok,
-            "dune.iso: a disc image, not read: only its size was checked"
-        ),
-        "{steps:#?}"
-    );
-    assert_eq!(cause, None);
-    assert_eq!(
-        placed,
-        [Some("disc".to_owned())],
-        "marked on the media file"
-    );
-}
-
-/// A container Bowerbird does not read (WMV, MPEG-PS): `allow_unchecked_files` alone decides.
-#[tokio::test]
-async fn an_unread_container_is_placed_only_when_the_setting_allows() {
-    for (path, name) in [("Dune/dune.wmv", "dune.wmv"), ("Dune/dune.mpg", "dune.mpg")] {
-        let file = || vec![(path, vec![0x47; 188])];
-        let (steps, cause, placed) = read_and_place(&file(), false).await;
+async fn an_unread_file_is_placed_only_when_the_setting_allows() {
+    let container = "a container Bowerbird does not read";
+    for (name, bytes, why, mark) in [
+        ("dune.iso", &b"CD001"[..], "a disc image, not read", "disc"),
+        ("dune.wmv", &[0x47; 188], container, "container"),
+        ("dune.mpg", &[0x47; 188], container, "container"),
+    ] {
+        let path = format!("Dune/{name}");
+        let (steps, cause, placed) = read_and_place(&path, bytes, false).await;
         assert_eq!(
             verify_step(&steps),
-            (
-                StepOutcome::Rejected,
-                format!("{name}: a container Bowerbird does not read").as_str()
-            ),
-            "{steps:#?}"
+            (StepOutcome::Rejected, format!("{name}: {why}").as_str()),
+            "refused by default: {steps:#?}"
         );
-        assert_eq!(cause.as_deref(), Some("unchecked"), "{name}");
-        assert!(placed.is_empty(), "{name}: refused by default");
+        assert_eq!(cause.as_deref(), Some("unchecked"), "{name}: by default");
+        assert!(placed.is_empty(), "{name}: by default");
 
-        let (steps, cause, placed) = read_and_place(&file(), true).await;
+        let (steps, cause, placed) = read_and_place(&path, bytes, true).await;
+        let reason = format!("{name}: {why}: only its size was checked");
         assert_eq!(
             verify_step(&steps),
-            (
-                StepOutcome::Ok,
-                format!("{name}: a container Bowerbird does not read: only its size was checked")
-                    .as_str()
-            ),
-            "{steps:#?}"
+            (StepOutcome::Ok, reason.as_str()),
+            "allowed: {steps:#?}"
         );
-        assert_eq!(cause, None, "{name}");
-        assert_eq!(placed, [Some("container".to_owned())], "{name}");
+        assert_eq!(cause, None, "{name}: allowed");
+        assert_eq!(placed, [Some(mark.to_owned())], "{name}: allowed");
     }
 }
 
 /// #269: an upgrade deletes only the Part's own file. A second film beside it stays on disk
-/// and a `videos_beside` Warning names it.
+/// and a `videos_beside` Warning names it. Dismissed, it shows again when the next file placed
+/// leaves the same one beside it (7.6).
 #[tokio::test]
 async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
-    let mut h = harness(false);
-    let want_id = h.matched_want().await;
-    let title_id = h.title_of(want_id.clone()).await;
+    let next = "Dune.2021.1080p.WEB-DL.H264-NEXT";
+    let mut h = Harness::over(indexers(vec![sized(FILM, 6 * GB)]));
+    let (want, _) = h
+        .matched_film("Dune", 2021, "up", PartState::Missing, None)
+        .await;
     let library = h.path("films");
     let one = "Dune (2021)/Dune (2021) Part 1 [WEBDL-720p].mkv";
     let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
-    std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
-    std::fs::write(library.join(one), b"720p").unwrap();
+    h.held_720p(one).await;
     std::fs::write(library.join(two), b"720p").unwrap();
-    let id = want_id.clone();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
-                 WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
-                [&id],
-            )?;
-            c.execute(
-                "UPDATE part SET body = json_set(body, '$.state', 'available')",
-                [],
-            )?;
-            let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
-            let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
-            common::hold(c, &part, "films", one, 4, quality)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    h.world.storage.allow_unchecked_files = true;
-    let engine = h.world.engine_in(
-        h.settings.clone(),
-        Plugins {
-            indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
-            ..h.plugins.clone()
-        },
-        common::library_config(&[("films", library.clone())]),
-    );
 
-    let jobs = engine.search_title(title_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    engine.tick().await.unwrap();
+    let title_id = want.title.id;
+    let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.complete(1, movie());
+    h.engine.tick().await.unwrap();
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
 
@@ -2566,34 +1691,39 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         "the one file of an unjoined Part is retired"
     );
     assert!(library.join(two).exists(), "a film deleted");
-    let (live, warnings) = h
-        .store
-        .call(|c| {
-            let mut statement = c.prepare(
-                "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
-                 ORDER BY path",
-            )?;
-            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-            let live = rows.collect::<Result<Vec<String>, _>>()?;
-            Ok((live, bowerbird_wants::warning::list(c)?))
-        })
-        .await
-        .unwrap();
     assert_eq!(
-        live,
-        ["Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
+        h.live().await,
+        ["films:Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
         "the old file is no longer the Part's"
     );
+    let warnings = (h.store).call(|c| bowerbird_wants::warning::list(c));
+    let warnings = warnings.await.unwrap();
     assert_eq!(warnings.len(), 1, "{warnings:#?}");
-    assert_eq!(warnings[0].kind, bowerbird_core::WarningKind::VideosBeside);
+    assert_eq!(warnings[0].kind, WarningKind::VideosBeside);
+    let message = &warnings[0].message;
     assert!(
-        warnings[0]
-            .message
-            .contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
-        "{}",
-        warnings[0].message
+        message.contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
+        "{message}"
     );
     assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
+
+    let shown = async |h: &Harness| {
+        let input = json!({ "dismissed": false });
+        h.call("warning_list", input).await["total"].clone()
+    };
+    let dismiss = json!({ "warning_id": warnings[0].id });
+    h.call("warning_dismiss", dismiss).await;
+    assert_eq!(shown(&h).await, 0, "dismissed");
+    h.finds(indexers(vec![sized(next, 7 * GB)]));
+    h.call("release_list", json!({ "title_id": title_id }))
+        .await;
+    let pick = json!({ "title_id": title_id, "release_name": next });
+    h.call("want_search", pick).await;
+    h.engine.tick().await.unwrap();
+    h.complete(2, movie());
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.taken(), [FILM, next], "picked");
+    assert_eq!(shown(&h).await, 1, "beside the next file too");
 }
 
 /// Three Trackers that find nothing, the last `down` of them down.
@@ -2610,8 +1740,9 @@ fn three_trackers_down(down: usize) -> Arc<Indexers> {
     common::indexers(all)
 }
 
-/// #476: a search that asked no Indexer says so, not that nothing was on offer. #1643: a
-/// Tracker that failed is not counted as asked.
+/// #476: a search that asked no Indexer says so, not that nothing was on offer, in `want_get`
+/// and as the reason `job_list` gives for the failed Job (#549). #1643: a Tracker that failed is
+/// not counted as asked.
 #[tokio::test]
 async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
@@ -2624,55 +1755,12 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             "Not searched: tracker-a, tracker-b, tracker-c",
         ),
     ] {
-        let h = harness_reading(false, Vec::new(), Arc::new(FakeContainerReader), true);
-        let engine = h.engine_with(
-            h.settings.clone(),
-            Plugins {
-                indexers,
-                ..h.plugins.clone()
-            },
-        );
+        let h = Harness::over(indexers);
         let want_id = h.matched_want().await;
-        let jobs = engine.search(want_id.clone()).await.unwrap();
-        engine.tick().await.unwrap();
+        let jobs = h.engine.search(want_id.clone()).await.unwrap();
+        h.engine.tick().await.unwrap();
 
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_wants::register(
-            &mut registry,
-            &h.store,
-            &h.bus,
-            &h.plugins.profiles,
-            h.library_config.config(),
-            &bowerbird_wants::want::Served {
-                unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                    h.library_config.clone(),
-                    bowerbird_core::Mode::Active,
-                ),
-                has_indexer: Arc::new(|_| true),
-                judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
-            },
-            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
-                as bowerbird_wants::want::TrackerOrderOf),
-            &bowerbird_wants::testing::default_languages(),
-            &bowerbird_wants::testing::no_ask_again(),
-            &bowerbird_wants::testing::no_match_at(),
-            &bowerbird_wants::testing::no_search_at(),
-            &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
-            &bowerbird_wants::testing::no_picks(),
-            &bowerbird_wants::testing::no_remove_refused(),
-        )
-        .unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let answer = registry
-            .call(
-                context,
-                "want_get",
-                serde_json::json!({ "want_id": want_id }),
-            )
-            .await
-            .unwrap();
+        let answer = h.call("want_get", json!({ "want_id": want_id })).await;
         let missed = &answer["want"]["missed"][0];
         assert_eq!(missed["releases"], 0, "{answer}");
         assert_eq!(missed["asked"], asked, "{answer}");
@@ -2682,6 +1770,10 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         assert_eq!(choose.reason, words);
         let detail = serde_json::to_value(&choose.detail).unwrap();
         assert_eq!(detail["missed"]["asked"], asked, "{detail}");
+        let job = &h.call("job_list", json!({})).await["items"][0];
+        assert_eq!(job["state"], "failed", "{job}");
+        assert_eq!(job["last_step"]["reason"], words, "{job}");
+        assert_eq!(job["last_step"]["detail"]["name"], "missed", "{job}");
     }
 }
 
@@ -2689,43 +1781,26 @@ async fn a_miss_says_how_many_indexers_were_asked() {
 /// says how many Releases there were, why they were turned down, and what the best lacked.
 #[tokio::test]
 async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
-    let world = World::new();
     let found = ["Dune.2021.720p.WEB-DL-B", "Dune.2021.1080p.WEB-DL-B"];
-    let feed = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
-    let profiles = common::profiles(serde_json::json!({ "uhd": {
-        "levels": [{ "resolution": "2160p" }],
-    }}));
-    let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", feed)]),
-        profiles: profiles.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
-    let (want, part_id) = world
+    let uhd = json!({ "uhd": levels(&["2160p"]) });
+    let h = Harness(Rig::with(World::new(), uhd, |plugins| {
+        plugins.indexers = indexers(found.map(release).to_vec());
+    }));
+    let (want, _) = h
         .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
         .await;
-    engine.search(want.id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
+    h.engine.search(want.id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
 
-    let part = world.store.call(move |c| want::part(c, &part_id));
-    assert_eq!(
-        part.await.unwrap().state,
-        PartState::Missing,
-        "still looked for"
-    );
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let input = serde_json::json!({ "want_id": want.id });
-    let answer = (world.registry(&profiles).call(context, "want_get", input))
-        .await
-        .unwrap();
+    let state = h.part_state(&want.id).await;
+    assert_eq!(state, PartState::Missing, "still looked for");
+    let answer = h.call("want_get", json!({ "want_id": want.id })).await;
     assert_eq!(answer["want"]["state"], "missing", "{answer}");
     let missed = &answer["want"]["missed"][0];
     assert_eq!(missed["releases"], 2, "{answer}");
     assert_eq!(
         missed["causes"],
-        serde_json::json!([{ "ruled_out": "no_level", "rule": null, "releases": 2 }])
+        json!([{ "ruled_out": "no_level", "rule": null, "releases": 2 }])
     );
     assert_eq!(missed["best"]["release_name"], found[1], "{missed}");
     assert_eq!(missed["best"]["lacked"], "no Level for 1080p", "{missed}");
@@ -2741,72 +1816,53 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
 #[tokio::test]
 async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     for (indexers, why) in [
-        (no_indexers(), serde_json::json!("no_tracker")),
-        (indexers(Vec::new()), serde_json::Value::Null),
+        (no_indexers(), json!("no_tracker")),
+        (indexers(Vec::new()), Value::Null),
     ] {
-        let h = harness(false);
-        let engine = h.engine_with(
-            h.settings.clone(),
-            Plugins {
-                indexers: indexers.clone(),
-                ..h.plugins.clone()
-            },
-        );
+        let h = Harness::over(indexers.clone());
+        // Not `Rig::registry`, which answers that there is always an Indexer.
         let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+        bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
         bowerbird_wants::register(
             &mut registry,
             &h.store,
             &h.bus,
-            &h.plugins.profiles,
+            &h.profiles,
             h.library_config.config(),
-            &engine.served(),
-            &bowerbird_engine::tracker_order_of(indexers.clone()),
+            &h.engine.served(),
+            &bowerbird_engine::tracker_order_of(indexers),
             &bowerbird_wants::testing::default_languages(),
-            &engine.ask_again_of(),
-            &engine.match_at_of(),
-            &engine.search_at_of(),
+            &h.engine.ask_again_of(),
+            &h.engine.match_at_of(),
+            &h.engine.search_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
-            &engine.pick_of(),
+            &h.engine.pick_of(),
             &bowerbird_wants::testing::no_remove_refused(),
         )
         .unwrap();
-        let call = |name: &'static str, input: serde_json::Value| {
-            let context = bowerbird_core::CallContext {
-                caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-            };
-            let registry = &registry;
-            async move { registry.call(context, name, input).await.unwrap() }
-        };
-        let added = call(
-            "want_add",
-            serde_json::json!({"kind": "film", "name": "Arrival", "profile_id": "hd"}),
-        )
-        .await;
+        let call = async |name: &str, input: Value| common::call(&registry, name, input).await;
+        let input = json!({"kind": "film", "name": "Arrival", "profile_id": "hd"});
+        let added = call("want_add", input).await;
         let before_match = if why.is_null() {
-            serde_json::json!("not_matched")
+            json!("not_matched")
         } else {
             why.clone()
         };
         assert_eq!(added["not_searched"], before_match, "{added}");
 
         let want_id = h.matched_want().await;
-        let got = call("want_get", serde_json::json!({ "want_id": want_id })).await;
+        let got = call("want_get", json!({ "want_id": want_id })).await;
         assert_eq!(got["want"]["not_searched"], why, "{got}");
-        let listed = call("want_list", serde_json::json!({})).await;
-        assert!(
-            listed["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|want| want["matched"] == true)
-                .all(|want| want["not_searched"] == why),
-            "{listed}"
-        );
+        let listed = call("want_list", json!({})).await;
+        let mut matched = (listed["items"].as_array().unwrap().iter())
+            .filter(|want| want["matched"] == true)
+            .peekable();
+        assert!(matched.peek().is_some(), "{listed}");
+        assert!(matched.all(|want| want["not_searched"] == why), "{listed}");
 
-        let searched = call("want_search", serde_json::json!({ "want_id": want_id })).await;
+        let searched = call("want_search", json!({ "want_id": want_id })).await;
         assert_eq!(searched["not_searched"], why, "{searched}");
-        let jobs = call("job_list", serde_json::json!({})).await;
+        let jobs = call("job_list", json!({})).await;
         assert_eq!(
             jobs["total"],
             u32::from(why.is_null()),
@@ -2815,199 +1871,28 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     }
 }
 
-/// #549: `job_list` says why a failed Job ended.
-#[tokio::test]
-async fn job_list_says_why_a_job_failed() {
-    let h = harness(false);
-    let engine = h.engine_with(
-        h.settings.clone(),
-        Plugins {
-            indexers: no_indexers(),
-            ..h.plugins.clone()
-        },
-    );
-    let want_id = h.matched_want().await;
-    engine.search(want_id.clone()).await.unwrap();
-    engine.tick().await.unwrap();
-
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-    let list = || async {
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let listed = registry
-            .call(context, "job_list", serde_json::json!({}))
-            .await
-            .unwrap();
-        listed["items"][0].clone()
-    };
-    let job = list().await;
-    assert_eq!(job["state"], "failed", "{job}");
-    assert_eq!(job["last_step"]["reason"], "No Tracker", "{job}");
-    assert_eq!(job["last_step"]["detail"]["name"], "missed", "{job}");
-}
-
-/// `download_list` names the Title holding each Download and when a placed one began
-/// seeding; a client whose list fails reads `down`, with its error.
-#[tokio::test]
-async fn download_list_names_each_download_s_title_and_seeding() {
-    let h = harness(false);
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
-    let list = || async {
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry
-            .call(context, "download_list", serde_json::json!({}))
-            .await
-            .unwrap()
-    };
-    let listed = list().await;
-    assert_eq!(listed["client"], "ready", "{listed}");
-    assert_eq!(listed["items"], serde_json::json!([]));
-
-    let want_id = h.matched_want().await;
-    h.engine.search(want_id).await.unwrap();
-    h.engine.tick().await.unwrap();
-    let listed = list().await;
-    let download = &listed["items"][0];
-    assert_eq!(download["client_download_id"], "fake-1", "{listed}");
-    assert_eq!(download["name"], "Dune.2021.1080p.WEB-DL-GROUP");
-    assert_eq!(download["state"], "queued");
-    assert_eq!(download["title"]["name"], "Dune");
-    assert!(download["job_id"].is_string(), "{listed}");
-    assert_eq!(download["seeding_since"], serde_json::Value::Null);
-
-    h.placer.report(6 * GB);
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    let before = common::now();
-    h.engine.tick().await.unwrap();
-    let listed = list().await;
-    let download = &listed["items"][0];
-    assert_eq!(download["state"], "completed", "{listed}");
-    assert_eq!(download["title"]["name"], "Dune");
-    let since = download["seeding_since"].as_str().unwrap();
-    let since = bowerbird_core::date::seconds(since).unwrap();
-    assert!((before - 1..=common::now()).contains(&since), "{listed}");
-
-    h.client.fail_lists(Some(OperationError::new(
-        ErrorKind::Unavailable,
-        "connection refused",
-    )));
-    let listed = list().await;
-    assert_eq!(listed["client"], "down", "{listed}");
-    assert_eq!(listed["error"], "connection refused");
-    assert_eq!(listed["items"], serde_json::json!([]));
-}
-
-/// #2443: a Download is named by its Release, as its Tracker listed it, while it runs and
-/// while it seeds; `name` stays the client's own.
-#[tokio::test]
-async fn download_list_names_a_download_by_its_release_as_job_list_does() {
-    let h = harness(false);
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
-    let call = |name: &'static str| {
-        let registry = &registry;
-        async move {
-            let context = bowerbird_core::CallContext {
-                caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-            };
-            registry
-                .call(context, name, serde_json::json!({}))
-                .await
-                .unwrap()
-        }
-    };
-    let want_id = h.matched_want().await;
-    h.engine.search(want_id).await.unwrap();
-    h.engine.tick().await.unwrap();
-    let id = ClientDownloadId::new("fake-1");
-    let torrent = "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GROUP";
-    h.client.set_name(&id, torrent);
-
-    let listed = call("download_list").await;
-    let jobs = call("job_list").await;
-    let download = &listed["items"][0];
-    assert_eq!(download["name"], torrent, "{listed}");
-    assert_eq!(download["release_name"], "Dune.2021.1080p.WEB-DL-GROUP");
-    assert_eq!(
-        download["release_name"], jobs["items"][0]["release_name"],
-        "{jobs}"
-    );
-
-    h.placer.report(6 * GB);
-    h.client.complete(&id, movie());
-    h.engine.tick().await.unwrap();
-    let listed = call("download_list").await;
-    let download = &listed["items"][0];
-    assert!(download["seeding_since"].is_string(), "{listed}");
-    assert_eq!(download["release_name"], "Dune.2021.1080p.WEB-DL-GROUP");
-}
-
 /// #864: `download_list` pages, by name.
 #[tokio::test]
 async fn download_list_pages_by_name() {
     use bowerbird_core::plugin::{DownloadClient, FetchedLink, TorrentFile};
-    let h = harness(false);
+    let h = Harness::film();
     for name in ["C", "A", "B"] {
         let link = FetchedLink::Torrent(TorrentFile(Vec::new()));
         h.client.add(&release(name), link).await.unwrap();
     }
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
-    let list = |input: serde_json::Value| {
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let registry = &registry;
-        async move {
-            registry
-                .call(context, "download_list", input)
-                .await
-                .unwrap()
-        }
-    };
-    let names = |listed: &serde_json::Value| -> Vec<String> {
-        listed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
+    let names = |listed: &Value| -> Vec<String> {
+        (listed["items"].as_array().unwrap().iter())
             .map(|download| download["name"].as_str().unwrap().to_owned())
             .collect()
     };
-    let first = list(serde_json::json!({"limit": 2})).await;
+    let first = h.call("download_list", json!({"limit": 2})).await;
     assert_eq!(names(&first), ["A", "B"], "{first}");
     assert_eq!(
         (&first["total"], &first["next_offset"]),
-        (&3.into(), &2.into())
+        (&json!(3), &json!(2))
     );
-    let last = list(serde_json::json!({"limit": 2, "offset": 2})).await;
+    let page = json!({"limit": 2, "offset": 2});
+    let last = h.call("download_list", page).await;
     assert_eq!(names(&last), ["C"], "{last}");
-    assert_eq!(last["next_offset"], serde_json::Value::Null);
-}
-
-#[tokio::test]
-async fn download_list_is_off_without_a_download_client() {
-    let h = harness(false);
-    let engine = h.engine_with(
-        h.settings.clone(),
-        Plugins {
-            download_client: Arc::new(|| None),
-            ..h.plugins.clone()
-        },
-    );
-    let mut registry = bowerbird_core::Registry::default();
-    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
-    let context = bowerbird_core::CallContext {
-        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "download_list", serde_json::json!({}))
-        .await
-        .unwrap();
-    assert_eq!(listed["client"], "off", "{listed}");
-    assert_eq!(listed["items"], serde_json::json!([]));
+    assert_eq!(last["next_offset"], Value::Null);
 }

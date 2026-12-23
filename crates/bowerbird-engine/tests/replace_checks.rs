@@ -15,20 +15,18 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Tag, TagOrigin};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{LibraryPath, PartState, Release, Tag, TagOrigin};
 use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_wants::tag;
-use common::{Saving, World};
+use common::{GB, Rig, Saving, World, levels, release_gb};
 use serde_json::{Value, json};
-
-const GB: u64 = 1_000_000_000;
 
 /// Its name, year, folder and the stem of its Releases' names.
 type Film = (&'static str, u16, &'static str, &'static str);
@@ -53,10 +51,6 @@ fn placed(folder: &str) -> String {
 /// A mislabeled Release: the right name, another film's file. It ranks first.
 const WRONG: &str = "Nora.Quill.Paper.Harbor.2018.2160p.WEB-DL.H.265-WRONG";
 const RIGHT: &str = "Nora.Quill.Paper.Harbor.2018.2160p.WEB-DL.H.265-RIGHT";
-
-fn uhd() -> Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
-}
 
 fn sound() -> Track {
     Track {
@@ -87,23 +81,28 @@ fn video(seconds: u32, audio: &[Track]) -> Vec<u8> {
 /// `seeders` ranks the Releases: the most first.
 fn listed(name: &str, seeders: u32) -> Release {
     Release {
-        bytes: Some(20 * GB),
         seeders: Some(seeders),
-        ..common::release_from("tracker", name)
+        ..release_gb(name, 20)
     }
 }
 
 struct Library {
-    world: World,
+    rig: Rig,
     folder: &'static str,
-    engine: Engine,
     saving: Saving,
     title: TitleId,
     part: PartId,
 }
 
+impl Deref for Library {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
+}
+
 struct Ran {
-    added: Vec<String>,
     /// `(cause, reason)` of each `release_refused`.
     refused: Vec<(String, String)>,
     /// Each live file's path.
@@ -118,29 +117,28 @@ async fn film(
     listed: Option<u32>,
     held: Option<Option<u32>>,
 ) -> Library {
-    let world = World::new();
     let releases = vec![
         self::listed(&format!("{stem}.2160p.WEB-DL.H.265-WRONG"), 50),
         self::listed(&format!("{stem}.2160p.WEB-DL.H.265-RIGHT"), 10),
     ];
-    let (engine, saving) = world.saving_engine(Plugins {
-        indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
-        profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        ..world.plugins()
+    let profile = json!({ "uhd": levels(&["2160p"]) });
+    let mut rig = Rig::with(World::new(), profile, |plugins| {
+        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
     });
+    let (engine, saving) = rig.saving_engine(rig.plugins.clone());
+    rig.engine = engine;
     let state = match held {
         Some(_) => PartState::Available,
         None => PartState::Missing,
     };
-    let (want, part) = world.matched_film(name, year, "uhd", state, listed).await;
+    let (want, part) = rig.matched_film(name, year, "uhd", state, listed).await;
     if let Some(running_seconds) = held {
-        let file = world.path("films").join(self::held(folder));
+        let file = rig.path("films").join(self::held(folder));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, b"the held film").unwrap();
         let part = part.clone();
-        world
-            .store
+        rig.store
             .call(move |c| {
                 let quality = r#"{"source": "web_dl", "resolution": "720p"}"#;
                 media_file::record(
@@ -165,9 +163,8 @@ async fn film(
             .unwrap();
     }
     Library {
-        world,
+        rig,
         folder,
-        engine,
         saving,
         title: want.title.id,
         part,
@@ -179,15 +176,26 @@ async fn paper_harbor(held: Option<u32>) -> Library {
     film(PAPER_HARBOR, Some(57), Some(held)).await
 }
 
+/// The same film, nothing held.
+async fn missing() -> Library {
+    film(PAPER_HARBOR, Some(57), None).await
+}
+
+/// `mark` is what follows [`WRONG`] in the video's file name.
+fn refused(cause: &str, mark: &str, reason: &str) -> Vec<(String, String)> {
+    vec![(cause.to_owned(), format!("{WRONG}{mark}.mkv: {reason}"))]
+}
+
 impl Library {
     async fn search(&self) {
-        let want_id = self
-            .world
-            .store
-            .call(|c| Ok(c.query_row("SELECT id FROM want", [], |row| row.get(0))?))
-            .await
-            .unwrap();
-        self.engine.search(want_id).await.unwrap();
+        let searched = self.engine.search_title(self.title.clone()).await;
+        searched.unwrap();
+    }
+
+    /// Picks the Release that ranks first.
+    async fn pick(&self) {
+        let input = json!({ "title_id": self.title, "release_name": WRONG });
+        self.call("want_search", input).await;
     }
 
     /// The `index`th Download the client was sent completes with `video`.
@@ -197,31 +205,23 @@ impl Library {
 
     /// [`Library::deliver`], `mark` after the Release's name in the video's file name.
     async fn deliver_as(&self, index: usize, mark: &str, video: Vec<u8>) -> Ran {
-        tick(&self.engine).await;
-        let taken = self.world.client.added()[index].clone();
-        let path = (self.world.path("downloads"))
+        self.tick().await;
+        let taken = self.client.added()[index].clone();
+        let path = (self.path("downloads"))
             .join(&taken.name)
             .join(format!("{}{mark}.mkv", taken.name));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
         let bytes = taken.bytes.unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-        self.world
-            .client
+        self.client
             .complete(&id, vec![DownloadFile { path, bytes }]);
-        tick(&self.engine).await;
+        self.tick().await;
         // A refused Release is never sent again; the next is.
-        tick(&self.engine).await;
-        self.ran().await
-    }
+        self.tick().await;
 
-    async fn ran(&self) -> Ran {
-        let added = (self.world.client.added().into_iter())
-            .map(|added| added.name)
-            .collect();
         let part = self.part.clone();
         let (refused, live) = self
-            .world
             .store
             .call(move |c| {
                 let mut statement = c.prepare(
@@ -236,11 +236,7 @@ impl Library {
             })
             .await
             .unwrap();
-        Ran {
-            added,
-            refused,
-            live,
-        }
+        Ran { refused, live }
     }
 
     fn held(&self) -> Vec<String> {
@@ -252,49 +248,67 @@ impl Library {
     }
 
     fn held_bytes(&self) -> Vec<u8> {
-        common::read(&self.world.path("films").join(held(self.folder)))
+        common::read(&self.path("films").join(held(self.folder)))
     }
 
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self
-            .world
-            .registry_with(&common::profiles(uhd()), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, name, input).await.unwrap()
+    /// The `compared` of the one Refusal, which the Job's refuse step repeats.
+    async fn compared(&self) -> Value {
+        let listed = (self.call("refusal_list", json!({ "title_id": self.title }))).await;
+        let refusal = &listed["refusals"][0];
+        let job_id = &refusal["job_id"];
+        let job = self.call("job_get", json!({ "job_id": job_id })).await;
+        let refuse = (job["steps"].as_array().unwrap().iter())
+            .find(|step| step["step"] == "refuse")
+            .unwrap();
+        assert_eq!(refuse["detail"]["name"], "file_compared", "{refuse}");
+        assert_eq!(
+            refusal["compared"], refuse["detail"]["compared"],
+            "{refuse}"
+        );
+        refusal["compared"].clone()
     }
 }
 
-async fn tick(engine: &Engine) {
-    for _ in 0..3 {
-        engine.tick().await.unwrap();
-    }
-}
-
-fn refused(cause: &str, reason: &str) -> Vec<(String, String)> {
-    vec![(cause.to_owned(), format!("{WRONG}.mkv: {reason}"))]
-}
-
-/// The 60-minute special is held, and a 95-minute film comes under its
-/// name. Refused; the held file is untouched; the next Release is taken and placed.
+/// The 60-minute special is held, and a 95-minute film comes under its name. Refused by the
+/// held file alone when no time is listed; the held file is untouched; the next Release is
+/// taken and placed. #2923: the Refusal shows the held 720p file beside the new one, the
+/// running time deciding.
 #[tokio::test(start_paused = true)]
 async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried() {
-    let library = paper_harbor(Some(3_453)).await;
-    library.search().await;
-    let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    let reason = "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed 57 mins";
-    assert_eq!(ran.refused, refused("other_length", reason));
-    assert_eq!(ran.live, library.held());
-    assert_eq!(library.held_bytes(), b"the held film");
-    assert_eq!(ran.added, [WRONG, RIGHT], "the next Release is taken");
+    for (listed, said) in [(Some(57), "57 mins"), (None, "none")] {
+        let library = film(PAPER_HARBOR, listed, Some(Some(3_453))).await;
+        library.search().await;
+        let ran = library.deliver(0, video(5_434, &[sound()])).await;
+        let reason =
+            format!("other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed {said}");
+        assert_eq!(ran.refused, refused("other_length", "", &reason));
+        assert_eq!(ran.live, library.held(), "listed {said}: refused");
+        assert_eq!(library.held_bytes(), b"the held film", "listed {said}");
+        let taken = library.taken();
+        assert_eq!(taken, [WRONG, RIGHT], "listed {said}: the next is taken");
 
-    let ran = library.deliver(1, video(3_453, &[sound()])).await;
-    assert_eq!(ran.live, library.placed());
+        let compared = library.compared().await;
+        let case = format!("listed {said}: {compared}");
+        assert_eq!(compared["decided"], "running", "{case}");
+        let held = &compared["held"];
+        assert_eq!(held["running_seconds"], 3_453, "{case}");
+        assert_eq!(held["resolution"], "720p", "{case}");
+        assert_eq!(held["audio"], Value::Null, "{case}");
+        assert_eq!(held["bytes_per_hour"], 2 * GB * 3600 / 3_453, "{case}");
+        let new = &compared["new"];
+        assert_eq!(new["running_seconds"], 5_434, "{case}");
+        assert_eq!(new["resolution"], "2160p", "{case}");
+        assert_eq!(new["audio"].as_array().unwrap().len(), 1, "{case}");
+        assert_eq!(new["audio"][0]["language"], "en", "{case}");
+        assert_eq!(new["bytes_per_hour"], 20 * GB * 3600 / 5_434, "{case}");
+
+        let ran = library.deliver(1, video(3_453, &[sound()])).await;
+        assert_eq!(ran.live, library.placed(), "listed {said}: the next");
+    }
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_running_time_near_the_listed_one_or_a_longer_cut_is_placed_over_the_held_file() {
+async fn a_running_time_near_the_listed_one_or_a_longer_cut_with_film_audio_is_placed() {
     let glass = (
         "Harbor of Glass",
         2019,
@@ -308,65 +322,51 @@ async fn a_running_time_near_the_listed_one_or_a_longer_cut_is_placed_over_the_h
         "Kingdom.of.Heaven.2005",
     );
     let kingdom = ("Kingdom of Heaven", 2005, "Kingdom of Heaven (2005)", "Kingdom.of.Heaven.2005");
-    for (library, runs) in [
+    for (library, runs, audio) in [
         // The right file coming back over the wrong one: far from the held file, near the
         // listed time.
-        (paper_harbor(Some(5_434)).await, 3_453),
+        (paper_harbor(Some(5_434)).await, 3_453, vec![sound()]),
         // Headers that gave no running time decide nothing.
-        (paper_harbor(None).await, 5_434),
+        (paper_harbor(None).await, 5_434, vec![sound()]),
         // A 20-minute disc segment is held under a 120-minute film: the whole film replaces it.
-        (film(glass, Some(120), Some(Some(1_200))).await, 7_200),
+        (
+            film(glass, Some(120), Some(Some(1_200))).await,
+            7_200,
+            vec![sound()],
+        ),
         // Kingdom of Heaven's Director's Cut runs 35% over the theatrical cut held.
-        (film(kingdom, Some(144), Some(Some(8_640))).await, 11_640),
+        (
+            film(kingdom, Some(144), Some(Some(8_640))).await,
+            11_640,
+            vec![sound()],
+        ),
+        // A commentary track beside the film's.
+        (missing().await, 3_453, vec![sound(), commentary()]),
     ] {
         library.search().await;
-        let ran = library.deliver(0, video(runs, &[sound()])).await;
+        let ran = library.deliver(0, video(runs, &audio)).await;
         assert_eq!(ran.refused, [], "{}: {runs}", library.folder);
         assert_eq!(ran.live, library.placed(), "{}: {runs}", library.folder);
     }
 }
 
-/// With no listed time the held file alone decides.
-#[tokio::test(start_paused = true)]
-async fn no_listed_time_and_59_percent_apart_is_refused() {
-    let library = film(PAPER_HARBOR, None, Some(Some(3_453))).await;
-    library.search().await;
-    let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    let reason = "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed none";
-    assert_eq!(ran.refused, refused("other_length", reason));
-    assert_eq!(ran.live, library.held());
-}
-
-/// With `matching.refuse_replacement_of_other_length` off the check does not run.
-#[tokio::test(start_paused = true)]
-async fn the_91_minute_film_is_placed_with_refuse_replacement_of_other_length_off() {
-    let library = paper_harbor(Some(3_453)).await;
-    library
-        .saving
-        .save("matching.refuse_replacement_of_other_length", json!(false));
-    library.search().await;
-    let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
 /// A pick is placed anyway (4.8).
 #[tokio::test(start_paused = true)]
-async fn a_picked_91_minute_film_is_placed() {
-    let library = paper_harbor(Some(3_453)).await;
-    let input = json!({ "title_id": library.title, "release_name": WRONG });
-    library.call("want_search", input).await;
-    let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.added, [WRONG]);
-    assert_eq!(ran.live, library.placed());
+async fn a_picked_file_of_another_length_or_with_only_commentary_is_placed() {
+    for (library, runs, audio) in [
+        (paper_harbor(Some(3_453)).await, 5_434, sound()),
+        (missing().await, 3_453, commentary()),
+    ] {
+        library.pick().await;
+        let ran = library.deliver(0, video(runs, &[audio])).await;
+        assert_eq!(ran.refused, [], "{runs}");
+        assert_eq!(library.taken(), [WRONG], "{runs}");
+        assert_eq!(ran.live, library.placed(), "{runs}");
+    }
 }
 
-/// Missing films: the audio check runs on a first download too.
-async fn missing() -> Library {
-    film(PAPER_HARBOR, Some(57), None).await
-}
-
+/// The audio check runs on a first download too. #2923: with nothing held, the Refusal has no
+/// held side; its audio decided.
 #[tokio::test(start_paused = true)]
 async fn a_file_with_no_audio_but_commentary_is_refused() {
     for (audio, reason) in [
@@ -376,138 +376,71 @@ async fn a_file_with_no_audio_but_commentary_is_refused() {
         let library = missing().await;
         library.search().await;
         let ran = library.deliver(0, video(3_453, &audio)).await;
-        assert_eq!(ran.refused, refused("no_audio", reason));
+        assert_eq!(ran.refused, refused("no_audio", "", reason));
         assert_eq!(ran.live, Vec::<String>::new(), "{reason}");
-        assert_eq!(ran.added, [WRONG, RIGHT], "{reason}");
+        assert_eq!(library.taken(), [WRONG, RIGHT], "{reason}");
+        if audio.is_empty() {
+            continue;
+        }
+        let compared = library.compared().await;
+        assert_eq!(compared["decided"], "audio", "{reason}");
+        let held = compared.get("held");
+        assert!(held.is_none_or(Value::is_null), "{reason}: {compared}");
+        let commentary = &compared["new"]["audio"][0]["commentary"];
+        assert_eq!(*commentary, true, "{reason}");
     }
 }
 
+/// #2917: what each switch refuses while on is placed with it off: the 95-minute film, one
+/// of 25 minutes, under half the 57 listed, and a lone video marked cd1 running 30 of them.
 #[tokio::test(start_paused = true)]
-async fn a_film_with_a_film_track_and_a_commentary_track_is_placed() {
-    let library = missing().await;
-    library.search().await;
-    let ran = library
-        .deliver(0, video(3_453, &[sound(), commentary()]))
-        .await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-/// A pick is placed anyway (4.8).
-#[tokio::test(start_paused = true)]
-async fn a_picked_file_with_only_a_commentary_track_is_placed() {
-    let library = missing().await;
-    let input = json!({ "title_id": library.title, "release_name": WRONG });
-    library.call("want_search", input).await;
-    let ran = library.deliver(0, video(3_453, &[commentary()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-/// #2917: a film 25 minutes long, under half the 57 listed, is refused, and placed with
-/// `matching.refuse_film_under_half_length` off.
-#[tokio::test(start_paused = true)]
-async fn a_film_under_half_its_listed_time_is_placed_with_refuse_film_under_half_length_off() {
-    let library = missing().await;
-    library.search().await;
-    let ran = library.deliver(0, video(1_500, &[sound()])).await;
-    let reason = "runs 25 mins, under half the film's 57 mins";
-    assert_eq!(ran.refused, refused("verify", reason));
-
-    let library = missing().await;
-    library
-        .saving
-        .save("matching.refuse_film_under_half_length", json!(false));
-    library.search().await;
-    let ran = library.deliver(0, video(1_500, &[sound()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-/// #2917: a lone video marked cd1 running 30 of the 57 listed minutes is one disc, and is
-/// placed with `matching.refuse_one_disc_of_a_set` off.
-#[tokio::test(start_paused = true)]
-async fn one_disc_of_a_film_is_placed_with_refuse_one_disc_of_a_set_off() {
-    let library = missing().await;
-    library.search().await;
-    let ran = library
-        .deliver_as(0, ".cd1", video(1_800, &[sound()]))
-        .await;
-    let reason = format!("{WRONG}.cd1.mkv: one disc, not the whole film");
-    assert_eq!(ran.refused, [("no_video".to_owned(), reason)]);
-
-    let library = missing().await;
-    library
-        .saving
-        .save("matching.refuse_one_disc_of_a_set", json!(false));
-    library.search().await;
-    let ran = library
-        .deliver_as(0, ".cd1", video(1_800, &[sound()]))
-        .await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
-impl Library {
-    /// The `compared` of the one Refusal, and of the Job's refuse step.
-    async fn compared(&self) -> (Value, Value) {
-        let listed = (self.call("refusal_list", json!({ "title_id": self.title }))).await;
-        let refusal = &listed["refusals"][0];
-        let job_id = &refusal["job_id"];
-        let job = self.call("job_get", json!({ "job_id": job_id })).await;
-        let refuse = (job["steps"].as_array().unwrap().iter())
-            .find(|step| step["step"] == "refuse")
-            .unwrap();
-        assert_eq!(refuse["detail"]["name"], "file_compared", "{refuse}");
+async fn what_a_switch_refuses_is_placed_with_it_off() {
+    for (switch, holds, runs, mark, cause, reason) in [
         (
-            refusal["compared"].clone(),
-            refuse["detail"]["compared"].clone(),
-        )
-    }
-}
-
-/// #2923: the Paper Harbor refusal shows the held 60-minute 720p file beside the 95-minute
-/// film, the running time deciding, on the Refusal and the Job's refuse step alike.
-#[tokio::test(start_paused = true)]
-async fn paper_harbor_refused_for_its_length_holds_the_held_file_against_the_new_one() {
-    let library = paper_harbor(Some(3_453)).await;
-    library.search().await;
-    library.deliver(0, video(5_434, &[sound()])).await;
-    let (refusal, step) = library.compared().await;
-    assert_eq!(refusal, step);
-    assert_eq!(refusal["decided"], "running");
-    let held = &refusal["held"];
-    assert_eq!(
-        (
-            &held["running_seconds"],
-            &held["resolution"],
-            &held["audio"]
+            "matching.refuse_replacement_of_other_length",
+            true,
+            5_434,
+            "",
+            "other_length",
+            "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed 57 mins",
         ),
-        (&json!(3_453), &json!("720p"), &Value::Null),
-        "{refusal}"
-    );
-    assert_eq!(held["bytes_per_hour"], 2 * GB * 3600 / 3_453);
-    let new = &refusal["new"];
-    assert_eq!(
-        (&new["running_seconds"], &new["resolution"]),
-        (&json!(5_434), &json!("2160p")),
-        "{refusal}"
-    );
-    assert_eq!(new["audio"].as_array().unwrap().len(), 1, "{refusal}");
-    assert_eq!(new["audio"][0]["language"], "en");
-    assert_eq!(new["bytes_per_hour"], 20 * GB * 3600 / 5_434);
-}
-
-/// #2923: with nothing held, a commentary-only file has no held side; its audio decided.
-#[tokio::test(start_paused = true)]
-async fn a_commentary_only_file_with_nothing_held_has_no_held_side() {
-    let library = missing().await;
-    library.search().await;
-    library.deliver(0, video(3_453, &[commentary()])).await;
-    let (refusal, _) = library.compared().await;
-    assert_eq!(refusal["decided"], "audio");
-    assert!(refusal.get("held").is_none_or(Value::is_null), "{refusal}");
-    assert_eq!(refusal["new"]["audio"][0]["commentary"], true);
+        (
+            "matching.refuse_film_under_half_length",
+            false,
+            1_500,
+            "",
+            "verify",
+            "runs 25 mins, under half the film's 57 mins",
+        ),
+        (
+            "matching.refuse_one_disc_of_a_set",
+            false,
+            1_800,
+            ".cd1",
+            "no_video",
+            "one disc, not the whole film",
+        ),
+    ] {
+        for on in [true, false] {
+            let library = if holds {
+                paper_harbor(Some(3_453)).await
+            } else {
+                missing().await
+            };
+            if !on {
+                library.saving.save(switch, json!(false));
+            }
+            library.search().await;
+            let video = video(runs, &[sound()]);
+            let ran = library.deliver_as(0, mark, video).await;
+            if on {
+                assert_eq!(ran.refused, refused(cause, mark, reason), "{switch} on");
+            } else {
+                assert_eq!(ran.refused, [], "{switch} off");
+                assert_eq!(ran.live, library.placed(), "{switch} off");
+            }
+        }
+    }
 }
 
 /// #2923: the English film heard only in Hungarian is refused for its language, the audio
@@ -516,7 +449,7 @@ async fn a_commentary_only_file_with_nothing_held_has_no_held_side() {
 async fn a_film_in_another_language_is_decided_by_its_audio() {
     let library = paper_harbor(Some(3_453)).await;
     let id = library.title.clone();
-    (library.world.store)
+    (library.store)
         .call(move |c| {
             tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
             Ok(())
@@ -530,7 +463,7 @@ async fn a_film_in_another_language_is_decided_by_its_audio() {
     };
     let ran = library.deliver(0, video(3_453, &[hungarian])).await;
     assert_eq!(ran.refused[0].0, "wrong_language", "{:?}", ran.refused);
-    let (refusal, _) = library.compared().await;
-    assert_eq!(refusal["decided"], "audio");
-    assert_eq!(refusal["new"]["audio"][0]["language"], "hu");
+    let compared = library.compared().await;
+    assert_eq!(compared["decided"], "audio");
+    assert_eq!(compared["new"]["audio"][0]["language"], "hu");
 }

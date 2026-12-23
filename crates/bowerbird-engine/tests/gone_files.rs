@@ -15,104 +15,86 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, UserId, WantId};
+use bowerbird_core::id::{LibraryId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, Library, Nudge, PartState, Release, WantState,
-    WarningKind,
+    ExternalIds, Kind, Library, Nudge, PartState, Percent, Want, WantState, WarningKind,
 };
-use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, LibraryScanOutput};
-use bowerbird_profiles::Profiles;
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{DAY, Rig, World, levels, now, release_gb as release};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
-const DAY: i64 = 24 * 3600;
-const GB: u64 = 1_000_000_000;
 
 const FILM: &str = "Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv";
 const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 
-/// 2160p over 1080p, no size range: [`HIGHER`] moves a 1080p file up a Level.
-fn profiles() -> Profiles {
-    common::profiles(json!({"two": {
-        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-    }}))
+struct Harness {
+    rig: Rig,
+    library: watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
+    indexer: Arc<FakeFeed>,
 }
 
-fn release(name: &str, gb: u64) -> Release {
-    Release {
-        bytes: Some(gb * GB),
-        ..common::release_from("tracker", name)
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
-struct Harness {
-    world: World,
-    library: watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
-    indexer: Arc<FakeFeed>,
-    engine: Engine,
+/// `change` to each Library `library` holds.
+fn change_library(
+    library: &watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
+    change: impl Fn(&mut Library),
+) {
+    library.send_modify(|libraries| {
+        let mut changed = (**libraries).clone();
+        changed.values_mut().for_each(&change);
+        *libraries = Arc::new(changed);
+    });
 }
 
 impl Harness {
-    /// Media path `films`, taking films and shows; a scan may find every file gone.
+    /// Media path `films`, taking films and shows; a scan may find every file gone. 2160p over
+    /// 1080p, no size range: [`HIGHER`] moves a 1080p file up a Level.
     fn new() -> Self {
         let mut world = World::new();
-        let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
-        for library in libraries.values_mut() {
-            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(100);
-        }
-        let (library, receiver) = watch::channel(Arc::new(libraries));
+        let films = common::library(&[("films", world.path("films"))]);
+        let (library, receiver) = watch::channel(films);
         world.library_config = LibraryConfig::new(receiver);
         let indexer = FakeFeed::new(true);
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", indexer.clone())]),
-            profiles: profiles(),
-            placer: Arc::new(FilePlacer),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        Self {
-            world,
+        let two = json!({ "two": levels(&["2160p", "1080p"]) });
+        let rig = Rig::with(world, two, |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.placer = Arc::new(FilePlacer);
+        });
+        let h = Self {
+            rig,
             library,
             indexer,
-            engine,
-        }
+        };
+        h.ask_when_missing_more_than(100);
+        h
     }
 
     /// The Library's `profile_for_files_found_on_disk` from now on.
     fn profile_for_files_found_on_disk(&self, profile: &str) {
-        self.library.send_modify(|libraries| {
-            let mut changed = (**libraries).clone();
-            for library in changed.values_mut() {
-                library.profile_for_files_found_on_disk = Some(ProfileId::new(profile));
-            }
-            *libraries = Arc::new(changed);
+        change_library(&self.library, |library| {
+            library.profile_for_files_found_on_disk = Some(ProfileId::new(profile));
         });
     }
 
     fn ask_when_missing_more_than(&self, percent: u8) {
-        self.library.send_modify(|libraries| {
-            let mut changed = (**libraries).clone();
-            for library in changed.values_mut() {
-                library.ask_when_missing_more_than = bowerbird_core::Percent::whole(percent);
-            }
-            *libraries = Arc::new(changed);
+        change_library(&self.library, |library| {
+            library.ask_when_missing_more_than = Percent::whole(percent);
         });
-    }
-
-    async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, operation, input).await.unwrap()
     }
 
     /// Each Title's `not_found` in `title_list`, by name.
@@ -141,13 +123,13 @@ impl Harness {
     }
 
     fn write(&self, relative: &str) {
-        let path = self.world.path("films").join(relative);
+        let path = self.path("films").join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"").unwrap();
     }
 
     fn delete(&self, relative: &str) {
-        std::fs::remove_file(self.world.path("films").join(relative)).unwrap();
+        std::fs::remove_file(self.path("films").join(relative)).unwrap();
     }
 
     async fn scan(&self) -> LibraryScanOutput {
@@ -157,14 +139,20 @@ impl Harness {
         scanned
     }
 
+    /// A scan that finds one file gone.
+    async fn scan_one_gone(&self) {
+        let scanned = self.scan().await;
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.gone, 1, "{scanned:#?}");
+    }
+
     /// [`FILM`] on disk, adopted by a scan and matched, as the worker's match leaves it.
     async fn adopted_film(&self) -> TitleId {
         self.write(FILM);
         let scanned = self.scan().await;
         let films = &scanned.media_paths[&MediaPathId::new("films")];
         assert_eq!(films.adopted, 1, "{scanned:#?}");
-        self.world
-            .store
+        self.store
             .call(|c| {
                 let ids = ExternalIds::default();
                 let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
@@ -188,8 +176,7 @@ impl Harness {
         let relative = relative.to_owned();
         let quality =
             format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
-        self.world
-            .store
+        self.store
             .call(move |c| {
                 want::set_part_state(c, &part, PartState::Available)?;
                 common::hold(c, &part, "films", &relative, 0, &quality)?;
@@ -201,63 +188,85 @@ impl Harness {
             .unwrap();
     }
 
+    /// Arrow Lake wanted under `two` and held at `relative` in `resolution`.
+    async fn held_film(&self, relative: &str, resolution: &str) -> Want {
+        let (want, part) = self
+            .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+            .await;
+        self.hold(part, relative, resolution).await;
+        want
+    }
+
+    /// Copper Street wanted under `two`, each of its season 1's episodes held in the
+    /// resolution given: its Want and their paths.
+    async fn held_show(&self, resolutions: &[&str]) -> (Want, Vec<String>) {
+        let episodes: Vec<(u32, u32)> = (1..).take(resolutions.len()).map(|n| (1, n)).collect();
+        let want = self
+            .matched_show("Copper Street", 2019, "two", &episodes, Some(60))
+            .await;
+        let title_id = want.title.id.clone();
+        let parts = self.store.call(move |c| want::parts(c, &title_id)).await;
+        let mut paths = Vec::new();
+        for ((part, resolution), n) in parts.unwrap().into_iter().zip(resolutions).zip(1..) {
+            let path = format!(
+                "Copper Street (2019)/Season 01/Copper Street - S01E0{n} {resolution} WEB-DL.mkv"
+            );
+            self.hold(part.id, &path, resolution).await;
+            paths.push(path);
+        }
+        (want, paths)
+    }
+
     async fn state(&self, title_id: &TitleId) -> Option<WantState> {
         let title_id = title_id.clone();
-        let want = self.world.store.call(move |c| want::of_title(c, &title_id));
+        let want = self.store.call(move |c| want::of_title(c, &title_id));
         want.await.unwrap().map(|want| want.state)
     }
 
     async fn part_state(&self, title_id: &TitleId) -> Vec<PartState> {
         let title_id = title_id.clone();
-        let parts = self.world.store.call(move |c| want::parts(c, &title_id));
+        let parts = self.store.call(move |c| want::parts(c, &title_id));
         parts.await.unwrap().into_iter().map(|p| p.state).collect()
     }
 
-    async fn run(&self, now: i64) {
-        self.engine.pace_at(now).await;
-        self.engine.tick_at(now).await.unwrap();
+    async fn change_title(&self, title_id: &TitleId, change: want::TitleChange) {
+        let title_id = title_id.clone();
+        self.store
+            .call(move |c| want::set_title_in(c, &title_id, &change))
+            .await
+            .unwrap();
     }
 
     /// The backlog search and `missing_search` over a day from `start`.
     async fn backlog_search_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(common::LOOK) {
-            self.run(start + at).await;
+            self.pace(start + at).await;
         }
         self.engine.search_missing(start, true).await.unwrap();
-        self.run(start + DAY).await;
+        self.pace(start + DAY).await;
     }
 
     /// `releases` appear in the Feed and the worker takes what it takes.
-    async fn feed(&self, now: i64, releases: Vec<Release>) {
+    async fn feed(&self, now: i64, releases: Vec<bowerbird_core::Release>) {
         self.indexer.publish(releases);
         self.engine.follow(now).await;
         self.engine.tick_at(now).await.unwrap();
         self.engine.tick_at(now).await.unwrap();
     }
 
-    fn taken(&self) -> Vec<String> {
-        let added = self.world.client.added().into_iter();
-        added.map(|release| release.name).collect()
-    }
-
-    /// A TMDB id on the Title: with none, a `file_gone` offers no `want` (#2629).
-    async fn matched(&self, title_id: &TitleId) {
-        let title_id = title_id.clone();
-        self.world
-            .store
-            .call(move |c| {
-                c.execute(
-                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', 603) WHERE id = ?1",
-                    [&title_id],
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
+    /// A day of searches from `start` and then `offered` in the Feed fetch nothing.
+    async fn fetches_nothing(&self, start: i64, offered: Vec<bowerbird_core::Release>, when: &str) {
+        self.backlog_search_a_day(start).await;
+        self.feed(start + DAY, offered).await;
+        assert_eq!(
+            (self.indexer.searches(), self.taken()),
+            (0, vec![]),
+            "{when}"
+        );
     }
 
     async fn answer(&self, answer: &str) -> Value {
-        let gone = self.world.open_warnings(WarningKind::FileGone).await;
+        let gone = self.open_warnings(WarningKind::FileGone).await;
         assert_eq!(gone.len(), 1, "{gone:#?}");
         let input = json!({ "warning_id": gone[0].id, "answer": answer });
         self.call("warning_answer", input).await
@@ -314,7 +323,7 @@ impl Harness {
     }
 
     async fn events(&self, name: &'static str) -> i64 {
-        let count = self.world.store.call(move |c| {
+        let count = self.store.call(move |c| {
             Ok(c.query_row(
                 "SELECT count(*) FROM event WHERE name = ?1",
                 [name],
@@ -325,9 +334,9 @@ impl Harness {
     }
 }
 
-/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of the backlog search and a
-/// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
-/// deleted.
+/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of the
+/// backlog search and a higher Level in the Feed fetch nothing, with no Profile, with one, and
+/// once its file is deleted.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let h = Harness::new();
@@ -335,38 +344,23 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     h.engine.follow(start).await;
     let title_id = h.adopted_film().await;
     assert_eq!(h.state(&title_id).await, None);
-
-    h.backlog_search_a_day(start).await;
-    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    let higher = || vec![release(HIGHER, 20)];
+    h.fetches_nothing(start, higher(), "no Profile").await;
 
     // title_set refuses a Profile with no Want; set one under it so `available` alone
     // keeps the film from a search.
-    let id = title_id.clone();
-    h.world
-        .store
-        .call(move |c| {
-            let change = want::TitleChange {
-                profile_id: Some(ProfileId::new("two")),
-                ..want::TitleChange::default()
-            };
-            want::set_title_in(c, &id, &change)
-        })
-        .await
-        .unwrap();
-    h.backlog_search_a_day(start + DAY).await;
-    h.feed(start + 2 * DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    let change = want::TitleChange {
+        profile_id: Some(ProfileId::new("two")),
+        ..want::TitleChange::default()
+    };
+    h.change_title(&title_id, change).await;
+    h.fetches_nothing(start + DAY, higher(), "a Profile").await;
 
     h.delete(FILM);
-    assert_eq!(
-        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
-        1
-    );
-    assert_eq!(h.world.open_warnings(WarningKind::FileGone).await.len(), 1);
-    h.backlog_search_a_day(start + 2 * DAY).await;
-    h.feed(start + 3 * DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    h.scan_one_gone().await;
+    assert_eq!(h.open_warnings(WarningKind::FileGone).await.len(), 1);
+    h.fetches_nothing(start + 2 * DAY, higher(), "deleted")
+        .await;
     assert_eq!(h.state(&title_id).await, None, "a scan asks for nothing");
 }
 
@@ -453,15 +447,11 @@ async fn a_scan_gives_no_profile_for_files_found_on_disk_a_save_cleared_during_i
     let (held, holding) = tokio::sync::oneshot::channel();
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let library = h.library.clone();
-    let save = tokio::spawn(h.world.store.call(move |_| {
+    let save = tokio::spawn(h.store.call(move |_| {
         held.send(()).unwrap();
         wait.recv().unwrap();
-        library.send_modify(|libraries| {
-            let mut changed = (**libraries).clone();
-            for library in changed.values_mut() {
-                library.profile_for_files_found_on_disk = None;
-            }
-            *libraries = Arc::new(changed);
+        change_library(&library, |library| {
+            library.profile_for_files_found_on_disk = None;
         });
         Ok(())
     }));
@@ -487,66 +477,72 @@ async fn a_film_set_never_to_upgrade_gets_no_want_from_profile_for_files_found_o
     let start = now();
     h.engine.follow(start).await;
     let title_id = h.adopted_film().await;
-    let id = title_id.clone();
-    h.world
-        .store
-        .call(move |c| {
-            let change = want::TitleChange {
-                locked: Some(true),
-                ..want::TitleChange::default()
-            };
-            want::set_title_in(c, &id, &change)
-        })
-        .await
-        .unwrap();
+    let change = want::TitleChange {
+        locked: Some(true),
+        ..want::TitleChange::default()
+    };
+    h.change_title(&title_id, change).await;
     h.profile_for_files_found_on_disk("two");
     h.scan().await;
     assert_eq!(h.state(&title_id).await, None);
-
-    h.backlog_search_a_day(start).await;
-    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    h.fetches_nothing(start, vec![release(HIGHER, 20)], "Locked")
+        .await;
 }
 
-/// A done film whose file a person deleted: its Part goes `skipped`, the Want reads Needs
-/// help everywhere it is served, and nothing is fetched, not even a higher Level from a
-/// Feed, until `want` answers its `file_gone`.
+/// A done film whose file a person deleted: its Part goes `skipped`, the Want reads Missing
+/// everywhere it is served, and nothing is fetched, not even a higher Level from a Feed. Put
+/// back, the next scan closes its `file_gone` and the Want is `available` again,
+/// `want_fulfilled` logged once more. Deleted again, only `want`, answering its `file_gone`,
+/// fetches it.
 #[tokio::test(start_paused = true)]
-async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
+async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted_again() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let (want, part) = h
-        .world
-        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
-        .await;
-    h.matched(&want.title.id).await;
-    h.hold(part, FILM, "1080p").await;
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
+    let want = h.held_film(FILM, "1080p").await;
+    let title_id = &want.title.id;
+    assert_eq!(h.state(title_id).await, Some(WantState::Available), "held");
 
     h.delete(FILM);
+    h.scan_one_gone().await;
+    let served = h.served_states(&want.id, title_id).await;
+    assert_eq!(served, [(); 4].map(|()| json!("missing")), "deleted");
+    h.fetches_nothing(start, vec![release(HIGHER, 20)], "deleted")
+        .await;
     assert_eq!(
-        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
-        1
+        h.part_state(title_id).await,
+        [PartState::Skipped],
+        "deleted"
     );
-    let missing = json!("missing");
-    let served = h.served_states(&want.id, &want.title.id).await;
-    assert_eq!(served, [(); 4].map(|()| missing.clone()));
-    h.backlog_search_a_day(start).await;
-    h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
-    assert_eq!(h.part_state(&want.title.id).await, [PartState::Skipped]);
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
-    assert_eq!(h.events("want_fulfilled").await, 1, "only the first time");
-
-    let answered = h.answer("want").await;
+    assert_eq!(h.state(title_id).await, Some(WantState::Missing), "deleted");
     assert_eq!(
-        answered["jobs"].as_array().unwrap().len(),
+        h.events("want_fulfilled").await,
         1,
-        "{answered:#}"
+        "deleted: only at first"
     );
-    h.run(start + DAY + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 1);
+
+    h.write(FILM);
+    h.scan().await;
+    let gone = h.open_warnings(WarningKind::FileGone).await;
+    assert_eq!(gone, [], "put back");
+    assert_eq!(
+        h.state(title_id).await,
+        Some(WantState::Available),
+        "put back"
+    );
+    assert_eq!(h.events("want_fulfilled").await, 2, "put back");
+    h.scan().await;
+    assert_eq!(h.events("want_fulfilled").await, 2, "put back: logged once");
+    h.backlog_search_a_day(start + DAY).await;
+    assert_eq!(h.indexer.searches(), 0, "put back");
+
+    h.delete(FILM);
+    h.scan_one_gone().await;
+    let answered = h.answer("want").await;
+    let jobs = answered["jobs"].as_array().unwrap().len();
+    assert_eq!(jobs, 1, "wanted again: {answered:#}");
+    h.pace(start + 2 * DAY + MINUTE).await;
+    assert_eq!(h.indexer.searches(), 1, "wanted again");
 }
 
 /// #2629: a Title no metadata source matched has no id to search by, so its `file_gone`
@@ -555,12 +551,8 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
 async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
     let h = Harness::new();
     h.engine.follow(now()).await;
-    let (want, part) = h
-        .world
-        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
-        .await;
-    h.world
-        .store
+    let want = h.held_film(FILM, "1080p").await;
+    h.store
         .call(move |c| {
             c.execute(
                 "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', NULL) WHERE id = ?1",
@@ -570,73 +562,59 @@ async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
         })
         .await
         .unwrap();
-    h.hold(part, FILM, "1080p").await;
     h.delete(FILM);
     h.scan().await;
-    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    let gone = h.open_warnings(WarningKind::FileGone).await;
     assert_eq!(gone.len(), 1, "{gone:#?}");
     let shown = h
         .call("warning_get", json!({ "warning_id": gone[0].id }))
         .await;
     assert_eq!(shown["answers"], json!(["remove"]), "{shown:#}");
     let input = json!({ "warning_id": gone[0].id, "answer": "want" });
-    let registry = h.world.registry_with(&profiles(), &h.engine);
-    let context = CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
-    assert!(
-        registry
-            .call(context, "warning_answer", input)
-            .await
-            .is_err()
-    );
+    assert!(h.try_call("warning_answer", input).await.is_err());
 }
 
 /// An open Want, a running show with both episodes held: the episode whose file a person deleted is
 /// neither searched by the backlog search nor taken from a Feed until `want` answers its
-/// `file_gone`, and the Want reads Missing meanwhile.
+/// `file_gone`, and the Want reads Missing meanwhile. The `file_gone` carries no `want_id`, yet
+/// `warning_list` by `want_id` lists it: a Want's Warnings are every open one about its Title
+/// (#2081).
 #[tokio::test(start_paused = true)]
 async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let parts = parts.await.unwrap();
-    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
-    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
-    h.hold(parts[0].id.clone(), first, "1080p").await;
-    // At the top Level, so the open Want searches nothing for it.
-    h.hold(parts[1].id.clone(), second, "2160p").await;
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::MayReturn));
+    // The second at the top Level, so the open Want searches nothing for it.
+    let (want, paths) = h.held_show(&["1080p", "2160p"]).await;
+    let title_id = &want.title.id;
+    assert_eq!(h.state(title_id).await, Some(WantState::MayReturn), "held");
 
-    h.delete(first);
-    assert_eq!(
-        h.scan().await.media_paths[&MediaPathId::new("films")].gone,
-        1
-    );
-    h.backlog_search_a_day(start).await;
+    h.delete(&paths[0]);
+    h.scan_one_gone().await;
+    let gone = h.open_warnings(WarningKind::FileGone).await;
+    let listed = h.call("warning_list", json!({ "want_id": want.id })).await;
+    let ids: Vec<&Value> = (listed["items"].as_array().unwrap().iter())
+        .map(|warning| &warning["id"])
+        .collect();
+    assert_eq!(ids, [&json!(gone[0].id)], "deleted: {listed:#}");
     let offered = release("Copper.Street.S01E01.2160p.WEB-DL-GROUP", 5);
-    h.feed(start + DAY, vec![offered]).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    h.fetches_nothing(start, vec![offered], "deleted").await;
     assert_eq!(
-        h.part_state(&want.title.id).await,
-        [PartState::Skipped, PartState::Available]
+        h.part_state(title_id).await,
+        [PartState::Skipped, PartState::Available],
+        "deleted"
     );
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
+    assert_eq!(h.state(title_id).await, Some(WantState::Missing), "deleted");
 
     let answered = h.answer("want").await;
+    let jobs = answered["jobs"].as_array().unwrap().len();
+    assert_eq!(jobs, 1, "wanted again: {answered:#}");
+    h.pace(start + DAY + MINUTE).await;
     assert_eq!(
-        answered["jobs"].as_array().unwrap().len(),
-        1,
-        "{answered:#}"
+        h.indexer.searches(),
+        2,
+        "wanted again: the episode, then its season"
     );
-    h.run(start + DAY + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
 }
 
 /// BEHAVIORS.md 7.6: a dismissed `file_gone` counts again among the Warnings when another
@@ -645,17 +623,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
 #[tokio::test(start_paused = true)]
 async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
     let h = Harness::new();
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let parts = parts.await.unwrap();
-    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 2160p WEB-DL.mkv";
-    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
-    h.hold(parts[0].id.clone(), first, "2160p").await;
-    h.hold(parts[1].id.clone(), second, "2160p").await;
+    let (_, paths) = h.held_show(&["2160p", "2160p"]).await;
     let shown = || async {
         let input = json!({ "dismissed": false, "newest_first": true });
         let listed = h.call("warning_list", input).await;
@@ -666,16 +634,16 @@ async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
         ids
     };
 
-    h.delete(first);
+    h.delete(&paths[0]);
     h.scan().await;
-    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    let gone = h.open_warnings(WarningKind::FileGone).await;
     let id = gone[0].id.to_string();
     h.call("warning_dismiss", json!({ "warning_id": id })).await;
     assert_eq!(shown().await, Vec::<String>::new(), "dismissed");
     h.scan().await;
     assert_eq!(shown().await, Vec::<String>::new(), "nothing more gone");
 
-    h.delete(second);
+    h.delete(&paths[1]);
     h.scan().await;
     let shown = shown().await;
     assert_eq!(shown.len(), 2, "{shown:?}");
@@ -690,31 +658,9 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let (film, part) = h
-        .world
-        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
-        .await;
     let film_path = "Arrow Lake (2019)/Arrow Lake (2019) 2160p WEB-DL.mkv";
-    h.hold(part, film_path, "2160p").await;
-    let show = h
-        .world
-        .matched_show(
-            "Copper Street",
-            2019,
-            "two",
-            &[(1, 1), (1, 2), (1, 3)],
-            Some(60),
-        )
-        .await;
-    let title_id = show.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let parts = parts.await.unwrap();
-    let episode = |n: u32| {
-        format!("Copper Street (2019)/Season 01/Copper Street - S01E0{n} 2160p WEB-DL.mkv")
-    };
-    for (part, n) in parts.iter().zip(1..) {
-        h.hold(part.id.clone(), &episode(n), "2160p").await;
-    }
+    let film = h.held_film(film_path, "2160p").await;
+    let (show, episodes) = h.held_show(&["2160p"; 3]).await;
     let states = (h.state(&film.title.id).await, h.state(&show.title.id).await);
     let none = BTreeMap::from([
         ("Arrow Lake".to_owned(), 0),
@@ -723,15 +669,15 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     assert_eq!(h.not_found().await, none);
 
     h.ask_when_missing_more_than(10);
-    let outside = h.world.path("outside");
+    let outside = h.path("outside");
     std::fs::create_dir_all(&outside).unwrap();
-    let films = h.world.path("films");
+    let films = h.path("films");
     for (relative, aside) in [
-        (film_path.to_owned(), "film"),
-        (episode(1), "1"),
-        (episode(2), "2"),
+        (film_path, "film"),
+        (&episodes[0], "1"),
+        (&episodes[1], "2"),
     ] {
-        std::fs::rename(films.join(&relative), outside.join(aside)).unwrap();
+        std::fs::rename(films.join(relative), outside.join(aside)).unwrap();
     }
     let refused = h.engine.scan_library().await;
     assert!(refused.is_err(), "{refused:#?}");
@@ -746,7 +692,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     );
     assert_eq!(
         h.not_found_files(&show.title.id).await,
-        (vec![episode(1), episode(2)], 2)
+        (episodes[..2].to_vec(), 2)
     );
     assert_eq!(h.part_state(&film.title.id).await, [PartState::Available]);
     assert_eq!(
@@ -757,13 +703,13 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
         (h.state(&film.title.id).await, h.state(&show.title.id).await),
         states
     );
-    assert_eq!(h.world.open_warnings(WarningKind::FileGone).await, []);
+    assert_eq!(h.open_warnings(WarningKind::FileGone).await, []);
     h.backlog_search_a_day(start).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
     h.ask_when_missing_more_than(100);
-    std::fs::rename(outside.join("1"), films.join(episode(1))).unwrap();
+    std::fs::rename(outside.join("1"), films.join(&episodes[0])).unwrap();
     let renamed = "Copper Street (2019)/Season 01/Copper Street 1x02.mkv";
     std::fs::rename(outside.join("2"), films.join(renamed)).unwrap();
     let settled = h.scan().await;
@@ -779,11 +725,10 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
 async fn a_missing_media_path_counts_its_files_not_found() {
     let h = Harness::new();
     let (film, part) = h
-        .world
         .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
         .await;
     h.hold(part, FILM, "1080p").await;
-    let (films, away) = (h.world.path("films"), h.world.path("away"));
+    let (films, away) = (h.path("films"), h.path("away"));
     std::fs::rename(&films, &away).unwrap();
     assert!(h.engine.scan_library().await.is_err());
     assert_eq!(
@@ -805,105 +750,43 @@ async fn a_done_shows_deleted_episode_reads_missing_until_removed() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
-        .await;
+    let (want, paths) = h.held_show(&["1080p", "1080p"]).await;
     let title_id = want.title.id.clone();
     let id = title_id.clone();
-    let parts = h.world.store.call(move |c| {
-        c.execute(
-            "UPDATE title SET body = json_set(body, '$.status', 'ended') WHERE id = ?1",
-            [&id],
-        )?;
-        want::parts(c, &id)
-    });
-    let parts = parts.await.unwrap();
-    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
-    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 1080p WEB-DL.mkv";
-    h.hold(parts[0].id.clone(), first, "1080p").await;
-    h.hold(parts[1].id.clone(), second, "1080p").await;
-    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.status', 'ended') WHERE id = ?1",
+                [&id],
+            )?;
+            want::fulfill(c, &id)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.state(&title_id).await, Some(WantState::Available), "held");
 
-    h.delete(first);
+    h.delete(&paths[0]);
     h.scan().await;
-    let missing = json!("missing");
     let served = h.served_states(&want.id, &title_id).await;
-    assert_eq!(served, [(); 4].map(|()| missing.clone()));
-    h.backlog_search_a_day(start).await;
+    assert_eq!(served, [(); 4].map(|()| json!("missing")), "deleted");
     let offered = ["S01E01", "S01E02"]
         .map(|episode| release(&format!("Copper.Street.{episode}.2160p.WEB-DL-GROUP"), 5));
-    h.feed(start + DAY, offered.into()).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    h.fetches_nothing(start, offered.into(), "deleted").await;
 
     let answered = h.answer("remove").await;
-    assert_eq!(answered["title_removed"], false, "{answered:#}");
-    assert_eq!(h.state(&title_id).await, Some(WantState::Available));
+    assert_eq!(answered["title_removed"], false, "removed: {answered:#}");
+    assert_eq!(
+        h.state(&title_id).await,
+        Some(WantState::Available),
+        "removed"
+    );
     assert_eq!(
         h.part_state(&title_id).await,
-        [PartState::Skipped, PartState::Available]
+        [PartState::Skipped, PartState::Available],
+        "removed"
     );
     // Done again, its 1080p episode is not searched for better.
     h.backlog_search_a_day(start + 2 * DAY).await;
-    assert_eq!(h.indexer.searches(), 0);
-}
-
-/// #2081: a `file_gone` carries no `want_id`, yet `warning_list` by `want_id` lists it: a
-/// Want's Warnings are every open one about its Title.
-#[tokio::test(start_paused = true)]
-async fn a_wants_warnings_list_the_file_gone_about_its_title() {
-    let h = Harness::new();
-    h.engine.follow(now()).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(60))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let parts = parts.await.unwrap();
-    let file = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
-    h.hold(parts[0].id.clone(), file, "1080p").await;
-    h.delete(file);
-    h.scan().await;
-    let gone = h.world.open_warnings(WarningKind::FileGone).await;
-    let listed = h.call("warning_list", json!({ "want_id": want.id })).await;
-    let ids: Vec<&Value> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| &w["id"])
-        .collect();
-    assert_eq!(ids, [&json!(gone[0].id)], "{listed:#}");
-}
-
-/// The deleted file of a done film put back: the next scan closes its `file_gone` and the
-/// Want is `available` again, `want_fulfilled` logged once more.
-#[tokio::test(start_paused = true)]
-async fn a_done_films_file_put_back_reads_done_again() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let (want, part) = h
-        .world
-        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
-        .await;
-    h.hold(part, FILM, "1080p").await;
-    h.delete(FILM);
-    h.scan().await;
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Missing));
-
-    h.write(FILM);
-    h.scan().await;
-    assert!(
-        h.world
-            .open_warnings(WarningKind::FileGone)
-            .await
-            .is_empty()
-    );
-    assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
-    assert_eq!(h.events("want_fulfilled").await, 2);
-    h.scan().await;
-    assert_eq!(h.events("want_fulfilled").await, 2, "logged once");
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0);
+    assert_eq!(h.indexer.searches(), 0, "removed");
 }

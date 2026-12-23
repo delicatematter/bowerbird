@@ -9,83 +9,59 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{PartId, ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, Mode, PartState, Profile, Release};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::id::ProfileId;
+use bowerbird_core::{Mode, PartState, Profile};
 use bowerbird_profiles::Profiles;
-use common::{World, now};
+use common::{GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
-const GB: u64 = 1_000_000_000;
 
 type Saved = Arc<BTreeMap<ProfileId, Profile>>;
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
     /// Sends a saved Profile, as a Config save does.
     save: watch::Sender<Saved>,
-    profiles: Profiles,
-    engine: Engine,
 }
 
-impl std::ops::Deref for Harness {
-    type Target = World;
+impl Deref for Harness {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
 impl Harness {
     /// Shadow, no download client, `profiles` by id.
     fn shadow(profiles: Value) -> Self {
-        let world = World::new();
+        let mut world = World::new();
+        world.mode = Mode::Shadow;
         let (save, read) = watch::channel(parse(profiles));
         let profiles = Profiles::new(read).with_scoring(Arc::new(common::examples_scoring));
-        let engine = world.engine(world.settings(), world.plugins());
-        let mut h = Self {
-            world,
-            tracker: FakeFeed::new(true),
-            save,
-            profiles,
-            engine,
-        };
-        h.restart();
-        h
-    }
-
-    /// A fresh Engine over the same store: a new build's first start.
-    fn restart(&mut self) {
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", self.tracker.clone())]),
-            profiles: self.profiles.clone(),
-            download_client: Arc::new(|| None),
-            ..self.world.plugins()
-        };
-        let library = self.world.library_config.clone();
-        self.engine = self
-            .world
-            .engine_as(Mode::Shadow, self.world.settings(), plugins, library);
+        let tracker = FakeFeed::new(true);
+        let mut rig = Rig::with(world, json!({}), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.profiles = profiles.clone();
+            plugins.download_client = Arc::new(|| None);
+        });
+        rig.profiles = profiles;
+        Self { rig, tracker, save }
     }
 
     fn saved(&self, profiles: Value) {
         self.save.send_replace(parse(profiles));
     }
 
-    async fn run(&self, now: i64) {
-        self.engine.follow(now).await;
-        self.engine.pace_at(now).await;
-        self.engine.tick_at(now).await.unwrap();
-    }
-
     /// A film of two hours under `profile`, holding `quality` of `gb` GB.
-    async fn held_film(&self, profile: &str, quality: Value, gb: u64) -> PartId {
+    async fn held_film(&self, profile: &str, quality: Value, gb: u64) {
         let (_, part_id) = self
             .matched_film(
                 "Lark Meadow",
@@ -95,23 +71,18 @@ impl Harness {
                 Some(120),
             )
             .await;
-        let id = part_id.clone();
         self.store
             .call(move |c| {
                 let path = "Lark Meadow (2021)/Lark Meadow (2021).mkv";
-                common::hold(c, &id, "films", path, gb * GB, &quality.to_string())
+                common::hold(c, &part_id, "films", path, gb * GB, &quality.to_string())
             })
             .await
             .unwrap();
-        part_id
     }
 
     /// The Feed brings `name` of `gb` GB; the rounds that choose it.
     async fn chosen(&self, name: &str, gb: u64, at: i64) {
-        let release = Release {
-            bytes: Some(gb * GB),
-            ..common::release_from("tracker", name)
-        };
+        let release = release_gb(name, gb);
         self.tracker.publish(vec![release.clone()]);
         self.tracker.find(vec![release]);
         self.run(at).await;
@@ -130,15 +101,6 @@ impl Harness {
                 let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             })
-            .await
-            .unwrap()
-    }
-
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self.registry_with(&self.profiles, &self.engine);
-        let caller = Caller::User(UserId::generate());
-        registry
-            .call(CallContext { caller }, name, input)
             .await
             .unwrap()
     }
@@ -291,14 +253,14 @@ async fn a_step_stored_without_a_comparison_is_judged_again_at_start() {
     let before = h.judged(UHD).await;
     assert_eq!(before.last().unwrap()["detail"].get("compared"), None);
 
-    h.restart();
+    h.rig.restart();
     h.run(start + 10 * MINUTE).await;
     let judged = h.judged(UHD).await;
     assert_eq!(judged.len(), before.len() + 1, "{judged:?}");
     let compared = &judged.last().unwrap()["detail"]["compared"];
     assert_eq!(compared[0]["reason"], "level_up", "{compared}");
 
-    h.restart();
+    h.rig.restart();
     h.run(start + 15 * MINUTE).await;
     assert_eq!(h.judged(UHD).await.len(), judged.len(), "nothing new");
     let job = h.chosen_job().await;

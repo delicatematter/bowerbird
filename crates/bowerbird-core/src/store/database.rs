@@ -118,15 +118,25 @@ impl Store {
     /// Opens the file, creating it and its directory, and runs [`TABLES`] then `areas` in
     /// this order.
     pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
-        let mut connection = open(&path, areas)?;
+        Self::over(open(&path, areas)?, &path)
+    }
+
+    /// [`Store::open`] of a copy of a store it made: the tables are there, so none is made or
+    /// checked.
+    #[cfg(feature = "fake")]
+    pub fn open_copy(path: &Path) -> Result<Self, StoreError> {
+        Self::over(connect(path)?, path)
+    }
+
+    fn over(mut connection: Connection, path: &Path) -> Result<Self, StoreError> {
         let changes = Changes::default();
         changes.watch(&mut connection)?;
-        let lookups = Mutex::new(open_reader(&path)?);
+        let lookups = Mutex::new(open_reader(path)?);
         let readers = [
-            Mutex::new(open_reader(&path)?),
-            Mutex::new(open_reader(&path)?),
-            Mutex::new(open_reader(&path)?),
-            Mutex::new(open_reader(&path)?),
+            Mutex::new(open_reader(path)?),
+            Mutex::new(open_reader(path)?),
+            Mutex::new(open_reader(path)?),
+            Mutex::new(open_reader(path)?),
         ];
         Ok(Self {
             inner: Arc::new(Inner {
@@ -324,7 +334,8 @@ fn add_comparable(connection: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
+/// The writer's connection, its tables not looked at.
+fn connect(path: &Path) -> Result<Connection, StoreError> {
     let wrap = |source: OpenError| StoreError::Open {
         path: path.to_path_buf(),
         source,
@@ -349,6 +360,11 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     connection.pragma_update(None, "temp_store", "MEMORY")?;
     time_statements(&mut connection)?;
     add_comparable(&connection)?;
+    Ok(connection)
+}
+
+fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
+    let mut connection = connect(path)?;
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
     run(&wanted, &areas)?;

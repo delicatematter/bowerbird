@@ -8,65 +8,50 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WantState};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::Profiles;
+use bowerbird_core::{ExternalIds, Kind, PartState, Release, Want, WantState};
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{GB, Rig, now, release_gb as release};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
-const GB: u64 = 1_000_000_000;
 
-/// 2160p, then 1080p with a target: a two-hour 1080p file of 6 GB is in range and off it,
-/// one of 8 GB on it.
-fn profiles() -> Profiles {
-    common::profiles(json!({"two": {
-        "levels": [
-            { "resolution": "2160p" },
-            { "resolution": "1080p", "target": "4GB/h" },
-        ],
-    }}))
-}
-
-fn plugins(world: &World, indexer: &Arc<FakeFeed>) -> Plugins {
-    Plugins {
-        indexers: common::indexers(vec![("tracker", indexer.clone())]),
-        profiles: profiles(),
-        ..world.plugins()
-    }
-}
-
-fn release(name: &str, gb: u64) -> Release {
-    Release {
-        bytes: Some(gb * GB),
-        ..common::release_from("tracker", name)
-    }
-}
+const ON_TARGET: &str = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
+const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 
 struct Harness {
-    world: World,
+    rig: Rig,
     indexer: Arc<FakeFeed>,
-    engine: Engine,
+}
+
+impl Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
+    /// 2160p, then 1080p with a target: a two-hour 1080p file of 6 GB is in range and off it,
+    /// one of 8 GB on it.
     fn new() -> Self {
-        let world = World::new();
         let indexer = FakeFeed::new(true);
-        let engine = world.engine(world.settings(), plugins(&world, &indexer));
-        Self {
-            world,
-            indexer,
-            engine,
-        }
+        let two = json!({"two": {
+            "levels": [
+                { "resolution": "2160p" },
+                { "resolution": "1080p", "target": "4GB/h" },
+            ],
+        }});
+        let rig = Rig::new(two, &indexer);
+        Self { rig, indexer }
     }
 
     /// `part` held as a two-hour 1080p file of 6 GB: off the 1080p target.
@@ -82,11 +67,10 @@ impl Harness {
     /// [`Harness::hold_at`], `gb` GB.
     async fn hold_sized(&self, part: PartId, path: &str, resolution: &'static str, gb: u64) {
         let path = path.to_owned();
-        let on_disk = self.world.path("films").join(&path);
+        let on_disk = self.path("films").join(&path);
         std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
         std::fs::write(&on_disk, b"").unwrap();
-        self.world
-            .store
+        self.store
             .call(move |c| {
                 want::set_part_state(c, &part, PartState::Available)?;
                 c.execute(
@@ -118,14 +102,13 @@ impl Harness {
     /// [`Harness::done_film`], its file at `resolution` of `gb` GB.
     async fn done_film_sized(&self, resolution: &'static str, gb: u64) -> (WantId, TitleId) {
         let ids = self.held_film(resolution, gb).await;
-        self.run(now()).await;
+        self.pace(now()).await;
         ids
     }
 
     /// A film Want under `two` fulfilled by a file at `resolution` of `gb` GB, the worker not run.
     async fn held_film(&self, resolution: &'static str, gb: u64) -> (WantId, TitleId) {
         let (want, part) = self
-            .world
             .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
             .await;
         let path = "Arrow Lake (2019)/Arrow Lake (2019).mkv";
@@ -138,21 +121,35 @@ impl Harness {
         (want.id, want.title.id)
     }
 
+    /// Copper Street wanted under `two`, its `episodes` out and missing.
+    async fn show(&self, episodes: &[(u32, u32)]) -> (Want, Vec<PartId>) {
+        let want = self
+            .matched_show("Copper Street", 2019, "two", episodes, Some(120))
+            .await;
+        let title_id = want.title.id.clone();
+        let parts = self.store.call(move |c| want::parts(c, &title_id)).await;
+        let parts = parts.unwrap().into_iter().map(|part| part.id);
+        (want, parts.collect())
+    }
+
     async fn state(&self, title_id: &TitleId) -> WantState {
         let title_id = title_id.clone();
-        let want = self.world.store.call(move |c| want::of_title(c, &title_id));
+        let want = self.store.call(move |c| want::of_title(c, &title_id));
         want.await.unwrap().unwrap().state
     }
 
-    async fn run(&self, now: i64) {
-        self.engine.pace_at(now).await;
-        self.engine.tick_at(now).await.unwrap();
+    async fn cancel(&self, want_id: WantId) {
+        let bus = self.bus.clone();
+        self.store
+            .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+            .await
+            .unwrap();
     }
 
     /// The backlog search over a day from `start`.
     async fn backlog_search_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(common::LOOK) {
-            self.run(start + at).await;
+            self.pace(start + at).await;
         }
     }
 
@@ -167,16 +164,12 @@ impl Harness {
     /// `title_get`'s `level` and `wants_better` of the Title's one file, and whether
     /// `title_list`'s `wants_better` lists it.
     async fn judged(&self, title_id: &TitleId) -> (Value, Value, bool) {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let call = |name: &'static str, input: Value| {
-            let context = CallContext {
-                caller: Caller::User(bowerbird_core::id::UserId::generate()),
-            };
-            let registry = &registry;
-            async move { registry.call(context, name, input).await.unwrap() }
-        };
-        let got = call("title_get", json!({ "title_id": title_id })).await;
-        let listed = call("title_list", json!({ "wants_better": true })).await;
+        let got = self
+            .call("title_get", json!({ "title_id": title_id }))
+            .await;
+        let listed = self
+            .call("title_list", json!({ "wants_better": true }))
+            .await;
         let file = &got["media_files"][0];
         (
             file["level"].clone(),
@@ -187,17 +180,51 @@ impl Harness {
 
     /// `want_search` for the Title, as its page's Search now asks.
     async fn ask(&self, title_id: &TitleId) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let input = json!({ "title_id": title_id });
-        registry.call(context, "want_search", input).await.unwrap()
+        self.call("want_search", json!({ "title_id": title_id }))
+            .await
     }
 
-    fn taken(&self) -> Vec<String> {
-        let added = self.world.client.added().into_iter();
-        added.map(|release| release.name).collect()
+    /// `higher` found by an ask at `start` and half downloaded a minute later: its Download.
+    async fn upgrading(&self, title_id: &TitleId, start: i64, higher: &str) -> ClientDownloadId {
+        self.indexer.find(vec![release(higher, 20)]);
+        self.ask(title_id).await;
+        self.pace(start).await;
+        assert_eq!(self.taken(), [higher], "asked");
+        let upgrade = ClientDownloadId::new("fake-1");
+        let half = DownloadFigures {
+            bytes: Some(20 * GB),
+            bytes_done: Some(10 * GB),
+            ..DownloadFigures::default()
+        };
+        self.client
+            .set_status(&upgrade, DownloadState::Downloading, 0.5, half);
+        self.pace(start + MINUTE).await;
+        upgrade
+    }
+
+    /// The film's word from `want_get`, `want_list` asked for nothing, `title_get` and
+    /// `title_list`, in that order.
+    async fn words(&self, want_id: &WantId, title_id: &TitleId) -> Vec<Value> {
+        let got = self.call("want_get", json!({ "want_id": want_id })).await;
+        let listed = self.call("want_list", json!({})).await;
+        let title = self
+            .call("title_get", json!({ "title_id": title_id }))
+            .await;
+        let titles = self.call("title_list", json!({ "held": null })).await;
+        let listed = (listed["items"].as_array().unwrap().iter())
+            .find(|item| item["id"] == want_id.as_str())
+            .map_or(Value::Null, |item| item["state"].clone());
+        vec![
+            got["want"]["state"].clone(),
+            listed,
+            title["want_state"].clone(),
+            titles["items"][0]["want_state"].clone(),
+        ]
+    }
+
+    /// The names of the films and shows searched for, in order.
+    fn searched(&self) -> Vec<String> {
+        self.indexer.queries().into_iter().map(|q| q.name).collect()
     }
 }
 
@@ -213,17 +240,15 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
 
-    let on_target = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
-    h.feed(start + DAY, vec![release(on_target, 8)]).await;
+    h.feed(start + DAY, vec![release(ON_TARGET, 8)]).await;
     assert!(
         h.taken().is_empty(),
         "the same Level, on target, is not taken"
     );
 
-    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
-    h.feed(start + DAY + 15 * MINUTE, vec![release(higher, 20)])
+    h.feed(start + DAY + 15 * MINUTE, vec![release(HIGHER, 20)])
         .await;
-    assert_eq!(h.taken(), [higher]);
+    assert_eq!(h.taken(), [HIGHER]);
     h.backlog_search_a_day(start + 2 * DAY).await;
     assert_eq!(
         h.indexer.searches(),
@@ -239,45 +264,50 @@ async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
     let h = Harness::new();
     let start = now();
     let (_, title_id) = h.done_film_sized("1080p", 8).await;
-    let on_target = release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8);
-    h.indexer.find(vec![on_target.clone()]);
+    h.indexer.find(vec![release(ON_TARGET, 8)]);
     h.ask(&title_id).await;
-    h.run(start).await;
+    h.pace(start).await;
     assert_eq!(h.indexer.searches(), 1, "searched at once");
     assert!(h.taken().is_empty(), "the same Level, on target");
 
-    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
-    h.indexer.find(vec![on_target, release(higher, 20)]);
+    h.indexer
+        .find(vec![release(ON_TARGET, 8), release(HIGHER, 20)]);
     h.ask(&title_id).await;
-    h.run(start + MINUTE).await;
+    h.pace(start + MINUTE).await;
     assert_eq!(h.indexer.searches(), 2);
-    assert_eq!(h.taken(), [higher]);
+    assert_eq!(h.taken(), [HIGHER]);
 }
 
-/// A canceled Want takes nothing, from a Feed or the backlog search; its file stays.
+/// A done film below the top Level, or meeting none, wants better, since a Feed may still move
+/// it up. Canceled, it reads neither Upgrade nor Top, and takes nothing from a Feed or the
+/// backlog search.
 #[tokio::test(start_paused = true)]
-async fn a_canceled_wants_file_is_never_upgraded() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    // Not run before the cancel: the backlog search would take its file off target.
-    let (want_id, title_id) = h.held_film("1080p", 6).await;
-    let bus = h.world.bus.clone();
-    h.world
-        .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    assert_eq!(h.state(&title_id).await, WantState::Canceled);
+async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
+    for (resolution, level) in [("1080p", json!(2)), ("720p", Value::Null)] {
+        let h = Harness::new();
+        let start = now();
+        h.engine.follow(start).await;
+        // Not run before the cancel: the backlog search would take its file off target.
+        let (want_id, title_id) = h.held_film(resolution, 6).await;
+        let judged = h.judged(&title_id).await;
+        assert_eq!(judged, (level.clone(), json!(true), true), "done");
 
-    h.backlog_search_a_day(start).await;
-    let offered = vec![
-        release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8),
-        release("Arrow.Lake.2019.2160p.WEB-DL-GROUP", 20),
-    ];
-    h.feed(start + DAY, offered).await;
-    assert!(h.taken().is_empty());
-    assert_eq!(h.indexer.searches(), 0);
+        h.cancel(want_id).await;
+        assert_eq!(h.state(&title_id).await, WantState::Canceled);
+        let judged = h.judged(&title_id).await;
+        assert_eq!(
+            judged,
+            (level, json!(false), false),
+            "{resolution} canceled"
+        );
+
+        let offered = || vec![release(ON_TARGET, 8), release(HIGHER, 20)];
+        h.indexer.find(offered());
+        h.backlog_search_a_day(start).await;
+        assert_eq!(h.indexer.searches(), 0, "{resolution}: the backlog search");
+        h.feed(start + DAY, offered()).await;
+        assert!(h.taken().is_empty(), "{resolution}: the Feed");
+    }
 }
 
 /// #1933: canceling a done film while its upgrade downloads stops that Download at the next
@@ -287,32 +317,9 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     let h = Harness::new();
     let start = now();
     let (_, title_id) = h.done_film().await;
-    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(higher, 20)]);
-    h.ask(&title_id).await;
-    h.run(start).await;
-    assert_eq!(h.taken(), [higher]);
-    let upgrade = ClientDownloadId::new("fake-1");
-    let half = DownloadFigures {
-        bytes: Some(20 * GB),
-        bytes_done: Some(10 * GB),
-        ..DownloadFigures::default()
-    };
-    h.world
-        .client
-        .set_status(&upgrade, DownloadState::Downloading, 0.5, half);
-    h.run(start + MINUTE).await;
-
-    let registry = h.world.registry_with(&profiles(), &h.engine);
-    let call = |name: &'static str, input: Value| {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let registry = &registry;
-        async move { registry.call(context, name, input).await.unwrap() }
-    };
+    let upgrade = h.upgrading(&title_id, start, HIGHER).await;
     let input = json!({ "title_id": title_id });
-    let got = call("title_get", input.clone()).await;
+    let got = h.call("title_get", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
     let file = |got: &Value| {
         let files = got["media_files"].as_array().unwrap();
@@ -321,34 +328,19 @@ async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
     };
     let held = file(&got);
 
-    call("want_cancel", json!({ "want_id": got["want"]["id"] })).await;
-    let got = call("title_get", input.clone()).await;
+    h.call("want_cancel", json!({ "want_id": got["want"]["id"] }))
+        .await;
+    let got = h.call("title_get", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], true, "canceled");
 
-    h.run(start + 2 * MINUTE).await;
-    assert_eq!(h.world.client.removed(), [upgrade], "its Job stopped");
-    let got = call("title_get", input).await;
+    h.pace(start + 2 * MINUTE).await;
+    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    let got = h.call("title_get", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(file(&got), held, "the held file stays");
-    let on_disk = h.world.path("films").join(held.1.as_str().unwrap());
+    let on_disk = h.path("films").join(held.1.as_str().unwrap());
     assert!(on_disk.exists());
     assert_eq!(h.state(&title_id).await, WantState::Canceled);
-}
-
-/// A done film below the top Level wants better, since a Feed may still move it up; once
-/// canceled, nothing will, and it reads neither Upgrade nor Top.
-#[tokio::test(start_paused = true)]
-async fn title_get_says_a_done_film_below_the_top_wants_better_and_a_canceled_one_does_not() {
-    let h = Harness::new();
-    let (want_id, title_id) = h.done_film().await;
-    assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
-    let bus = h.world.bus.clone();
-    h.world
-        .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    assert_eq!(h.judged(&title_id).await, (json!(2), json!(false), false));
 }
 
 /// An open Want chases the target within a Level too: the backlog search searches its held episode,
@@ -358,19 +350,9 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let part = parts.await.unwrap().remove(0).id;
-    h.hold(
-        part,
-        "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv",
-    )
-    .await;
-    h.run(start).await;
+    let (want, mut parts) = h.show(&[(1, 1)]).await;
+    h.hold(parts.remove(0), STREET).await;
+    h.pace(start).await;
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
     h.backlog_search_a_day(start).await;
@@ -385,35 +367,44 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     assert_eq!(h.taken(), [on_target]);
 }
 
-/// BEHAVIORS.md 3.3: the backlog search, not a Feed, finds an open Want's held episode a higher
-/// Level: the first day's search finds nothing better, the next day's does.
+const STREET: &str = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
+
+/// BEHAVIORS.md 3.3: the backlog search, not a Feed, finds an open Want's held episode a better
+/// copy: the first day's search finds none, the next day's does. A file that meets no Level takes
+/// a Release meeting any, never one meeting none (#1057).
 #[tokio::test(start_paused = true)]
-async fn the_backlog_search_finds_an_open_wants_held_episode_a_higher_level() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let part = parts.await.unwrap().remove(0).id;
-    h.hold(
-        part,
-        "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv",
-    )
-    .await;
+async fn the_backlog_search_finds_an_open_wants_held_episode_a_better_copy() {
+    let [low, fitting, higher] = ["720p", "1080p", "2160p"]
+        .map(|resolution| format!("Copper.Street.S01E01.{resolution}.WEB-DL-GROUP"));
+    for (resolution, first, better) in [
+        ("1080p", vec![], release(&higher, 20)),
+        ("720p", vec![release(&low, 6)], release(&fitting, 6)),
+    ] {
+        let h = Harness::new();
+        let start = now();
+        h.engine.follow(start).await;
+        let (want, mut parts) = h.show(&[(1, 1)]).await;
+        h.hold_at(parts.remove(0), STREET, resolution).await;
+        h.pace(start).await;
+        let state = h.state(&want.title.id).await;
+        assert_eq!(state, WantState::MayReturn, "{resolution} held");
+        let listed = h.judged(&want.title.id).await.2;
+        assert!(listed, "{resolution} held: title_list lists it");
 
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
-    assert!(h.taken().is_empty(), "nothing better found");
+        h.indexer.find(first);
+        h.backlog_search_a_day(start).await;
+        assert_eq!(
+            h.indexer.searches(),
+            2,
+            "{resolution}, day one: the episode, then its season"
+        );
+        assert!(h.taken().is_empty(), "{resolution}, day one: none better");
 
-    let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(higher, 20)]);
-    h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 3, "once a day");
-    assert_eq!(h.taken(), [higher]);
+        h.indexer.find(vec![better.clone()]);
+        h.backlog_search_a_day(start + DAY).await;
+        assert_eq!(h.indexer.searches(), 3, "{resolution}, day two: once a day");
+        assert_eq!(h.taken(), [better.name], "{resolution}, day two");
+    }
 }
 
 /// A Title with no Want is never searched by the backlog search, though its Profile wants better
@@ -423,8 +414,7 @@ async fn the_backlog_search_never_searches_a_title_with_no_want() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    h.world
-        .store
+    h.store
         .call(|c| {
             let ids = ExternalIds::default();
             let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
@@ -456,54 +446,17 @@ async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
         let start = now();
         h.engine.follow(start).await;
         let numbers: Vec<(u32, u32)> = (1..=episodes).map(|number| (1, number)).collect();
-        let want = h
-            .world
-            .matched_show("Copper Street", 2019, "two", &numbers, Some(120))
-            .await;
-        let title_id = want.title.id.clone();
-        let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-        for part in parts.await.unwrap() {
-            let path = format!("Copper Street/S01E{:03}.mkv", part.number.unwrap());
-            h.hold(part.id, &path).await;
+        let (_, parts) = h.show(&numbers).await;
+        for (part, (_, number)) in parts.into_iter().zip(numbers) {
+            h.hold(part, &format!("Copper Street/S01E{number:03}.mkv"))
+                .await;
         }
         for at in (0..HOUR).step_by(60) {
-            h.run(start + at).await;
+            h.pace(start + at).await;
         }
         // The season, then three alone; none asks the season again (#2787).
         assert_eq!(h.indexer.searches(), 4, "{episodes} episodes");
     }
-}
-
-/// An open Want's file that meets no Level is searched by the backlog search and
-/// replaced by a Release meeting any Level, never by one meeting none.
-#[tokio::test(start_paused = true)]
-async fn an_open_wants_file_meeting_no_level_is_searched_and_replaced() {
-    let h = Harness::new();
-    let start = now();
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    let part = parts.await.unwrap().remove(0).id;
-    let path = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
-    h.hold_at(part, path, "720p").await;
-    h.run(start).await;
-    assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
-    assert!(h.judged(&want.title.id).await.2, "title_list lists it");
-
-    h.indexer
-        .find(vec![release("Copper.Street.S01E01.720p.WEB-DL-GROUP", 6)]);
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
-    assert!(h.taken().is_empty(), "a Release meeting no Level");
-
-    let fitting = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(fitting, 6)]);
-    h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 3);
-    assert_eq!(h.taken(), [fitting]);
 }
 
 /// A done Want's file that meets no Level takes any Level from a Feed, and is never searched.
@@ -530,31 +483,6 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_canceled_wants_file_meeting_no_level_is_never_replaced() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    let (want_id, title_id) = h.done_film_at("720p").await;
-    let bus = h.world.bus.clone();
-    h.world
-        .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
-        .await
-        .unwrap();
-    assert_eq!(
-        h.judged(&title_id).await,
-        (Value::Null, json!(false), false)
-    );
-
-    let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(fitting, 6)]);
-    h.backlog_search_a_day(start).await;
-    h.feed(start + DAY, vec![release(fitting, 6)]).await;
-    assert!(h.taken().is_empty());
-    assert_eq!(h.indexer.searches(), 0);
-}
-
 /// The backlog search's pace is unchanged by upgrades: 32 held episodes wanting better across four
 /// seasons are searched at most 4 an hour, and an episode at most twice: with its season, then
 /// alone when that search found nothing for it (#1641). Half a day has room for 48 searches, more
@@ -567,22 +495,16 @@ async fn many_episodes_wanting_better_keep_the_backlog_search_pace() {
     let episodes: Vec<(u32, u32)> = (1..=4)
         .flat_map(|season| (1..=8).map(move |number| (season, number)))
         .collect();
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &episodes, Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
-    for part in parts.await.unwrap() {
-        let (season, number) = (part.season.unwrap(), part.number.unwrap());
+    let (_, parts) = h.show(&episodes).await;
+    for (part, (season, number)) in parts.into_iter().zip(episodes) {
         let path = format!("Copper Street/S{season:02}E{number:02}.mkv");
-        h.hold(part.id, &path).await;
+        h.hold(part, &path).await;
     }
 
     let mut before = 0;
     for hour in 0..12 {
         for at in (0..HOUR).step_by(5 * 60) {
-            h.run(start + hour * HOUR + at).await;
+            h.pace(start + hour * HOUR + at).await;
         }
         let searches = h.indexer.searches();
         assert!(
@@ -592,19 +514,12 @@ async fn many_episodes_wanting_better_keep_the_backlog_search_pace() {
         before = searches;
     }
     assert!(before >= 32, "each episode was searched: {before}");
-    let most: i64 = h
-        .world
-        .store
-        .call(|c| {
-            Ok(c.query_row(
-                "SELECT coalesce(max(n), 0) FROM
-                     (SELECT count(*) AS n FROM job_part GROUP BY part_id)",
-                [],
-                |r| r.get(0),
-            )?)
-        })
-        .await
-        .unwrap();
+    let most = h
+        .count(
+            "SELECT coalesce(max(n), 0) FROM
+                 (SELECT count(*) AS n FROM job_part GROUP BY part_id)",
+        )
+        .await;
     assert!(most <= 2, "with its season, then alone: {most}");
 }
 
@@ -614,100 +529,33 @@ async fn many_episodes_wanting_better_keep_the_backlog_search_pace() {
 async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file() {
     let h = Harness::new();
     let start = now();
-    let want = h
-        .world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1), (2, 2)], Some(120))
-        .await;
-    let title_id = want.title.id.clone();
-    let id = title_id.clone();
-    let parts = h.world.store.call(move |c| want::parts(c, &id));
-    for part in parts.await.unwrap() {
-        let number = part.number.unwrap();
+    let (want, parts) = h.show(&[(1, 1), (2, 2)]).await;
+    for (part, number) in parts.into_iter().zip(1..) {
         let path = format!("Copper Street (2019)/Season 01/Copper Street - S01E0{number}.mkv");
-        h.hold(part.id, &path).await;
+        h.hold(part, &path).await;
     }
     let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(higher, 20)]);
-    h.ask(&title_id).await;
-    h.run(start).await;
-    assert_eq!(h.taken(), [higher]);
-    let upgrade = ClientDownloadId::new("fake-1");
-    let half = DownloadFigures {
-        bytes: Some(20 * GB),
-        bytes_done: Some(10 * GB),
-        ..DownloadFigures::default()
-    };
-    h.world
-        .client
-        .set_status(&upgrade, DownloadState::Downloading, 0.5, half);
-    h.run(start + MINUTE).await;
-
-    let registry = h.world.registry_with(&profiles(), &h.engine);
-    let call = |name: &'static str, input: Value| {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let registry = &registry;
-        async move { registry.call(context, name, input).await.unwrap() }
-    };
-    let input = json!({ "title_id": title_id });
-    let got = call("title_get", input.clone()).await;
+    let upgrade = h.upgrading(&want.title.id, start, higher).await;
+    let input = json!({ "title_id": want.title.id });
+    let got = h.call("title_get", input.clone()).await;
     assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
     assert_eq!(got["parts_available"], 2, "both held");
 
-    let second = json!({"seasons": [2]});
-    let scope = json!({"selection": second, "future": false});
-    call(
-        "want_rescope",
-        json!({ "want_id": want.id, "scope": scope }),
-    )
-    .await;
-    let got = call("title_get", input.clone()).await;
+    let scope = json!({"selection": {"seasons": [2]}, "future": false});
+    let rescope = json!({ "want_id": want.id, "scope": scope });
+    h.call("want_rescope", rescope).await;
+    let got = h.call("title_get", input.clone()).await;
     assert_eq!(
         got["downloads"][0]["stopping"], true,
         "narrowed past: {got}"
     );
 
-    h.run(start + 2 * MINUTE).await;
-    assert_eq!(h.world.client.removed(), [upgrade], "its Job stopped");
-    let got = call("title_get", input).await;
+    h.pace(start + 2 * MINUTE).await;
+    assert_eq!(h.client.removed(), [upgrade], "its Job stopped");
+    let got = h.call("title_get", input).await;
     assert_eq!(got["downloads"], json!([]));
     assert_eq!(got["parts_available"], 2, "both still held: {got}");
-    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
-    assert!(h.world.path("films").join(first).exists());
-}
-
-impl Harness {
-    /// The film's word from `want_get`, `want_list` asked for nothing, `title_get` and
-    /// `title_list`, in that order.
-    async fn words(&self, want_id: &WantId, title_id: &TitleId) -> Vec<Value> {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let call = |name: &'static str, input: Value| {
-            let context = CallContext {
-                caller: Caller::User(bowerbird_core::id::UserId::generate()),
-            };
-            let registry = &registry;
-            async move { registry.call(context, name, input).await.unwrap() }
-        };
-        let got = call("want_get", json!({ "want_id": want_id })).await;
-        let listed = call("want_list", json!({})).await;
-        let title = call("title_get", json!({ "title_id": title_id })).await;
-        let titles = call("title_list", json!({ "held": null })).await;
-        let listed = (listed["items"].as_array().unwrap().iter())
-            .find(|item| item["id"] == want_id.as_str())
-            .map_or(Value::Null, |item| item["state"].clone());
-        vec![
-            got["want"]["state"].clone(),
-            listed,
-            title["want_state"].clone(),
-            titles["items"][0]["want_state"].clone(),
-        ]
-    }
-
-    /// The names of the films and shows searched for, in order.
-    fn searched(&self) -> Vec<String> {
-        self.indexer.queries().into_iter().map(|q| q.name).collect()
-    }
+    assert!(h.path("films").join(STREET).exists());
 }
 
 /// #2142: a fulfilled Want whose file is off its Level's target reads Off target on every
@@ -730,68 +578,41 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
 }
 
 /// #2469: Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
-/// `want_list` lists it only under its own state, and `open` does not count it.
+/// `want_list` lists it only under its own state, and `open` does not count it. The default
+/// list's `total` and `open` are the sum of `by_state` over every state but available, canceled
+/// and off_target (BEHAVIORS 1.12, #2610).
 #[tokio::test(start_paused = true)]
 async fn want_list_leaves_out_an_off_target_want_unless_named() {
     let h = Harness::new();
     h.engine.follow(now()).await;
     let (want_id, _) = h.done_film().await;
-    h.world
-        .matched_film("Copper Street", 2019, "two", PartState::Missing, Some(120))
-        .await;
-    let registry = h.world.registry_with(&profiles(), &h.engine);
-    let list = |input: Value| {
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let registry = &registry;
-        async move { registry.call(context, "want_list", input).await.unwrap() }
-    };
+    h.show(&[(1, 1)]).await;
     let names = |listed: &Value| -> Vec<String> {
         (listed["items"].as_array().unwrap().iter())
             .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
             .collect()
     };
 
-    let open = list(json!({})).await;
+    let open = h.call("want_list", json!({})).await;
     assert_eq!(names(&open), ["Copper Street"], "{open}");
     assert_eq!(open["open"], 1, "{open}");
-    let off = list(json!({"states": ["off_target"]})).await;
+    let rows = open["by_state"].as_array().unwrap();
+    let in_state = |row: &Value| row["state"].as_str().unwrap().to_owned();
+    assert!(
+        rows.iter().any(|row| in_state(row) == "off_target"),
+        "{open}"
+    );
+    let counted: u64 = (rows.iter())
+        .filter(|row| !["available", "canceled", "off_target"].contains(&&*in_state(row)))
+        .map(|row| row["wants"].as_u64().unwrap())
+        .sum();
+    assert_eq!(open["total"], counted, "{open}");
+    assert_eq!(open["open"], counted, "{open}");
+
+    let off = h.call("want_list", json!({"states": ["off_target"]})).await;
     assert_eq!(names(&off), ["Arrow Lake"], "{off}");
     assert_eq!(off["items"][0]["id"], want_id.as_str());
     assert_eq!(off["open"], 1, "`open` does not depend on `states`");
-}
-
-/// #2610: the default list, its `total` and `open` count the states the description names:
-/// every state but available, canceled and off_target (BEHAVIORS 1.12), so they equal the
-/// sum of `by_state` over those states.
-#[tokio::test(start_paused = true)]
-async fn the_default_lists_total_is_the_open_states_of_by_state() {
-    let h = Harness::new();
-    h.engine.follow(now()).await;
-    h.done_film().await;
-    h.world
-        .matched_film("Copper Street", 2019, "two", PartState::Missing, Some(120))
-        .await;
-    let registry = h.world.registry_with(&profiles(), &h.engine);
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let listed = registry
-        .call(context, "want_list", json!({}))
-        .await
-        .unwrap();
-    let rows = listed["by_state"].as_array().unwrap();
-    let states: Vec<&str> = rows.iter().map(|r| r["state"].as_str().unwrap()).collect();
-    assert!(states.contains(&"off_target"), "{listed}");
-    let open: u64 = (rows.iter())
-        .filter(|r| {
-            !["available", "canceled", "off_target"].contains(&r["state"].as_str().unwrap())
-        })
-        .map(|r| r["wants"].as_u64().unwrap())
-        .sum();
-    assert_eq!(listed["total"], open, "{listed}");
-    assert_eq!(listed["open"], open, "{listed}");
 }
 
 /// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,
@@ -818,19 +639,17 @@ async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    h.world
-        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
-        .await;
-    h.run(start).await;
+    h.show(&[(1, 1)]).await;
+    h.pace(start).await;
     // Each search of the episode also asks its season (#2784).
     let street = ["Copper Street"; 2];
     assert_eq!(h.searched(), street, "a new Want, at once");
     h.held_film("1080p", 6).await;
 
     let later = start + DAY + MINUTE;
-    h.run(later).await;
+    h.pace(later).await;
     assert_eq!(h.searched(), [street, street].concat());
-    h.run(later + 15 * MINUTE).await;
+    h.pace(later + 15 * MINUTE).await;
     assert_eq!(
         h.searched(),
         [&street[..], &street, &["Arrow Lake"]].concat()
@@ -846,8 +665,7 @@ async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
     h.engine.follow(start).await;
     h.held_film("1080p", 6).await;
     let opened = bowerbird_core::date::timestamp(start);
-    h.world
-        .store
+    h.store
         .call(move |c| {
             c.execute(
                 "UPDATE feed SET body = json_set(body, '$.row.gap_opened_at', ?1)",
@@ -858,9 +676,9 @@ async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
         .await
         .unwrap();
     for at in (0..12 * HOUR).step_by(common::LOOK) {
-        h.run(start + at).await;
+        h.pace(start + at).await;
     }
     assert_eq!(h.indexer.searches(), 0, "catching up");
-    h.run(start + 12 * HOUR + MINUTE).await;
+    h.pace(start + 12 * HOUR + MINUTE).await;
     assert_eq!(h.searched(), ["Arrow Lake"]);
 }

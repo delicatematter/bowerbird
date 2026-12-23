@@ -11,26 +11,25 @@
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, JobId, MediaPathId, ProfileId};
+use bowerbird_core::id::{JobId, MediaPathId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFile, DownloadFiles, FetchedLink, IndexerProtocol, PartMetadata, Placed,
-    PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
-    SourcePath, StorageProbe, TitleMetadata,
+    DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed, PlacementMethod, Placer,
+    Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire, SourcePath, StorageProbe,
+    TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
-use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
+use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_files::process::{HeaderReader, Unpack};
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Rig, World, levels, release_from};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tokio::sync::Notify;
@@ -209,22 +208,16 @@ impl Placer for Placing {
 }
 
 struct Show {
-    world: World,
+    rig: Rig,
     crash: Arc<Crash>,
-    settings: EngineSettings,
-    plugins: Plugins,
 }
 
 impl std::ops::Deref for Show {
-    type Target = World;
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
-}
-
-fn release(name: &str) -> Release {
-    common::release_from("fake", name)
 }
 
 /// Gravel Harbor (2024), one aired episode; the Indexer has it at 1080p and 720p.
@@ -256,40 +249,34 @@ fn show() -> Show {
             ..TitleMetadata::new(Kind::Show, "Gravel Harbor", Some(2024))
         }],
     });
-    let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![
-        release("Gravel.Harbor.S01E01.720p.WEB-DL-GROUP"),
-        release(CHOSEN),
+    let indexer = FakeFeed::finding(vec![
+        release_from("fake", "Gravel.Harbor.S01E01.720p.WEB-DL-GROUP"),
+        release_from("fake", CHOSEN),
     ]);
-    let indexers = BTreeMap::from([(IndexerId::new("fake"), indexer)]);
-    let plugins = Plugins {
-        metadata_source,
-        indexers: Arc::new(move || indexers.clone()),
-        profiles: common::profiles(serde_json::json!({"hd": {
-            "levels": [{ "resolution": "any" }],
-        }})),
-        download_client: common::always(Arc::new(Client(world.client.clone(), crash.clone()))),
-        processor: Some(Arc::new(Unpacking(crash.clone()))),
-        container_reader: Arc::new(Reading(crash.clone())),
-        placer: Arc::new(Placing {
-            library: world.path("shows"),
-            crash: crash.clone(),
-        }),
-        seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
-    };
     world.storage.allow_unchecked_files = false;
-    let settings = world.settings();
-    Show {
-        world,
-        crash,
-        settings,
-        plugins,
-    }
+    let client = Client(world.client.clone(), crash.clone());
+    let placer = Placing {
+        library: world.path("shows"),
+        crash: crash.clone(),
+    };
+    let profiles = serde_json::json!({ "hd": levels(&["any"]) });
+    let rig = Rig::with(world, profiles, |plugins| {
+        *plugins = Plugins {
+            metadata_source,
+            indexers: common::indexers(vec![("fake", indexer)]),
+            download_client: common::always(Arc::new(client)),
+            processor: Some(Arc::new(Unpacking(crash.clone()))),
+            container_reader: Arc::new(Reading(crash.clone())),
+            placer: Arc::new(placer),
+            ..plugins.clone()
+        };
+    });
+    Show { rig, crash }
 }
 
 impl Show {
     fn engine(&self) -> Engine {
-        self.world
-            .engine(self.settings.clone(), self.plugins.clone())
+        (self.world).engine(self.settings.clone(), self.plugins.clone())
     }
 
     /// The Want, matched, with its Job started: the first Engine's.
@@ -359,15 +346,7 @@ impl Show {
 
     /// The one Job, through `job_list`.
     async fn job(&self) -> Job {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine(), &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let output = registry
-            .call(context, "job_list", serde_json::json!({}))
-            .await
-            .unwrap();
+        let output = self.call("job_list", serde_json::json!({})).await;
         let items = output["items"].as_array().unwrap();
         assert_eq!(items.len(), 1, "{output:#}");
         serde_json::from_value(items[0].clone()).unwrap()
@@ -422,21 +401,21 @@ impl Show {
     }
 
     /// The Job placed the episode exactly once, and left no Unpack folder or placing file.
-    async fn placed_once(&self, at: Point) {
+    async fn placed_once(&self, case: &str) {
         let job = self.job().await;
-        assert_eq!(job.state, JobState::Succeeded, "{at:?}: {job:?}");
-        assert_eq!(self.files_under("shows"), [PLACED], "{at:?}");
+        assert_eq!(job.state, JobState::Succeeded, "{case}: {job:?}");
+        assert_eq!(self.files_under("shows"), [PLACED], "{case}");
         assert_eq!(
             std::fs::read(self.path(format!("shows/{PLACED}"))).unwrap(),
             VIDEO,
-            "{at:?}"
+            "{case}"
         );
-        assert_eq!(self.media_files().await, [PLACED], "{at:?}");
-        assert_eq!(self.events_named("release_placed").await, 1, "{at:?}");
+        assert_eq!(self.media_files().await, [PLACED], "{case}");
+        assert_eq!(self.events_named("release_placed").await, 1, "{case}");
         assert_eq!(
             self.files_under("downloads"),
             [format!("{CHOSEN}/gravel.harbor.s01e01.zip")],
-            "{at:?}: the Download keeps seeding"
+            "{case}: the Download keeps seeding"
         );
     }
 }
@@ -449,14 +428,13 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
     let s = show();
     let first = s.wanted().await;
     s.crash(first, Point::Added).await;
-    let names = || -> Vec<String> { s.client.added().into_iter().map(|r| r.name).collect() };
-    assert_eq!(names(), [CHOSEN]);
+    assert_eq!(s.taken(), [CHOSEN]);
     let job = s.job().await;
     assert_eq!((job.stage, job.client_download_id), (Stage::Fetch, None));
 
     let restarted = s.restart().await;
     assert_eq!(
-        names(),
+        s.taken(),
         [CHOSEN, CHOSEN],
         "added once more, the same Release"
     );
@@ -470,23 +448,29 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
     assert_eq!(s.events_named("release_grabbed").await, 1);
 
     restarted.tick().await.unwrap();
-    assert_eq!(names().len(), 2, "never a third add");
+    assert_eq!(s.taken().len(), 2, "never a third add");
     s.complete();
     restarted.tick().await.unwrap();
-    s.placed_once(Point::Added).await;
+    s.placed_once("after the restart").await;
 }
 
 /// A crash at each point between the finished Download and the recorded file. The
 /// restart's Job runs the rest again: the episode is placed once, and nothing of the cut
 /// run is left in the Library.
+///
+/// After the rename, the Job's placer step says the file was placed before a restart, not that
+/// a repeat take found it in place (#2781). A scan before the Job's next round leaves the
+/// unrecorded file to the Job (#1285).
 #[tokio::test]
 async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once() {
-    for at in [
-        Point::Unpacked,
-        Point::Verifying,
-        Point::Moving,
-        Point::Placed,
+    for (at, scans) in [
+        (Point::Unpacked, false),
+        (Point::Verifying, false),
+        (Point::Moving, false),
+        (Point::Placed, false),
+        (Point::Placed, true),
     ] {
+        let case = format!("{at:?}, scans {scans}");
         let s = show();
         let first = s.wanted().await;
         first.tick().await.unwrap();
@@ -496,63 +480,39 @@ async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once(
         assert_eq!(
             (job.stage, job.state),
             (Stage::Process, JobState::Running),
-            "{at:?}"
+            "{case}: crashed"
         );
-        assert!(s.media_files().await.is_empty(), "{at:?}");
+        assert!(s.media_files().await.is_empty(), "{case}: crashed");
+        if at == Point::Placed {
+            assert_eq!(s.files_under("shows"), [PLACED], "{case}: crashed");
+        }
 
-        let restarted = s.restart().await;
-        s.placed_once(at).await;
+        let restarted = s.started().await;
+        if scans {
+            let scanned = restarted.scan_library().await.unwrap().unwrap();
+            let shows = &scanned.media_paths[&MediaPathId::new("shows")];
+            assert_eq!(
+                (shows.adopted, shows.unmatched),
+                (0, 0),
+                "{case}: the placed file is the Job's: {scanned:#?}"
+            );
+            assert!(s.media_files().await.is_empty(), "{case}: scanned");
+        }
         restarted.tick().await.unwrap();
-        s.placed_once(at).await;
+        s.placed_once(&format!("{case}: first round")).await;
+        if at == Point::Placed {
+            let (_, steps) = s.world.job(&restarted, &job).await;
+            let placer: Vec<&str> = (steps.iter())
+                .filter(|step| step.step == "placer")
+                .map(|step| step.reason.as_str())
+                .collect();
+            assert_eq!(placer.len(), 1, "{case}: {steps:#?}");
+            assert!(
+                placer[0].ends_with(", placed before a restart"),
+                "{case}: {steps:#?}"
+            );
+        }
+        restarted.tick().await.unwrap();
+        s.placed_once(&format!("{case}: second round")).await;
     }
-}
-
-/// #2781: a crash after the rename, then a restart: the Job's placer step says the file was
-/// placed before a restart, not that a repeat take found it in place.
-#[tokio::test]
-async fn a_restart_after_the_rename_says_the_file_was_placed_before_it() {
-    let s = show();
-    let first = s.wanted().await;
-    first.tick().await.unwrap();
-    s.complete();
-    s.crash(first, Point::Placed).await;
-    let restarted = s.restart().await;
-    let (job, steps) = s.world.job(&restarted, &s.job().await).await;
-    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    let placer: Vec<&str> = (steps.iter())
-        .filter(|step| step.step == "placer")
-        .map(|step| step.reason.as_str())
-        .collect();
-    assert_eq!(placer.len(), 1, "{steps:#?}");
-    assert!(
-        placer[0].ends_with(", placed before a restart"),
-        "{steps:#?}"
-    );
-}
-
-/// #1285: a crash between the rename and the record leaves the episode in the Library with
-/// no record. A scan after the restart, before the Job's next round, leaves it to the Job,
-/// which then records it as its own.
-#[tokio::test]
-async fn a_scan_after_a_crash_between_rename_and_record_leaves_the_file_to_its_job() {
-    let s = show();
-    let first = s.wanted().await;
-    first.tick().await.unwrap();
-    s.complete();
-    s.crash(first, Point::Placed).await;
-    assert_eq!(s.files_under("shows"), [PLACED]);
-    assert!(s.media_files().await.is_empty());
-
-    let restarted = s.started().await;
-    let scanned = restarted.scan_library().await.unwrap().unwrap();
-    let shows = &scanned.media_paths[&MediaPathId::new("shows")];
-    assert_eq!(
-        (shows.adopted, shows.unmatched),
-        (0, 0),
-        "the placed file is the Job's: {scanned:#?}"
-    );
-    assert!(s.media_files().await.is_empty());
-
-    restarted.tick().await.unwrap();
-    s.placed_once(Point::Placed).await;
 }

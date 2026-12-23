@@ -17,28 +17,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ShowStatus};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind};
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_profiles::Profiles;
+use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{DAY, Rig, World, levels, now};
 use serde_json::{Value, json};
 
 const TMDB: u64 = 9_207;
-const DAY: i64 = 24 * 3600;
 const PACK: &str = "Copper.Fen.S01-S02.2160p.WEB-DL-GRP";
-
-/// `uhd`'s best Level is 2160p; `hd` has 1080p alone.
-fn profiles() -> Profiles {
-    common::profiles(json!({
-        "uhd": {
-            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        },
-        "hd": { "levels": [{ "resolution": "1080p" }] },
-    }))
-}
 
 /// Both seasons, as the pack holds them.
 const EPISODES: [(u32, u32); 7] = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (2, 1)];
@@ -51,18 +38,25 @@ fn single(number: u32) -> String {
 }
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
-    engine: Engine,
     title_id: TitleId,
+}
+
+impl std::ops::Deref for Harness {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Harness {
     /// Copper Fen, an ended show of six episodes and a second season of one. A scan finds
-    /// 1 to 3 at 1080p and 4 to 6 at 2160p; season 2 was never downloaded. The worker matches it. No Profile yet. The
-    /// Tracker finds `found` for every search.
+    /// 1 to 3 at 1080p and 4 to 6 at 2160p; season 2 was never downloaded. The worker matches
+    /// it. No Profile yet: `uhd`'s best Level is 2160p, `hd` has 1080p alone. The Tracker finds
+    /// `found` for every search.
     async fn new(found: &[String]) -> Self {
-        let world = World::new();
         let releases = (found.iter())
             .map(|name| common::release_from("tracker", name))
             .collect();
@@ -74,32 +68,30 @@ impl Harness {
             .map(|(season, number, air)| (*season, *number, air.as_str()))
             .collect();
         let metadata = common::show("Copper Fen", TMDB, ShowStatus::Ended, &episodes);
-        let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
+        let profiles = json!({ "uhd": levels(&["2160p", "1080p"]), "hd": levels(&["1080p"]) });
+        let rig = Rig::with(World::new(), profiles, |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata],
-            }),
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: profiles(),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
+            });
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        });
         for number in 1..=6 {
             let resolution = if number <= 3 { "1080p" } else { "2160p" };
             let relative = format!(
                 "Copper Fen (2024)/Season 01/Copper.Fen.S01E0{number}.{resolution}.WEB-DL-GRP.mkv"
             );
-            let path = world.path("films").join(relative);
+            let path = rig.path("films").join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"video").unwrap();
         }
-        let scanned = engine.scan_library().await.unwrap().unwrap();
+        let scanned = rig.engine.scan_library().await.unwrap().unwrap();
         assert_eq!(
             scanned.media_paths[&MediaPathId::new("films")].adopted,
             6,
             "six episodes"
         );
-        engine.match_adopted_at(now()).await.unwrap();
-        let title_id = world
+        rig.engine.match_adopted_at(now()).await.unwrap();
+        let title_id = rig
             .store
             .call(|c| {
                 let ids = ExternalIds {
@@ -111,19 +103,10 @@ impl Harness {
             .await
             .unwrap();
         Self {
-            world,
+            rig,
             tracker,
-            engine,
             title_id,
         }
-    }
-
-    async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
-        let context = CallContext {
-            caller: Caller::User(UserId::generate()),
-        };
-        registry.call(context, operation, input).await.unwrap()
     }
 
     /// A person gives the show `profile` on its page (2.11): its Want covers what it holds.
@@ -134,19 +117,11 @@ impl Harness {
         title["want"]["id"].as_str().unwrap().to_owned()
     }
 
-    /// A person sets the Want's seasons.
-    async fn choose(&self, want_id: &str, seasons: &[u32]) {
-        let scope = json!({ "selection": { "seasons": seasons }, "future": false });
-        let input = json!({ "want_id": want_id, "scope": scope });
-        self.call("want_rescope", input).await;
-    }
-
     /// The worker for a day from `start`, then every Download finishes, a file per episode
     /// its name holds, and is placed.
     async fn run_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(common::LOOK) {
-            self.engine.pace_at(start + at).await;
-            self.engine.tick_at(start + at).await.unwrap();
+            self.pace(start + at).await;
         }
         for (index, release) in self.taken().iter().enumerate() {
             let held: Vec<(u32, u32)> = if release == PACK {
@@ -165,7 +140,7 @@ impl Harness {
                 })
                 .collect();
             let id = ClientDownloadId::new(format!("fake-{}", index + 1));
-            self.world.client.complete(&id, files);
+            self.client.complete(&id, files);
         }
         for minute in 0..30 {
             self.engine
@@ -180,16 +155,10 @@ impl Harness {
         self.call("title_get", input).await
     }
 
-    fn taken(&self) -> Vec<String> {
-        let added = self.world.client.added().into_iter();
-        added.map(|release| release.name).collect()
-    }
-
     /// The episode numbers the Job that took `release` holds.
     async fn taken_for(&self, release: &str) -> Vec<u32> {
         let release = release.to_owned();
         let mut numbers: Vec<u32> = self
-            .world
             .store
             .call(move |c| {
                 let mut statement = c.prepare(
@@ -250,8 +219,9 @@ impl Harness {
     }
 }
 
-/// The Profile allows 4K, so the whole held season is upgraded. Episode 3 has no single anywhere. The pack is taken for 1 to 3, which are
-/// upgraded; 4 to 6 keep their files; season 2 is not placed. One season search, no other call.
+/// The Profile allows 4K, so the whole held season is upgraded. Episode 3 has no single
+/// anywhere. The pack is taken for 1 to 3, which are upgraded; 4 to 6 keep their files; season
+/// 2 is not placed. One season search, no other call.
 #[tokio::test(start_paused = true)]
 async fn a_held_season_upgrades_from_a_4k_pack_that_also_holds_a_season_not_held() {
     let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
@@ -280,7 +250,7 @@ async fn a_held_season_upgrades_from_a_4k_pack_that_also_holds_a_season_not_held
         .collect();
     expected.push((1, "skipped".to_owned(), Vec::new()));
     assert_eq!(episodes, expected);
-    let placed: Vec<String> = (h.world.placer.destinations().iter())
+    let placed: Vec<String> = (h.placer.destinations().iter())
         .map(|placed| placed.as_path().display().to_string())
         .collect();
     assert_eq!(placed.len(), 3, "{placed:#?}");
@@ -300,54 +270,42 @@ async fn the_same_season_under_a_1080p_profile_takes_nothing() {
     assert_eq!(h.taken(), Vec::<String>::new());
 }
 
-/// A person who asked for season 2 and then unselected it left it out: the pack is refused
-/// for it (4.4), and the singles on offer are taken instead.
+/// A person who unselected season 2 after asking for it, or who canceled the Want and then
+/// asked for season 1, left season 2 out by hand: the pack is refused for it (4.4), and the
+/// singles on offer are taken instead.
 #[tokio::test(start_paused = true)]
-async fn the_same_season_after_a_person_unselected_the_other_refuses_the_pack() {
-    let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
-    let want_id = h.give_profile("uhd").await;
-    h.choose(&want_id, &[1, 2]).await;
-    h.choose(&want_id, &[1]).await;
-    h.run_a_day(now()).await;
+async fn the_same_season_with_the_other_left_out_by_hand_refuses_the_pack() {
+    for case in ["unselected", "canceled, then season 1 asked for"] {
+        let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
+        let want_id = h.give_profile("uhd").await;
+        let scope =
+            |seasons: &[u32]| json!({ "selection": { "seasons": seasons }, "future": false });
+        if case == "unselected" {
+            for seasons in [&[1, 2][..], &[1]] {
+                let input = json!({ "want_id": want_id, "scope": scope(seasons) });
+                h.call("want_rescope", input).await;
+            }
+        } else {
+            h.call("want_cancel", json!({ "want_id": want_id })).await;
+            let input = json!({
+                "kind": "show",
+                "name": "Copper Fen",
+                "ids": { "tmdb_id": TMDB },
+                "scope": scope(&[1]),
+            });
+            h.call("want_add", input).await;
+        }
+        h.run_a_day(now()).await;
 
-    let mut taken = h.taken();
-    taken.sort();
-    assert_eq!(taken, [single(1), single(2)]);
-    let judged = h.pack_judged().await;
-    assert!(!judged.is_empty());
-    assert!(
-        (judged.iter()).all(|reason| reason == "also holds S02E01, left out by hand"),
-        "{judged:#?}"
-    );
-}
-
-/// A person who canceled the Want and then asked for season 1 set its Scope: season 2 is
-/// left out by hand, so the pack is refused.
-#[tokio::test(start_paused = true)]
-async fn asking_for_a_season_after_a_cancel_refuses_the_pack() {
-    let h = Harness::new(&[PACK.to_owned(), single(1), single(2)]).await;
-    let want_id = h.give_profile("uhd").await;
-    h.call("want_cancel", json!({ "want_id": want_id })).await;
-    let input = json!({
-        "kind": "show",
-        "name": "Copper Fen",
-        "ids": { "tmdb_id": TMDB },
-        "scope": { "selection": { "seasons": [1] }, "future": false },
-    });
-    h.call("want_add", input).await;
-    h.run_a_day(now()).await;
-
-    let mut taken = h.taken();
-    taken.sort();
-    assert_eq!(taken, [single(1), single(2)]);
-    let judged = h.pack_judged().await;
-    assert!(!judged.is_empty());
-    assert!(
-        judged
-            .iter()
-            .all(|reason| reason.ends_with("left out by hand")),
-        "{judged:#?}"
-    );
+        let mut taken = h.taken();
+        taken.sort();
+        assert_eq!(taken, [single(1), single(2)], "{case}");
+        let judged = h.pack_judged().await;
+        assert!(!judged.is_empty(), "{case}");
+        for reason in judged {
+            assert_eq!(reason, "also holds S02E01, left out by hand", "{case}");
+        }
+    }
 }
 
 /// 4.5: a full season wins over singles. With a 2160p single of each of 1 to 3 on offer, the

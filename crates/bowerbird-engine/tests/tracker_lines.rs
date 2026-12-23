@@ -9,157 +9,113 @@
 
 use crate::common;
 
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, WantId};
-use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
-use bowerbird_core::{Kind, OperationError, PartState, Release, Title};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{ErrorKind, OperationError, PartState};
+use bowerbird_engine::Engine;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use common::World;
+use common::{Answering, Rig, World, levels};
 use futures::FutureExt;
-use futures::future::BoxFuture;
 use serde_json::json;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 const FILM: &str = "Birch.Lane.2019.1080p.WEB-DL-GRP";
 
+/// When each search went, and for which name.
+type Calls = Arc<Mutex<Vec<(Instant, String)>>>;
+
 /// A Tracker that finds [`FILM`] for "Birch Lane" and nothing else. Paced, each call first
 /// takes its turn at the real limiter, one a minute with no burst past the first.
 struct StandIn {
-    id: &'static str,
-    feed: Arc<FakeFeed>,
-    paced: Option<HttpClient>,
-    /// When each search went, and for which name and season.
-    calls: Mutex<Vec<(Instant, String, Option<u32>)>>,
-    refused: Mutex<Vec<String>>,
+    indexer: Arc<Answering>,
+    calls: Calls,
+    refused: Arc<Mutex<Vec<String>>>,
 }
 
 impl StandIn {
-    fn new(id: &'static str, paced: bool, feed: Arc<FakeFeed>) -> Arc<Self> {
+    fn new(id: &'static str, paced: bool, has_feed: bool) -> Self {
+        let key = RateLimitKey::Indexer(IndexerId::new(id));
         let paced = paced.then(|| {
             let http = HttpClient::new().unwrap();
-            let key = RateLimitKey::Indexer(IndexerId::new(id));
             http.set_rate_limit(&key, Some(RateLimit::per_minute(1, 1)));
             http
         });
-        Arc::new(Self {
-            id,
-            feed,
-            paced,
-            calls: Mutex::default(),
-            refused: Mutex::default(),
-        })
+        let (calls, refused) = (Calls::default(), Arc::<Mutex<Vec<String>>>::default());
+        let (called, turned_away) = (Arc::clone(&calls), Arc::clone(&refused));
+        let indexer = Answering::over(FakeFeed::new(has_feed), move |query| {
+            let (http, key, name) = (paced.clone(), key.clone(), query.name.clone());
+            let (called, turned_away) = (Arc::clone(&called), Arc::clone(&turned_away));
+            async move {
+                if let Some(http) = http
+                    && let Err(error) = http.turn(&key).await
+                {
+                    turned_away.lock().unwrap().push(error.to_string());
+                    let kind = ErrorKind::Unavailable;
+                    return Err(OperationError::new(kind, error.to_string()));
+                }
+                let found = (name == "Birch Lane").then(|| common::release_from(id, FILM));
+                called.lock().unwrap().push((Instant::now(), name));
+                Ok(found.into_iter().collect())
+            }
+            .boxed()
+        });
+        Self {
+            indexer,
+            calls,
+            refused,
+        }
     }
 
-    fn calls(&self) -> Vec<(Instant, String, Option<u32>)> {
+    fn calls(&self) -> Vec<(Instant, String)> {
         self.calls.lock().unwrap().clone()
     }
 
     fn calls_for(&self, name: &str) -> usize {
-        self.calls().iter().filter(|(_, of, _)| of == name).count()
-    }
-}
-
-impl IndexerProtocol for StandIn {
-    fn search<'a>(
-        &'a self,
-        query: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        async move {
-            if let Some(http) = &self.paced {
-                let key = RateLimitKey::Indexer(IndexerId::new(self.id));
-                if let Err(error) = http.turn(&key).await {
-                    self.refused.lock().unwrap().push(error.to_string());
-                    let kind = bowerbird_core::ErrorKind::Unavailable;
-                    return Err(OperationError::new(kind, error.to_string()));
-                }
-            }
-            let call = (Instant::now(), query.name.clone(), query.season);
-            self.calls.lock().unwrap().push(call);
-            Ok(if query.name == "Birch Lane" {
-                vec![common::release_from(self.id, FILM)]
-            } else {
-                Vec::new()
-            })
-        }
-        .boxed()
-    }
-
-    fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
-        self.feed.search_terms(query)
-    }
-
-    fn has_feed(&self) -> bool {
-        self.feed.has_feed
-    }
-
-    fn used_for(&self, title: &Title) -> bool {
-        self.feed.used_for(title)
-    }
-
-    fn points(&self, kind: Kind) -> i64 {
-        self.feed.points(kind)
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        self.feed.feed_page(next)
-    }
-
-    fn fetch_link<'a>(
-        &'a self,
-        release: &'a Release,
-    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        self.feed.fetch_link(release)
+        self.calls().iter().filter(|(_, of)| of == name).count()
     }
 }
 
 struct Lib {
-    world: World,
-    paced: Arc<StandIn>,
-    quick: [Arc<StandIn>; 2],
-    engine: Engine,
+    rig: Rig,
+    paced: StandIn,
+    quick: [StandIn; 2],
+}
+
+impl Deref for Lib {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Lib {
     /// One paced Tracker and two unpaced; the second unpaced one has a Feed.
     fn new() -> Self {
-        let world = World::new();
-        let paced = StandIn::new("paced", true, FakeFeed::new(false));
+        let paced = StandIn::new("paced", true, false);
         let quick = [
-            StandIn::new("quick", false, FakeFeed::new(false)),
-            StandIn::new("quick-feed", false, FakeFeed::new(true)),
+            StandIn::new("quick", false, false),
+            StandIn::new("quick-feed", false, true),
         ];
-        let plugins = Plugins {
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{"resolution": "any"}],
-            }})),
-            indexers: common::indexers(vec![
-                ("paced", paced.clone()),
-                ("quick", quick[0].clone()),
-                ("quick-feed", quick[1].clone()),
-            ]),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        Self {
-            world,
-            paced,
-            quick,
-            engine,
-        }
+        let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
+            plugins.indexers = common::indexers(vec![
+                ("paced", paced.indexer.clone()),
+                ("quick", quick[0].indexer.clone()),
+                ("quick-feed", quick[1].indexer.clone()),
+            ]);
+        });
+        Self { rig, paced, quick }
     }
 
     /// "Tinker Comet" with `seasons` seasons of two missing episodes, searched: a Job each.
     async fn tinker_comet(&self, seasons: u32) {
         let episodes: Vec<(u32, u32)> = (1..=seasons).flat_map(|s| [(s, 1), (s, 2)]).collect();
-        let want = (self.world)
+        let want = self
             .matched_show("Tinker Comet", 2012, "hd", &episodes, None)
             .await;
         let jobs = self.engine.search(want.id).await.unwrap();
@@ -170,12 +126,12 @@ impl Lib {
         );
     }
 
-    async fn birch_lane(&self) -> WantId {
+    async fn film(&self, name: &str) -> WantId {
         let missing = PartState::Missing;
-        let (want, _) = (self.world)
-            .matched_film("Birch Lane", 2019, "hd", missing, None)
-            .await;
-        want.id
+        self.matched_film(name, 2019, "hd", missing, None)
+            .await
+            .0
+            .id
     }
 
     /// Waits until [`FILM`] went to the client, and answers when.
@@ -184,7 +140,7 @@ impl Lib {
             let mut every = tokio::time::interval(Duration::from_millis(100));
             loop {
                 every.tick().await;
-                if self.world.client.added().len() == 1 {
+                if self.client.added().len() == 1 {
                     return Instant::now();
                 }
             }
@@ -200,16 +156,10 @@ impl Lib {
             let mut every = tokio::time::interval(Duration::from_secs(1));
             loop {
                 every.tick().await;
-                let running: i64 = (self.world.store)
-                    .call(|c| {
-                        let sql = "SELECT count(*) FROM job
-                                   WHERE json_extract(body, '$.state') = 'running'
-                                       AND json_extract(body, '$.stage') = 'search'";
-                        Ok(c.query_row(sql, [], |row| row.get(0))?)
-                    })
-                    .await
-                    .unwrap();
-                if running == 0 {
+                let running = "SELECT count(*) FROM job
+                     WHERE json_extract(body, '$.state') = 'running'
+                         AND json_extract(body, '$.stage') = 'search'";
+                if self.count(running).await == 0 {
                     return;
                 }
             }
@@ -220,11 +170,11 @@ impl Lib {
     }
 }
 
-/// The worker's rounds, once a second, as `Engine::start` runs them.
-fn work(engine: &Engine) -> JoinHandle<()> {
+/// The worker's rounds, one each `seconds`; `Engine::start` runs one a second.
+fn work(engine: &Engine, seconds: u64) -> JoinHandle<()> {
     let engine = engine.clone();
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(Duration::from_secs(1));
+        let mut every = tokio::time::interval(Duration::from_secs(seconds));
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
@@ -242,21 +192,18 @@ fn work(engine: &Engine) -> JoinHandle<()> {
 async fn tinker_comets_seasons_at_a_paced_tracker_hold_no_other_titles_choice() {
     let lib = Lib::new();
     lib.tinker_comet(4).await;
-    let birch_lane = lib.birch_lane().await;
+    let birch_lane = lib.film("Birch Lane").await;
     lib.engine.search(birch_lane).await.unwrap();
     let start = Instant::now();
-    let worker = work(&lib.engine);
+    let worker = work(&lib.engine, 1);
     let chosen = lib.chosen().await;
     for quick in &lib.quick {
         let asked = quick.calls();
-        let birch = asked
-            .iter()
-            .find(|(_, name, _)| name == "Birch Lane")
-            .unwrap();
+        let birch = asked.iter().find(|(_, name)| name == "Birch Lane").unwrap();
         assert!(birch.0 - start < Duration::from_secs(5), "{asked:?}");
     }
     let paced = lib.paced.calls();
-    let at = paced.iter().position(|(_, name, _)| name == "Birch Lane");
+    let at = paced.iter().position(|(_, name)| name == "Birch Lane");
     assert!(at.is_some_and(|at| at <= 2), "{paced:?}");
     let answered = paced[at.unwrap()].0;
     assert!(chosen - answered < Duration::from_secs(2), "{paced:?}");
@@ -273,13 +220,11 @@ async fn the_paced_tracker_gets_one_search_a_minute_across_all_jobs() {
     let lib = Lib::new();
     lib.tinker_comet(10).await;
     for name in ["Amber Field", "Cedar Point", "Dune Road"] {
-        let missing = PartState::Missing;
-        let (want, _) = (lib.world)
-            .matched_film(name, 2019, "hd", missing, None)
-            .await;
-        lib.engine.search(want.id).await.unwrap();
+        let want = lib.film(name).await;
+        lib.engine.search(want).await.unwrap();
     }
-    let worker = work(&lib.engine);
+    // The limiter sets the pace, not the rounds.
+    let worker = work(&lib.engine, 15);
     lib.ended().await;
     worker.abort();
 
@@ -302,9 +247,9 @@ async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {
     let lib = Lib::new();
     let start = Instant::now();
     lib.engine.follow(common::now()).await;
-    lib.birch_lane().await;
+    lib.film("Birch Lane").await;
     lib.tinker_comet(2).await;
-    let worker = work(&lib.engine);
+    let worker = work(&lib.engine, 1);
     let answered = async {
         let mut every = tokio::time::interval(Duration::from_millis(100));
         while lib.quick[0].calls_for("Tinker Comet") < 2 {
@@ -317,6 +262,7 @@ async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {
     assert_eq!(lib.paced.calls_for("Tinker Comet"), 1, "the second waits");
 
     lib.quick[1]
+        .indexer
         .feed
         .publish([common::release_from("quick-feed", FILM)]);
     let polls = lib.engine.follow(common::now()).await;

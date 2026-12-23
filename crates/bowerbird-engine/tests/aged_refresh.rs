@@ -9,6 +9,7 @@
 use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::TitleId;
@@ -19,14 +20,14 @@ use bowerbird_core::{
     ErrorKind, ExternalIds, FileNumbering, Kind, OperationError, PartNumber, PartState, Scope,
     WarningKind, date,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::EngineSettings;
 use bowerbird_wants::want::{self, NewWant};
-use common::{ChangingSource, World, now};
+use common::{ChangingSource, DAY, Rig, World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::json;
 
-const DAY: i64 = 86_400;
+const HOUR: i64 = 3600;
 
 /// Films by TMDB id, each looked up as last set; the ids in `down` fail. Counts lookups.
 #[derive(Default)]
@@ -37,13 +38,14 @@ struct Films {
 }
 
 impl Films {
+    fn set(&self, metadata: TitleMetadata) {
+        let id = metadata.ids.tmdb_id.unwrap();
+        self.titles.lock().unwrap().insert(id, metadata);
+    }
+
     fn lookups(&self, tmdb: u64) -> u32 {
-        self.lookups
-            .lock()
-            .unwrap()
-            .get(&tmdb)
-            .copied()
-            .unwrap_or(0)
+        let lookups = self.lookups.lock().unwrap();
+        lookups.get(&tmdb).copied().unwrap_or(0)
     }
 
     fn total(&self) -> u32 {
@@ -97,10 +99,24 @@ fn film(name: &str, tmdb: u64) -> TitleMetadata {
     }
 }
 
+/// `count` films, each called `name` and its number, their TMDB ids from `first` on.
+fn films(name: &str, first: u64, count: u64) -> Vec<TitleMetadata> {
+    (0..count)
+        .map(|n| film(&format!("{name} {n}"), first + n))
+        .collect()
+}
+
 struct Library {
-    world: World,
+    rig: Rig,
     source: Arc<Films>,
-    engine: Engine,
+}
+
+impl Deref for Library {
+    type Target = Rig;
+
+    fn deref(&self) -> &Rig {
+        &self.rig
+    }
 }
 
 impl Library {
@@ -110,45 +126,35 @@ impl Library {
         let source = Arc::new(Films::default());
         let mut ids = Vec::new();
         for metadata in films {
-            let tmdb = metadata.ids.tmdb_id.unwrap();
-            source.titles.lock().unwrap().insert(tmdb, metadata.clone());
+            source.set(metadata.clone());
             let id = wanted_film(&world, metadata).await;
             filled_at(&world, &id, at - age).await;
             ids.push(id);
         }
-        let plugins = Plugins {
-            metadata_source: source.clone(),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        (
-            Self {
-                world,
-                source,
-                engine,
-            },
-            ids,
-        )
+        let rig = Rig::with(world, json!({}), |plugins| {
+            plugins.metadata_source = source.clone();
+        });
+        (Self { rig, source }, ids)
     }
 
-    /// The `title_refresh` run at `at`, and the worker's pace then.
-    async fn run(&self, at: i64) {
-        self.engine.refresh_titles_since(at, false).await.unwrap();
-        self.engine.pace_at(at).await;
-    }
-
-    async fn expired(&self) -> Vec<Vec<TitleId>> {
-        let open = self.world.open_warnings(WarningKind::MetadataExpired).await;
-        (open.into_iter())
-            .map(|warning| warning.titles.into_iter().map(|t| t.id).collect())
-            .collect()
-    }
-
-    async fn name(&self, id: &TitleId) -> String {
+    async fn title(&self, id: &TitleId) -> bowerbird_core::Title {
         let id = id.clone();
-        let title = self.world.store.call(move |c| want::title(c, &id));
-        title.await.unwrap().name
+        self.store.call(move |c| want::title(c, &id)).await.unwrap()
     }
+}
+
+/// The `title_refresh` run at `at`, and the worker's pace then.
+async fn run(rig: &Rig, at: i64) {
+    rig.engine.refresh_titles_since(at, false).await.unwrap();
+    rig.engine.pace_at(at).await;
+}
+
+/// The Titles each open `metadata_expired` names.
+async fn expired(world: &World) -> Vec<Vec<TitleId>> {
+    let open = world.open_warnings(WarningKind::MetadataExpired).await;
+    (open.into_iter())
+        .map(|warning| warning.titles.into_iter().map(|t| t.id).collect())
+        .collect()
 }
 
 async fn wanted_film(world: &World, metadata: &TitleMetadata) -> TitleId {
@@ -197,67 +203,101 @@ async fn filled_at(world: &World, id: &TitleId, at: i64) {
         .unwrap();
 }
 
+/// Sets the stored Tags as an older build and a person left them.
+async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
+    let (id, tags) = (id.clone(), tags.to_string());
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.tags', json(?2)) WHERE id = ?1",
+                (&id, &tags),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 /// A film four months and 29 days old is left alone; a day later, before six months, it is
-/// looked up once and takes the source's words. No Warning shows.
+/// looked up once, and no Warning shows. It takes the source's name, rating and genre, which
+/// it was stored without (#2644). A studio Tag an older build gave goes; a Tag a person added
+/// stays, and one a person removed stays removed.
 #[tokio::test(start_paused = true)]
-async fn a_title_is_refreshed_before_its_metadata_expires() {
+async fn a_title_is_refreshed_at_five_months_and_takes_what_the_source_says() {
     let start = now();
     let (library, ids) = Library::new(&[film("Lantern Bay", 7001)], start, 149 * DAY).await;
-    library.run(start).await;
+    let tags = json!({"film": "classifier", "2000s": "classifier", "harbor-pictures": "classifier",
+        "keeper": "added", "drama": "removed"});
+    tagged(&library, &ids[0], tags).await;
+    run(&library, start).await;
     assert_eq!(library.source.lookups(7001), 0, "under five months");
 
-    library
-        .source
-        .titles
-        .lock()
-        .unwrap()
-        .insert(7001, film("Lantern Bay Returns", 7001));
-    library.run(start + DAY + 1).await;
+    let mut rated = film("Lantern Bay Returns", 7001);
+    rated.facts.rating = Rating::out_of_ten(8.3, 100);
+    rated.facts.genres = vec!["Drama".into()];
+    library.source.set(rated);
+    run(&library, start + DAY + 1).await;
     assert_eq!(library.source.lookups(7001), 1, "five months old");
-    assert_eq!(library.name(&ids[0]).await, "Lantern Bay Returns");
-    assert!(library.expired().await.is_empty());
+    let title = library.title(&ids[0]).await;
+    assert_eq!(title.name, "Lantern Bay Returns", "five months old");
+    assert_eq!(title.rating, Rating::out_of_ten(8.3, 1), "five months old");
+    assert_eq!(title.genre.as_deref(), Some("Drama"), "five months old");
+    let tags: Vec<&str> = title.tags.iter().map(|tag| tag.as_str()).collect();
+    assert_eq!(
+        tags,
+        ["2000s", "film", "keeper"],
+        "studio gone, a person's kept"
+    );
+    assert!(expired(&library).await.is_empty(), "before six months");
 
-    library.run(start + 2 * DAY).await;
+    run(&library, start + 2 * DAY).await;
     assert_eq!(library.source.lookups(7001), 1, "refreshed, so young again");
 }
 
-/// A first start over a year-old library of 30 films: one Warning names all 30 at once, one
-/// lookup goes out, then one a day (30 days over 30 films). Each film is looked up once, and
-/// the Warning closes with the last.
+/// A library due at once is looked up one film at a time, 30 days over its films apart, each
+/// once: 30 films a year old at a first start, and 20 five months old (#2644). One Warning
+/// names every film past six months at once, and closes with the last.
 #[tokio::test(start_paused = true)]
 async fn an_old_library_is_refreshed_one_at_a_time_and_never_bursts() {
-    let start = now();
-    let films: Vec<TitleMetadata> = (0..30)
-        .map(|n| film(&format!("Harbor Film {n}"), 7100 + n))
-        .collect();
-    let (library, ids) = Library::new(&films, start, 365 * DAY).await;
-
-    library.run(start).await;
-    assert_eq!(
-        library.expired().await,
-        std::slice::from_ref(&ids),
-        "one Warning, all 30"
-    );
-    assert_eq!(library.source.total(), 1, "a first start sends one lookup");
-    for later in [60, 3600, DAY - 1] {
-        library.run(start + later).await;
-        assert_eq!(library.source.total(), 1, "nothing more {later} s on");
+    for (count, age, apart, warned) in [
+        (30, 365 * DAY, DAY, true),
+        (20, 160 * DAY, 36 * HOUR, false),
+    ] {
+        let start = now();
+        let (library, ids) = Library::new(&films("Harbor Film", 7100, count), start, age).await;
+        // Twelve-hour steps: a lookup before its turn still shows.
+        let mut times: Vec<i64> = (0..30 * DAY).step_by(12 * 3600).collect();
+        times.extend([60, HOUR, apart - 1]);
+        times.sort_unstable();
+        for later in times {
+            run(&library, start + later).await;
+            let due = u32::try_from((later / apart + 1).min(ids.len() as i64)).unwrap();
+            let total = library.source.total();
+            assert_eq!(total, due, "{count} films, {later} s on");
+            if later == 0 {
+                let named = if warned {
+                    vec![ids.clone()]
+                } else {
+                    Vec::new()
+                };
+                assert_eq!(
+                    expired(&library).await,
+                    named,
+                    "{count} films, at the start"
+                );
+            }
+        }
+        let once = (7100..7100 + count).all(|tmdb| library.source.lookups(tmdb) == 1);
+        assert!(once, "{count} films, each once");
+        // The Warning reads the store before the round's refresh.
+        run(&library, start + 30 * DAY).await;
+        assert!(
+            expired(&library).await.is_empty(),
+            "{count} films, all done"
+        );
+        assert_eq!(u64::from(library.source.total()), count, "all done");
     }
-    library.run(start + DAY).await;
-    assert_eq!(library.source.total(), 2, "the next a day on");
-
-    for day in 2..30 {
-        library.run(start + day * DAY).await;
-    }
-    assert_eq!(library.source.total(), 30);
-    assert!(
-        (7100..7130).all(|tmdb| library.source.lookups(tmdb) == 1),
-        "each once"
-    );
-    // The Warning reads the store before the round's refresh.
-    library.run(start + 30 * DAY).await;
-    assert!(library.expired().await.is_empty(), "all refreshed");
-    assert_eq!(library.source.total(), 30);
 }
 
 /// The oldest film's source is down: its stored name stays, and it is tried again after a
@@ -266,22 +306,14 @@ async fn an_old_library_is_refreshed_one_at_a_time_and_never_bursts() {
 #[tokio::test(start_paused = true)]
 async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     let start = now();
-    let films: Vec<TitleMetadata> = (0..60)
-        .map(|n| film(&format!("Quay Film {n}"), 7200 + n))
-        .collect();
-    let (library, ids) = Library::new(&films, start, 160 * DAY).await;
-    filled_at(&library.world, &ids[0], start - 200 * DAY).await;
+    let (library, ids) = Library::new(&films("Quay Film", 7200, 60), start, 160 * DAY).await;
+    filled_at(&library, &ids[0], start - 200 * DAY).await;
     library.source.down.lock().unwrap().insert(7200);
-    library
-        .source
-        .titles
-        .lock()
-        .unwrap()
-        .insert(7200, film("Quay Film Renamed", 7200));
+    library.source.set(film("Quay Film Renamed", 7200));
 
     let mut seen = Vec::new();
     for hours in [0, 12, 24, 36, 48, 60, 72] {
-        library.run(start + hours * 3600).await;
+        run(&library, start + hours * HOUR).await;
         seen.push((hours, library.source.lookups(7200), library.source.total()));
     }
     assert_eq!(
@@ -297,12 +329,9 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
         ],
         "(hours, tries of the failing film, lookups in all)"
     );
-    assert_eq!(
-        library.name(&ids[0]).await,
-        "Quay Film 0",
-        "stored data kept"
-    );
-    assert_eq!(library.expired().await, [vec![ids[0].clone()]]);
+    let title = library.title(&ids[0]).await;
+    assert_eq!(title.name, "Quay Film 0", "stored data kept");
+    assert_eq!(expired(&library).await, [vec![ids[0].clone()]]);
 }
 
 /// #2170: a show whose source lists no episodes holds one a scan numbered. Its weekly
@@ -338,136 +367,48 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
         .await
         .unwrap();
     filled_at(&world, &id, start - 200 * DAY).await;
-    let plugins = Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-    let library = Library {
-        engine: world.engine(world.settings(), plugins),
-        source: Arc::new(Films::default()),
-        world,
-    };
+    let rig = Rig::with(world, json!({}), |plugins| {
+        plugins.metadata_source = source.clone();
+    });
 
-    library.run(start).await;
-    assert_eq!(
-        library.expired().await,
-        [vec![id.clone()]],
-        "past six months"
-    );
+    run(&rig, start).await;
+    assert_eq!(expired(&rig).await, [vec![id.clone()]], "past six months");
     assert_eq!(source.lookups(&empty), 1);
 
-    library.run(start + DAY).await;
-    assert!(library.expired().await.is_empty(), "refreshed");
+    run(&rig, start + DAY).await;
+    assert!(expired(&rig).await.is_empty(), "refreshed");
     assert_eq!(
         source.lookups(&empty),
         1,
         "a show with more to come rests a week"
     );
-    library.run(start + 7 * DAY).await;
+    run(&rig, start + 7 * DAY).await;
     assert_eq!(source.lookups(&empty), 2);
 }
 
-fn rated(name: &str, tmdb: u64, rating: f64, genre: &str) -> TitleMetadata {
-    let mut metadata = film(name, tmdb);
-    metadata.facts.rating = Rating::out_of_ten(rating, 100);
-    metadata.facts.genres = vec![genre.into()];
-    metadata
-}
-
-/// Sets the stored Tags as an older build and a person left them.
-async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
-    let (id, tags) = (id.clone(), tags.to_string());
-    world
-        .store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET body = json_set(body, '$.tags', json(?2)) WHERE id = ?1",
-                (&id, &tags),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-}
-
-/// #2644: a held film stored with no rating, genre or current Tags gets the source's at the
-/// first `title_refresh` run once it is five months old. A studio Tag an older build gave goes;
-/// a Tag a person added stays, and one a person removed stays removed.
+/// Run now on `title_refresh` looks up every held film, one per start spacing (the default
+/// minute), and once each (#2644). A restart and an on-time run in the middle drop nothing
+/// (#2654). Then the Run now is over and age applies.
 #[tokio::test(start_paused = true)]
-async fn a_held_film_with_no_rating_gets_one_at_the_scheduled_refresh() {
+async fn run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart() {
     let start = now();
-    let (library, ids) = Library::new(&[film("Lantern Bay", 7401)], start, 151 * DAY).await;
-    tagged(
-        &library.world,
-        &ids[0],
-        json!({"film": "classifier", "2000s": "classifier", "harbor-pictures": "classifier",
-            "keeper": "added", "drama": "removed"}),
-    )
-    .await;
-    library
-        .source
-        .titles
-        .lock()
-        .unwrap()
-        .insert(7401, rated("Lantern Bay", 7401, 8.3, "Drama"));
-
-    library.run(start).await;
-    assert_eq!(library.source.lookups(7401), 1);
-    let id = ids[0].clone();
-    let title = (library.world.store.call(move |c| want::title(c, &id)))
-        .await
-        .unwrap();
-    assert_eq!(title.rating, Rating::out_of_ten(8.3, 1));
-    assert_eq!(title.genre.as_deref(), Some("Drama"));
-    let tags: Vec<&str> = title.tags.iter().map(|tag| tag.as_str()).collect();
-    assert_eq!(
-        tags,
-        ["2000s", "film", "keeper"],
-        "studio gone, a person's kept"
-    );
-}
-
-/// #2644: 20 films five months old are looked up one at a time, 36 hours apart (30 days
-/// over 20), so every one once within the month and never two at once.
-#[tokio::test(start_paused = true)]
-async fn a_library_is_refreshed_over_time_never_in_one_burst() {
-    let start = now();
-    let films: Vec<TitleMetadata> = (0..20)
-        .map(|n| film(&format!("Pier Film {n}"), 7500 + n))
-        .collect();
-    let (library, _) = Library::new(&films, start, 160 * DAY).await;
-    let mut most = 0;
-    // Twelve-hour steps: a lookup sooner than 36 hours still shows.
-    for hour in (0..30 * 24).step_by(12) {
-        let before = library.source.total();
-        library.run(start + hour * 3600).await;
-        most = most.max(library.source.total() - before);
-        let due = u32::try_from(hour / 36 + 1).unwrap().min(20);
-        assert_eq!(library.source.total(), due, "hour {hour}");
-    }
-    assert_eq!(most, 1, "one lookup at a time");
-    assert!((7500..7520).all(|tmdb| library.source.lookups(tmdb) == 1));
-}
-
-/// #2644: Run now on `title_refresh` looks up every held film at once, one per start spacing
-/// (the default minute), and once each: a second hour asks nothing more.
-#[tokio::test(start_paused = true)]
-async fn run_now_looks_up_every_held_title_one_a_minute() {
-    let start = now();
-    let films: Vec<TitleMetadata> = (0..5)
-        .map(|n| rated(&format!("Dock Film {n}"), 7600 + n, 7.0, "Drama"))
-        .collect();
-    let (library, _) = Library::new(&films, start, DAY).await;
-    let plugins = Plugins {
-        metadata_source: library.source.clone(),
-        ..library.world.plugins()
-    };
-    let engine = library.world.engine(EngineSettings::default(), plugins);
-    assert_eq!(engine.refresh_titles_since(start, true).await.unwrap(), 5);
+    let (mut library, _) = Library::new(&films("Dock Film", 7600, 5), start, DAY).await;
+    library.rig.settings = EngineSettings::default();
+    library.rig.restart();
+    let due = library.engine.refresh_titles_since(start, true);
+    assert_eq!(due.await.unwrap(), 5, "Run now");
     let mut seen = Vec::new();
-    for seconds in [0, 30, 60, 90, 120, 180, 240, 300, 3600] {
-        engine.pace_at(start + seconds).await;
+    for seconds in [0, 30, 60, 90, 120, 180, 240, 300, 3600, 7200] {
+        if seconds == 120 {
+            library.rig.restart();
+            library.engine.resume_run_now(start).await;
+        }
+        library.engine.pace_at(start + seconds).await;
         seen.push((seconds, library.source.total()));
+        if seconds == 120 {
+            let on_time = library.engine.refresh_titles_since(start + 150, false);
+            on_time.await.unwrap();
+        }
     }
     assert_eq!(
         seen,
@@ -480,55 +421,16 @@ async fn run_now_looks_up_every_held_title_one_a_minute() {
             (180, 4),
             (240, 5),
             (300, 5),
-            (3600, 5)
+            (3600, 5),
+            (7200, 5)
         ],
-        "(seconds, lookups in all)"
+        "(seconds, lookups in all), a restart at 120"
     );
-    engine
-        .refresh_titles_since(start + DAY, false)
-        .await
-        .unwrap();
-    engine.pace_at(start + DAY).await;
+    let each: Vec<u32> = (7600..7605).map(|id| library.source.lookups(id)).collect();
+    assert_eq!(each, [1; 5], "each film once");
+
+    run(&library, start + DAY).await;
     assert_eq!(library.source.total(), 5, "an on-time run waits the age");
-}
-
-/// #2654: a restart and an on-time run in the middle of a Run now drop nothing. Every filled
-/// film is looked up once in the end, none twice. Then the Run now is over and age applies.
-#[tokio::test(start_paused = true)]
-async fn run_now_survives_a_restart_and_looks_each_title_up_once() {
-    let start = now();
-    let films: Vec<TitleMetadata> = (0..5)
-        .map(|n| rated(&format!("Quay Film {n}"), 7700 + n, 7.0, "Drama"))
-        .collect();
-    let (library, _) = Library::new(&films, start, DAY).await;
-    let plugins = || Plugins {
-        metadata_source: library.source.clone(),
-        ..library.world.plugins()
-    };
-    let before = library.world.engine(EngineSettings::default(), plugins());
-    before.refresh_titles_since(start, true).await.unwrap();
-    before.pace_at(start).await;
-    before.pace_at(start + 60).await;
-    assert_eq!(library.source.total(), 2, "two before the restart");
-    drop(before);
-
-    let after = library.world.engine(EngineSettings::default(), plugins());
-    after.resume_run_now(start).await;
-    after.pace_at(start + 120).await;
-    after
-        .refresh_titles_since(start + 150, false)
-        .await
-        .unwrap();
-    for minute in 3..120 {
-        after.pace_at(start + minute * 60).await;
-    }
-    let each: Vec<u32> = (7700..7705)
-        .map(|tmdb| library.source.lookups(tmdb))
-        .collect();
-    assert_eq!(each, [1, 1, 1, 1, 1], "each film once");
-
-    let aged = start + 151 * DAY;
-    after.refresh_titles_since(aged, false).await.unwrap();
-    after.pace_at(aged).await;
+    run(&library, start + 151 * DAY).await;
     assert_eq!(library.source.total(), 6, "age applies again");
 }

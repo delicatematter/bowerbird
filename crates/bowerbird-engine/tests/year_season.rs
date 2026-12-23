@@ -8,102 +8,59 @@
 
 use crate::common;
 
-use std::sync::Arc;
-
-use bowerbird_core::Release;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_engine::{Engine, Plugins};
-use common::{World, now};
-use serde_json::json;
+use common::{Rig, World, hd, now, unsized_release};
 
 const HOUR: i64 = 3600;
 
-struct Harness {
-    world: World,
-    tracker: Arc<FakeFeed>,
-    engine: Engine,
-}
-
-impl Harness {
-    /// A show missing `episodes`; the Tracker lists `found` for every search.
-    async fn new(episodes: &[(u32, u32)], found: &[&str]) -> Self {
+/// The first search, then the backlog search a day later, past its 24 hour interval.
+#[tokio::test(start_paused = true)]
+async fn a_year_season_is_asked_as_the_season_only_and_an_ordinary_ones_episodes_alone_too() {
+    let pack = "Paper.Parade.S1933.1080p.WEB-DL-GRP";
+    let season = |season| (Some(season), None);
+    let of_12 = |number| (Some(12), Some(number));
+    for (case, missing, found, asked) in [
+        (
+            "one episode of 1933",
+            &[(1933, 22)][..],
+            &[][..],
+            vec![season(1933), season(1933)],
+        ),
+        (
+            "three episodes of 1933",
+            &[(1933, 21), (1933, 22), (1933, 23)],
+            &[],
+            vec![season(1933), season(1933)],
+        ),
+        (
+            // Each episode alone finds nothing, but its season was just asked (#2787).
+            "three episodes of season 12",
+            &[(12, 1), (12, 2), (12, 3)],
+            &[],
+            vec![season(12), season(12), of_12(1), of_12(2), of_12(3)],
+        ),
+        (
+            "1933 with its pack out",
+            &[(1933, 21), (1933, 22), (1933, 23)],
+            &[pack],
+            vec![season(1933)],
+        ),
+    ] {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-        let found = (found.iter())
-            .map(|name| Release {
-                bytes: None,
-                ..common::release_from("tracker", name)
-            })
-            .collect();
-        let tracker = FakeFeed::finding(found);
-        let profiles = common::profiles(json!({
-            "hd": { "levels": [{ "resolution": "1080p" }] },
-        }));
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles,
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
-        world
-            .matched_show("Paper Parade", 1931, "hd", episodes, Some(7))
+        let tracker = FakeFeed::finding(found.iter().map(|name| unsized_release(name)).collect());
+        let rig = Rig::with(world, hd(), |plugins| {
+            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        });
+        rig.matched_show("Paper Parade", 1931, "hd", missing, Some(7))
             .await;
-        Self {
-            world,
-            tracker,
-            engine,
-        }
-    }
-
-    /// The first search, then the backlog search a day later, past its 24 hour interval.
-    async fn search(&self) {
         let start = now();
         for at in (0..27 * HOUR).step_by(15 * 60) {
-            self.engine.pace_at(start + at).await;
-            self.engine.tick_at(start + at).await.unwrap();
+            rig.pace(start + at).await;
         }
-    }
-
-    /// `(season, number)` of each search, in order.
-    fn asked(&self) -> Vec<(Option<u32>, Option<u32>)> {
-        (self.tracker.queries().into_iter())
+        let queries: Vec<_> = (tracker.queries().into_iter())
             .map(|query| (query.season, query.number))
-            .collect()
+            .collect();
+        assert_eq!(queries, asked, "{case}");
+        assert_eq!(rig.taken(), found, "{case}");
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn missing_episodes_of_a_year_season_are_asked_as_the_season_only() {
-    for missing in [&[(1933, 22)][..], &[(1933, 21), (1933, 22), (1933, 23)]] {
-        let h = Harness::new(missing, &[]).await;
-        h.search().await;
-        let asked = [(Some(1933), None), (Some(1933), None)];
-        assert_eq!(h.asked(), asked, "{missing:?}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_ordinary_season_still_asks_its_episodes_alone_after_the_season() {
-    let h = Harness::new(&[(12, 1), (12, 2), (12, 3)], &[]).await;
-    h.search().await;
-    // Each episode alone finds nothing, but its season was just asked (#2787).
-    let asked = [
-        (Some(12), None),
-        (Some(12), None),
-        (Some(12), Some(1)),
-        (Some(12), Some(2)),
-        (Some(12), Some(3)),
-    ];
-    assert_eq!(h.asked(), asked);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_year_season_pack_is_taken() {
-    let pack = "Paper.Parade.S1933.1080p.WEB-DL-GRP";
-    let h = Harness::new(&[(1933, 21), (1933, 22), (1933, 23)], &[pack]).await;
-    h.search().await;
-    assert_eq!(h.asked(), [(Some(1933), None)]);
-    let taken: Vec<String> = (h.world.client.added().into_iter())
-        .map(|release| release.name)
-        .collect();
-    assert_eq!(taken, [pack]);
 }

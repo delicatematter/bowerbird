@@ -13,12 +13,8 @@ use std::task::Poll;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{
-    CallContext, Caller, ErrorKind, EventBus, Mode, OperationError, PartState, Registry, Release,
-    Span,
-};
-use bowerbird_engine::{Engine, Plugins};
-use common::{World, now};
+use bowerbird_core::{ErrorKind, EventBus, Mode, OperationError, PartState, Span};
+use common::{Rig, now, release_from};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
 
@@ -27,17 +23,16 @@ const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 
 struct Harness {
-    world: World,
+    rig: Rig,
     tracker: Arc<FakeFeed>,
     wait_for_better: Span,
-    engine: Engine,
 }
 
 impl std::ops::Deref for Harness {
-    type Target = World;
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -50,54 +45,44 @@ fn profiles() -> Value {
 }
 
 impl Harness {
+    /// Always with a download client: Shadow never asks it to add anything.
     fn started(mode: Mode) -> Self {
-        let world = World::new();
         let tracker = FakeFeed::new(true);
-        let wait_for_better = Span::from_seconds(0);
-        let engine = Self::engine(&world, &tracker, mode, wait_for_better);
-        Self {
-            world,
+        let mut h = Self {
+            rig: Rig::new(profiles(), &tracker),
             tracker,
-            wait_for_better,
-            engine,
-        }
+            wait_for_better: Span::from_seconds(0),
+        };
+        h.start(mode);
+        h
     }
 
-    /// Always with a download client: Shadow never asks it to add anything.
-    fn engine(world: &World, tracker: &Arc<FakeFeed>, mode: Mode, wait_for_better: Span) -> Engine {
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: common::profiles(profiles()),
-            ..world.plugins()
-        };
-        let library = world.library_config.clone();
-        world.engine_waiting(wait_for_better, mode, world.settings(), plugins, library)
+    fn start(&mut self, mode: Mode) {
+        self.rig.engine = self.rig.world.engine_waiting(
+            self.wait_for_better,
+            mode,
+            self.rig.settings.clone(),
+            self.rig.plugins.clone(),
+            self.rig.world.library_config.clone(),
+        );
     }
 
     /// The app stops and starts again in `mode` on the same folder: a new store, bus and
     /// Engine. The client and the Tracker are outside the app and keep what they hold.
     async fn restart(&mut self, mode: Mode) {
         // A store call the killed round left running ends before the new store opens.
-        self.world.store.call(|_| Ok(())).await.unwrap();
-        self.world.store = bowerbird_wants::testing::store(self.world.dir.path());
-        self.world.bus = EventBus::default();
-        self.engine = Self::engine(&self.world, &self.tracker, mode, self.wait_for_better);
+        let world = &mut self.rig.world;
+        world.store.call(|_| Ok(())).await.unwrap();
+        world.store = bowerbird_wants::testing::store(world.dir.path());
+        world.bus = EventBus::default();
+        self.start(mode);
     }
 
     fn publish(&self, names: &[&str]) {
-        let releases: Vec<Release> = names
-            .iter()
-            .map(|name| common::release_from("tracker", name))
-            .collect();
+        let releases = names.iter().map(|name| release_from("tracker", name));
+        let releases: Vec<_> = releases.collect();
         self.tracker.publish(releases.clone());
         self.tracker.find(releases);
-    }
-
-    /// The Feed polled, then every Job as far as it goes.
-    async fn run(&self, now: i64) {
-        self.engine.follow(now).await;
-        self.engine.pace_at(now).await;
-        self.engine.tick_at(now).await.unwrap();
     }
 
     /// [`Harness::run`], the app killed as soon as an Event named `name` is logged: the
@@ -151,11 +136,6 @@ impl Harness {
 
     fn fetched(&self) -> Vec<String> {
         self.tracker.fetched.lock().unwrap().clone()
-    }
-
-    /// Every add the client was asked for, refused ones too.
-    fn added(&self) -> Vec<String> {
-        self.client.added().into_iter().map(|r| r.name).collect()
     }
 
     /// Every `release_shadowed`, oldest first: its id and payload.
@@ -215,16 +195,6 @@ impl Harness {
             .unwrap()
     }
 
-    async fn call(&self, name: &str, input: Value) -> Value {
-        let profiles = common::profiles(profiles());
-        let registry: Registry = self.registry_with(&profiles, &self.engine);
-        let caller = Caller::User(bowerbird_core::id::UserId::generate());
-        registry
-            .call(CallContext { caller }, name, input)
-            .await
-            .unwrap()
-    }
-
     async fn state(&self, want_id: &WantId) -> Value {
         let got = self.call("want_get", json!({ "want_id": want_id })).await;
         got["want"]["state"].clone()
@@ -240,6 +210,7 @@ impl Harness {
     }
 }
 
+const NOTHING: [String; 0] = [];
 const DUNE_HD: &str = "Dune.2021.1080p.WEB-DL-GROUP";
 const DUNE_UHD: &str = "Dune.2021.2160p.WEB-DL-GROUP";
 const ARRIVAL_HD: &str = "Arrival.2016.1080p.WEB-DL-GROUP";
@@ -284,8 +255,8 @@ async fn waiting_choices_survive_a_restart_once_each_and_a_better_one_is_still_a
         (&better["release_name"], &better["replaces"]),
         (&json!(DUNE_UHD), &json!(DUNE_HD))
     );
-    assert_eq!(h.fetched(), Vec::<String>::new());
-    assert_eq!(h.added(), Vec::<String>::new());
+    assert_eq!(h.fetched(), NOTHING);
+    assert_eq!(h.taken(), NOTHING);
 }
 
 /// Killed after Decide chose, its choice not yet recorded; or just after the choice and its Job
@@ -316,7 +287,7 @@ async fn a_restart_mid_round_records_the_choice_exactly_once() {
         h.many_rounds(start).await;
         assert_eq!(h.choices().await, [DUNE_HD], "{killed_after}");
         assert_eq!(h.state(&want_id).await, "missing", "{killed_after}");
-        assert_eq!(h.fetched(), Vec::<String>::new());
+        assert_eq!(h.fetched(), NOTHING);
     }
 }
 
@@ -340,7 +311,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     for round in 0..=4 {
         h.run(active + round * HOUR).await;
     }
-    assert_eq!(h.added(), [DUNE_HD], "decided afresh and added");
+    assert_eq!(h.taken(), [DUNE_HD], "decided afresh and added");
     // Arrival chose, and the client refuses its add: it waits at Fetch with its Release.
     let arrival = h.wanted("Arrival", 2016, "uhd", active + 5 * HOUR).await;
     h.client.fail_adds(Some(OperationError::new(
@@ -357,7 +328,8 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     let tenet = h.wanted("Tenet", 2020, "hd", collecting).await;
     h.publish(&[TENET_HD]);
     h.run(collecting + 15 * MINUTE).await;
-    let (tried, fetched) = (h.added(), h.fetched());
+    // Every add asked for, the refused ones too.
+    let (tried, fetched) = (h.taken(), h.fetched());
     assert!(tried.contains(&ARRIVAL_HD.to_owned()), "{tried:?}");
     let steps = h.steps().await;
 
@@ -375,7 +347,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     for round in 1..=90 {
         h.run(back + round * MINUTE).await;
     }
-    assert_eq!(h.added(), tried, "nothing added in Shadow");
+    assert_eq!(h.taken(), tried, "nothing added in Shadow");
     assert_eq!(h.fetched(), fetched, "nothing fetched in Shadow");
     let got = h.call("want_get", json!({ "want_id": dune })).await;
     assert_eq!(

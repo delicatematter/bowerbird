@@ -13,6 +13,7 @@
 use crate::common;
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,11 +24,10 @@ use bowerbird_core::plugin::{
     ReleaseDates, Retire, SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selection};
-use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Rig, World, levels, unsized_release};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -109,10 +109,7 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
 }
 
 fn release(short: &str) -> Release {
-    Release {
-        bytes: None,
-        ..common::release_from("tracker", &format!("Paper.Lanterns.{short}.WEB-DL-X"))
-    }
+    unsized_release(&format!("Paper.Lanterns.{short}.WEB-DL-X"))
 }
 
 /// The real Placer, noting the show's folder tree as it was before each file it placed there.
@@ -171,10 +168,9 @@ fn episode(season: u32, code: &str, quality: &str) -> String {
 }
 
 struct Show {
-    world: World,
+    rig: Rig,
     indexer: Arc<FakeFeed>,
     placer: Arc<Watching>,
-    engine: Engine,
     title_id: TitleId,
     /// Downloads completed so far, `fake-1` first.
     completed: usize,
@@ -182,11 +178,11 @@ struct Show {
     now: i64,
 }
 
-impl std::ops::Deref for Show {
-    type Target = World;
+impl Deref for Show {
+    type Target = Rig;
 
-    fn deref(&self) -> &World {
-        &self.world
+    fn deref(&self) -> &Rig {
+        &self.rig
     }
 }
 
@@ -203,22 +199,17 @@ impl Show {
             shows: world.path("shows"),
             ..Watching::default()
         });
-        let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
-                titles: vec![metadata(episodes, specials)],
-            }),
-            indexers: common::indexers(vec![("tracker", indexer.clone())]),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            }})),
-            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-            placer: placer.clone(),
-            ..world.plugins()
-        };
         // Every video is read: nothing is placed on its size alone.
         world.storage.allow_unchecked_files = false;
-        let settings = world.settings();
-        let engine = world.engine(settings, plugins);
+        let profiles = json!({ "hd": levels(&["1080p", "720p"]) });
+        let rig = Rig::with(world, profiles, |plugins| {
+            plugins.metadata_source = Arc::new(FakeMetadataSource {
+                titles: vec![metadata(episodes, specials)],
+            });
+            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.placer = placer.clone();
+        });
         let input = NewWant {
             kind: Kind::Show,
             name: "Paper Lanterns".into(),
@@ -231,16 +222,15 @@ impl Show {
             },
             profile_id: ProfileId::new("hd"),
         };
-        let bus = world.bus.clone();
-        let want = (world.store)
+        let bus = rig.bus.clone();
+        let want = (rig.store)
             .call(move |c| want::add(c, &bus, input, "local"))
             .await
             .unwrap();
         let show = Self {
-            world,
+            rig,
             indexer,
             placer,
-            engine,
             title_id: want.title.id,
             completed: 0,
             now: common::now(),
@@ -248,12 +238,6 @@ impl Show {
         show.engine.pace_at(show.now).await;
         show.tick().await;
         show
-    }
-
-    async fn tick(&self) {
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
     }
 
     /// Searches the Title, which finds `shorts`: the names of what it added.
@@ -282,10 +266,7 @@ impl Show {
     }
 
     fn added_since(&self, before: usize) -> Vec<String> {
-        self.client.added()[before..]
-            .iter()
-            .map(|release| release.name.clone())
-            .collect()
+        self.taken().split_off(before)
     }
 
     /// The next Download completes with a video per `(code, video)`, named the scene way
@@ -319,15 +300,6 @@ impl Show {
     /// What the Placer saw since the last call.
     fn seen(&self) -> Vec<(String, Vec<String>)> {
         std::mem::take(&mut *self.placer.seen.lock().unwrap())
-    }
-
-    async fn call(&self, operation: &str, input: Value) -> Value {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, operation, input).await.unwrap()
     }
 
     async fn title(&self) -> Value {
@@ -430,6 +402,10 @@ fn placed(codes: &[&str], quality: &str) -> Vec<String> {
     codes.iter().map(|code| episode(1, code, quality)).collect()
 }
 
+/// A pack without S01E03 places the rest. #1666: another picked over all five fails Verify on
+/// one, so it places nothing (5.4); the held files stay Bowerbird's choice, and the missing
+/// episode is searched for as any other (4.9). The next search refuses the first pack for it
+/// and takes its single.
 #[tokio::test]
 async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it() {
     let mut show = Show::new(5, false).await;
@@ -455,7 +431,25 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
     assert_eq!(show.refused_causes().await, ["no_video"]);
     assert!(show.wanted().await);
 
-    // The pack is found again, refused for S01E03: its single is taken instead.
+    let before = show.states().await;
+    show.indexer.find(vec![release("S01.720p")]);
+    let pick = json!({"title_id": show.title_id, "release_name": release("S01.720p").name});
+    show.call("want_search", pick).await;
+    show.tick().await;
+    assert_eq!(show.added_since(1), names(&["S01.720p"]), "picked");
+    show.complete(&[
+        ("S01E01", Video::Hd),
+        ("S01E02", Video::Sample),
+        ("S01E03", Video::Hd),
+        ("S01E04", Video::Hd),
+        ("S01E05", Video::Hd),
+    ])
+    .await;
+    assert_eq!(show.tree(), placed(&pack, "1080p"), "the pick failed");
+    assert_eq!(show.states().await, before, "the pick failed");
+    assert_eq!(show.picked().await, Vec::<String>::new(), "the pick failed");
+
+    // The first pack is found again, refused for S01E03: its single is taken instead.
     assert_eq!(
         show.search(&["S01.1080p", "S01E03.1080p"]).await,
         names(&["S01E03.1080p"])
@@ -595,37 +589,6 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
         "{:?}",
         show.states().await
     );
-}
-
-/// #1666: a season pack picked over two held episodes and one missing. One episode fails
-/// Verify, so the pack places nothing (5.4). The held files stay Bowerbird's choice; the
-/// missing episode is searched for as any other (4.9).
-#[tokio::test]
-async fn a_failed_pack_pick_leaves_no_episode_picked() {
-    let mut show = Show::new(3, false).await;
-    assert_eq!(show.search(&["S01.1080p"]).await, names(&["S01.1080p"]));
-    let held = ["S01E01", "S01E02"];
-    show.complete(&held.map(|code| (code, Video::FullHd))).await;
-    assert_eq!(show.tree(), placed(&held, "1080p"));
-
-    show.indexer.find(vec![release("S01.720p")]);
-    let pick = json!({"title_id": show.title_id, "release_name": release("S01.720p").name});
-    show.call("want_search", pick).await;
-    show.tick().await;
-    assert_eq!(show.added_since(1), names(&["S01.720p"]));
-    show.complete(&[
-        ("S01E01", Video::Hd),
-        ("S01E02", Video::Sample),
-        ("S01E03", Video::Hd),
-    ])
-    .await;
-
-    assert_eq!(show.tree(), placed(&held, "1080p"));
-    assert_eq!(
-        show.states().await,
-        ["S01E01 available", "S01E02 available", "S01E03 missing"]
-    );
-    assert_eq!(show.picked().await, Vec::<String>::new());
 }
 
 impl Show {

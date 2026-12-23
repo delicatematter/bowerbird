@@ -8,30 +8,31 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber,
-    PartState, Quality, Resolution, Scope, Tag, TagOrigin,
+    ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber, PartState, Quality,
+    Resolution, Scope, Tag, TagOrigin,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_wants::{tag, want};
-use common::World;
+use common::{Rig, World};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-/// #952's example: four Media paths, plus a catch-all for films.
-fn library() -> Arc<BTreeMap<LibraryId, Library>> {
-    let library: Library = serde_json::from_value(json!({"media_paths": [
-        {"id": "comedy-horror", "path": "/comedy-horror",
-            "placement": [{"kind": "film", "tags": ["comedy", "horror"]}]},
-        {"id": "standup", "path": "/standup",
-            "placement": [{"kind": "film", "tags": ["standup"]},
-                {"kind": "film", "tags": ["comedy", "special"]}]},
-        {"id": "anime", "path": "/anime", "placement": [{"kind": "show", "tags": ["anime"]}]},
-        {"id": "series", "path": "/series", "placement": [{"kind": "show"}]},
-        {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
-    ]}))
-    .unwrap();
-    Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
+/// An Engine over a Library of `media_paths`.
+fn over(media_paths: Value) -> Rig {
+    let library: Library = serde_json::from_value(json!({ "media_paths": media_paths })).unwrap();
+    let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
+    let mut world = World::new();
+    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    Rig::with(world, json!({}), |_| {})
+}
+
+/// The names of `title_list`'s Titles, in order.
+async fn names(rig: &Rig, input: Value) -> Vec<String> {
+    let listed = rig.call("title_list", input).await;
+    (listed["items"].as_array().unwrap().iter())
+        .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// A Title of `kind` with `tags`, its one file in `file_in`, `picked` at want_add.
@@ -43,23 +44,22 @@ struct Made {
     picked: Option<&'static str>,
 }
 
-async fn call(world: &World, input: Value) -> Value {
-    let engine = world.engine(world.settings(), world.plugins());
-    let registry = world.registry_with(&common::profiles(json!({})), &engine);
-    let caller = Caller::User(bowerbird_core::id::UserId::generate());
-    registry
-        .call(CallContext { caller }, "title_list", input)
-        .await
-        .unwrap()
-}
-
 /// Under its files' Media path, else its pick, else the first with a rule it matches; one picked
 /// for a Media path no longer in Config goes by rule. One whose files are in such a Media path is
 /// under none (#2604).
 #[tokio::test]
 async fn a_title_is_under_the_media_path_it_belongs_to() {
-    let mut world = World::new();
-    world.library_config = LibraryConfig::new(watch::channel(library()).1);
+    // #952's example: four Media paths, plus a catch-all for films.
+    let rig = over(json!([
+        {"id": "comedy-horror", "path": "/comedy-horror",
+            "placement": [{"kind": "film", "tags": ["comedy", "horror"]}]},
+        {"id": "standup", "path": "/standup",
+            "placement": [{"kind": "film", "tags": ["standup"]},
+                {"kind": "film", "tags": ["comedy", "special"]}]},
+        {"id": "anime", "path": "/anime", "placement": [{"kind": "show", "tags": ["anime"]}]},
+        {"id": "series", "path": "/series", "placement": [{"kind": "show"}]},
+        {"id": "movies", "path": "/movies", "placement": [{"kind": "film"}]},
+    ]));
     let made = [
         Made {
             name: "Animals",
@@ -111,9 +111,8 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             picked: Some("gone"),
         },
     ];
-    let bus = world.bus.clone();
-    world
-        .store
+    let bus = rig.bus.clone();
+    rig.store
         .call(move |c| {
             for (n, made) in made.into_iter().enumerate() {
                 let new = want::NewWant {
@@ -141,18 +140,10 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
         })
         .await
         .unwrap();
-    let names = |listed: &Value| -> Vec<String> {
-        listed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
-            .collect()
-    };
     let mut under = Vec::new();
     for media_path in ["comedy-horror", "standup", "anime", "series", "movies"] {
-        let listed = call(&world, json!({"held": null, "media_path_id": media_path})).await;
-        under.push((media_path, names(&listed)));
+        let input = json!({"held": null, "media_path_id": media_path});
+        under.push((media_path, names(&rig, input).await));
     }
     assert_eq!(
         under,
@@ -171,7 +162,12 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             ),
         ]
     );
-    let listed = call(&world, json!({"held": null, "media_path_id": "series"})).await;
+    let listed = rig
+        .call(
+            "title_list",
+            json!({"held": null, "media_path_id": "series"}),
+        )
+        .await;
     assert_eq!(
         (
             listed["media_paths"].clone(),
@@ -192,7 +188,9 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
         "every Media path counted, whichever is asked for"
     );
     for spelled in ["standup", "stand-up", "stand up"] {
-        let listed = call(&world, json!({"held": null, "tags": [spelled]})).await;
+        let listed = rig
+            .call("title_list", json!({"held": null, "tags": [spelled]}))
+            .await;
         assert_eq!(listed["total"], json!(2), "{spelled}");
     }
 }
@@ -212,14 +210,10 @@ struct Held {
 /// `title_list`, and sorts by name, year, arrival and size. A Title with no file is not in it.
 #[tokio::test]
 async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
-    let mut world = World::new();
-    let library: Library = serde_json::from_value(json!({"media_paths": [
+    let rig = over(json!([
         {"id": "films", "path": "/films", "placement": [{"kind": "film"}]},
         {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
-    ]}))
-    .unwrap();
-    let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
-    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    ]));
     // In the order their files arrive.
     let held = [
         Held {
@@ -259,9 +253,8 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
             resolution: Some(Resolution::P720),
         },
     ];
-    let bus = world.bus.clone();
-    world
-        .store
+    let bus = rig.bus.clone();
+    rig.store
         .call(move |c| {
             for held in held {
                 let ids = ExternalIds::default();
@@ -336,12 +329,7 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
         })
         .await
         .unwrap();
-    let names = async |input: Value| -> Vec<String> {
-        let listed = call(&world, input).await;
-        (listed["items"].as_array().unwrap().iter())
-            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
-            .collect()
-    };
+    let names = async |input: Value| names(&rig, input).await;
 
     let every = ["Alpha", "Bravo", "Charlie", "Delta"];
     assert_eq!(names(json!({})).await, every, "Echo has no file");
@@ -400,9 +388,8 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
 /// Statement 1.26: a name filter reads past punctuation and case, on both sides.
 #[tokio::test]
 async fn a_name_filter_reads_past_punctuation_and_case() {
-    let world = World::new();
-    world
-        .store
+    let rig = Rig::with(World::new(), json!({}), |_| {});
+    rig.store
         .call(|c| {
             for name in [
                 "P.J. Hollow: Live",
@@ -426,14 +413,8 @@ async fn a_name_filter_reads_past_punctuation_and_case() {
         ("harbour", vec![]),
     ];
     for (typed, found) in cases {
-        let answer = call(&world, json!({"name": typed, "held": null})).await;
-        let names: Vec<&str> = answer["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|summary| summary["title"]["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names, found, "{typed}");
+        let input = json!({"name": typed, "held": null});
+        assert_eq!(names(&rig, input).await, found, "{typed}");
     }
 }
 
@@ -441,9 +422,8 @@ async fn a_name_filter_reads_past_punctuation_and_case() {
 /// at or above it; one with no rating is left out.
 #[tokio::test]
 async fn a_lowest_rating_lists_only_titles_at_or_above_it() {
-    let world = World::new();
-    world
-        .store
+    let rig = Rig::with(World::new(), json!({}), |_| {});
+    rig.store
         .call(|c| {
             for (name, rating) in [
                 ("Harbor Lights", Some(8.3)),
@@ -466,7 +446,7 @@ async fn a_lowest_rating_lists_only_titles_at_or_above_it() {
         .await
         .unwrap();
     let listed = async |input: Value| -> Vec<(String, Value)> {
-        let answer = call(&world, input).await;
+        let answer = rig.call("title_list", input).await;
         (answer["items"].as_array().unwrap().iter())
             .map(|item| {
                 let title = &item["title"];
@@ -542,13 +522,9 @@ fn episodes(
 #[tokio::test]
 async fn complete_is_every_part_out_held_wanted_or_not() {
     use PartState::{Available, Missing, Skipped, Unreleased};
-    let mut world = World::new();
-    let library: Library = serde_json::from_value(json!({"media_paths": [
+    let rig = over(json!([
         {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
-    ]}))
-    .unwrap();
-    let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
-    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    ]));
     let shows: [(&str, Vec<Episode>); 4] = [
         // Held by a scan with no Want: 4 `available`, 3 held under a `skipped` state (#2014).
         (
@@ -595,8 +571,7 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
             .concat(),
         ),
     ];
-    world
-        .store
+    rig.store
         .call(move |c| {
             for (name, episodes) in shows {
                 let ids = ExternalIds::default();
@@ -630,7 +605,7 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
         .await
         .unwrap();
     let listed = async |input: Value| -> (Vec<(String, Value, Value)>, Value) {
-        let listed = call(&world, input).await;
+        let listed = rig.call("title_list", input).await;
         let items = (listed["items"].as_array().unwrap().iter())
             .map(|item| {
                 let name = item["title"]["name"].as_str().unwrap().to_owned();
@@ -667,10 +642,10 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
 /// episode however new its latest, a special aside; a Title with no date last.
 #[tokio::test]
 async fn released_sorts_by_the_first_day_out() {
-    let world = World::new();
+    let rig = Rig::with(World::new(), json!({}), |_| {});
     let dated = |title: &str, season: Option<u32>, number: Option<u32>, day: &str| {
         let (title, day) = (title.to_owned(), day.to_owned());
-        world.store.call(move |c| {
+        rig.store.call(move |c| {
             c.execute(
                 "UPDATE part SET body = json_set(body, '$.release_dates.air', ?3)
                  WHERE title_id = (SELECT id FROM title WHERE json_extract(body, '$.name') = ?1)
@@ -682,19 +657,17 @@ async fn released_sorts_by_the_first_day_out() {
         })
     };
     for name in ["Copper Film", "Early Film", "Undated Film"] {
-        world
-            .matched_film(name, 2023, "hd", PartState::Missing, Some(120))
+        rig.matched_film(name, 2023, "hd", PartState::Missing, Some(120))
             .await;
     }
-    world
-        .matched_show(
-            "Lantern Show",
-            2023,
-            "hd",
-            &[(0, 1), (1, 1), (1, 2)],
-            Some(45),
-        )
-        .await;
+    rig.matched_show(
+        "Lantern Show",
+        2023,
+        "hd",
+        &[(0, 1), (1, 1), (1, 2)],
+        Some(45),
+    )
+    .await;
     dated("Copper Film", None, None, "2023-03-01")
         .await
         .unwrap();
@@ -709,12 +682,9 @@ async fn released_sorts_by_the_first_day_out() {
         .await
         .unwrap();
 
-    let listed = call(&world, json!({"held": null, "sort": "released"})).await;
-    let names: Vec<&str> = (listed["items"].as_array().unwrap().iter())
-        .map(|item| item["title"]["name"].as_str().unwrap())
-        .collect();
+    let input = json!({"held": null, "sort": "released"});
     assert_eq!(
-        names,
+        names(&rig, input).await,
         ["Copper Film", "Lantern Show", "Early Film", "Undated Film"]
     );
 }

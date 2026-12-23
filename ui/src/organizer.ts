@@ -1,8 +1,8 @@
 // The Organizer's rules (#2660, #2758): marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
-import { keepChange, sameAt } from "./file-copies";
+import { keepChange, sameAt } from "./file-keep.ts";
 import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
-import { countOf } from "./words";
+import { countOf } from "./words.ts";
 
 /** What Library Doctor's expansion marks a held file for (#2928). */
 export type FileMark = "replace" | "ignore" | "unignore";
