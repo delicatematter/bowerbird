@@ -76,6 +76,7 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 - Start in Shadow mode if you already run Radarr and Sonarr. In the first step, turn on Start in Shadow before you go on.
 - In Shadow, Bowerbird picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
 - When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr. Avoid running both at the same time.
+- Setup checks that Bowerbird can hardlink qBittorrent's files. If it cannot, run qBittorrent as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`. Otherwise each file takes its space twice.
 
 ### Adding trackers
 
@@ -114,7 +115,7 @@ If you only use the CLI, run `tailscale serve --bg 7979` in step 1 instead. That
 - The image is built from scratch: one static binary, no shell, no package manager, no system libraries.
 - Bowerbird runs as an ordinary user, not root, and with no special Linux rights.
 - That user must be able to write Bowerbird's four folders and your media, and to read and hardlink qBittorrent's files. The simplest is one user that owns your media and runs qBittorrent too. Change `1000:1000` to its ids, which `id` prints.
-- If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. It copies the others, which can take the space twice.
+- If qBittorrent runs as another user, Bowerbird can hardlink only the files it may also write. [Setup](#setup) checks this.
 - Few dependencies. CI refuses one with a known advisory or an unapproved license.
 - Automated patching: updates are opened, tested and merged by a bot, and each merge publishes a new image.
 - No anonymous access: every page and every API call needs a sign-in, from the first start. An agent gets its own Token, which a signed-in person must allow.

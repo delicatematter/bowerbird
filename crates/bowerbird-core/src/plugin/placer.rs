@@ -50,6 +50,13 @@ pub trait Placer: Send + Sync {
         self.same_filesystem(a, b).unwrap_or(false)
     }
 
+    /// Whether `file` can be hard linked into `dir`, tried for real under a throwaway name that
+    /// is removed again; `file` is only read. An error when the try says nothing, as with no
+    /// such file. Blocks: call it off the runtime.
+    fn try_hardlink(&self, _file: &Path, _dir: &Path) -> std::io::Result<LinkTried> {
+        Ok(LinkTried::Impossible)
+    }
+
     /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
     /// where it cannot tell. Blocks: call it off the runtime.
     fn free_bytes(&self, _dir: &Path) -> Option<u64> {
@@ -61,6 +68,17 @@ pub trait Placer: Send + Sync {
 /// one rename: a failure keeps the old file. `Ok(false)` when that file is already gone and
 /// nothing was renamed. An `AlreadyExists` error: another file is there now, and kept.
 pub type Retire = Box<dyn FnOnce(&std::path::Path) -> std::io::Result<bool> + Send>;
+
+/// What came of trying one hard link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkTried {
+    Works,
+    /// The kernel refused this file alone: `fs.protected_hardlinks` lets a process link only a
+    /// file it owns, or may both read and write.
+    Refused,
+    /// No file can be linked there: another mount, or a filesystem without hard links.
+    Impossible,
+}
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -74,6 +92,10 @@ pub struct StorageProbe {
     /// Mounted read-only, or not writable by this process: nothing can be placed here.
     #[serde(default)]
     pub read_only: bool,
+    /// Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
+    /// read-only mount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denied: Option<String>,
 }
 
 text_enum! {
@@ -188,4 +210,7 @@ pub struct Placed {
     pub method: PlacementMethod,
     pub bytes: u64,
     pub fell_back: Vec<Fallback>,
+    /// Its hard link was [`LinkTried::Refused`], so another method placed it.
+    #[serde(default)]
+    pub link_refused: bool,
 }

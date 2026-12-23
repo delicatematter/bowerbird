@@ -27,6 +27,7 @@ mod file_safety;
 mod flow;
 mod folder_check;
 mod gone_files;
+mod hardlink;
 mod heard_languages;
 mod held_asks;
 mod held_below_profile;

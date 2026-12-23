@@ -225,7 +225,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       </Link>
     );
   }
-  if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>;
+  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
@@ -686,7 +686,7 @@ function titleWords(warning: Warning): string {
 function aboutWords(warning: Warning, names: Names): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
-  if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT_NAME;
+  if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return DOWNLOAD_CLIENT_NAME;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);

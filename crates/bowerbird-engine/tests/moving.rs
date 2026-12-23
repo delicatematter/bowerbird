@@ -265,6 +265,7 @@ impl Lib {
                 methods: Vec::new(),
                 fell_back: Vec::new(),
                 read_only: true,
+                denied: None,
             };
             media_path_storage::record(c, &MediaPathId::new("archive"), &path, &Ok(probe))
         });

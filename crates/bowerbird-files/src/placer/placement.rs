@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    DestinationPath, Fallback, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    DestinationPath, Fallback, LinkTried, Placed, PlacementMethod, Placer, Retire, SourcePath,
+    StorageProbe,
 };
 use bowerbird_core::{DiskFault, ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
@@ -44,6 +45,10 @@ impl Placer for FilePlacer {
             || zfs_pool_of(a).is_some_and(|pool| zfs_pool_of(b) == Some(pool))
     }
 
+    fn try_hardlink(&self, file: &Path, dir: &Path) -> io::Result<LinkTried> {
+        try_hardlink(file, dir, link)
+    }
+
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
         let stat = rustix::fs::statvfs(dir).ok()?;
         Some(stat.f_bavail.saturating_mul(stat.f_frsize))
@@ -78,6 +83,7 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         methods: Vec::new(),
         fell_back: Vec::new(),
         read_only: true,
+        denied: None,
     };
     let flags = rustix::fs::statvfs(dir).map_err(io::Error::from)?.f_flag;
     if flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
@@ -99,13 +105,14 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
     match written {
         Ok(()) => {}
         // Not writable by this process is read-only to Bowerbird, mounted so or not.
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied
-            ) =>
-        {
+        Err(error) if error.kind() == io::ErrorKind::ReadOnlyFilesystem => {
             return Ok(read_only());
+        }
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            return Ok(StorageProbe {
+                denied: Some(crate::owner::denied(dir)),
+                ..read_only()
+            });
         }
         Err(error) => {
             let _ = confined::remove_file(dir, &source);
@@ -149,7 +156,51 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         methods: worked,
         fell_back,
         read_only: false,
+        denied: None,
     })
+}
+
+/// Links `file` into `dir` under a probe's name, so the next probe removes one a crash left.
+/// Removing a link leaves the file and its other names.
+fn try_hardlink(
+    file: &Path,
+    dir: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<LinkTried> {
+    // The file, not a symlink to it, as a placement resolves it.
+    let file = fs::canonicalize(file)?;
+    if !file.is_file() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "not a file"));
+    }
+    let name = probe_path(dir);
+    let linked = link(&file, &name);
+    match linked {
+        Ok(()) => {
+            confined::remove_file(dir, &name)?;
+            Ok(LinkTried::Works)
+        }
+        Err(error) if link_refused(&error, dir, &link) => Ok(LinkTried::Refused),
+        Err(error) if falls_back(PlacementMethod::Hardlink, &error) => Ok(LinkTried::Impossible),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a hard link into `dir` that failed with `error` was refused for its source alone.
+/// A filesystem without hard links gives the same `EPERM`, so a file of our own is tried too.
+fn link_refused(
+    error: &io::Error,
+    dir: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> bool {
+    if error.kind() != io::ErrorKind::PermissionDenied {
+        return false;
+    }
+    let (own, name) = (probe_path(dir), probe_path(dir));
+    let made = OpenOptions::new().write(true).create_new(true).open(&own);
+    let linked = made.and_then(|_| link(&own, &name)).is_ok();
+    let _ = confined::remove_file(dir, &name);
+    let _ = confined::remove_file(dir, &own);
+    linked
 }
 
 const PROBE_PREFIX: &str = ".bowerbird-probe-";
@@ -367,6 +418,7 @@ impl Placement {
         fs::create_dir_all(directory).map_err(io_error(directory))?;
 
         let mut fell_back = Vec::new();
+        let mut refused = false;
         for &method in &self.methods {
             if method == PlacementMethod::BlockShare
                 && let Some(error) = across_pools(&zfs_pool, &source, directory)
@@ -418,6 +470,7 @@ impl Placement {
                         method,
                         bytes: metadata.len(),
                         fell_back,
+                        link_refused: refused,
                     });
                 }
                 Err(error) => {
@@ -428,6 +481,8 @@ impl Placement {
                             source: error,
                         });
                     }
+                    refused |= method == PlacementMethod::Hardlink
+                        && link_refused(&error, directory, link);
                     fell_back.push(Fallback {
                         method,
                         error: error.to_string(),
@@ -1219,6 +1274,55 @@ mod tests {
             assert!(!is_placing_name(name.as_ref(), &placement.job), "{name}");
         }
         assert!(is_placing_name(ours.as_ref(), &placement.job));
+    }
+
+    /// The refusal is given: only a second user's file is really refused.
+    #[test]
+    fn a_tried_hardlink_leaves_nothing_and_tells_a_refused_file_from_no_links() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = Dir::new();
+        let (file, library) = (dir.path("film.mkv"), dir.path("library"));
+        fs::write(&file, b"film").unwrap();
+        fs::create_dir(&library).unwrap();
+        let denied = || os_error(io::ErrorKind::PermissionDenied);
+        let resolved = fs::canonicalize(&file).unwrap();
+        let theirs = |from: &Path, to: &Path| {
+            if from == resolved {
+                return Err(denied());
+            }
+            link(from, to)
+        };
+        let tried = [
+            (
+                "ours",
+                try_hardlink(&file, &library, link),
+                LinkTried::Works,
+            ),
+            (
+                "theirs",
+                try_hardlink(&file, &library, theirs),
+                LinkTried::Refused,
+            ),
+            (
+                "a filesystem without links",
+                try_hardlink(&file, &library, |_, _| Err(denied())),
+                LinkTried::Impossible,
+            ),
+            (
+                "another mount",
+                try_hardlink(&file, &library, |_, _| {
+                    Err(os_error(io::ErrorKind::CrossesDevices))
+                }),
+                LinkTried::Impossible,
+            ),
+        ];
+        for (case, tried, expected) in tried {
+            assert_eq!(tried.unwrap(), expected, "{case}");
+        }
+        assert!(try_hardlink(&dir.path("gone.mkv"), &library, link).is_err());
+        assert_eq!(dir.library(), Vec::<String>::new());
+        assert_eq!(fs::read(&file).unwrap(), b"film");
+        assert_eq!(fs::metadata(&file).unwrap().nlink(), 1);
     }
 
     #[test]

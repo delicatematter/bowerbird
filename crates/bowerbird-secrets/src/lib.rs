@@ -14,4 +14,4 @@ pub use core_dumps::forbid_core_dumps;
 pub use plaintext::Plaintext;
 pub use secret_name::SecretName;
 pub use secret_use::{LastUse, SecretUse};
-pub use secrets::{NoKey, Secrets, SecretsError};
+pub use secrets::{KEY_FILE, NoKey, Secrets, SecretsError};

@@ -121,6 +121,12 @@ text_enum! {
     }
 }
 
+/// What refused hard links cost and how to fix it: a `hardlink_refused`'s reason, and setup's.
+pub const HARDLINK_REFUSED: &str = "Bowerbird cannot hardlink the download client's files, so it \
+    copies them and they take their space twice. Run the download client as the same user as \
+    Bowerbird. Or run it in the same group and set its UMASK to 002, so that group may write its \
+    files. Then change the files it already has the same way.";
+
 text_enum! {
     pub enum WarningKind ("warning kind") {
         /// A Want has found nothing long after its Parts came out.
@@ -218,6 +224,10 @@ text_enum! {
         /// them in `paths`. It takes no answer: each one imported or ignored leaves it, and the
         /// last closes it.
         NotImported = "not_imported",
+        /// A placement copied a file because its hard link was refused: one in all, `reason`
+        /// saying how to fix it. It takes no answer. A hard link that works closes it, unless it
+        /// was dismissed: then it stays so, and is never raised again.
+        HardlinkRefused = "hardlink_refused",
     }
 }
 
@@ -267,7 +277,8 @@ impl WarningKind {
             | Self::NoMatch
             | Self::FileLonger
             | Self::MediaPathFull
-            | Self::NotImported => &[],
+            | Self::NotImported
+            | Self::HardlinkRefused => &[],
         }
     }
 }
