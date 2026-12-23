@@ -1,4 +1,4 @@
-//! #2303: a relay that serves its own paths is asked them, one answer per search, film or
+//! A relay that serves its own paths is asked them, one answer per search, film or
 //! show. Each answer is read through Bowerbird's results, so these hold whatever the format.
 
 use bowerbird_metadata::tvdb::testing::KEY;
@@ -96,7 +96,7 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
     );
 }
 
-/// #2318: the relay refuses a blank search and a year not of 4 digits; the own keys and the
+/// The relay refuses a blank search and a year not of 4 digits; the own keys and the
 /// relay answer both alike.
 #[tokio::test]
 async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {

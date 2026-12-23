@@ -49,7 +49,7 @@ struct BuiltFrom {
 
 impl Indexers {
     /// Applies each Indexer's `rate_limit` now and, under a runtime, after every save: a
-    /// grab fetches its link through that limit without building an Indexer (#201).
+    /// grab fetches its link through that limit without building an Indexer.
     pub fn new(
         config: KindReceiver<Tracker>,
         adapters: Adapters,
@@ -60,7 +60,7 @@ impl Indexers {
         files: TrackersOnDisk,
     ) -> Self {
         // Seen before the apply below reads them: else a value it already applied wakes the
-        // follower, which forgets Site sessions a second time at start (#2045).
+        // follower, which forgets Site sessions a second time at start.
         let mut followed = config.clone();
         followed.mark_unchanged();
         let mut adapter_config = adapters.config().clone();
@@ -433,7 +433,7 @@ impl Indexers {
 
 /// Applies the Rate limits again whenever the Indexers or the Adapters change, and
 /// drops the Site session of each Tracker whose file is gone, now and after each change.
-/// A file that fails to load keeps its session (#1993).
+/// A file that fails to load keeps its session.
 async fn follow_config(
     mut config: KindReceiver<Tracker>,
     mut adapter_config: KindReceiver<Adapter>,

@@ -441,7 +441,7 @@ impl Placement {
 
 /// Why `block_share` cannot share from `source` into `directory`: they are on two ZFS pools.
 /// ZFS clones only within a pool; across two, `copy_file_range` still succeeds, as a slow
-/// copy in the kernel (#1048).
+/// copy in the kernel.
 fn across_pools(
     zfs_pool: impl Fn(&Path) -> Option<String>,
     source: &Path,
@@ -607,7 +607,7 @@ fn reflink(_: &File, _: &File, _: u64) -> io::Result<()> {
     ))
 }
 
-/// Holes stay holes (#425); a filesystem that cannot say where they are gets every byte.
+/// Holes stay holes; a filesystem that cannot say where they are gets every byte.
 fn plain_copy(input: &File, output: &File, len: u64) -> io::Result<()> {
     use rustix::fs::{SeekFrom, seek};
     use rustix::io::Errno;
@@ -1052,7 +1052,7 @@ mod tests {
         dir.path("library/film.mkv")
     }
 
-    /// #991: a failed copy or a failed rename over the held file keeps the held file as
+    /// A failed copy or a failed rename over the held file keeps the held file as
     /// it was and leaves no placing file.
     #[test]
     fn a_failed_upgrade_under_the_same_name_keeps_the_held_file() {
@@ -1152,7 +1152,7 @@ mod tests {
         assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
     }
 
-    /// #425: a copy keeps the source's holes, and its data where it was.
+    /// A copy keeps the source's holes, and its data where it was.
     #[test]
     fn copy_keeps_holes() {
         use std::os::unix::fs::FileExt;

@@ -1,4 +1,4 @@
-//! A build before #1344 logged `want_cancelled` and a Want state `cancelled`; the open
+//! An older build logged `want_cancelled` and a Want state `cancelled`; the open
 //! rewrites them as `want_canceled` and `canceled` once. Why: [store.md](../../../docs/architecture/store.md).
 
 use rusqlite::Connection;

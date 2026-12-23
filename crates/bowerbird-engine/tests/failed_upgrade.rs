@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 7.2: a failed upgrade never costs the file already held, whatever fails (#993).
+//! BEHAVIORS.md 7.2: a failed upgrade never costs the file already held, whatever fails.
 //! A film and a show episode each hold a 720p file; an upgrade to 1080p fails five ways,
 //! with the real Placer, Verify and unpacker on a temp folder.
 #![allow(
@@ -403,7 +403,7 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
                 }
                 Failure::Full | Failure::ReadOnly => {
                     assert_eq!(job.state, JobState::Failed, "{case}: {steps:#?}");
-                    // #1016: the file matched; only the Placer failed.
+                    // The file matched; only the Placer failed.
                     assert!(
                         !steps.iter().any(|s| s.starts_with("matcher Failed")),
                         "{case}: {steps:#?}"

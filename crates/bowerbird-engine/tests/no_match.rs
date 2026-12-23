@@ -1,5 +1,5 @@
-//! BEHAVIORS.md 1.39 (#2815): a Want's ids each looked up alone, and its `no_match` Warning.
-//! 1.2 (#2870): a Title with no id is not matched; (#2904) a Want not matched is never
+//! BEHAVIORS.md 1.39: a Want's ids each looked up alone, and its `no_match` Warning.
+//! 1.2: a Title with no id is not matched; a Want not matched is never
 //! searched.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
@@ -177,7 +177,7 @@ async fn a_want_whose_ids_find_nothing_three_times_warns_once_until_one_of_them_
     assert_eq!(left, [Some(one)], "the match closes its own");
 }
 
-/// The film `name` as an older build left it (#2870): `metadata_at` and no id, its file
+/// The film `name` as an older build left it: `metadata_at` and no id, its file
 /// held at 720p, below `p`. Its Want has `matched_at` when `matched`; else it has none.
 async fn left_without_id(world: &World, name: &str, matched: bool) -> TitleId {
     let (bus, name) = (world.bus.clone(), name.to_owned());
@@ -256,10 +256,10 @@ async fn set_ids(world: &World, title_id: &TitleId, ids: &Value) {
         .unwrap();
 }
 
-/// #2870: two Titles an older build left with `metadata_at` and no id: "Nora Quill Evergreen",
+/// Two Titles an older build left with `metadata_at` and no id: "Nora Quill Evergreen",
 /// its Want stored as matched, and "Glass Orchard Bonus Disc", asked for only now. Both Wants need a
-/// match and wait in the match list, and the start and the tries rewrite no stored row. #2904:
-/// neither the worker, Search now, its plan nor Pick Release searches for one (1.2, 8.38).
+/// match and wait in the match list, and the start and the tries rewrite no stored row.
+/// Neither the worker, Search now, its plan nor Pick Release searches for one (1.2, 8.38).
 #[tokio::test]
 async fn a_want_on_a_title_with_no_id_needs_a_match_and_is_never_searched() {
     let world = World::new();
@@ -330,7 +330,7 @@ async fn a_title_with_one_id_stays_matched() {
 }
 
 /// [`left_without_id`] matched, and marked done on 2026-12-18 by the older build that read
-/// it as matched (#2885).
+/// it as matched.
 async fn left_done_without_id(world: &World, name: &str) -> TitleId {
     let title_id = left_without_id(world, name, true).await;
     let id = title_id.clone();
@@ -348,7 +348,7 @@ async fn left_done_without_id(world: &World, name: &str) -> TitleId {
     title_id
 }
 
-/// #2885: "Glass Orchard Bonus Disc", done and matched by an older build with no id, reads open and
+/// "Glass Orchard Bonus Disc", done and matched by an older build with no id, reads open and
 /// Needs a match, with a next match time. The next round tries it once, and it is listed with
 /// its reason and counted waiting. The start and the try rewrite no stored row.
 #[tokio::test]
@@ -467,10 +467,10 @@ async fn kept_apart() -> (TitleId, Rig, Arc<EvergreenSource>) {
     (title_id, rig, source)
 }
 
-/// #2885: "Nora Quill Evergreen", done and matched by an older build with no id, is kept
+/// "Nora Quill Evergreen", done and matched by an older build with no id, is kept
 /// apart from "Evergreen Nora Quill", which holds its id under a Want of its own. Its try
 /// is refused, listed with the reason, and waits out the backoff like a miss. The Want's last
-/// attempt reads Refused, not No answer (#2904). An open `not_merged` waits on a person, so the
+/// attempt reads Refused, not No answer. An open `not_merged` waits on a person, so the
 /// Want reads `not_merged` everywhere, not `not_matched` (8.17).
 #[tokio::test]
 async fn a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged() {
@@ -507,7 +507,7 @@ async fn a_title_kept_apart_from_the_wanted_one_reads_refused_and_not_merged() {
     assert_eq!(title["want_state"], "not_merged", "{title:#}");
 }
 
-/// #2904: a Job started on "Nora Quill Evergreen" while it read matched, as an older build
+/// A Job started on "Nora Quill Evergreen" while it read matched, as an older build
 /// started one, ends canceled at its next step once it reads not matched, and asks
 /// no Tracker.
 #[tokio::test]

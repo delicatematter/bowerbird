@@ -404,7 +404,7 @@ mod tests {
                     resolution: Some(Resolution::P2160),
                     modifier: None,
                     codec: Some(Codec::H265),
-                    // A 2160p disc silent on HDR holds the format's base (#2562).
+                    // A 2160p disc silent on HDR holds the format's base.
                     hdr: Some(Hdr::Hdr10),
                     hdr_from: Some(HdrFrom::Source),
                     ..Quality::default()
@@ -464,7 +464,7 @@ mod tests {
         );
     }
 
-    /// 4.53 (#2616): a film named as extras after its title and year is a pack of extras.
+    /// 4.53: a film named as extras after its title and year is a pack of extras.
     #[test]
     fn a_film_named_as_extras_after_its_year_is_extras() {
         for name in [

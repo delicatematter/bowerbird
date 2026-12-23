@@ -1,5 +1,5 @@
 // pnpm check
-// An explanation shows only from Help's question mark (#946). Hover text elsewhere is the browser's
+// An explanation shows only from Help's question mark. Hover text elsewhere is the browser's
 // `title`, kept for the longer form of what is shown (a full time, path or hash) and an icon's name:
 // a `title` that is a sentence or reads an explanation's field fails, as does a tooltip or hover
 // handler outside help.tsx.

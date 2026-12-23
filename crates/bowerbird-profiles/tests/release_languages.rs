@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 4.12 and 4.50 (#2499): the languages a Release holds and the burned-in
+//! BEHAVIORS.md 4.12 and 4.50: the languages a Release holds and the burned-in
 //! subtitles that refuse it, through `release_explain` as a person or an agent asks it.
 #![allow(
     clippy::unwrap_used,
@@ -117,7 +117,7 @@ async fn a_category_language_beside_a_named_one_holds_both() {
     );
 }
 
-/// #2814: the Tracker category a Release was listed under reads beside its languages; one
+/// The Tracker category a Release was listed under reads beside its languages; one
 /// given none reads none.
 #[tokio::test]
 async fn a_release_listed_under_a_category_shows_that_category() {

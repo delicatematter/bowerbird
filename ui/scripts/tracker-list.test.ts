@@ -1,6 +1,6 @@
 // pnpm check
-// #1229: Settings > Trackers is rows. A Tracker is added and edited on its own page, so the list draws no input. Its
-// one tick is a Tracker's `on` (#1523).
+// Settings > Trackers is rows. A Tracker is added and edited on its own page, so the list draws no input. Its
+// one tick is a Tracker's `on`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

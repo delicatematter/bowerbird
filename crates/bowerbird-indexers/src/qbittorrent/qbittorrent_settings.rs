@@ -130,7 +130,7 @@ pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    /// #2200: the address first, and the user name before the password.
+    /// The address first, and the user name before the password.
     #[test]
     fn its_keys_read_in_the_order_they_are_filled_in() {
         let schema = schemars::schema_for!(QbittorrentSettings).to_value();
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(map("/downloadsX/c.mkv"), Path::new("/downloadsX/c.mkv"));
     }
 
-    /// #2206: an empty or relative save path is not one Bowerbird can compare (8.34).
+    /// An empty or relative save path is not one Bowerbird can compare (8.34).
     #[test]
     fn local_save_path_skips_empty_and_relative() {
         let local = |save_path: &str| {

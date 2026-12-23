@@ -1,4 +1,4 @@
-//! #2210: an IMDb id does not say its Kind, so `title_search` looks it up as a film, then
+//! An IMDb id does not say its Kind, so `title_search` looks it up as a film, then
 //! as a show; a Kind asked for, or named by the id, is the one lookup. Never a name search.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 

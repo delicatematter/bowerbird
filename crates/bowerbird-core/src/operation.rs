@@ -148,7 +148,7 @@ impl OperationError {
     }
 
     /// `unavailable` with no Rate limit wait: a timeout, a reset connection or a 5xx. A
-    /// refusal that says when to ask again is an answer (#2311).
+    /// refusal that says when to ask again is an answer.
     pub fn unanswered(&self) -> bool {
         self.kind == ErrorKind::Unavailable && self.retry_after.is_none()
     }
@@ -418,7 +418,7 @@ fn output_schema<T: JsonSchema>() -> Arc<JsonObject> {
     Arc::new(schema)
 }
 
-/// Drops what an agent pays for in every `tools/list` and never reads (#859): `$schema`
+/// Drops what an agent pays for in every `tools/list` and never reads: `$schema`
 /// (2020-12 is MCP's default), a number's Rust width, and `"default": null`, which leaving a field out of `required` already says. Every
 /// schema of a type gets it, or two schemas of one type stop comparing equal.
 pub fn compact_schema(schema: &mut JsonObject) {
@@ -586,7 +586,7 @@ mod tests {
         );
     }
 
-    /// #863: an agent reads the field and what it takes, never a Rust type.
+    /// An agent reads the field and what it takes, never a Rust type.
     #[tokio::test]
     async fn an_input_error_names_its_field_in_words() {
         #[derive(Deserialize, JsonSchema)]
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(message(json!({})).await, "missing field `page`");
     }
 
-    /// #863: a refusal in an answer reaches the surface as one.
+    /// A refusal in an answer reaches the surface as one.
     #[tokio::test]
     async fn an_answer_the_operation_calls_refused_says_so() {
         struct Save;

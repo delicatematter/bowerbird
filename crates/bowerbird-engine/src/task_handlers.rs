@@ -1,6 +1,6 @@
-//! The Task kinds, one handler each (#2697). The queue (task.rs) names no kind: it looks a
+//! The Task kinds, one handler each. The queue (task.rs) names no kind: it looks a
 //! Task's handler up by its kind, and a Task whose kind has none is ignored. Each handler
-//! quits by its own rule, a constant with its reason (#2690).
+//! quits by its own rule, a constant with its reason.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -148,7 +148,7 @@ async fn within(
 const PACED_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// [`within`] for a change that searches: a minute spent on `paced`, waiting for a Tracker's
-/// turn, is not counted, as a Tracker of few calls an hour is slow, not stuck (#3179).
+/// turn, is not counted, as a Tracker of few calls an hour is slow, not stuck.
 pub(crate) async fn within_paced(
     limit: Duration,
     reason: &str,
@@ -501,7 +501,7 @@ pub(crate) const REPLACE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Replace quit.
 pub(crate) const REPLACE_QUIT: &str = "the Replace and its search did not end in an hour";
 
-/// Library Doctor's Replace (#2928): the held file holds nothing until a new one replaces it,
+/// Library Doctor's Replace: the held file holds nothing until a new one replaces it,
 /// its Parts are wanted again and searched for now, by a person's hand, so Locked and the
 /// upgrade margin do not stop it. The file stays until a new one passes every check.
 pub(crate) struct FileReplace;
@@ -675,7 +675,7 @@ async fn replace(
     Ok(title_id)
 }
 
-/// Library Doctor's Ignore (#2928), or Unignore with `ignored` false: the file's findings are
+/// Library Doctor's Ignore, or Unignore with `ignored` false: the file's findings are
 /// set aside, stored, until it changes on disk.
 pub(crate) struct FileIgnore;
 
@@ -738,7 +738,7 @@ impl TaskHandler for FileIgnore {
     }
 }
 
-/// Library Doctor's Keep this (#3078): one of two files for one film or episode stays, the
+/// Library Doctor's Keep this: one of two files for one film or episode stays, the
 /// others leave the Library ([`Engine::keep_file`]).
 pub(crate) struct FileKeep;
 
@@ -886,9 +886,9 @@ pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Why a Title's search quit.
 pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
 
-/// #2792: searches one Title once, for what is missing and for better files, and waits for the
+/// Searches one Title once, for what is missing and for better files, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
-/// While its Trackers' limits take no search it is queued again and waits (#3179). As
+/// While its Trackers' limits take no search it is queued again and waits. As
 /// [`TITLE_SEARCH_MISSING`], one search of the staggered search ([`crate::task::queue_missing`]).
 pub(crate) struct TitleSearchTask(&'static str);
 
@@ -1163,7 +1163,7 @@ impl Engine {
         Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
     }
 
-    /// #2792: those of `title_ids` a `title.search` would search now, with none waiting.
+    /// Those of `title_ids` a `title.search` would search now, with none waiting.
     pub async fn searching_titles(
         &self,
         title_ids: Vec<TitleId>,
@@ -1264,7 +1264,7 @@ mod tests {
         (ran, start.elapsed())
     }
 
-    /// #2690, #2736: each says so when it quits. A stuck store call cannot stand in for the
+    /// Each says so when it quits. A stuck store call cannot stand in for the
     /// work here: a paused clock does not move while a blocking thread runs.
     #[tokio::test(start_paused = true)]
     async fn a_profile_change_quits_after_an_hour_and_a_removal_after_10_minutes() {
@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
     }
 
-    /// #3179: two hours in a Tracker's line are not counted, so the search quits an hour after
+    /// Two hours in a Tracker's line are not counted, so the search quits an hour after
     /// them.
     #[tokio::test(start_paused = true)]
     async fn an_hour_waiting_for_a_trackers_turn_is_not_stuck() {

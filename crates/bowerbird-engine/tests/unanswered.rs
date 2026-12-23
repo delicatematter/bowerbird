@@ -1,6 +1,6 @@
 //! A Tracker that has not answered for an hour raises one `tracker_unavailable`, closed at
-//! its first answer; its Feed reads `unanswered_since` meanwhile, with a Feed or without
-//! (#1642). One that asks every call to wait raises it after a day. On a clock the tests move.
+//! its first answer; its Feed reads `unanswered_since` meanwhile, with a Feed or without.
+//! One that asks every call to wait raises it after a day. On a clock the tests move.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -227,8 +227,7 @@ async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
 }
 
 /// A Tracker with no Feed has no poll to show it works: its search that worked is served as
-/// `worked_at`, a failed one is not, a restart keeps it and removing the Tracker clears it
-/// (#2237).
+/// `worked_at`, a failed one is not, a restart keeps it and removing the Tracker clears it.
 #[tokio::test]
 async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     let h = Harness::down(false);

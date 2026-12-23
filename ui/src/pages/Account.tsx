@@ -40,7 +40,7 @@ const USERNAME = "username";
 const PASSWORD = "password";
 
 /**
- * A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting.
+ * A row the page's Save sends by `user_set`, as it sends a setting; `data-own`, not `data-key`: it is no setting.
  * `name` is a plain word: it is no key.
  */
 function OwnRow(props: { id: string; name: string; typed: string; changed: boolean; refusal?: string; children: ReactNode }) {

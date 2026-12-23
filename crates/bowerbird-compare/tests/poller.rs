@@ -131,7 +131,7 @@ async fn a_saved_address_is_read_at_the_next_round() {
     assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
 }
 
-/// #1640: a quiet night and a reader that stopped read differently.
+/// A quiet night and a reader that stopped read differently.
 #[tokio::test]
 async fn compare_list_serves_how_far_each_source_is_read_and_which_is_late() {
     let stand_in = StandIn::default();
@@ -363,7 +363,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     );
 }
 
-/// #1240: the Import runs as soon as a stored connection answers, not at the hour.
+/// The Import runs as soon as a stored connection answers, not at the hour.
 #[tokio::test]
 async fn a_source_that_answers_late_is_imported_at_once() {
     let stand_in = StandIn::default();
@@ -394,7 +394,7 @@ async fn a_source_that_answers_late_is_imported_at_once() {
     );
 }
 
-/// #1772: a row only Bowerbird chose on says why their side chose nothing: whether it wants
+/// A row only Bowerbird chose on says why their side chose nothing: whether it wants
 /// better for that film.
 #[tokio::test]
 async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file_gone() {
@@ -457,7 +457,7 @@ fn cutoffs(list: &Value) -> Vec<(String, String)> {
     rows
 }
 
-/// #1771: a source with no last read is read back 30 days. Every record is kept once, and
+/// A source with no last read is read back 30 days. Every record is kept once, and
 /// one kept without its size gains it.
 #[tokio::test]
 async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_size() {
@@ -507,7 +507,7 @@ async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_siz
     );
 }
 
-/// #1771: a grab read back is judged at once, with no Tracker: Bowerbird reads only its name
+/// A grab read back is judged at once, with no Tracker: Bowerbird reads only its name
 /// and size from their history.
 #[tokio::test]
 async fn a_first_read_judges_their_grabs_with_no_tracker() {

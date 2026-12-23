@@ -319,7 +319,7 @@ mod tests {
         }
     }
 
-    /// #2135: `MULTi`, `DUAL` and German `DL`/`ML` say several tracks; an `ORIGINAL` word or
+    /// `MULTi`, `DUAL` and German `DL`/`ML` say several tracks; an `ORIGINAL` word or
     /// a `Multi-Sub` does not.
     #[test]
     fn several_tracks_are_said_by_multi_or_dual_only() {
@@ -351,7 +351,7 @@ mod tests {
         }
     }
 
-    /// #1516: a lone `HUN` is Hungarian at any resolution. It names a Hungarian tracker's
+    /// A lone `HUN` is Hungarian at any resolution. It names a Hungarian tracker's
     /// Release, not an original track.
     #[test]
     fn a_lone_hun_is_hungarian_only() {
@@ -401,7 +401,7 @@ mod tests {
         }
     }
 
-    /// #1662: an episode's title is not audio; tags before or after the quality are.
+    /// An episode's title is not audio; tags before or after the quality are.
     #[test]
     fn a_show_reads_languages_after_the_episode_title() {
         use bowerbird_core::Kind;
@@ -494,7 +494,7 @@ mod tests {
         }
     }
 
-    /// #1663: a language beside a subtitle word names subtitles, whatever its spelling. The
+    /// A language beside a subtitle word names subtitles, whatever its spelling. The
     /// word before `Multi-Sub` is still the audio.
     #[test]
     fn a_language_beside_a_subtitle_word_is_not_audio() {

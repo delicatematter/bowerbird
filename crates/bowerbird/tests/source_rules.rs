@@ -81,7 +81,7 @@ fn test_code(relative: &str, text: &str) -> Option<String> {
 }
 
 /// A test waits for a condition, never for a length of time: a sleep is too short on a
-/// loaded machine and too long everywhere else (#306). Poll the condition on an interval
+/// loaded machine and too long everywhere else. Poll the condition on an interval
 /// with a deadline, or drive timers with a fake clock.
 #[test]
 fn no_test_sleeps() {
@@ -441,7 +441,7 @@ fn behavior_faults(
     faults
 }
 
-/// BEHAVIORS.md ties each statement to the tests that hold it (#1216).
+/// BEHAVIORS.md ties each statement to the tests that hold it.
 #[test]
 fn every_behavior_names_tests_that_exist() {
     let workspace = workspace();
@@ -454,7 +454,7 @@ fn every_behavior_names_tests_that_exist() {
 fn behavior_faults_are_found() {
     let tests = BTreeSet::from(["a_test".to_owned()]);
     let text = "- **1.1** Held.\n  - Tests: `a_test`; `ui/x.test.ts`\n\
-        - **1.2** Waits.\n  - Waits on #456: a local run\n\
+        - **1.2** Waits.\n  - Waits on #14: a local run\n\
         - ~~**1.3** Struck.~~\n\
         - **1.4** Untested.\n  - Code: `a_test`\n\
         - **1.5** Renamed.\n  - Tests: `a_tset`\n\
@@ -830,7 +830,7 @@ const REFUSED: &[&str] = &[
 /// Clippy refuses the std and tokio functions that delete, rename or copy onto a path
 /// (clippy.toml), so every such call goes through `bowerbird_library::guard` or
 /// `bowerbird_core::confined`. An `#[allow]` is the way around it; this keeps the allows
-/// to those modules and to tests (#279, docs/architecture/file-safety.md).
+/// to those modules and to tests (docs/architecture/file-safety.md).
 #[test]
 fn removals_are_allowed_only_in_the_guards_and_tests() {
     let mut stray = Vec::new();
@@ -900,7 +900,7 @@ fn unlimited_sends(code: &str) -> Vec<String> {
 
 /// Invariant 4: every request to an Indexer's host waits its turn. `HttpClient::send`
 /// stays public for the download client and Jellyfin, so this keeps it, and
-/// every other unlimited way out, out of `bowerbird-indexers` (#999, #696).
+/// every other unlimited way out, out of `bowerbird-indexers`.
 #[test]
 fn indexer_requests_go_through_the_rate_limit() {
     let mut stray = Vec::new();
@@ -923,7 +923,7 @@ fn indexer_requests_go_through_the_rate_limit() {
 }
 
 /// Downloads are torrents through qBittorrent only. A heuristic: an `impl` split across
-/// lines is missed (BEHAVIORS.md 10.3, #1247).
+/// lines is missed (BEHAVIORS.md 10.3).
 #[test]
 fn qbittorrent_is_the_only_download_client() {
     let mut clients = Vec::new();
@@ -961,7 +961,7 @@ fn qbittorrent_is_the_only_download_client() {
 /// Each struct, by file, with a field whose type is a settings section: a copy taken at
 /// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
-    // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
+    // Built from one value and rebuilt at the first use after a save (settings.md).
     (
         "crates/bowerbird-indexers/src/qbittorrent/client.rs",
         "Qbittorrent",
@@ -1113,7 +1113,7 @@ fn commanding(code: &str) -> Vec<&str> {
 }
 
 /// A refusal says what its field takes, with its bound, in the voice of a Field's `expects`
-/// ("a whole number, at least 0"), never "must be" (#2102).
+/// ("a whole number, at least 0"), never "must be".
 #[test]
 fn a_refusal_says_what_its_field_takes() {
     let mut found = Vec::new();
@@ -1158,8 +1158,8 @@ fn binary_units(code: &str) -> Vec<&str> {
         .collect()
 }
 
-/// A served word writes a size as `Size::measured` does, in powers of 1,000 like every page
-/// (#2207). `host_functions.rs` reads a Tracker's own `1.4 GiB`.
+/// A served word writes a size as `Size::measured` does, in powers of 1,000 like every page.
+/// `host_functions.rs` reads a Tracker's own `1.4 GiB`.
 #[test]
 fn a_served_size_is_in_powers_of_1000() {
     let mut found = Vec::new();
@@ -1190,7 +1190,7 @@ fn binary_units_are_found() {
     );
 }
 
-/// #2502: the project's relay address is one constant; every other place names the constant.
+/// The project's relay address is one constant; every other place names the constant.
 #[test]
 fn the_project_relay_address_is_spelled_once() {
     let address = bowerbird_metadata::PROJECT_RELAY;
@@ -1207,7 +1207,7 @@ fn the_project_relay_address_is_spelled_once() {
     );
 }
 
-/// #2577: a person edits only the workspace's `X.Y.0`; `.github/version.sh` counts the rest,
+/// A person edits only the workspace's `X.Y.0`; `.github/version.sh` counts the rest,
 /// and every place that states a version reads `bowerbird_core::build::version()`.
 #[test]
 fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
@@ -1253,7 +1253,7 @@ fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
     );
 }
 
-/// #2713: the stamp is read in a binary's own crate only and handed down at start, so a merge
+/// The stamp is read in a binary's own crate only and handed down at start, so a merge
 /// rebuilds the crates it changed, not all of them.
 #[test]
 fn every_binary_stamps_and_only_its_own_crate_reads_the_stamp() {
@@ -1297,7 +1297,7 @@ fn every_binary_stamps_and_only_its_own_crate_reads_the_stamp() {
     );
 }
 
-/// #2425: no detail of a private server or a person is in the tree. Each entry names a file
+/// No detail of a private server or a person is in the tree. Each entry names a file
 /// and the one text a rule may find there.
 const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
     // The runner image's own user.

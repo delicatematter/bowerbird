@@ -1,4 +1,4 @@
-//! #2682: a store an older build wrote holds reason and decided-by words this build no
+//! A store an older build wrote holds reason and decided-by words this build no
 //! longer produces. They read as retired words, and new decisions write beside them.
 #![allow(
     clippy::unwrap_used,

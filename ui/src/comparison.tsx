@@ -1,5 +1,5 @@
-// #2488: a Release held against a file, everywhere one is shown: its line, and opened, the table.
-// #2923: a video refused after download, held against the file it would replace, in the same table.
+// A Release held against a file, everywhere one is shown: its line, and opened, the table.
+// A video refused after download, held against the file it would replace, in the same table.
 import type { ReactNode } from "react";
 import { bySeason, shownFacts } from "./comparison-season.ts";
 import { TableRow } from "./table-row";
@@ -127,7 +127,7 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
   );
 }
 
-/** One side's fact; a size with its own Level's target under it (#2889), unless the row says it once. */
+/** One side's fact; a size with its own Level's target under it, unless the row says it once. */
 function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?: boolean }) {
   return (
     <td>

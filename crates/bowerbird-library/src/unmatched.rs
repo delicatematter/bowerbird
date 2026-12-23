@@ -46,7 +46,7 @@ impl Ignored {
 }
 
 /// `Ignored::covers` for a `library_unmatched` row, in SQL. A scan keeps an ignored path's row,
-/// so taking the ignore back lists it again at once (#1979).
+/// so taking the ignore back lists it again at once.
 pub(crate) const NOT_IGNORED: &str = "NOT EXISTS (SELECT 1 FROM library_ignored AS i
     WHERE i.media_path_id = library_unmatched.media_path_id
     AND (library_unmatched.path = i.path

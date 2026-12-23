@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1 and 4, Pick Release (#1499): a person lists what the Trackers have and
+//! BEHAVIORS.md 1 and 4, Pick Release: a person lists what the Trackers have and
 //! takes one Release, even one the Profile rules out. The pick reuses the list's answers,
 //! is kept until the person asks again, and a refused one gives way to the next best.
 #![allow(
@@ -281,14 +281,14 @@ async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now()
     assert_eq!(got["want"]["picked"], json!([]), "Search now");
 }
 
-/// #1535, #2019: the list words a Rule's reject as `RuledOut::short` does, but names the audio language.
+/// The list words a Rule's reject as `RuledOut::short` does, but names the audio language.
 #[tokio::test(start_paused = true)]
 async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     const SUBBED: &str = "Larkspur.2020.1080p.WEB-DL.HC-GROUP";
     const FRENCH: &str = "Larkspur.2020.1080p.WEB-DL.FRENCH-GROUP";
     let h = Harness::with(OUT, vec![release(SUBBED), release(FRENCH)]);
     let listed = h.list().await;
-    // #3033: `rule` names the Rule, so a page tells a reason with a number from one without.
+    // `rule` names the Rule, so a page tells a reason with a number from one without.
     for (name, ruled_out, rule) in [
         (SUBBED, "Hardcoded subs", "reject_hardcoded_subs"),
         (FRENCH, "French audio", "languages"),
@@ -299,7 +299,7 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     }
 }
 
-/// #1896: a 3D Release of the plain one's Level, with more seeders, is never Best; the list
+/// A 3D Release of the plain one's Level, with more seeders, is never Best; the list
 /// says 3D and a pick takes it.
 #[tokio::test(start_paused = true)]
 async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
@@ -324,7 +324,7 @@ async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
     assert_eq!(h.taken(), [THREE_D]);
 }
 
-/// #2248: a group's name is never read for burned-in subtitles, so its only Release is taken.
+/// A group's name is never read for burned-in subtitles, so its only Release is taken.
 #[tokio::test(start_paused = true)]
 async fn a_wanted_film_whose_only_release_is_from_a_group_ending_in_subs_is_taken() {
     const NORDSUBS: &str = "Larkspur.2020.1080p.WEB-DL.DDP5.1.H.264-NORDSUBS";
@@ -451,7 +451,7 @@ async fn a_film_not_out_lists_nothing_and_is_added_on_best_release() {
     assert!(h.taken().is_empty());
 }
 
-/// #1576, #1613: a season the source lists nothing of lists nothing, a name for a season or
+/// A season the source lists nothing of lists nothing, a name for a season or
 /// episode the show lacks is refused, and once the show is wanted `want_search` refuses it too.
 #[tokio::test(start_paused = true)]
 async fn what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search() {
@@ -491,7 +491,7 @@ async fn what_a_show_lacks_lists_nothing_and_is_refused_by_name_with_no_search()
     assert_eq!(h.tracker.searches(), searched, "want_search");
 }
 
-/// #1613: an absolute number names its one episode, as `S01E03` does.
+/// An absolute number names its one episode, as `S01E03` does.
 #[tokio::test(start_paused = true)]
 async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
     for name in [
@@ -661,7 +661,7 @@ async fn a_pick_replaces_the_running_download() {
     assert_eq!(row(&listed, BEST)["ruled_out"], "Blocked", "{listed:#}");
 }
 
-/// #1904, BEHAVIORS.md 4.9: Search now and a Profile change each keep a running pick's mark,
+/// BEHAVIORS.md 4.9: Search now and a Profile change each keep a running pick's mark,
 /// which its Job sets again when it places. The Profile change says so.
 #[tokio::test(start_paused = true)]
 async fn search_now_and_a_profile_change_keep_a_running_pick() {
@@ -695,7 +695,7 @@ async fn search_now_and_a_profile_change_keep_a_running_pick() {
     assert_eq!(h.taken(), [LOW], "placed: nothing replaced it");
 }
 
-/// #2777, BEHAVIORS.md 2.13: an edit to the Profile's Levels judges no running pick again.
+/// BEHAVIORS.md 2.13: an edit to the Profile's Levels judges no running pick again.
 #[tokio::test(start_paused = true)]
 async fn a_profile_edit_keeps_a_running_pick() {
     let read_from = |saved: Value| Arc::new(serde_json::from_value(saved).unwrap());
@@ -811,7 +811,7 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{name} not judged: {steps:#?}"))
 }
 
-/// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
+/// BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
 /// `storage.allow_unchecked_files` is off, so Decide never fetches one, whatever its
 /// resolution, and a pick of one is refused before any fetch, with the search's words.
 #[tokio::test(start_paused = true)]
@@ -862,7 +862,7 @@ async fn a_disc_image_is_never_chosen_or_picked_while_allow_unchecked_files_is_o
     assert!(discs.taken().is_empty(), "picked");
 }
 
-/// #2887: with `storage.allow_unchecked_files` on, a disc image is judged by its size like any
+/// With `storage.allow_unchecked_files` on, a disc image is judged by its size like any
 /// Release, and the nearer target wins.
 #[tokio::test(start_paused = true)]
 async fn a_disc_image_is_judged_by_size_once_allow_unchecked_files_is_on() {

@@ -1,4 +1,4 @@
-// Go Active (#3080): what switching to Active will download, then the switch. BEHAVIORS 5.13.
+// Go Active: what switching to Active will download, then the switch. BEHAVIORS 5.13.
 import { useState, type ReactNode } from "react";
 import { ActionList, type ActionGroup } from "./action-list";
 import { call } from "./api";

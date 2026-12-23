@@ -40,8 +40,7 @@ test("Pick Release is off for what is not out", () => {
 
 const ready = (...pickable: boolean[]) => listedOf({ status: "ready", releases: pickable.map((one) => ({ pickable: one })) });
 
-// Replaces #1499's "Add stays off while Pick Release has no Release", which held Add off with nothing
-// found: with nothing to pick, the Want is added on Best Release.
+// With nothing to pick, the Want is added on Best Release.
 test("with nothing to pick, Pick Release falls back to Best Release and Add works", () => {
   for (const nothing of [ready(), ready(false), listedOf({ status: "failed" })]) {
     assert.equal(nothing, "nothing");

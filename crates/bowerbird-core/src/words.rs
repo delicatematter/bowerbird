@@ -66,7 +66,7 @@ pub fn size(bytes: u64) -> String {
 
 /// Measured bytes per hour, rounded to write beside a Level's ends: as a measured Size
 /// is, or to as many places as an end has, and away from an end it misses, so `2.234GB/h`
-/// beside `max 2.23GB/h` reads `2.24GB/h`, never `2.23GB/h` (#844).
+/// beside `max 2.23GB/h` reads `2.24GB/h`, never `2.23GB/h`.
 pub fn per_hour(bytes: u64, (min, max): (Option<Rate>, Option<Rate>)) -> Rate {
     let (min, max) = (min.map(Rate::bytes), max.map(Rate::bytes));
     let step = [min, max]
@@ -324,7 +324,7 @@ mod tests {
         }
     }
 
-    /// #2585: the shared cases hold every codec and audio, so both writers word each one.
+    /// The shared cases hold every codec and audio, so both writers word each one.
     #[test]
     fn every_codec_and_audio_has_a_word() {
         #[derive(serde::Deserialize)]
@@ -347,7 +347,7 @@ mod tests {
         }
     }
 
-    /// #2488: the page writes a comparison's line and cells from the same cases.
+    /// The page writes a comparison's line and cells from the same cases.
     #[test]
     fn a_comparison_reads_the_same_on_a_page() {
         #[derive(serde::Deserialize)]
@@ -369,7 +369,7 @@ mod tests {
         }
     }
 
-    /// #2374: a Release named `1080i` reads `1080i`, not `1080p`.
+    /// A Release named `1080i` reads `1080i`, not `1080p`.
     #[test]
     fn an_interlaced_quality_writes_its_height_with_i() {
         let hdtv = Quality {

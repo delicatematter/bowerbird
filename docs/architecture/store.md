@@ -29,7 +29,7 @@ The start takes a lock, checks the tables, adds what is missing, and rewrites a 
 - The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files. The cache folder can be lost.
 - Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
 
-**Over:** a `backup` Schedule and its operations (removed in #390).
+**Over:** a `backup` Schedule and its operations (removed).
 **Because:** it is not a core job. A copy of a live database, or of its three files at different moments, can be broken.
 **Revisit if:** people run Bowerbird where nothing backs up the disk.
 
@@ -79,7 +79,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 **Because:** it costs nothing and catches the mistake where it is made. Retention keeps at least a day (`pruning.keep_activity`), so it can still delete.
 
 ### `cancelled` is rewritten as `canceled` at open, the log too
-**Chose:** each open rewrites three things an older build wrote (#1344): the Event kind `want_cancelled`, the Want state `cancelled` inside an Event, and the Job state `cancelled`. For the log it drops the trigger `event_no_update` and puts it back in the same transaction.
+**Chose:** each open rewrites three things an older build wrote: the Event kind `want_cancelled`, the Want state `cancelled` inside an Event, and the Job state `cancelled`. For the log it drops the trigger `event_no_update` and puts it back in the same transaction.
 **Over:** reading the log as written, as removed Kinds are ([wants.md](wants.md#removed-kinds-are-rewritten-in-sql-at-open-read-as-show-in-the-log)); an alias that takes both spellings.
 **Because:** `event_list`'s `names` filter reads `name` in SQL, which a rewrite at read time never reaches. An alias would keep two spellings of one word forever.
 
@@ -94,7 +94,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 ### One process opens the store
 **Chose:** `serve` takes an exclusive system lock on `bowerbird.lock` in the state folder before it touches anything there. A second `serve` on the folder exits at once. The database is opened and checked at start, so a bad path or an outdated store fails the start. There is no busy timeout and no `IMMEDIATE` open.
 **Over:** a pid file, which is stale after a crash; waiting for the lock; a lock inside SQLite.
-**Because:** two Bowerbirds on one folder would both take Tasks, run Schedules and write the database ([#2696](https://github.com/delicatematter/bowerbird/issues/2696)). The system drops the lock when the process dies.
+**Because:** two Bowerbirds on one folder would both take Tasks, run Schedules and write the database. The system drops the lock when the process dies.
 **Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
 
 ### One writer connection, and four readers for long reads
@@ -107,7 +107,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 | `Store::read` | the first free of four `query_only` ones; each call sees one snapshot | what a page reads, like `title_list`, `title_get`, `want_get` and `release_rank` |
 
 **Over:** one connection for everything; one reader; a pool (`r2d2`); `tokio-rusqlite`.
-**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side (#2830, #2836). Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
+**Because:** with one connection, every request waited for the Library's list, even the check that signs a request in. The sign-in check has its own, or every small call waits for the slowest write. WAL lets readers run beside the writer and beside each other. `media_path_list` holds up nothing else, and the Library reads its list in two pages side by side. Four, because a Title's page sends several reads at once. The cost: a fifth waits. A test that traces statements sees the writer and the first reader, which reads one after another always take.
 **Revisit if:** five long reads often run at once.
 
 ### What the whole Library is judged from is kept until it changes
@@ -143,8 +143,8 @@ A query uses an expression index only when it spells the expression exactly as t
 
 ### A media file's liveness is read from expression indexes
 **Chose:** expression indexes on "not replaced and not gone" ([tables.sql](../../crates/bowerbird-library/tables.sql)).
-**Over:** `replaced_by` and `gone_at` as columns (#569's objection); no index.
-**Because:** without them every query reads each file's body (#615):
+**Over:** `replaced_by` and `gone_at` as columns; no index.
+**Because:** without them every query reads each file's body:
 
 | Query | Reading bodies | With the indexes |
 |---|---|---|
@@ -158,17 +158,17 @@ A query uses an expression index only when it spells the expression exactly as t
 ### The Library's rare marks are read from partial indexes
 **Chose:** `media_file_part_first` holds each Part's rows by id, so the Recently added order of every Title reads no table row. `media_file_live_not_found`, `media_file_live_unchecked` and `part_download` hold only the few rows with a mark: files marked not found, unfinished files, and Parts in a Download.
 **Over:** reading every file's and Part's body for a mark few carry.
-**Because:** a `title_list` page of 500 shows read 35,000 bodies for them, 15 to 32 ms per mark. With the indexes each takes under 5 ms (#2830). `media_file_live_unchecked` keeps the order of `media_file_live_bytes`, which decides the reason a Title with several unfinished files shows. The cost: a write that sets or clears a mark updates its index.
+**Because:** a `title_list` page of 500 shows read 35,000 bodies for them, 15 to 32 ms per mark. With the indexes each takes under 5 ms. `media_file_live_unchecked` keeps the order of `media_file_live_bytes`, which decides the reason a Title with several unfinished files shows. The cost: a write that sets or clears a mark updates its index.
 **Revisit if:** most files carry a mark.
 
 ### A Media path's Titles are counted from a third liveness index
-**Chose:** `media_file_live_media_path_part`: live files by Media path with their Part, for `media_path_list`'s `held` (#516).
+**Chose:** `media_file_live_media_path_part`: live files by Media path with their Part, for `media_path_list`'s `held`.
 **Over:** the two other liveness indexes alone.
-**Because:** neither has both `media_path_id` and `part_id`, so every live file's row was read: 64 ms, against 36 ms with this index. What is left is the Part join and finding the distinct pairs, which are worked out once for both counts (#781). The cost: one more index entry per file written.
+**Because:** neither has both `media_path_id` and `part_id`, so every live file's row was read: 64 ms, against 36 ms with this index. What is left is the Part join and finding the distinct pairs, which are worked out once for both counts. The cost: one more index entry per file written.
 **Revisit if:** `held` passes 50 ms.
 
 ### An Event's Title is read from an expression index
-**Chose:** `event_title`, for `event_list`'s `title_id` (#778). It covers the Title's id wherever an Event keeps it (`title`, `want.title` or `warning.title`), then `seq`.
+**Chose:** `event_title`, for `event_list`'s `title_id`. It covers the Title's id wherever an Event keeps it (`title`, `want.title` or `warning.title`), then `seq`.
 **Over:** a `title_id` column on `event`; no index.
 **Because:** a column would change a kept table and be null on every older row, while the expression covers those too. On 200,000 Events of 0.7 KB, one Title's page took 340 ms without the index and 0.1 ms with it. Building it there took 0.2 s and 4.6 MB. The cost: the three paths are spelled out in `event_log::TITLE_ID`, in `tables.sql` and in `titleIdOf` in `Activity.tsx`. An Event kind that keeps its Title elsewhere is not found.
 **Revisit if:** an Event names a Title under another key.

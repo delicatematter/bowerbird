@@ -28,7 +28,7 @@ test("a reload keeps the filter and every order: the address it writes reads bac
   }
 });
 
-// #2791: Off target reads In Library, so its address opens that tab and the tab lists both.
+// Off target reads In Library, so its address opens that tab and the tab lists both.
 test("Off target lists under In Library, from either address", () => {
   const all: WantState[] = ["missing", "off_target", "available", "canceled"];
   const of = (address: string) => filterOf(new URL(address, "http://x").searchParams, all);

@@ -88,7 +88,7 @@ pub struct Field {
     pub expects: String,
     /// A value in the form it takes, which an empty input shows: the type's `example`, else
     /// its shape's. Absent for a shape picked rather than typed, and for a number: a gray
-    /// number reads as a value that applies (#3083).
+    /// number reads as a value that applies.
     pub example: Option<String>,
 }
 
@@ -418,7 +418,7 @@ pub fn drop_secret_values(
 }
 
 /// Gives each Secret field of `group` left empty its own name, `<prefix><dotted key>`,
-/// while `is_set` says that Secret is set (#1852). Left empty is a key left out, `""`,
+/// while `is_set` says that Secret is set. Left empty is a key left out, `""`,
 /// or null where null is not allowed: null on a nullable field is a choice of none. A
 /// list's items have no name of their own. `group` sits at `key`, as in
 /// [`drop_secret_values`].
@@ -442,7 +442,7 @@ pub(crate) struct Own<'a> {
     pub(crate) prefix: &'a str,
     pub(crate) is_set: &'a dyn Fn(&SecretName) -> bool,
     /// A field that cannot be none names its own place even while that Secret is unset, so
-    /// a settings group loads until its Secret is filled on the page (#2700).
+    /// a settings group loads until its Secret is filled on the page.
     pub(crate) required: bool,
 }
 
@@ -956,7 +956,7 @@ mod tests {
         assert!(by_key("s.mode").choice_names.is_empty(), "no titles");
     }
 
-    /// #2078: a choice's name comes from its schema, so every reader of `settings_get` sees it.
+    /// A choice's name comes from its schema, so every reader of `settings_get` sees it.
     #[test]
     fn a_choice_titled_in_the_schema_is_served_by_name() {
         let schema = json!({ "properties": { "language": { "oneOf": [

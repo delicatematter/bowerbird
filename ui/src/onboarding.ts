@@ -66,7 +66,7 @@ export function opensOnboarding(state: OnboardingGetOutput, path: string): boole
   return state.unfinished && path === "/";
 }
 
-/** What Settings counts: in setup, not the download client's Warning while none is set, as its step line shows that (#3322). */
+/** What Settings counts: in setup, not the download client's Warning while none is set, as its step line shows that. */
 export function countedWarnings({ total, items }: { total: number; items: Pick<WarningListOutput["items"][number], "client">[] }, path: string): number {
   return path === ONBOARDING_PATH ? total - items.filter((warning) => warning.client === "off").length : total;
 }

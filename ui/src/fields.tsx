@@ -322,7 +322,7 @@ export function DraftProvider({ children, onSaved, inHead, edits }: { children: 
     untold.current = undefined;
     try {
       // Several requests: the settings, which only the server can judge, are checked first, so a refused one stores
-      // nothing (#3284). They are saved after the others, as that may restart Bowerbird.
+      // nothing. They are saved after the others, as that may restart Bowerbird.
       const mixed = settingsChanges > 0 && changes > settingsChanges;
       const worked = (!mixed || (await saveValues(true))) && (await saveOwn()) && (await saveSchedules()) && (await saveValues()) && (!edits?.changes || (await edits.save()));
       // The provider outlives a save: a field typed in next is judged once left again.
@@ -480,7 +480,7 @@ export const judged = (error: OperationError) => ["invalid_input", "conflict"].i
 type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
 
 /**
- * A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. `reason`: words for
+ * A Field and everything under it, labeled with its whole key. `above`: the group it sits in. `reason`: words for
  * its `?` in place of its hints.ts id, as a lock's.
  */
 export function FieldEditor(props: { field: Field; access: Access; label?: string; plain?: boolean; above?: Field; check?: Check; reason?: ReactNode }) {
@@ -558,7 +558,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
 type StateWord = { word: FieldMark | "Restarts"; why: string };
 
 /**
- * A row's or group head's one question mark (#3031): the key's help, then a line per state. Beside a key stands only
+ * A row's or group head's one question mark: the key's help, then a line per state. Beside a key stands only
  * its `?` (design language rule 23), so a state is a line in it, never a word beside the key.
  */
 export function StateMarks(props: { tip?: string; text?: ReactNode; name: string; id?: string; states: StateWord[] }) {
@@ -578,7 +578,7 @@ export function StateMarks(props: { tip?: string; text?: ReactNode; name: string
 }
 
 /**
- * The one look of a refused value, under its input on every form (#1886). Drawn, it holds the form's Save (form-hold.tsx);
+ * The one look of a refused value, under its input on every form. Drawn, it holds the form's Save (form-hold.tsx);
  * `aside` is said of something that is no value of the form, such as a check's finding, and holds nothing. `field`: the key it names, in code, where
  * no input of its own shows it.
  */
@@ -612,7 +612,7 @@ export function HelpMark({ field, name, id, under = "" }: { field: Field; name: 
 const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
 /**
- * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
+ * A whole key, breaking only after a `.`, never inside a name; `children`, its marks, stay on its last line.
  * `htmlFor`: the input it labels. `plain`: a name for something that is no setting, in label type, not code.
  */
 export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: string; children?: ReactNode; origin?: ReactNode }) {
@@ -712,7 +712,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const disabled = access.disabled || field.pinned != null;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
-  // Edit opens the keys without drafting anything: the first value typed drafts the group whole (#2200).
+  // Edit opens the keys without drafting anything: the first value typed drafts the group whole.
   const [open, setOpen] = useState(false);
   // Removed, or put back by Cancel: closed again.
   useEffect(() => {
@@ -775,7 +775,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
         <FieldEditor key={child.key} field={child} access={inner} above={field} />
       ))}
       {access.rows?.(field)}
-      {/* After the keys, never where Edit was: a second click there removes nothing (#2200). */}
+      {/* After the keys, never where Edit was: a second click there removes nothing. */}
       {field.nullable && !field.pinned && (
         <div className="group-end">
           <AskDelete
@@ -916,7 +916,7 @@ function TextInput({ field, value, disabled, label, describedBy, onChange }: Typ
     setEmptied(next === "" && defaultOf(field) !== undefined);
     onChange(drafted(field, next));
   };
-  // A description is prose: a one-line input cut it (#2007).
+  // A description is prose: a one-line input cut it.
   const prose = field.key.split(".").at(-1) === "description";
   return prose || text.includes("\n") ? (
     <textarea
@@ -1101,7 +1101,7 @@ function SecretInput(props: {
   const missing = props.fresh && !props.disabled && mustGive(props.field) && list.status === "ready" && !isSet && !pending;
   const [refused, leave] = useRefusal(missing ? REQUIRED : undefined, pending);
   const type = (text: string) => {
-    // Emptying a nullable field that names a Secret names none, and the save deletes it (#2975).
+    // Emptying a nullable field that names a Secret names none, and the save deletes it.
     if (text === "" && props.field.nullable && named !== null) return clear();
     // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
     const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, own, text);
@@ -1159,7 +1159,7 @@ function ListInput(props: {
     if (opened) focusLast();
     else setOpened(true);
   };
-  // A choice's first option would be a guess (Afrikaans for a language): the person picks it (#2029).
+  // A choice's first option would be a guess (Afrikaans for a language): the person picks it.
   const picked = item.shape === "group" ? item.fields.find((column) => column.shape === "choice" && mustGive(column)) : item.shape === "choice" ? item : undefined;
   const add =
     picked ? (
@@ -1186,7 +1186,7 @@ function ListInput(props: {
       <div className="list-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
         <div className="table-scroll">
           <table className="rows">
-            {/* Column labels over no row read as a broken table (#2007). */}
+            {/* Column labels over no row read as a broken table. */}
             {items.length > 0 && (
               <thead>
                 <TableRow rowStyle="head">
@@ -1382,7 +1382,7 @@ const choicesMatching = (typed: string, choices: string[]) => {
   return choices.filter((choice) => choice.toLowerCase().includes(said));
 };
 
-/** The one of `offered` that `typed` names: an exact label, any case, else the only one offered (#2029). */
+/** The one of `offered` that `typed` names: an exact label, any case, else the only one offered. */
 export function namedChoice<T>(typed: string, offered: T[], labels: (choice: T) => string[]): T | undefined {
   const said = typed.trim().toLowerCase();
   if (!said) return undefined;
@@ -1392,7 +1392,7 @@ export function namedChoice<T>(typed: string, offered: T[], labels: (choice: T) 
 
 /**
  * A new id or key, added by Enter or its button; one empty or in `taken` is not. With `choices`,
- * only one of them, offered as the text narrows them; Enter takes the one left (#2029).
+ * only one of them, offered as the text narrows them; Enter takes the one left.
  */
 function AddBox(props: {
   /** What it adds: the button reads "Add {what}". */

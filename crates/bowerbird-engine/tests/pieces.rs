@@ -206,7 +206,7 @@ fn two_discs() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-/// #1462, #1492: numbered by name, or by folder alone. CD1 runs 58 of the film's 112 minutes,
+/// Numbered by name, or by folder alone. CD1 runs 58 of the film's 112 minutes,
 /// over half, and was placed as the film. A sample beside them is left out.
 #[tokio::test]
 async fn a_film_on_two_discs_is_placed_as_both_pieces() {
@@ -254,7 +254,7 @@ async fn a_film_on_two_discs_is_placed_as_both_pieces() {
     }
 }
 
-/// #1676: a film whose title carries `Part 2`, on two discs: both pieces are placed.
+/// A film whose title carries `Part 2`, on two discs: both pieces are placed.
 #[tokio::test]
 async fn a_part_2_film_on_two_discs_is_placed_as_both_pieces() {
     let h = hunt_for("Dust.Sea.Part.2.2021.1080p.BluRay.x264-GRAINS");
@@ -315,7 +315,7 @@ async fn numbered_videos_not_certainly_the_whole_film_are_refused() {
         Option<(&'static str, &'static str)>,
     );
     let cases: [Case; 8] = [
-        // #1676's neighbor: numbered both by disc and by part, so either could be the piece mark.
+        // The neighboring case: numbered both by disc and by part, so either could be the piece mark.
         (
             Some(112),
             &[
@@ -352,7 +352,7 @@ async fn numbered_videos_not_certainly_the_whole_film_are_refused() {
             ],
             Some(("verify", "runs 50 mins, under half the film's 1 hr 52 mins")),
         ),
-        // #1540, #1677: cd1 alone runs over half, and was placed as the film. The disc's number
+        // Cd1 alone runs over half, and was placed as the film. The disc's number
         // may be in its folder only. A disc of an uneven two runs 80, under three quarters.
         (
             Some(112),
@@ -369,7 +369,7 @@ async fn numbered_videos_not_certainly_the_whole_film_are_refused() {
             &[("Disc 1/grains-dustsea.avi", 80)],
             Some(("matcher", ONE_DISC)),
         ),
-        // #1677: with no listed running time, a full-length disc cannot show it is the film.
+        // With no listed running time, a full-length disc cannot show it is the film.
         (
             None,
             &[("Disc 1/grains-dustsea.avi", 112)],
@@ -492,7 +492,7 @@ impl Placer for Upsetting {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        // File name only: the temp folder can hold the marker too (#1940).
+        // File name only: the temp folder can hold the marker too.
         let name = destination.as_path().file_name().unwrap_or_default();
         if name.to_string_lossy().contains("cd2") {
             match self.upset {
@@ -533,8 +533,8 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// The film is held as CD1 and CD2, the names its upgrade's pieces take. Each old piece is
-/// replaced by a rename, with nothing left beside them, or none is: cd2 fails to place
-/// (#1675), or a person saved another file over it after the Guard checked it, which is kept.
+/// replaced by a rename, with nothing left beside them, or none is: cd2 fails to place,
+/// or a person saved another file over it after the Guard checked it, which is kept.
 #[tokio::test]
 async fn an_upgrade_in_pieces_under_the_same_names_replaces_both_or_neither() {
     let video = |minutes, pad| format!("a video of {} bytes", avi_running(minutes, pad).len());
@@ -591,9 +591,9 @@ impl Hunt {
     }
 }
 
-/// #1493: part1 runs 30 of the episode's 50 minutes, over half, and was placed as the
+/// Part1 runs 30 of the episode's 50 minutes, over half, and was placed as the
 /// episode. The Library never joins an episode's pieces. In a pack, one episode in pieces
-/// refuses the whole of it. #1540: one disc of an episode is no episode either.
+/// refuses the whole of it. One disc of an episode is no episode either.
 #[tokio::test]
 async fn an_episode_in_pieces_or_on_one_disc_of_several_is_refused() {
     for (release, numbers, videos, of, pieces, reason) in [
@@ -650,7 +650,7 @@ async fn an_episode_in_pieces_or_on_one_disc_of_several_is_refused() {
 }
 
 /// A story told over two episodes may name them `Part 1` and `Part 2`, a box set's discs hold
-/// whole episodes, and a cd1 that runs the episode's length is it (#1677).
+/// whole episodes, and a cd1 that runs the episode's length is it.
 #[tokio::test]
 async fn whole_episodes_with_a_part_or_a_disc_in_their_name_are_placed() {
     for (release, numbers, videos) in [

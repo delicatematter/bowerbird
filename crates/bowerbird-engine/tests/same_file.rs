@@ -180,7 +180,6 @@ async fn a_season_pack_names_each_adopted_episode_it_holds() {
     assert_eq!(tracker.fetched.lock().unwrap().len(), 1);
 }
 
-/// #3199.
 #[tokio::test]
 async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() {
     let tracker = FakeFeed::new(true);

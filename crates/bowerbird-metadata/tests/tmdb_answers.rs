@@ -98,7 +98,7 @@ fn tags(title: &TitleMetadata) -> Vec<String> {
         .collect()
 }
 
-/// #1947: the source names countries and studios, and none of them is a Tag.
+/// The source names countries and studios, and none of them is a Tag.
 fn tags_say_what_not_where_or_who(title: &TitleMetadata) {
     let facts = &title.facts;
     assert!(

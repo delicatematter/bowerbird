@@ -1,4 +1,4 @@
-//! Let's Encrypt (#2665): a certificate for the DNS name, asked for and renewed by the
+//! Let's Encrypt: a certificate for the DNS name, asked for and renewed by the
 //! `certificate` Schedule, proved by TLS-ALPN-01 on `server.listen` ([`crate::https`]). The
 //! account and the certificate are Secrets; the last failure is a row, so its back-off holds
 //! across restarts.

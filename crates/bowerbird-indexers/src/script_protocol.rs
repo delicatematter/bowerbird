@@ -396,7 +396,7 @@ impl AdapterIndexer {
             )
             .with_hint(REPAIR)
             .indexer_failing(FailingCause::Changed),
-            // The Adapter's own error (#922).
+            // The Adapter's own error.
             _ => {
                 let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
                 OperationError::new(
@@ -783,7 +783,7 @@ impl AdapterIndexer {
 
     /// A refused sign-in or a challenge is held: trying again would only count against
     /// the account. `status` is that of the page `login` threw on, read as a Feed page's
-    /// is (#1656).
+    /// is.
     fn sign_in_failure(
         &self,
         error: ScriptError,
@@ -1098,7 +1098,7 @@ fn said(status: u16, message: Option<&str>) -> String {
 
 /// A page that is no listing and refused no one, by its status. A 4xx `refused_for_good`
 /// is the site answering a request it does not take, such as a moved path: the Adapter is
-/// out of step until a person fixes it (#1652).
+/// out of step until a person fixes it.
 fn error_page(status: u16, message: Option<&str>) -> OperationError {
     let said = said(status, message);
     let error = OperationError::new(ErrorKind::Unavailable, format!("the site said: {said}"));

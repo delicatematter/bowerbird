@@ -54,7 +54,7 @@ pub fn commit() -> &'static str {
     &build().commit
 }
 
-/// `0.1.7 (<commit>)`: two builds of one version with different code differ here (#2414).
+/// `0.1.7 (<commit>)`: two builds of one version with different code differ here.
 pub fn identity() -> &'static str {
     &build().identity
 }
@@ -117,7 +117,7 @@ impl<'de> serde::Deserialize<'de> for Version {
 mod tests {
     use super::*;
 
-    /// #2577: a build with nothing handed in says so, and shows no count it does not know.
+    /// A build with nothing handed in says so, and shows no count it does not know.
     #[test]
     fn a_build_with_no_version_handed_in_states_it_is_unstamped() {
         assert_eq!(

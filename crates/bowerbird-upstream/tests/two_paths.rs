@@ -282,7 +282,7 @@ fn an_answer_that_is_not_a_title_is_refused() {
     assert!(refused.is_err(), "not JSON: {refused:?}");
 }
 
-/// #2517: a search row is what the search bar shows, the names matching reads and what
+/// A search row is what the search bar shows, the names matching reads and what
 /// ranking reads; nothing a detail view alone shows, so no overview.
 #[test]
 fn a_search_answer_holds_no_overview() {

@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(fields(with(twice)), ["engine.languages.2"]);
     }
 
-    /// #1795: `not_english` is no choice, and a save listing it is refused.
+    /// `not_english` is no choice, and a save listing it is refused.
     #[test]
     fn not_english_is_no_language_a_person_lists() {
         let schema = schemars::schema_for!(EngineSettings).to_value();

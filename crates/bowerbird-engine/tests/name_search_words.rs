@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 3.33 (#2643): a name search sends the name as Release names spell it.
+//! BEHAVIORS.md 3.33: a name search sends the name as Release names spell it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -101,6 +101,6 @@ async fn a_show_is_asked_by_its_release_spelling() {
     let names: Vec<_> = (tracker.queries().into_iter())
         .map(|query| query.name)
         .collect();
-    // The episode, then its season (#2784).
+    // The episode, then its season.
     assert_eq!(names, ["Marvels Agents of S H I E L D"; 2]);
 }

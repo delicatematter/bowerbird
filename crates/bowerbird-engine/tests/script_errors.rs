@@ -1,4 +1,4 @@
-//! An Adapter's own error marks its Indexer failing; a site down does not (#922). A real
+//! An Adapter's own error marks its Indexer failing; a site down does not. A real
 //! Adapter Indexer polled by the Engine against a stand-in site.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -241,7 +241,7 @@ async fn a_script_error_is_failing() {
 }
 
 /// BEHAVIORS.md 7.7: a Tracker failing a second way rewords its open Warning under the same
-/// id, with its lead said once (#1785).
+/// id, with its lead said once.
 #[tokio::test]
 async fn an_open_failing_warning_follows_the_latest_failure() {
     let mut site = Site::new().await;
@@ -306,7 +306,7 @@ async fn a_site_down_is_not_failing() {
 }
 
 /// BEHAVIORS.md 7.4: an Indexer whose Adapter no longer reads its site is shown failing with its
-/// cause, and the other Indexers keep reading their Feeds and taking Releases (#1003).
+/// cause, and the other Indexers keep reading their Feeds and taking Releases.
 #[tokio::test]
 async fn a_failing_indexer_leaves_the_others_working() {
     let other = FakeFeed::new(true);

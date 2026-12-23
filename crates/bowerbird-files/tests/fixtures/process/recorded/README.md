@@ -1,4 +1,4 @@
-Recorded: the heads of two real video files (#527), cut where the frames start. Each keeps everything before the first Cluster or `movi` list, and its Segment or RIFF size is rewritten to the cut length, so a reader takes it as a whole file. Nothing else is changed.
+Recorded: the heads of two real video files, cut where the frames start. Each keeps everything before the first Cluster or `movi` list, and its Segment or RIFF size is rewritten to the cut length, so a reader takes it as a whole file. Nothing else is changed.
 
 | File | From | What it holds |
 |---|---|---|

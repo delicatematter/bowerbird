@@ -42,7 +42,7 @@ impl TorrentHashes {
     }
 
     /// The v2 hash where there is one: libtorrent's `get_best`, the id qBittorrent lists
-    /// the torrent by (#457).
+    /// the torrent by.
     pub fn best(&self) -> &InfoHash {
         match self {
             Self::V1(hash) | Self::V2(hash) | Self::Hybrid { v2: hash, .. } => hash,

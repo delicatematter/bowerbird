@@ -13,7 +13,7 @@ There is one container, because the budgets toward the sources live in its memor
 
 ## Hosting
 
-### One container, on the Durable Object scheduling policy ([#2531](https://github.com/delicatematter/bowerbird/issues/2531))
+### One container, on the Durable Object scheduling policy
 **Chose:** the `durable_object` policy. Every miss goes to the Durable Object named `relay`. That object replaces its own container when a deploy brings a new image.
 **Over:** the `default` policy with `max_instances = 1` and Cloudflare's rollouts.
 **Because:** Cloudflare deprecates `default`, and an application cannot change policy without being replaced. The new policy refuses `max_instances`, so the one name in `deploy/relay/worker/forward.ts` is the only limit. Its test holds it.
@@ -33,7 +33,7 @@ There is one container, because the budgets toward the sources live in its memor
 **Because:** a binding puts its store's id in `wrangler.jsonc`, and the repository is public. A Worker secret needs nothing here.
 **Revisit if:** another Worker needs the same keys.
 
-### A changed key replaces the container ([#2584](https://github.com/delicatematter/bowerbird/issues/2584))
+### A changed key replaces the container
 **Chose:** the Durable Object stores a SHA-256 of the keys at each start. When the hash differs, it replaces the running container, the same way as for a new image.
 **Over:** a label on the container.
 **Because:** a new secret changes the Worker and not the running container, which never sleeps under steady traffic. A label would send the hash to Cloudflare's container service; the object's storage stays with the Worker.
@@ -47,7 +47,7 @@ There is one container, because the budgets toward the sources live in its memor
 
 ## Build and deploy
 
-### A Relay build decides what is built and deployed ([#2540](https://github.com/delicatematter/bowerbird/issues/2540))
+### A Relay build decides what is built and deployed
 **Chose:** one hash, from `deploy/relay/release.sh id`, is compiled into the binary and served at `/about`. GHCR holding `<build>-cloudflare` means it is built. `/about` naming it means it is deployed.
 **Over:** a list of paths in `relay.yml`; the commit as the build; asking Cloudflare's API what is deployed.
 **Because:** a path list is a second copy of the rule and misses a crate the relay comes to link; the hash follows `cargo metadata`. A commit would rebuild on every merge. `/about` is what clients reach, so it proves the deploy end to end.
@@ -61,7 +61,7 @@ There is one container, because the budgets toward the sources live in its memor
 
 ## Counting installs
 
-### Active installs are counted per version, with no id stored ([#2567](https://github.com/delicatematter/bowerbird/issues/2567))
+### Active installs are counted per version, with no id stored
 **Chose:** the Durable Object adds the `bowerbird-install` id of each answered request (status under 400) to a HyperLogLog sketch for its `bowerbird-version`. It removes the id before the request reaches the container.
 - SQLite holds one row per UTC day: the total, the count per version, and today's sketches, so a restart goes on counting.
 - A changed row is written hourly, after 30 quiet seconds, and at the day's end.

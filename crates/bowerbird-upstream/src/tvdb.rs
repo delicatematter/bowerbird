@@ -483,7 +483,7 @@ impl Series {
 mod tests {
     use super::*;
 
-    /// #2916: TheTVDB tags an alias and a translation by language. A translation in another
+    /// TheTVDB tags an alias and a translation by language. A translation in another
     /// language than English is kept tagged, never as an Alias; an untagged alias counts as
     /// before.
     #[test]

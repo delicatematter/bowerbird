@@ -54,7 +54,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const ratio = base === 0 ? 0 : available / base;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
   // reported; a `processing` Part's Download is done and no longer on it. A queued one with bytes
-  // (a recheck, the client's queue limit) still holds them (#1955).
+  // (a recheck, the client's queue limit) still holds them.
   const running = downloads.filter((d) => d.state !== "queued" || d.progress > 0);
   const processing = summary.parts_processing;
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);

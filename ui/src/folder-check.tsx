@@ -1,4 +1,4 @@
-// The folder check onboarding's Media paths step and the Add Media path dialog share (#2604).
+// The folder check onboarding's Media paths step and the Add Media path dialog share.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { toOperationError } from "./common";
@@ -43,7 +43,7 @@ export function useFolderCheck(folders: string[], moving?: string) {
   return { checks, check };
 }
 
-/** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind (#2946). */
+/** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind. */
 export function FolderState({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
   if (folder === "") return <>{FOLDER_STATE_LABEL.unpicked}</>;
   if (!check) return <>{saved ? FOLDER_STATE_LABEL.found : FOLDER_STATE_LABEL.checking}</>;

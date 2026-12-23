@@ -46,7 +46,7 @@ async fn other_method() -> Response {
         .into_response()
 }
 
-/// Without output schemas, as MCP's `tools/list`: they were most of its bytes (#859).
+/// Without output schemas, as MCP's `tools/list`: they were most of its bytes.
 async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {
     Json(registry.iter().map(listed).collect())
 }

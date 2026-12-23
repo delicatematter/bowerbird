@@ -226,7 +226,7 @@ async fn answer(
         (Method::GET, "/t") if mode == Mode::UnreadableLanding => {
             ([("content-encoding", "gzip")], "<html>not gzip</html>").into_response()
         }
-        // gzip unasked, as a real site answered (#469).
+        // gzip unasked, as a real site answered.
         (Method::GET, "/t") => {
             let page = fixture("login-signed-in");
             // Long enough that no word survives compression as plain bytes.
@@ -581,7 +581,7 @@ async fn a_captcha_answering_the_post_is_held_and_never_posted_again() {
     assert_eq!(run.asked().len(), 2, "no request after the hold");
 }
 
-/// The Adapter's `session_cookie` is `pass` (#1056).
+/// The Adapter's `session_cookie` is `pass`.
 #[tokio::test]
 async fn a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again() {
     let run = Run::new(Mode::NoSessionCookie).await;
@@ -708,7 +708,7 @@ async fn the_feed_names_the_headers_categories_and_a_search_its_kinds_or_every_c
     assert_eq!(
         searched,
         [
-            // By id, its shows' categories and 5 hold films too (#628).
+            // By id, its shows' categories and 5 hold films too.
             (set(&[&films, &shows, &[5]]), "tt9000703".to_owned()),
             (set(&[&films]), name.clone()),
             (set(&[&films, &shows, &others]), name),
@@ -717,7 +717,7 @@ async fn the_feed_names_the_headers_categories_and_a_search_its_kinds_or_every_c
     );
 }
 
-/// #1436, design #327: "Honest user agent | `bowerbird/<version> (+repo)` on every call".
+/// An honest user agent, `bowerbird/<version> (+repo)`, on every call.
 /// Sign-in, its redirects, the Feed and a search alike.
 #[tokio::test]
 async fn every_request_names_bowerbird_and_its_version() {
@@ -754,7 +754,7 @@ impl Write for Log {
     }
 }
 
-/// A Tracker's DEBUG lines say which call and how it went, never what was sent (#1350).
+/// A Tracker's DEBUG lines say which call and how it went, never what was sent.
 #[tokio::test]
 async fn a_trackers_debug_lines_hold_no_access_cookie_or_query() {
     let log = Log::default();

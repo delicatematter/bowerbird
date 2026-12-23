@@ -1,4 +1,4 @@
-//! What Shadow recorded survives a restart (#1292): each restart stops the whole app, Engine
+//! What Shadow recorded survives a restart: each restart stops the whole app, Engine
 //! and store, and starts it again on the same state folder, as a new build would.
 #![allow(
     clippy::unwrap_used,
@@ -291,7 +291,7 @@ async fn a_restart_mid_round_records_the_choice_exactly_once() {
     }
 }
 
-/// Design #1234's switch table, Shadow to Active to Shadow: a waiting Shadow choice is
+/// Shadow to Active to Shadow: a waiting Shadow choice is
 /// decided afresh in Active; back in Shadow, a download added in Active finishes as in
 /// Active, a Job that chose but could not add has its choice recorded, and one collecting
 /// chooses on time and is recorded. Every Event and step written before stays.

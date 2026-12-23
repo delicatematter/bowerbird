@@ -41,7 +41,7 @@ impl From<Language> for LanguagePoints {
     }
 }
 
-/// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
+/// Every Language but `not_english`: only a Tracker Category says it, and a person
 /// listing it would take a dub of every English Title. Out of the choices, a save refuses it.
 /// Each choice's `title` is its [`language_words`], so a page names it as a reason does.
 fn chosen_language(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -132,7 +132,7 @@ impl Languages {
 
     /// The language of a Release or file whose name states `stated`: the one place
     /// Decide, an upgrade, `release_explain` and the Feed read it from. A name saying it
-    /// has `several_tracks` is never alone, whether or not it lists them (#2135).
+    /// has `several_tracks` is never alone, whether or not it lists them.
     pub fn spoken_of(&self, stated: &[Language], several_tracks: bool) -> Spoken {
         let language = self.of(stated);
         Spoken {
@@ -161,7 +161,7 @@ impl Languages {
     }
 
     /// Whether a downloaded file's audio, every track stating one of `heard` ([`heard`]),
-    /// holds no language taken (#2566). Never while `original` is taken and the Title's own
+    /// holds no language taken. Never while `original` is taken and the Title's own
     /// language is not known: any heard one may be it.
     pub fn takes_none_of(&self, heard: &[Language]) -> bool {
         if self.own.is_empty() && self.lists(Language::Original) {
@@ -180,7 +180,7 @@ impl Languages {
     }
 
     /// Whether a name the metadata source tags `language` counts as the Title's under
-    /// `matching.skip_names_in_other_languages` (#2916): in its own language, one on the list, or English.
+    /// `matching.skip_names_in_other_languages`: in its own language, one on the list, or English.
     /// `None` is a tag naming a language Bowerbird does not know. Every name counts while
     /// the Title's own language is not known.
     pub fn counts_name(&self, language: Option<Language>) -> bool {
@@ -274,7 +274,7 @@ fn base(language: Language) -> Language {
 }
 
 /// `Hungarian`, `Original`, `Portuguese (Brazil)`: the one name a person reads, in a reason and
-/// as a choice of `engine.languages` (#2078).
+/// as a choice of `engine.languages`.
 pub fn language_words(language: Language) -> String {
     match language {
         Language::PortugueseBr => "Portuguese (Brazil)".to_owned(),
@@ -326,7 +326,7 @@ mod tests {
         }
     }
 
-    /// #2078: a regional Language reads as a person names it, not as half its code.
+    /// A regional Language reads as a person names it, not as half its code.
     #[test]
     fn a_regional_language_reads_by_its_region() {
         assert_eq!(
@@ -352,7 +352,7 @@ mod tests {
         languages.iter().copied().map(Into::into).collect()
     }
 
-    /// #2049: of every language a name states, the listed one with the most points, wherever
+    /// Of every language a name states, the listed one with the most points, wherever
     /// it stands in the list or the name; the first stated at a tie, and with none listed.
     #[test]
     fn a_release_is_in_the_listed_language_with_the_most_points_the_first_at_a_tie() {
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(languages.points(hun), Some(LanguagePoints::DEFAULT));
     }
 
-    /// #1795: a Category saying only "not English" dubs an English Title and may be the
+    /// A Category saying only "not English" dubs an English Title and may be the
     /// original of any other.
     #[test]
     fn not_english_is_a_dub_only_of_an_english_title() {
@@ -402,7 +402,7 @@ mod tests {
         }
     }
 
-    /// #2566: a file whose every audio track states a language takes none only when no
+    /// A file whose every audio track states a language takes none only when no
     /// track is in a taken one. A Title of no known language may be in any.
     #[test]
     fn heard_audio_takes_none_only_with_no_track_taken() {

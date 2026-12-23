@@ -58,14 +58,14 @@ impl OwnFolders {
     }
 
     /// For `Config::kind_validated`: an overlapping Media path is refused at load and save,
-    /// saying what its path takes (#2485).
+    /// saying what its path takes.
     pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
         (self.clashes(library).into_iter())
             .map(|(id, clash)| ValidationError::new(format!("media_paths.{id}.path"), clash.takes))
             .collect()
     }
 
-    /// What a Media path at `path` would clash with, as its field takes it (#2618): one of Bowerbird's
+    /// What a Media path at `path` would clash with, as its field takes it: one of Bowerbird's
     /// own folders, or a Media path other than `except`, the one being moved. Blocks on file I/O.
     pub fn refusal(
         &self,
@@ -192,7 +192,7 @@ impl Overlap {
         }
     }
 
-    /// What a refused folder's field takes (#2435), given `other` in the way:
+    /// What a refused folder's field takes, given `other` in the way:
     /// "A folder that does not hold the state folder (/state)".
     pub fn takes(self, other: &str) -> String {
         let apart = match self {
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(validated[0].field, "media_paths.films.path");
     }
 
-    /// #2618: the folder check says, before Add, what a Media path at a typed folder would overlap,
+    /// The folder check says, before Add, what a Media path at a typed folder would overlap,
     /// from the typed folder's side; the Media path being moved is not counted.
     #[test]
     fn a_typed_folder_is_refused_for_the_overlap_it_would_make() {
@@ -463,8 +463,8 @@ mod tests {
         );
     }
 
-    /// #2485: a refused Media path says what its path takes, as the save path's refusal does
-    /// (#2435); the Warning still names the clash.
+    /// A refused Media path says what its path takes, as the save path's refusal does;
+    /// the Warning still names the clash.
     #[test]
     fn a_refused_media_path_says_what_its_path_takes() {
         let temp = tempfile::tempdir().unwrap();
@@ -551,7 +551,7 @@ mod tests {
         );
     }
 
-    /// #2206: the save path is compared as the disk resolves it: through a symlink into a
+    /// The save path is compared as the disk resolves it: through a symlink into a
     /// Media path, or not made yet below one, it is held; beside it, it is not.
     #[test]
     fn a_save_path_reached_through_a_symlink_or_not_made_yet_is_held() {

@@ -590,7 +590,7 @@ fn profile_remove_refused_of(
 
 /// [`bowerbird_settings::config::Config::replace_refused`] on the Library without each Media path, as
 /// `media_path_list` asks it. A default it was moves to the first Media path left, as a Remove
-/// that names the new default saves it (#2518).
+/// that names the new default saves it.
 fn media_path_remove_refused_of(
     config: bowerbird_settings::config::Config,
     library_config: bowerbird_library::LibraryConfig,

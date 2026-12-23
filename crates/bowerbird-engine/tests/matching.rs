@@ -1,5 +1,5 @@
-//! A made-up Library holding every matching fault three scans of a real one found (#1031,
-//! #1032, #1033, #1042, #1181 to #1184, #1194), scanned and matched by the worker. Each folder's
+//! A made-up Library holding every matching fault three scans of a real one found,
+//! scanned and matched by the worker. Each folder's
 //! outcome is asserted together, so a change that fixes one by breaking another fails.
 #![allow(
     clippy::unwrap_used,
@@ -99,39 +99,39 @@ fn show(name: &str, year: u16, tmdb_id: u64, seasons: u32, aliases: &[&str]) -> 
 
 fn catalog() -> Catalog {
     Catalog(vec![
-        // #1031: the suffixed namesake holds the files.
+        // The suffixed namesake holds the files.
         show("Copper Street (2005)", 2005, 1, 13, &[]),
         show("Copper Street", 1963, 2, 2, &[]),
-        // #1031: both hold the files: a question, never the plain name.
+        // Both hold the files: a question, never the plain name.
         show("Copper Lane (2009)", 2009, 22, 2, &[]),
         show("Copper Lane", 1975, 23, 2, &[]),
-        // #1032: the folder drops "The".
+        // The folder drops "The".
         show("The Lantern Files", 2016, 3, 2, &[]),
-        // #1033: a year off; an alias.
+        // A year off; an alias.
         film("Glass Harbour", 2015, 4, &[]),
         film("The Lake Lady", 2005, 5, &["Lady of the Lake"]),
-        // #1042: an exact tie takes the source's first.
+        // An exact tie takes the source's first.
         film("Halloween", 2007, 6, &[]),
         film("Halloween", 2007, 7, &[]),
-        // #1181: an alias never ties with an exact name and year.
+        // An alias never ties with an exact name and year.
         film("Velocity", 1994, 8, &[]),
         film("Iron Tide", 1994, 9, &["Velocity"]),
         show("Lantern", 2019, 10, 1, &[]),
         show("Lantern: Motion Comic", 2008, 11, 1, &["Lantern"]),
-        // #1182: one show per country.
+        // One show per country.
         show("Late Hour Live", 1975, 12, 50, &[]),
         show("Late Hour Live (FR)", 2017, 13, 3, &[]),
         show("Late Hour Live (FI)", 2016, 14, 3, &[]),
         show("Late Hour Live (JP)", 2012, 15, 3, &[]),
         show("Late Hour Live (DE)", 2018, 16, 3, &[]),
-        // #1183: the folder agrees only by a suffix or an alias; the files name another.
+        // The folder agrees only by a suffix or an alias; the files name another.
         show("Q-Files (2027)", 2027, 17, 1, &[]),
         show("The Q-Files", 1993, 18, 11, &[]),
         show("Four-Body", 2023, 19, 1, &["Four-Body Problem"]),
         show("4 Body Problem", 2024, 20, 1, &[]),
-        // #1184: a far-future number is part of the name.
+        // A far-future number is part of the name.
         show("Glass City 2099", 2024, 21, 1, &[]),
-        // #1194: the source files season 8 under a separate show.
+        // The source files season 8 under a separate show.
         show("Brass Avenue (2005)", 2005, 24, 7, &[]),
     ])
 }
@@ -200,7 +200,7 @@ const LIBRARY: &[(&str, &[&str], Option<u64>)] = &[
     ),
 ];
 
-/// [`LIBRARY`] and #1194's folder: 153 episodes the source lists, and 2 of a season after
+/// [`LIBRARY`] and a long show's folder: 153 episodes the source lists, and 2 of a season after
 /// its last.
 fn library() -> Vec<(&'static str, Vec<String>, Option<u64>)> {
     let mut library: Vec<_> = (LIBRARY.iter())
@@ -258,7 +258,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
     assert_eq!(
         (glass_city.name.as_str(), glass_city.year),
         ("Glass City 2099", None),
-        "#1184: the scan reads no year"
+        "the scan reads no year"
     );
 
     rig.engine.match_adopted_at(now()).await.unwrap();
@@ -283,7 +283,7 @@ async fn every_folder_of_the_library_matches_as_its_case_says() {
     assert_eq!(unlisted.len(), 1, "{unlisted:?}");
     assert!(
         unlisted[0].contains("S08E01") && unlisted[0].contains("S08E02"),
-        "#1194: {}",
+        "{}",
         unlisted[0]
     );
 }

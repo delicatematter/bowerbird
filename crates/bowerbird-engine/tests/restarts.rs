@@ -459,8 +459,8 @@ async fn a_restart_between_adding_and_saving_the_id_keeps_one_download() {
 /// run is left in the Library.
 ///
 /// After the rename, the Job's placer step says the file was placed before a restart, not that
-/// a repeat take found it in place (#2781). A scan before the Job's next round leaves the
-/// unrecorded file to the Job (#1285).
+/// a repeat take found it in place. A scan before the Job's next round leaves the
+/// unrecorded file to the Job.
 #[tokio::test]
 async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once() {
     for (at, scans) in [

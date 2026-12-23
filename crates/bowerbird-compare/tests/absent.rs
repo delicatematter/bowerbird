@@ -1,4 +1,4 @@
-//! An Import while a Media path may not be mounted (#1456): what Radarr or Sonarr hold there
+//! An Import while a Media path may not be mounted: what Radarr or Sonarr hold there
 //! counts as held.
 #![allow(
     clippy::unwrap_used,

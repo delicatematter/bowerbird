@@ -75,7 +75,7 @@ export function Wants() {
   const clearAll = clearTo({ name: "", shown: "open", sort });
   const wants = list.items ?? [];
   const total = list.total;
-  // With no Want at all there is nothing to filter or sort (#2204).
+  // With no Want at all there is nothing to filter or sort.
   const none = !name && !!counts?.by_state.every((row) => row.wants === 0);
 
   return (
@@ -99,7 +99,7 @@ export function Wants() {
         (filtered ? (
           <NoMatches clear={clearAll} />
         ) : (
-          // #2468: closed Wants exist, so the Open tab alone is empty.
+          // Closed Wants exist, so the Open tab alone is empty.
           <Empty title={none ? "No Wants" : "No open Wants"}>
             <SearchButton>Search films and shows</SearchButton>
           </Empty>
@@ -127,7 +127,7 @@ function rereadsWants(change: LiveMessage, downloads: DownloadProgress[]): boole
 
 type Tab = { value: Shown; label: string; wants: number; trouble?: boolean };
 
-/** Open, as served (#2469), each state with its count, then All. */
+/** Open, as served, each state with its count, then All. */
 function tabsOf({ by_state, open }: Counts): Tab[] {
   const states = new Map<WantState, Tab>();
   for (const row of by_state) {
@@ -148,7 +148,7 @@ function tabOf(counts: Counts, shown: Shown): Tab {
   return tabsOf(counts).find((tab) => tab.value === shown) ?? { value: shown, label: STATES[shown as WantState].word, wants: 0 };
 }
 
-/** The head's count (#2440). */
+/** The head's count. */
 function headCount(listed: number, named: boolean, tab: Tab): string {
   const count = named ? countOfWhole(listed, tab.wants, "Want") : countOf(tab.wants, "Want");
   return tab.value === "all" ? count : dotJoined([count, tab.label]);
@@ -189,7 +189,7 @@ function WantCard({ want }: { want: ListedWant }) {
 function WantFacts({ want }: { want: WantDetail }) {
   const readOnly = want.read_only_media_path;
   const reason = want.progress.wants_better_reason;
-  // A line above that names the same date stands for it (#1907).
+  // A line above that names the same date stands for it.
   const out = linesOutDate(want) && want.released === want.out_date ? null : want.released;
   return (
     <dl className="want-facts">

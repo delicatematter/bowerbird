@@ -1,4 +1,4 @@
-//! The relay's answer format (#2517): JSON, gzipped by the relay. A film or show is its
+//! The relay's answer format: JSON, gzipped by the relay. A film or show is its
 //! `TitleMetadata`; a search is a list of `SearchRow`. The upstream mappings target
 //! `TitleMetadata`, never the format, so the two paths cannot disagree.
 
@@ -53,7 +53,7 @@ pub fn decode_search(bytes: &[u8]) -> Result<Vec<TitleMetadata>, FormatError> {
     Ok(rows.into_iter().map(TitleMetadata::from).collect())
 }
 
-/// An older client reads a newer relay's answer (#2275): a show status or show type it has
+/// An older client reads a newer relay's answer: a show status or show type it has
 /// no word for is unknown, an episode order it has no word for is left out. An unknown field
 /// is skipped by serde itself; an unknown kind is refused.
 fn skip_unknown(title: &mut Value) {

@@ -76,7 +76,7 @@ pub struct ValidationError {
     pub field: String,
     /// What the field takes, with its bound, as its form says it: "an absolute path, like
     /// /media/films", "at least one Level". Never "must": a page shows it beside the
-    /// form's own refusals (#2102).
+    /// form's own refusals.
     pub message: String,
 }
 
@@ -128,7 +128,7 @@ impl SaveItems {
 
 /// A Config item names only Secrets under `<kind>.<id>.`, the names a page gives its fields:
 /// any caller may point an item at an address of its choosing, so naming another's Secret,
-/// or Bowerbird's own, would send it there (#854). `named` is (field, Secret name).
+/// or Bowerbird's own, would send it there. `named` is (field, Secret name).
 pub fn foreign_secrets<'a, F: Into<String>>(
     kind: &str,
     id: &ConfigItemId,
@@ -186,9 +186,9 @@ pub struct ConfigChange {
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
     /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-    /// delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged before #2196 still read.
+    /// delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged by an older build still read.
     pub changed: Option<Vec<String>>,
-    /// `changed` with each field's value before and after. Empty in Events logged before #2196.
+    /// `changed` with each field's value before and after. Empty in Events logged by an older build.
     #[serde(default)]
     pub values: Vec<ChangedValue>,
 }

@@ -1,4 +1,4 @@
-//! A Tracker's Used for and Preferred for (#1526), through searches and Feeds.
+//! A Tracker's Used for and Preferred for, through searches and Feeds.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -161,7 +161,7 @@ async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
     }
 }
 
-/// #2657: a Tracker's show number adds nothing to a film's Release; its film number does.
+/// A Tracker's show number adds nothing to a film's Release; its film number does.
 /// Without it the larger wins.
 #[tokio::test]
 async fn a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films() {
@@ -223,7 +223,7 @@ async fn jobs_of(world: &World, title_id: &TitleId) -> i64 {
         .unwrap()
 }
 
-/// #1542: a film no Tracker is used for reads No Tracker, starts no Job and spends no search
+/// A film no Tracker is used for reads No Tracker, starts no Job and spends no search
 /// turn, until a Tracker's Used for takes it in.
 #[tokio::test(start_paused = true)]
 async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() {
@@ -353,7 +353,7 @@ async fn replacing(
     world.client.added().into_iter().map(|r| r.name).collect()
 }
 
-/// #1664: an upgrade ranks as a first choice does, Level, language, preferred Tracker, then
+/// An upgrade ranks as a first choice does, Level, language, preferred Tracker, then
 /// size.
 #[tokio::test(start_paused = true)]
 async fn a_preferred_trackers_copy_replaces_anothers_and_its_file_is_not_replaced_for_its_size() {

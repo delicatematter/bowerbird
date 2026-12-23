@@ -100,7 +100,7 @@ struct KeptRefusal {
     refusal: ScanRefusal,
 }
 
-/// Bodies kept before #1290 hold `max_gone_percent: 10`; they read as `max_gone: "10%"`, and
+/// Bodies kept by an older build hold `max_gone_percent: 10`; they read as `max_gone: "10%"`, and
 /// the Media path's next scan overwrites or drops them.
 fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreError> {
     let table = "library_scan_refusal";

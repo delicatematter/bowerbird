@@ -158,7 +158,7 @@ impl SearchOrder {
     }
 }
 
-/// See docs/architecture/matching.md: TheTVDB counts no Votes (#2031).
+/// See docs/architecture/matching.md: TheTVDB counts no Votes.
 const VOTES_PER_NAME_LANGUAGE: u64 = 500;
 
 fn votes(facts: &TitleFacts) -> u64 {
@@ -395,7 +395,7 @@ mod tests {
         }
     }
 
-    /// #1897: one name and year tied on every key, so the hash map's walk ordered them.
+    /// One name and year tied on every key, so the hash map's walk ordered them.
     #[test]
     fn one_name_and_year_reads_the_better_known_first_every_time() {
         let query = Query {

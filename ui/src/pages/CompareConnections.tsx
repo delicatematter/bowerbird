@@ -1,4 +1,4 @@
-// Settings > Connections: the Sonarr and Radarr Compare reads, one row each (#1806).
+// Settings > Connections: the Sonarr and Radarr Compare reads, one row each.
 import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { useState, type ReactNode } from "react";
 import type { OperationError } from "../api";

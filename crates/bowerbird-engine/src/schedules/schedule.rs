@@ -184,7 +184,7 @@ pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
 /// Schedule that follows none.
 pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
 
-/// `new_releases` runs at once when a Feed is on that was not at the last look (#2636).
+/// `new_releases` runs at once when a Feed is on that was not at the last look.
 /// `seen` starts empty, so a start reads every Feed.
 #[derive(Default)]
 struct NewFeeds {
@@ -497,7 +497,7 @@ impl Schedules {
                     .transpose()?;
                 transaction.commit()?;
                 // Released while the store's one connection is held: whoever reads the run
-                // as ended finds the Schedule free to run again (#1588).
+                // as ended finds the Schedule free to run again.
                 drop(claim);
                 Ok(logged)
             })
@@ -642,7 +642,7 @@ impl Schedules {
     }
 
     /// Starts a run of a Schedule now, whether on or off, and answers it as started: a
-    /// library scan outlasts an MCP call (#1524). Refused while it runs: two runs never
+    /// library scan outlasts an MCP call. Refused while it runs: two runs never
     /// overlap.
     pub async fn run(&self, id: &ScheduleRef, by: String) -> Result<ScheduleRun, OperationError> {
         let (schedule, (_, work)) = self.record(id).await?;
@@ -700,7 +700,7 @@ impl Schedules {
         let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
         // Both the claim and an unfinished run: a read between claim and write, or between
-        // the run's end and the release, sees one without the other (#831).
+        // the run's end and the release, sees one without the other.
         let claimed = self
             .inner
             .running
@@ -978,7 +978,7 @@ mod tests {
     }
 
     /// A run that reads as ended leaves its Schedule free, even before `finish` resumes: a
-    /// `schedule_run` right after is not refused (#1588).
+    /// `schedule_run` right after is not refused.
     #[tokio::test]
     async fn a_run_read_as_ended_leaves_the_schedule_free() {
         use std::task::Poll;
@@ -1044,7 +1044,7 @@ mod tests {
         assert!(!schedules.is_running(name));
     }
 
-    /// Claimed, its run not yet written: not running yet (#831).
+    /// Claimed, its run not yet written: not running yet.
     #[tokio::test]
     async fn a_schedule_shows_running_only_with_its_run() {
         let dir = tempfile::tempdir().unwrap();

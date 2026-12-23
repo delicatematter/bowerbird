@@ -22,7 +22,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ### Managing users needs a Session
 **Chose:** `user_add`, `user_remove`, `token_add`, `token_remove` and a password change need a person's Session and refuse a Token. Only a Session can allow a new Token.
 **Over:** letting a Token call them like any other operation.
-**Because:** a Token could add a user, sign in as that user and remove everyone else. The only way back would then be to wipe the store (#856). A stolen Token must also not outlast its removal.
+**Because:** a Token could add a user, sign in as that user and remove everyone else. The only way back would then be to wipe the store. A stolen Token must also not outlast its removal.
 
 ### Only a person changes who signs in, or where
 **Chose:** `password_sign_in::joint_check` refuses a Token's save of:
@@ -63,7 +63,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** setup asks for as little as it can.
 
 ### Onboarding comes after setup and needs a sign-in
-**Chose:** a signed-in person is sent from the home page to `/start` until setup is ended. Its steps are Radarr and Sonarr, Profiles, Media paths, the import of what is on disk, what is missing, the download client, a Tracker and an agent. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. `onboarding_skip` ends the redirect for good. It is refused while the Library has no Media path (#2024).
+**Chose:** a signed-in person is sent from the home page to `/start` until setup is ended. Its steps are Radarr and Sonarr, Profiles, Media paths, the import of what is on disk, what is missing, the download client, a Tracker and an agent. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. `onboarding_skip` ends the redirect for good. It is refused while the Library has no Media path.
 **Over:** asking for media paths on the setup page, before any sign-in.
 **Because:** adding a Media path writes Config, which only a signed-in caller may do. `ANONYMOUS_PATHS` did not grow. A person types a path; a folder picker would show the server's disk to the browser.
 **Revisit if:** people often mistype paths. An operation that lists folders under an allowed prefix would do.
@@ -84,7 +84,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 ## Passwords
 
 ### No lockouts, recovery, reset or email
-**Chose:** a new password has at least 10 characters (#2211). There is no maximum and no rule about which characters. A shorter one stored earlier still signs in. A person changes only their own password, with `user_set`. No operation, host command or mail resets one. After a lost password, OIDC still signs the person in, or another user removes them and adds them again. Without either, the store is wiped.
+**Chose:** a new password has at least 10 characters. There is no maximum and no rule about which characters. A shorter one stored earlier still signs in. A person changes only their own password, with `user_set`. No operation, host command or mail resets one. After a lost password, OIDC still signs the person in, or another user removes them and adds them again. Without either, the store is wiped.
 **Over:** lockouts, more password rules, reset mails.
 **Because:** a minimum length stops one-word passwords like "root". Argon2id and the two limits below make guessing slow.
 **Revisit if:** sign-in has to face the internet.
@@ -263,7 +263,7 @@ The person signs in on the UI's `/authorize` page, then allows or denies the age
 ### Refusals name the next call
 **Chose:** a 401 names the exact call to make next. Before setup that is `POST /auth/setup` with its body. After it, REST names `POST /auth/sign-in` and MCP names MCP login. A page called with any method but GET answers 405 with the same calls.
 **Over:** pointing at a page in a browser; serving the page to every method.
-**Because:** an agent without a browser took about fifteen wrong turns to reach `tools/list` (#867). A POST that answered the page with 200 looked like success.
+**Because:** an agent without a browser took about fifteen wrong turns to reach `tools/list`. A POST that answered the page with 200 looked like success.
 
 ### The Live stream is read with `fetch`
 **Chose:** the UI reads `/api/v1/live` with `fetch` and parses the server-sent events itself. The SharedWorker gets the Session from the tab that joins.

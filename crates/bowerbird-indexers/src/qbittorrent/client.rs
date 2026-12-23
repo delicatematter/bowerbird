@@ -670,7 +670,7 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationEr
             ErrorKind::Unavailable,
             format!("qBittorrent sent JSON Bowerbird cannot read: {error}"),
         )
-        // Down, but an answer: not tried again at start (#1738).
+        // Down, but an answer: not tried again at start.
         .client_state(ClientState::Down)
     })
 }

@@ -42,7 +42,7 @@ function loadNotFound(offset: number, limit: number) {
   return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset, limit });
 }
 
-/** The Titles the metadata source found nothing for, every page of them: their ids and how many, one read for the Library's cards and its Import tab (#2836). */
+/** The Titles the metadata source found nothing for, every page of them: their ids and how many, one read for the Library's cards and its Import tab. */
 function useNotFound() {
   return useLoad(
     "match_attempt_list:not_found",

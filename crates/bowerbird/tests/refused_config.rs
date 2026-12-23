@@ -1,4 +1,4 @@
-//! Invariant 6 (#984): a value typed into the wrong field of a Config item, maybe a secret,
+//! Invariant 6: a value typed into the wrong field of a Config item, maybe a secret,
 //! never comes back in the error, the log line or an Event, whichever check refuses it.
 //! Its own binary, as the log subscriber is global.
 #![allow(clippy::unwrap_used, reason = "test; a failure should be loud")]

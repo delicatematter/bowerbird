@@ -8,11 +8,11 @@ use bowerbird_core::{ErrorKind, OperationError};
 const JOINS: [&str; 3] = [" with ", ": ", " - "];
 
 /// What `source` finds for `query`. A name it finds nothing for is asked once more, cut
-/// before its first [`JOINS`] (#2023): a source can miss a long name whole that it finds
+/// before its first [`JOINS`]: a source can miss a long name whole that it finds
 /// by its start. Callers rank the answers against the whole name, so one named exactly
 /// that is still an exact fit, and anything else is no better than before.
 ///
-/// A blank name finds nothing with no call, and a year not of 4 digits is left off (#2318):
+/// A blank name finds nothing with no call, and a year not of 4 digits is left off:
 /// the relay refuses both, so every source answers them alike.
 pub(crate) async fn search(
     source: &dyn MetadataSource,

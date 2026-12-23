@@ -92,7 +92,7 @@ impl Running {
 pub struct Measured {
     pub bytes: Option<u64>,
     pub running: Running,
-    /// A held file no scan has read for its HDR yet (#2267), so its Quality's missing HDR
+    /// A held file no scan has read for its HDR yet, so its Quality's missing HDR
     /// says nothing. Never set for a Release.
     pub hdr_unread: bool,
 }

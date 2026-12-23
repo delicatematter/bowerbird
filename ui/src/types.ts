@@ -363,7 +363,7 @@ export type AttemptFile = {
 export type AttemptOutcome = "searching" | "choosing" | "taken" | "shadowed" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "refused" | "unanswered";
 
 /**
- * An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
+ * An audio format, as a Release's name or a file's headers state it. Atmos rides
  * on TrueHD or E-AC-3 and is not told apart.
  */
 export type Audio = "aac" | "ac3" | "eac3" | "dts_hd_ma" | "dts_hd_hra" | "dts_express" | "dts_x" | "truehd" | "flac" | "opus" | "vorbis" | "mp2" | "mp3" | "pcm" | "dts" | "dts_hd";
@@ -392,7 +392,7 @@ export type AudioTrack = {
 export type BestMissed = {
   /**
    * A file the Title holds came from this Release, by what the Import stored. Absent on a
-   * step stored before #2752.
+   * step stored by an older build.
    */
   held?: boolean;
   /**
@@ -414,7 +414,7 @@ export type BestMissed = {
 export type BestSeen = {
   /**
    * A file the Title holds came from this Release, by what the Import stored. Absent on a
-   * step stored before #2752.
+   * step stored by an older build.
    */
   held?: boolean;
   /** The Trackers that offered it. Empty once Retention pruned its Job's judgments. */
@@ -655,7 +655,7 @@ export type ClientDownloadId = string;
 /** Where the download client stands. */
 export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
-/** A video codec, as a Release's name or a file's headers state it (#2585). */
+/** A video codec, as a Release's name or a file's headers state it. */
 export type Codec = "divx" | "mpeg1" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1" | "vp9" | "xvid" | "mpeg4_part2";
 
 /** One Release a choosing Job has kept: one row per name, however many Indexers offer it. */
@@ -815,13 +815,13 @@ export type ConfigChange = {
   action: ConfigAction;
   /**
    * `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
-   * delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged before #2196 still read.
+   * delete or reset. `None` in older Events, on a first save over a built-in item. Kept beside `values` so Events logged by an older build still read.
    */
   changed: string[] | null;
   id: ConfigItemId;
   item: unknown;
   kind: string;
-  /** `changed` with each field's value before and after. Empty in Events logged before #2196. */
+  /** `changed` with each field's value before and after. Empty in Events logged by an older build. */
   values: ChangedValue[];
 };
 
@@ -1186,7 +1186,7 @@ export type Field = {
   /**
    * A value in the form it takes, which an empty input shows: the type's `example`, else
    * its shape's. Absent for a shape picked rather than typed, and for a number: a gray
-   * number reads as a value that applies (#3083).
+   * number reads as a value that applies.
    */
   example: string | null;
   /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
@@ -1223,8 +1223,8 @@ export type FileAt = {
 };
 
 /**
- * A downloaded video refused after download, held against the file it would replace
- * (#2923): both sides' facts and the row that decided.
+ * A downloaded video refused after download, held against the file it would replace:
+ * both sides' facts and the row that decided.
  */
 export type FileComparison = {
   decided: FileFact;
@@ -1233,7 +1233,7 @@ export type FileComparison = {
   new: FileFacts;
 };
 
-/** One of two files for one film or episode, with what `file.keep` weighs it by (#3078). */
+/** One of two files for one film or episode, with what `file.keep` weighs it by. */
 export type FileCopy = {
   bytes: number;
   /** None without a Profile to read it under. */
@@ -1428,7 +1428,7 @@ export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg" | "dolby_visio
 
 /**
  * Where a Release's HDR is read from: what its name states, or its 2160p disc source,
- * whose base is HDR10 (#2562).
+ * whose base is HDR10.
  */
 export type HdrFrom = "name" | "source";
 
@@ -1555,7 +1555,7 @@ export type JobOutcome = "nothing_found" | "none_fit" | "canceled" | "failed";
 
 /** A Refusal recorded by a Job. */
 export type JobRefusal = {
-  /** No Refusal of this Job names the Release now, so Decide may take it again (#1867). */
+  /** No Refusal of this Job names the Release now, so Decide may take it again. */
   forgotten: boolean;
   reason: string;
   release_name: string;
@@ -1962,7 +1962,7 @@ export type ListedTitle = {
   bytes: number;
   /** Its running Downloads, one each, by the first episode each covers. */
   downloads: DownloadProgress[];
-  /** Library Doctor's findings on its held files, by file (#2928). */
+  /** Library Doctor's findings on its held files, by file. */
   findings: Finding[];
   /**
    * Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
@@ -1983,7 +1983,7 @@ export type ListedTitle = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
   parts_missing: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
@@ -2328,7 +2328,7 @@ export type LoggedEvent = {
   name: "settings_saved";
   /**
    * Each setting under `keys` with its value before and after. Empty in Events logged
-   * before #2196.
+   * by an older build.
    */
   values: ChangedValue[];
 } | {
@@ -2373,10 +2373,7 @@ export type LoggedEvent = {
   /** The User's email. */
   user: string;
   user_id: UserId;
-  /**
-   * What Activity called them when added, as `user_removed`'s. None: logged before
-   * #2223.
-   */
+  /** What Activity called them when added, as `user_removed`'s. None: logged before */
   user_name?: string | null;
 } | {
   /** The Caller, as `Caller` displays. */
@@ -2391,7 +2388,7 @@ export type LoggedEvent = {
   user_id: UserId;
   /**
    * What Activity called them before the change, as `user_removed`'s. None: logged
-   * before #2223.
+   * by an older build.
    */
   user_name?: string | null;
 } | {
@@ -2408,7 +2405,7 @@ export type LoggedEvent = {
   want_id: WantId | null;
   /**
    * Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
-   * logged before #2755.
+   * logged by an older build.
    */
   why?: ChosenWhy | null;
 } | {
@@ -2448,7 +2445,7 @@ export type LoggedEvent = {
   release_id: ReleaseId;
   release_name: string;
   /**
-   * The Library files an upgrade's placement replaced. None: logged before #874,
+   * The Library files an upgrade's placement replaced. None: logged by an older build,
    * when a placement did not name them.
    */
   replaced: ReplacedFile[] | null;
@@ -2700,7 +2697,7 @@ export type MediaPathHeld = {
   bytes: number;
   /**
    * Live files in the Media path, not a removed Title's kept ones: the Library lists
-   * neither (#1909). Nor not found ones: a refused scan did not find them (#1900).
+   * neither. Nor not found ones: a refused scan did not find them.
    */
   files: number;
   /** Held Titles with a live file in the Media path, found or not. */
@@ -2763,7 +2760,7 @@ export type MediaPathStatus = {
   /**
    * What placing a file here can do, found by trying each method once with a small file
    * at startup and after a Config change. Placement does not read it: `effective_methods`
-   * comes from the saved kind (#2946). Absent until the worker of a running `serve`
+   * comes from the saved kind. Absent until the worker of a running `serve`
    * has probed this path.
    */
   probe?: MediaPathProbe | null;
@@ -2933,7 +2930,7 @@ export type ParsedRelease = {
   edition: string | null;
   /** The words between a show's numbering and its tags, read as the episode's name. */
   episode_name: string | null;
-  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358). */
+  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part. */
   extras: boolean;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
@@ -2993,7 +2990,7 @@ export type PartGroup = {
   parts: DatedPart[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
   parts_missing: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
@@ -3201,7 +3198,7 @@ export type Quality = {
   source: Source | null;
   /** Full 3D, side-by-side or over-under. */
   three_d: boolean;
-  /** Its name says upscaled, as `UPSCALED` (#2650). */
+  /** Its name says upscaled, as `UPSCALED`. */
   upscaled?: boolean;
 };
 
@@ -3355,7 +3352,7 @@ export type Refusal = {
   client_download_id: ClientDownloadId | null;
   /**
    * Its video against the held file, refused after download for a cause one of the
-   * video's facts decides (#2923).
+   * video's facts decides.
    */
   compared?: FileComparison | null;
   id: RefusalId;
@@ -3368,7 +3365,7 @@ export type Refusal = {
   release_id: ReleaseId;
   release_name: string;
   /**
-   * A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
+   * A season pack whose file list is Unsure. Best Release skips it, and a pick may
    * still take it.
    */
   unsure?: boolean;
@@ -3472,7 +3469,7 @@ export type RemoveWhen = "any" | "all";
 /** A Library file a placement replaced, as it was before. */
 export type ReplacedFile = {
   bytes: number;
-  /** None: recorded before #914, when a replaced file did not name its Media path. */
+  /** None: recorded by an older build, when a replaced file did not name its Media path. */
   media_path_id: MediaPathId | null;
   path: LibraryPath;
   quality: Quality;
@@ -4084,7 +4081,7 @@ export type StepDetail = {
   published_at?: string | null;
   /**
    * Its Tracker's own torrent id is part of it, so its name alone does not give it;
-   * absent on a step stored before #3199.
+   * absent on a step stored by an older build.
    */
   release_id?: ReleaseId | null;
   /** 2 and up for a PROPER or REPACK. */
@@ -4129,7 +4126,7 @@ export type StepDetail = {
   /** The next best's; absent when it was the only one. */
   next_score?: Score | null;
   on_target: boolean;
-  /** Absent on a step stored before #2657. */
+  /** Absent on a step stored by an older build. */
   score?: Score | null;
 } | {
   /** The best of them so far, and the Level it meets. */
@@ -4460,7 +4457,7 @@ export type Title = {
 
 /**
  * What the source says a Title is, as it words it. The Classifier reads genres, keywords,
- * `original_language` and `show_type`, never studios or countries (#1947); search ranks by
+ * `original_language` and `show_type`, never studios or countries; search ranks by
  * `votes`.
  */
 export type TitleFacts = {
@@ -4495,7 +4492,7 @@ export type TitleFile = {
   grabbed_at?: string | null;
   /**
    * Its HDR is not known: no read of its headers has worked, and its name states none.
-   * `quality.hdr` is then null without meaning SDR (#2391).
+   * `quality.hdr` is then null without meaning SDR.
    */
   hdr_unread: boolean;
   height?: number | null;
@@ -4625,7 +4622,7 @@ export type TitleSeason = {
   parts?: DatedPart[] | null;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
   parts_missing: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
@@ -4673,7 +4670,7 @@ export type TitleSummary = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
   parts_missing: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the
@@ -4856,7 +4853,7 @@ export type Tracks = {
 /**
  * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
  * that takes the largest in range has no target). Exact to the byte, not `Size::measured`:
- * a page halves them back into the Rates as saved (#828).
+ * a page halves them back into the Rates as saved.
  */
 export type TwoHours = {
   max: Size | null;
@@ -4895,7 +4892,7 @@ export type ValidationError = {
   /**
    * What the field takes, with its bound, as its form says it: "an absolute path, like
    * /media/films", "at least one Level". Never "must": a page shows it beside the
-   * form's own refusals (#2102).
+   * form's own refusals.
    */
   message: string;
 };
@@ -5058,7 +5055,7 @@ export type WantProgress = {
   not_started: number;
   /**
    * Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
-   * it from Done (#2142).
+   * it from Done.
    */
   off_target: number;
   /** Parts in scope. */
@@ -5862,7 +5859,7 @@ export type ReleaseParseOutput = {
   edition: string | null;
   /** The words between a show's numbering and its tags, read as the episode's name. */
   episode_name: string | null;
-  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358). */
+  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part. */
   extras: boolean;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
@@ -5886,7 +5883,7 @@ export type ReleaseParseOutput = {
 export type ReleaseRankOutput = {
   /**
    * The pick under what is tried is another Release than `saved_best`, one of the same
-   * name from another Tracker included (#2986).
+   * name from another Tracker included.
    */
   differs: boolean;
   /** The Profile it is ranked under. */
@@ -6259,7 +6256,7 @@ export type TitleGetOutput = {
   orders?: EpisodeOrder[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice. */
   parts_missing: number;
   /**
    * Parts out and not `skipped`, whether a Want covers them or they are already in the

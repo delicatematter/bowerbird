@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(index, "thing_name");
     }
 
-    /// #2830: the Library's long read held the one connection, and every other request, a
+    /// The Library's long read held the one connection, and every other request, a
     /// short read or a write, waited for it. Gates the test holds stand in for long calls.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_long_read_and_a_long_write_each_leave_the_other_connection_free() {
@@ -729,7 +729,7 @@ mod tests {
         writing.await.unwrap().unwrap();
     }
 
-    /// #2836: the Library page's first rows and `media_path_list`'s read are both long reads,
+    /// The Library page's first rows and `media_path_list`'s read are both long reads,
     /// sent together; neither waits for the other.
     #[tokio::test(flavor = "multi_thread")]
     async fn two_long_reads_run_side_by_side() {

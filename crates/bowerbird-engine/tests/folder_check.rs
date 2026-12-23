@@ -1,4 +1,4 @@
-//! The folder check's filesystem kind (#2946): read without writing, in Shadow too, and Plain
+//! The folder check's filesystem kind: read without writing, in Shadow too, and Plain
 //! when `statfs` names no kind it knows.
 #![allow(clippy::unwrap_used, reason = "tests")]
 

@@ -1,5 +1,4 @@
-//! A repeated `want_add` widens the Title's one Want and changes only what it names (#860,
-//! #1061).
+//! A repeated `want_add` widens the Title's one Want and changes only what it names.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -77,7 +76,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
 
 /// Asked again with no Scope a show keeps the one it has; with another it takes that. A plan
 /// answers the change saving would log and saves nothing: the Want page's preview reads it, and
-/// New episodes moves no Part (#2428).
+/// New episodes moves no Part.
 #[tokio::test]
 async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     let rig = idle();
@@ -201,7 +200,7 @@ async fn wants_listed(rig: &Rig, states: Value) -> Vec<Value> {
 }
 
 /// One Want through it all. On a show's page a season switched on calls `want_add` with that
-/// season alone and no Profile, switched off `want_rescope` with the rest (#1065). Asked for by
+/// season alone and no Profile, switched off `want_rescope` with the rest. Asked for by
 /// name, the season widens the done Want; asked after a cancel, it is all the Want asks for.
 #[tokio::test(start_paused = true)]
 async fn asking_for_another_season_reopens_a_done_want_and_a_canceled_one() {
@@ -251,7 +250,7 @@ async fn asking_for_another_season_reopens_a_done_want_and_a_canceled_one() {
     assert_eq!(again["state"], "missing", "asked after a cancel");
 }
 
-/// A Scope that asks for nothing (#1950), and a Kind Bowerbird no longer has, are refused and
+/// A Scope that asks for nothing, and a Kind Bowerbird no longer has, are refused and
 /// write nothing. New episodes alone ask for something.
 #[tokio::test]
 async fn an_ask_for_nothing_or_of_a_removed_kind_is_refused() {
@@ -289,7 +288,7 @@ async fn an_ask_for_nothing_or_of_a_removed_kind_is_refused() {
     );
 }
 
-/// Done does not read the files' quality (#1057); below the new Profile's top, a Feed may
+/// Done does not read the files' quality; below the new Profile's top, a Feed may
 /// still move its files up a Level.
 #[tokio::test]
 async fn asking_with_another_profile_keeps_a_done_want_done() {
@@ -418,8 +417,8 @@ const HOUR: i64 = 3600;
 
 /// What a person newly asks for is searched at once, and only once; what was asked before waits
 /// for a Feed. So for a season added to an open Want, a canceled
-/// Want asked again and a removed Title asked again, both searched before (#1232). A search
-/// asked of a canceled Want starts nothing and says so, and its last search still reads (#1902).
+/// Want asked again and a removed Title asked again, both searched before. A search
+/// asked of a canceled Want starts nothing and says so, and its last search still reads.
 #[tokio::test(start_paused = true)]
 async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
     let s = Searching::new().await;
@@ -463,8 +462,8 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
     assert_eq!(s.indexer.searches(), 5, "asked after a removal: both");
 }
 
-/// #1863: a canceled Want offers the Scope it had, and setting it asks for that again.
-/// Only Cancel empties a Scope (#1950).
+/// A canceled Want offers the Scope it had, and setting it asks for that again.
+/// Only Cancel empties a Scope.
 #[tokio::test(start_paused = true)]
 async fn ask_again_offers_the_scope_a_canceled_want_had() {
     let s = Searching::new().await;

@@ -1,4 +1,4 @@
-//! One `unknown_key` Warning per Secret field the environment sets (#2700), by key alone. A value
+//! One `unknown_key` Warning per Secret field the environment sets, by key alone. A value
 //! typed into `settings.yaml` by hand is left out without a word: nobody edits that file. Any
 //! other name Bowerbird does not know refuses the start.
 

@@ -1,5 +1,5 @@
 // pnpm check
-// #1861: a save names a list's item by its id when it has one (`entry_field`), so a dotted key reads it the same way.
+// A save names a list's item by its id when it has one (`entry_field`), so a dotted key reads it the same way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { at, withAt } from "../src/tree.ts";

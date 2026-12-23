@@ -1,6 +1,6 @@
 //! The one-time rewrite of a `library.yaml` written before placement rules: each Media path's
 //! `holds` and the Library's `default_media_path` become an ordered list of Media paths with
-//! rules that choose as they did (#952's "Old state").
+//! rules that choose as they did.
 
 use bowerbird_core::Tag;
 use serde_json::{Map, Value, json};

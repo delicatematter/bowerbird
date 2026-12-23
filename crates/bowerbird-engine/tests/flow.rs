@@ -369,7 +369,7 @@ fn movie_of(bytes: u64) -> Vec<DownloadFile> {
 
 /// Asked, searched, sent, restarted while it downloads, placed, seeding. `download_list` at
 /// each step names the Download's Title and its Release as the Tracker listed it, `name` being
-/// the client's own (#2443).
+/// the client's own.
 #[tokio::test]
 async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     let mut h = Harness::film();
@@ -503,9 +503,9 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
 }
 
 /// A link the Indexer turns down (401, 403) is its fault: the Job waits, the Indexer is
-/// marked failing once, and nothing is refused (#229). Other refusals stay refusals. Nothing
+/// marked failing once, and nothing is refused. Other refusals stay refusals. Nothing
 /// calls a removed Indexer again to clear its failing, so the next tick closes its Warning, and
-/// one added back under its name starts clean (#430).
+/// one added back under its name starts clean.
 #[tokio::test]
 async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
     let fake = || IndexerId::new("fake");
@@ -714,7 +714,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
 
 /// Wants added together wait their turn at the match pacer, one `start_spacing_seconds`
 /// apart, and each answer says when its turn is due; one the source found nothing for
-/// waits out its backoff behind the rest (#883).
+/// waits out its backoff behind the rest.
 #[tokio::test]
 async fn a_pending_want_says_when_its_match_is_due() {
     let world = World::new();
@@ -758,9 +758,9 @@ async fn a_pending_want_says_when_its_match_is_due() {
     assert_eq!(at(&got["want"]), now + 60, "Dune tried");
 }
 
-/// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
+/// With a 720p file on disk, a 1080p release short of the target is taken, then
 /// one on target, and after that none that scores no more. Each
-/// Job's `job_list` row names what it took and the file it replaced (#775).
+/// Job's `job_list` row names what it took and the file it replaced.
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let feed = FakeFeed::finding(Vec::new());
@@ -810,9 +810,9 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     h.engine.tick().await.unwrap();
     assert_eq!(h.taken().len(), 2, "it scores no more than the file");
 
-    // #775: the Title page's History, from `job_list`, newest first; it reads no step
-    // result, so Retention's trim changes nothing. #914: a replaced file names its Media path.
-    // #820: only the Job whose file is held reads In Library; the 2nd replaced the 1st's.
+    // The Title page's History, from `job_list`, newest first; it reads no step
+    // result, so Retention's trim changes nothing. A replaced file names its Media path.
+    // Only the Job whose file is held reads In Library; the 2nd replaced the 1st's.
     h.store
         .call(|c| Ok(c.execute("DELETE FROM step_result", [])?))
         .await
@@ -858,7 +858,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     );
 }
 
-/// #820: a gone file wanted again and placed elsewhere leaves the first Job Gone, not a
+/// A gone file wanted again and placed elsewhere leaves the first Job Gone, not a
 /// second In Library.
 #[tokio::test]
 async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
@@ -905,7 +905,7 @@ async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
     assert_eq!(placed, [&json!("held"), &json!("gone")], "{listed}");
 }
 
-/// #1082: a show its source names "Copper Street (US)", 2022, is searched by the bare name, and
+/// A show its source names "Copper Street (US)", 2022, is searched by the bare name, and
 /// what a search or the Feed brings under it is taken. Each name but the last is the same name
 /// with another year or country, and better than the last, so only the title check keeps them
 /// out.
@@ -938,8 +938,8 @@ async fn a_show_named_with_its_country_is_searched_bare_and_taken() {
     }
 }
 
-/// Issues #89 and #84: the worker matches a show, searches its one episode by season and
-/// number, takes the Release that holds it, and places it in its season folder. #1059: the
+/// The worker matches a show, searches its one episode by season and
+/// number, takes the Release that holds it, and places it in its season folder. The
 /// Want stays while the show runs, and the episode a refresh finds later joins it.
 #[tokio::test(start_paused = true)]
 async fn a_show_episode_goes_from_want_to_its_season_folder() {
@@ -989,7 +989,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     assert_eq!(h.want(&want.id).await.id, want.id, "refreshed");
 }
 
-/// Issue #1011: a chosen season is the whole season. With new episodes off, its Want stays
+/// A chosen season is the whole season. With new episodes off, its Want stays
 /// while it is the last season listed, so an episode of it announced later joins and is
 /// fetched; one of the next season is not.
 #[tokio::test(start_paused = true)]
@@ -1067,8 +1067,8 @@ async fn night_ferry(
     (h, want)
 }
 
-/// #1060: a show's Want is Done only once the source says it ended, and stays the same
-/// Want; the show coming back reopens it. Done, it is not looked up by the run (#2245).
+/// A show's Want is Done only once the source says it ended, and stays the same
+/// Want; the show coming back reopens it. Done, it is not looked up by the run.
 #[tokio::test(start_paused = true)]
 async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     let two = [(1, 1, AIRED), (2, 1, AIRED)];
@@ -1114,9 +1114,9 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     );
 }
 
-/// #1061: canceling while S03E01 downloads stops its Job; the held episodes stay and the
+/// Canceling while S03E01 downloads stops its Job; the held episodes stay and the
 /// same Want reads Canceled. One episode a season, so each is its own search. The show is not
-/// looked up after, so its new episodes never surface (#1057).
+/// looked up after, so its new episodes never surface.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     let three = [(1, 1, AIRED), (2, 1, AIRED), (3, 1, AIRED)];
@@ -1159,7 +1159,7 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     assert_eq!(h.lookups(&[0, 1, 7]).await, [0, 0, 0], "looked up after");
 }
 
-/// #1062: a followed show an older store left held with no Want gets its one Want at the
+/// A followed show an older store left held with no Want gets its one Want at the
 /// first start, and the episode a refresh finds later joins it and is fetched.
 #[tokio::test(start_paused = true)]
 async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it() {
@@ -1205,8 +1205,8 @@ async fn the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it
 }
 
 /// An ended show with S02E05 missing. One answer with no episodes is a failed refresh: nothing
-/// is dropped, and S02E05 is still searched (#1172). Once the source drops S02E05 and lists one
-/// with no date, the Want is Done, and the dropped one is not searched again (#1045).
+/// is dropped, and S02E05 is still searched. Once the source drops S02E05 and lists one
+/// with no date, the Want is Done, and the dropped one is not searched again.
 #[tokio::test(start_paused = true)]
 async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_empty_answer() {
     let listed = [(2, 4, AIRED), (2, 5, AIRED)];
@@ -1258,7 +1258,7 @@ async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_emp
     assert_eq!(
         planned,
         [(Some(2), Some(4))],
-        "an ask searches a done Want only for a higher Level (#1365), never the dropped S02E05"
+        "an ask searches a done Want only for a higher Level, never the dropped S02E05"
     );
 }
 
@@ -1283,11 +1283,11 @@ async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_on
     assert_ne!(state, WantState::Available, "not Done");
 }
 
-/// How often the Refresh run looks a show up (#2245). Between seasons: weekly, counted from the
-/// match (#2260). With an episode airing within a week: daily, so it is listed the day it comes
+/// How often the Refresh run looks a show up. Between seasons: weekly, counted from the
+/// match. With an episode airing within a week: daily, so it is listed the day it comes
 /// out, then a week from the last. Ended with all episodes out: only by age, at five months
 /// (6.15), as often as the source's license asks. Done and taking no new episodes: never, as it
-/// waits for nothing (#1057).
+/// waits for nothing.
 #[tokio::test(start_paused = true)]
 async fn a_show_is_looked_up_as_often_as_it_may_change() {
     let in_three_days = bowerbird_core::date::date(common::now().div_euclid(DAY) + 3);
@@ -1343,7 +1343,7 @@ async fn a_show_is_looked_up_as_often_as_it_may_change() {
     }
 }
 
-/// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the
+/// The source renames a show whose Want takes new episodes. A refresh takes the
 /// new name, a Feed upload under either name matches, and the new episodes go in the folder
 /// its files are already in.
 #[tokio::test]
@@ -1394,7 +1394,7 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     );
 }
 
-/// Issue #1017: one Feed pass brings an upload of each of two missing episodes. Each gets
+/// One Feed pass brings an upload of each of two missing episodes. Each gets
 /// its own Job and both are placed, also when each episode's best upload is one the client
 /// will not take.
 #[tokio::test(start_paused = true)]
@@ -1455,7 +1455,7 @@ async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
     }
 }
 
-/// Issue #118: a whole season missing is one Job that asks for the season, takes the pack
+/// A whole season missing is one Job that asks for the season, takes the pack
 /// over the singles, and places one file per episode.
 #[tokio::test]
 async fn a_season_pack_goes_from_want_to_three_placed_files() {
@@ -1498,8 +1498,8 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
 }
 
 /// `want_add` with the Tag `daily` gives the show that Tag as a person's, and its first search
-/// asks for each episode by air date, never for the season (#929). Each takes the Release dated
-/// that day, though the stand-in Tracker answers both dates to each search (#466).
+/// asks for each episode by air date, never for the season. Each takes the Release dated
+/// that day, though the stand-in Tracker answers both dates to each search.
 #[tokio::test(start_paused = true)]
 async fn a_show_added_tagged_daily_takes_the_release_dated_each_air_date() {
     const DATED: [&str; 2] = [
@@ -1616,7 +1616,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
         );
         assert_eq!(cause.as_deref(), Some("sample"), "{name}");
         assert!(placed.is_empty(), "{name} was placed");
-        // #2923: its table marks the running time.
+        // Its table marks the running time.
         let refuse = steps.iter().find(|step| step.step == "refuse").unwrap();
         let detail = serde_json::to_value(&refuse.detail).unwrap();
         assert_eq!(detail["compared"]["decided"], "running", "{detail}");
@@ -1667,7 +1667,7 @@ async fn an_unread_file_is_placed_only_when_the_setting_allows() {
     }
 }
 
-/// #269: an upgrade deletes only the Part's own file. A second film beside it stays on disk
+/// An upgrade deletes only the Part's own file. A second film beside it stays on disk
 /// and a `videos_beside` Warning names it. Dismissed, it shows again when the next file placed
 /// leaves the same one beside it (7.6).
 #[tokio::test]
@@ -1745,8 +1745,8 @@ fn three_trackers_down(down: usize) -> Arc<Indexers> {
     common::indexers(all)
 }
 
-/// #476: a search that asked no Indexer says so, not that nothing was on offer, in `want_get`
-/// and as the reason `job_list` gives for the failed Job (#549). #1643: a Tracker that failed is
+/// A search that asked no Indexer says so, not that nothing was on offer, in `want_get`
+/// and as the reason `job_list` gives for the failed Job. A Tracker that failed is
 /// not counted as asked.
 #[tokio::test]
 async fn a_miss_says_how_many_indexers_were_asked() {
@@ -1815,9 +1815,9 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     );
 }
 
-/// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,
+/// With no Indexer, `want_search` starts no Job and says why, and `want_add`,
 /// `want_list` and `want_get` say it before any search; with one, none of them does once
-/// the Want is matched. Before, `want_add` says `not_matched` (#2904).
+/// the Want is matched. Before, `want_add` says `not_matched`.
 #[tokio::test]
 async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     for (indexers, why) in [
@@ -1876,7 +1876,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     }
 }
 
-/// #864: `download_list` pages, by name.
+/// `download_list` pages, by name.
 #[tokio::test]
 async fn download_list_pages_by_name() {
     use bowerbird_core::plugin::{DownloadClient, FetchedLink, TorrentFile};

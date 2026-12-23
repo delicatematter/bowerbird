@@ -242,14 +242,14 @@ SOAK_LONG=1 cargo test -p bowerbird-relay --test soak -- --nocapture --test-thre
 
 This part is for the project's own relay at `relay.bowerbird.sh`. The decisions behind it are in [relay.md](../../docs/architecture/relay.md).
 
-`deploy/relay/release.sh` makes two `linux/amd64` images from one static binary. Neither has a base image.
+`deploy/relay/release.sh` makes two `linux/amd64` images from one static binary. Neither has a base image, and both carry the license texts of what the binary contains at `/THIRD-PARTY-NOTICES`.
 
 | Image | Config and keys | For |
 | --- | --- | --- |
 | `ghcr.io/delicatematter/bowerbird-relay:<build>`, and `:main` | mounted | your own server |
 | the same name with `:<build>-cloudflare`, and in Cloudflare's registry | `cloudflare.toml` built in; keys handed over at start | the hosted relay |
 
-`<build>` is the Relay build, a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. It covers the crates the relay links, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deploy/relay/` and `relay.yml`, but no tests or docs of those crates.
+`<build>` is the Relay build, a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. It covers the crates the relay links, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deploy/relay/`, `relay.yml` and the two scripts that write the license texts, but no tests or docs of those crates.
 
 On every push to main, `relay.yml`:
 

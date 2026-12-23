@@ -1,7 +1,7 @@
-//! A show tagged `anime` missing several episodes of a season (#465, #961): one Job asks
+//! A show tagged `anime` missing several episodes of a season: one Job asks
 //! by name, takes a batch named by Absolute number, and places each file on its episode.
 //! One missing episode is asked for by its Absolute number, then as `SxxEyy` when that
-//! finds nothing that holds it (#1422).
+//! finds nothing that holds it.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -221,7 +221,7 @@ async fn one_episode_is_asked_for_as_sxxeyy_when_its_absolute_number_finds_none_
     }
 }
 
-/// #465 as filed, through `want_add` as the add dialog calls it: a show added tagged
+/// Through `want_add` as the add dialog calls it: a show added tagged
 /// `anime`, wanting two episodes of a season but not the one between, finds both in one
 /// search by name and takes neither the unwanted episode nor a pack.
 #[tokio::test(start_paused = true)]
@@ -255,8 +255,8 @@ async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
     assert_eq!(taken(&rig), wanted);
 }
 
-/// Design #926: the Classifier never adds `anime`; a person or agent does. A show the
-/// source calls Anime, added with no Tag, is searched by season and episode (#1433).
+/// The Classifier never adds `anime`; a person or agent does. A show the
+/// source calls Anime, added with no Tag, is searched by season and episode.
 #[tokio::test]
 async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
     let tracker = FakeFeed::finding(Vec::new());
@@ -274,7 +274,7 @@ async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
     let words: Vec<&str> = tags.iter().map(|t| t.tag.as_str()).collect();
     assert!(words.contains(&"animation"), "matched: {words:?}");
     assert!(!words.contains(&"anime"), "{words:?}");
-    // Finding nothing, the episode is then asked as its season, as any show's is (#2784).
+    // Finding nothing, the episode is then asked as its season, as any show's is.
     assert_eq!(
         asked(tracker.queries()),
         [(Some(2), Some(2), None), (Some(2), None, None)]

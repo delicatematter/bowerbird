@@ -58,7 +58,7 @@ impl SeedingRule {
                 "a number above 0, like 2",
             ));
         }
-        // #1217: Managed with nothing checked would remove every
+        // Managed with nothing checked would remove every
         // download at once; who wants that says `seed_time: 0s`.
         if self.enabled && self.ratio.is_none() && self.seed_time.is_none() {
             errors.push(ValidationError::new(

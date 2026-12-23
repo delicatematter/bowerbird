@@ -1,4 +1,4 @@
-//! A show's life with the real Placer and Verify (#1002): each Download is small Matroska
+//! A show's life with the real Placer and Verify: each Download is small Matroska
 //! files written in the test, read by `HeaderReader` and placed by `FilePlacer` into a temp
 //! Media path. The end state is the folder tree and what `title_get` and `refusal_list` say.
 #![allow(
@@ -402,7 +402,7 @@ fn placed(codes: &[&str], quality: &str) -> Vec<String> {
     codes.iter().map(|code| episode(1, code, quality)).collect()
 }
 
-/// A pack without S01E03 places the rest. #1666: another picked over all five fails Verify on
+/// A pack without S01E03 places the rest. Another picked over all five fails Verify on
 /// one, so it places nothing (5.4); the held files stay Bowerbird's choice, and the missing
 /// episode is searched for as any other (4.9). The next search refuses the first pack for it
 /// and takes its single.
@@ -473,7 +473,7 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
 #[tokio::test]
 async fn a_double_episode_file_serves_both_parts() {
     let mut show = Show::new(5, false).await;
-    // A double is no full season, so it scores as the single (#2657): each fills its own
+    // A double is no full season, so it scores as the single: each fills its own
     // episodes (4.7), the single first.
     assert_eq!(
         show.search(&["S01E01.1080p", "S01E04E05.1080p"]).await,
@@ -482,7 +482,7 @@ async fn a_double_episode_file_serves_both_parts() {
     show.complete(&[("S01E01", Video::FullHd)]).await;
     show.complete(&[("S01E04E05", Video::FullHd)]).await;
 
-    // The name gives both episodes (#1013).
+    // The name gives both episodes.
     let single = episode(1, "S01E01", "1080p");
     let file = episode(1, "S01E04-E05", "1080p");
     assert_eq!(show.tree(), [single.clone(), file.clone()]);

@@ -1,5 +1,5 @@
-//! #2133: films from TMDB and shows from TheTVDB through a relay, chosen per kind. The relay is
-//! the real one (#2505), started in-process on a port the system picks, in front of the
+//! Films from TMDB and shows from TheTVDB through a relay, chosen per kind. The relay is
+//! the real one, started in-process on a port the system picks, in front of the
 //! stand-in TMDB and TheTVDB. A door in front of it keeps every request Bowerbird sent.
 //!
 //! The door stands in for two things the real relay cannot be made to do: an edge's page in
@@ -700,7 +700,7 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
     }
 }
 
-/// #2502: one address. An own relay that refuses goes on to the own key, never to the
+/// One address. An own relay that refuses goes on to the own key, never to the
 /// project's relay.
 #[tokio::test]
 async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
@@ -724,7 +724,7 @@ async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
     assert_eq!(last_key.as_deref(), Some(OWN_TMDB_KEY));
 }
 
-/// #2502: with nothing set, `relay` asks the project's relay.
+/// With nothing set, `relay` asks the project's relay.
 #[tokio::test]
 async fn a_fresh_instance_uses_the_project_relay_address() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -743,7 +743,7 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
     assert_eq!(address, bowerbird_metadata::PROJECT_RELAY, "{settings}");
 }
 
-/// #2590: with no metadata setting, films and shows come through the project's relay and no
+/// With no metadata setting, films and shows come through the project's relay and no
 /// other service is asked.
 #[tokio::test]
 async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_alone() {
@@ -777,7 +777,7 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
     assert_eq!(keys, [RELAY_TMDB_KEY], "TMDB asked by the relay alone");
 }
 
-/// #2502: an own relay's address is asked as the project's is: its `/about`, then the lookup.
+/// An own relay's address is asked as the project's is: its `/about`, then the lookup.
 #[tokio::test]
 async fn an_own_relay_address_is_asked_like_the_project_one() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -799,7 +799,7 @@ async fn an_own_relay_address_is_asked_like_the_project_one() {
     }
 }
 
-/// #2567: every call to a relay names the install; the id is the same on each and survives a
+/// Every call to a relay names the install; the id is the same on each and survives a
 /// restart.
 #[tokio::test]
 async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart() {
@@ -834,7 +834,7 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
     }
 }
 
-/// #2661: Rotate gives the install a new id at once: the next relay call carries it, and a
+/// Rotate gives the install a new id at once: the next relay call carries it, and a
 /// restart keeps it.
 #[tokio::test]
 async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_it() {
@@ -875,7 +875,7 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
     );
 }
 
-/// #2152: a relay with TMDB switched off is not TMDB saying a film does not exist.
+/// A relay with TMDB switched off is not TMDB saying a film does not exist.
 #[tokio::test]
 async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -941,7 +941,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     );
 }
 
-/// #2272: films through `relay` alone, with the own TMDB key when `own_key`.
+/// Films through `relay` alone, with the own TMDB key when `own_key`.
 async fn films_through(
     dir: &std::path::Path,
     tmdb: &str,
@@ -1298,7 +1298,7 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
 
 const DAY: i64 = 24 * 60 * 60;
 
-/// #2280: a 403 page, or a 5xx with no body, from in front of the relay.
+/// A 403 page, or a 5xx with no body, from in front of the relay.
 #[tokio::test]
 async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
     let (tmdb, tmdb_keys) = tmdb().await;
@@ -1393,7 +1393,7 @@ async fn searches_spent(tmdb: &str, tvdb: &str) -> TestRelay {
     relay
 }
 
-/// #2280: the relay refuses searches on their own budget while lookups go on.
+/// The relay refuses searches on their own budget while lookups go on.
 #[tokio::test]
 async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -1424,7 +1424,7 @@ async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     assert_eq!(relay.seen().len(), 4, "asked again after five minutes");
 }
 
-/// #2311: the first call after a start, refused as busy, is not tried again through the start
+/// The first call after a start, refused as busy, is not tried again through the start
 /// waits.
 #[tokio::test]
 async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
@@ -1443,7 +1443,7 @@ async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
     assert_eq!(relay.seen().len(), 1, "asked once");
 }
 
-/// #2502: Reset puts the project's relay back.
+/// Reset puts the project's relay back.
 #[tokio::test]
 async fn reset_sets_the_relay_address_back_to_the_project_one() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -1464,7 +1464,7 @@ async fn reset_sets_the_relay_address_back_to_the_project_one() {
     assert_eq!(address(&app).await, bowerbird_metadata::PROJECT_RELAY);
 }
 
-/// #2502: an empty address is no relay at all; the project's is not asked in its place.
+/// An empty address is no relay at all; the project's is not asked in its place.
 #[tokio::test]
 async fn an_empty_relay_address_asks_no_relay() {
     let dir = tempfile::tempdir().expect("temp dir");

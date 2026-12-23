@@ -1,4 +1,4 @@
-//! A long unpack runs apart from the worker's round (#1465): other Jobs move meanwhile, and
+//! A long unpack runs apart from the worker's round: other Jobs move meanwhile, and
 //! a cancel waits for it, then places nothing. The real Unpack, HeaderReader and Placer on a
 //! temp folder; the unpack takes clock time on the paused clock.
 #![allow(

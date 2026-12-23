@@ -1,6 +1,6 @@
 // Ends a test process that passes its resident cap, outlives its test's time, or loses its parent.
 // `run.ts` preloads it.
-// A worker thread: the test's own thread can be stuck in a synchronous loop (#2101).
+// A worker thread: the test's own thread can be stuck in a synchronous loop.
 import { writeSync } from "node:fs";
 import { afterEach, beforeEach } from "node:test";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";

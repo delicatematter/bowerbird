@@ -24,7 +24,7 @@ text_enum! {
         /// own Release is waited for.
         OneMissing = "one_missing",
         /// A pack of several seasons while a narrower Release holds what it would bring, or
-        /// that brings none of the Job's own episodes (4.5, #2953).
+        /// that brings none of the Job's own episodes (4.5).
         Narrower = "narrower",
         /// Its numbers read as different episodes in the show's Episode orders, and nothing
         /// in it says which.
@@ -90,7 +90,7 @@ pub struct SearchTerms {
     /// The words or filter the search sent: `Made Up Show S01E07`.
     pub terms: String,
     /// The Releases it brought.
-    // Terms stored before #2636 were kept only for a search that found nothing.
+    // Terms stored by an older build were kept only for a search that found nothing.
     #[serde(default)]
     pub releases: usize,
 }
@@ -223,7 +223,7 @@ pub struct BestMissed {
     #[serde(default)]
     pub lacked: Option<String>,
     /// A file the Title holds came from this Release, by what the Import stored. Absent on a
-    /// step stored before #2752.
+    /// step stored by an older build.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
 }
@@ -232,7 +232,7 @@ pub struct BestMissed {
 mod tests {
     use super::*;
 
-    /// #2752: a closest Release stored by the fixture's first build has no `held`.
+    /// A closest Release stored by the fixture's first build has no `held`.
     #[test]
     fn a_best_stored_without_held_still_reads() {
         let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no Level","lacked":"1080p"}"#;
@@ -268,7 +268,7 @@ mod tests {
         }
     }
 
-    // #1884, vocabulary.md "Miss reasons".
+    // vocabulary.md, "Miss reasons".
     #[test]
     fn missed_reasons_read_as_words() {
         let mut some = missed(
@@ -342,7 +342,7 @@ mod tests {
         }
     }
 
-    /// #2747: a pack holding an episode left out reads as its own cause, one pack or many.
+    /// A pack holding an episode left out reads as its own cause, one pack or many.
     #[test]
     fn packs_holding_left_out_episodes_read_as_their_own_cause() {
         for (releases, lead) in [
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(RuledOut::LeftOut.short(None), "Left out");
     }
 
-    /// #2866: beside another cause, one pack missing an episode reads in the singular.
+    /// Beside another cause, one pack missing an episode reads in the singular.
     #[test]
     fn one_pack_missing_an_episode_beside_another_cause_reads_singular() {
         for (packs, lead) in [
@@ -381,7 +381,7 @@ mod tests {
         }
     }
 
-    /// #2640: terms stored before `releases` existed still read.
+    /// Terms stored before `releases` existed still read.
     #[test]
     fn stored_terms_without_releases_read_as_none_brought() {
         let terms: SearchTerms =

@@ -354,7 +354,7 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
             measured: Measured {
                 bytes,
                 running: Running::of(kind, [input.running.map(Running::minutes_of)]),
-                // A name that states no HDR proves nothing (#2252), as for an adopted file.
+                // A name that states no HDR proves nothing, as for an adopted file.
                 hdr_unread: parsed.quality.hdr.is_none(),
             },
             // A named file has no store row to mark it incomplete.
@@ -578,7 +578,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                     DecidedBy::Size => ", the same score and larger".into(),
                     DecidedBy::Seeders => ", more seeders".into(),
                     DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
-                    // Level and revision are in `why`; the others no ranking gives since #2657.
+                    // Level and revision are in `why`; the others no ranking gives any more.
                     _ => String::new(),
                 },
                 _ => String::new(),
@@ -885,7 +885,7 @@ mod tests {
         assert!(!to_dub.upgrade.unwrap().better, "{}", to_dub.why);
     }
 
-    /// #2358: under a Profile with no size range, only the Rule refuses a pack of extras.
+    /// Under a Profile with no size range, only the Rule refuses a pack of extras.
     #[test]
     fn a_pack_of_extras_is_turned_down_with_its_reason() {
         let id = ProfileId::new("any");
@@ -927,7 +927,7 @@ mod tests {
         assert!(!ranked[0].parsed.extras, "{ranked:#?}");
     }
 
-    /// #2252: 4k-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
+    /// 4k-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
     /// its score, and an SDR copy is not better than an HDR file off target.
     #[test]
     fn says_when_hdr_decided() {

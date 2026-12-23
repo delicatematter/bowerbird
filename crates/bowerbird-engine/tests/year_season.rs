@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 3.35 (#2763): a season numbered by year is named `S1933` by its Releases,
+//! BEHAVIORS.md 3.35: a season numbered by year is named `S1933` by its Releases,
 //! never `S1933E23`, so it is asked for as a season only. The one missing episode of
 //! an ordinary season is asked for alone (3.4).
 #![allow(

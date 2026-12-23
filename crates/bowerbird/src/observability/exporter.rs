@@ -269,7 +269,7 @@ mod tests {
         }
     }
 
-    /// #1308: a saved level applies to the next line, with no restart.
+    /// A saved level applies to the next line, with no restart.
     #[tokio::test]
     async fn a_saved_level_applies_to_the_next_line() {
         let dir = tempfile::tempdir().unwrap();
@@ -308,7 +308,7 @@ mod tests {
         (status, String::from_utf8(body.to_vec()).unwrap())
     }
 
-    /// #1519: `server.metrics` off answers 404 and reads no gauges; on again, it
+    /// `server.metrics` off answers 404 and reads no gauges; on again, it
     /// serves at the next scrape, with no restart.
     #[tokio::test]
     async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
@@ -345,7 +345,7 @@ mod tests {
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
     }
 
-    /// #742: durations and the wait for a Want render as buckets, not as a summary.
+    /// Durations and the wait for a Want render as buckets, not as a summary.
     #[test]
     fn histograms_render_their_buckets() {
         let recorder = PrometheusRecorder::new(&HISTOGRAMS);

@@ -40,7 +40,7 @@ A missing value drops its brackets. Characters that would add a folder or break 
 **Revisit if:** a media server needs another layout.
 
 ### Naming writes Radarr's quality names
-**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`, as Radarr writes it. HDR follows in brackets of its own, in Sonarr's and Radarr's words, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source (#2250).
+**Chose:** the quality in a name is `Bluray-1080p`, `WEBDL-2160p` or `Remux-2160p`, as Radarr writes it. HDR follows in brackets of its own, in Sonarr's and Radarr's words, as in `[WEBDL-2160p][DV HDR10]`. Only HDR that is stated or measured is written, never HDR read from the source.
 **Over:** our own snake_case words (`blu_ray`).
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan. A scan that finds no HDR in the headers takes it from the name.
 **Revisit if:** the Parser stops reading these names.

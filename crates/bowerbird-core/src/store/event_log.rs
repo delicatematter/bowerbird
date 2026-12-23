@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::store::database::StoreError;
 
-/// Logs `event` without its Titles' [`DESCRIBED`] fields (#2150), and answers it as logged.
+/// Logs `event` without its Titles' [`DESCRIBED`] fields, and answers it as logged.
 pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, StoreError> {
     let mut payload = serde_json::to_value(event)?;
     forget_described(&mut payload);
@@ -59,7 +59,7 @@ fn forget_described(payload: &mut Value) -> bool {
 }
 
 /// Rewrites without their Titles' [`DESCRIBED`] fields up to `limit` Events after `seq`
-/// logged before `before` (Unix seconds): those logged before #2150 hold them. Answers how
+/// logged before `before` (Unix seconds): those logged by an older build hold them. Answers how
 /// [`Forgot`].
 ///
 /// The log refuses updates, so each row goes and comes back with its id, `seq` and time: a
@@ -414,7 +414,6 @@ mod tests {
         );
     }
 
-    /// #1869.
     #[test]
     fn names_read_the_events_of_each_name_given() {
         let connection = Connection::open_in_memory().unwrap();
@@ -528,7 +527,6 @@ mod tests {
         titles
     }
 
-    /// #2150.
     #[test]
     fn an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it() {
         let connection = Connection::open_in_memory().unwrap();
@@ -617,7 +615,7 @@ mod tests {
         ));
     }
 
-    /// #2092: a reset or delete newer than a save drops the item.
+    /// A reset or delete newer than a save drops the item.
     #[test]
     fn config_saved_leaves_out_an_item_last_deleted_or_reset() {
         let connection = Connection::open_in_memory().unwrap();

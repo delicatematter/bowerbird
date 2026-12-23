@@ -52,7 +52,7 @@ impl Incomplete {
 
     /// [`Incomplete::of_unchecked`] for a Library file, where `unreadable` and `cannot_open`
     /// count too. Verify refuses an unreadable download without a Warning: the next Release is
-    /// tried. A held file has no next, so only a Warning tells anyone (#1865).
+    /// tried. A held file has no next, so only a Warning tells anyone.
     pub fn of_held(why: Unchecked, bytes: u64, declared: Option<u64>) -> Option<Self> {
         match why {
             Unchecked::Unreadable => Some(Self::Unreadable),

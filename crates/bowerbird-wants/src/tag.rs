@@ -133,7 +133,7 @@ mod tests {
         Tag::new(raw).unwrap()
     }
 
-    /// #1433: a refresh drops the `anime` an older build classified from a genre, and
+    /// A refresh drops the `anime` an older build classified from a genre, and
     /// keeps the `daily` a person added.
     #[test]
     fn a_refresh_drops_a_classified_anime() {

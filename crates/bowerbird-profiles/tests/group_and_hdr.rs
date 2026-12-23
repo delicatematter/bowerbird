@@ -14,7 +14,7 @@ fn show(name: &str) -> ParsedRelease {
     ShowParser.parse(name)
 }
 
-/// #2248: a clean web film from a group whose name ends in SUBS was refused as burned-in.
+/// A clean web film from a group whose name ends in SUBS was refused as burned-in.
 #[test]
 fn a_web_film_from_a_group_ending_in_subs_has_no_burned_in_subtitles() {
     let parsed = film("Quiet.Harbor.2021.1080p.WEB-DL.DDP5.1.H.264-NORDSUBS");
@@ -27,7 +27,7 @@ fn a_web_film_from_a_group_ending_in_subs_has_no_burned_in_subtitles() {
     );
 }
 
-/// #2248: the leading bracket of an anime name is its group.
+/// The leading bracket of an anime name is its group.
 #[test]
 fn an_anime_episode_from_a_fansub_group_ending_in_subs_has_no_burned_in_subtitles() {
     let parsed = show("[KiteSubs] Sky Lantern - 05 (1080p) [ABCD1234].mkv");
@@ -36,7 +36,7 @@ fn an_anime_episode_from_a_fansub_group_ending_in_subs_has_no_burned_in_subtitle
     assert_eq!(parsed.absolute_numbers, [5]);
 }
 
-/// #2248: a group named for a quality word sets no flag; the group is still recorded.
+/// A group named for a quality word sets no flag; the group is still recorded.
 #[test]
 fn a_group_named_for_a_quality_word_sets_no_flag() {
     let plain = "Quiet.Harbor.2021.1080p.WEB-DL.H.264";
@@ -68,7 +68,7 @@ fn a_group_named_for_a_quality_word_sets_no_flag() {
     assert_eq!(episode.revision, Revision::default());
 }
 
-/// #2248: the same words before the group still read.
+/// The same words before the group still read.
 #[test]
 fn flags_before_the_group_still_read() {
     assert_eq!(
@@ -94,7 +94,7 @@ fn flags_before_the_group_still_read() {
     );
 }
 
-/// #2248: a hyphen inside a word is no group, so nothing is blanked.
+/// A hyphen inside a word is no group, so nothing is blanked.
 #[test]
 fn a_hyphen_inside_a_word_is_no_group() {
     let parsed = film("Quiet.Harbor.2021.1080p.Blu-ray.DTS-HD.MA.5.1.H-264");
@@ -115,7 +115,7 @@ fn a_hyphen_inside_a_word_is_no_group() {
     assert_eq!(disc.quality.source, Some(Source::BluRay));
 }
 
-/// #2249: Dolby Vision and the HDR base under it are two facts; the order they are named in
+/// Dolby Vision and the HDR base under it are two facts; the order they are named in
 /// does not matter.
 #[test]
 fn dolby_vision_and_its_hdr_base_read_apart() {
@@ -135,7 +135,7 @@ fn dolby_vision_and_its_hdr_base_read_apart() {
     }
 }
 
-/// #2249: of two 4K season packs, one holds Dolby Vision alone and one Dolby Vision over
+/// Of two 4K season packs, one holds Dolby Vision alone and one Dolby Vision over
 /// HDR10; they read, serve and are written differently.
 #[test]
 fn a_dolby_vision_season_pack_with_and_without_an_hdr10_base() {
@@ -158,7 +158,7 @@ fn a_dolby_vision_season_pack_with_and_without_an_hdr10_base() {
     );
 }
 
-/// #2761: a three-letter language code before the group is a language, not part of the group.
+/// A three-letter language code before the group is a language, not part of the group.
 #[test]
 fn a_language_code_before_the_group_is_a_language() {
     use bowerbird_core::Language as L;

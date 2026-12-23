@@ -1,4 +1,4 @@
-//! A Release's season and number read in each of the show's Episode orders (#1733): the
+//! A Release's season and number read in each of the show's Episode orders: the
 //! aired reading stands unless evidence rules it out. Why: docs/architecture/choosing.md.
 
 use std::collections::HashMap;
@@ -71,7 +71,7 @@ pub enum Named<'a> {
     Unsure(Vec<Reading<'a>>),
     NoPart,
     /// A season pack: its aired seasons' Parts, and those each other order's seasons of the
-    /// same numbers hold, one list per order. Its file list settles which it is (#1743).
+    /// same numbers hold, one list per order. Its file list settles which it is.
     Pack {
         aired: Vec<&'a Part>,
         other: Vec<Vec<&'a Part>>,
@@ -135,7 +135,7 @@ impl<'a> PackReading<'a> {
     }
 }
 
-/// What a season pack's file list reads as (#1734).
+/// What a season pack's file list reads as.
 #[derive(Debug, Clone)]
 pub enum PackRead<'a> {
     /// By its aired numbers, as with no orders.

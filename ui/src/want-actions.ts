@@ -1,4 +1,4 @@
-// What a Want offers in each state, on every page: an action that would do nothing is not shown (#1863).
+// What a Want offers in each state, on every page: an action that would do nothing is not shown.
 import type { DatedPart, WantState } from "./types";
 
 export type WantAction = "search" | "pick" | "forget" | "ask_again";

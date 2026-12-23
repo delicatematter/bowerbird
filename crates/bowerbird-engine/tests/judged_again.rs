@@ -1,4 +1,4 @@
-//! #2542: a waiting Shadow choice is judged again, from the Releases it was judged from and
+//! A waiting Shadow choice is judged again, from the Releases it was judged from and
 //! with no Tracker call, when its Profile or the held file's stored facts change, and once at
 //! each start. The new verdict replaces the old.
 #![allow(

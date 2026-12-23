@@ -1,8 +1,8 @@
-//! #2561, BEHAVIORS 4.5: a season pack against the held files of a season, in Shadow. It
+//! BEHAVIORS.md 4.5: a season pack against the held files of a season, in Shadow. It
 //! is taken for what it fills or betters, keeps the files it does not better, and its
-//! Comparisons name only its Job's Parts. #2570: a file too short is no copy to better.
-//! #2571: a pack under another order reads the same held files in every reader.
-//! #2871: a choice judged again for fewer episodes lets go of the rest; in Active such a pack
+//! Comparisons name only its Job's Parts. A file too short is no copy to better.
+//! A pack under another order reads the same held files in every reader.
+//! A choice judged again for fewer episodes lets go of the rest; in Active such a pack
 //! places only the episodes it betters.
 #![allow(
     clippy::unwrap_used,
@@ -435,7 +435,7 @@ async fn a_pack_is_taken_for_what_it_fills_or_betters_and_keeps_the_better_held_
             None,
         ),
         (
-            // #2570: a file cut short holds no copy to better.
+            // A file cut short holds no copy to better.
             "one cut short and one missing",
             [File::CutShort, hdr, hdr, hdr, hdr, missing],
             &["S01E01", "S01E06"],
@@ -478,7 +478,7 @@ async fn a_pack_is_taken_for_what_it_fills_or_betters_and_keeps_the_better_held_
     }
 }
 
-/// #2571: a pack read under another order's season betters the held files of that season, as
+/// A pack read under another order's season betters the held files of that season, as
 /// one read in the aired order does (4.5), though they are not its Job's. It is taken for the
 /// four SDR files and the two missing episodes, and the Job step, the season's Pick Release
 /// list and `release_explain` compare it with the same held files.
@@ -564,7 +564,7 @@ impl Harness {
     }
 }
 
-/// #2871: chosen for all six while HDR counted for nothing, the pack is judged
+/// Chosen for all six while HDR counted for nothing, the pack is judged
 /// again under a Profile preferring HDR. Still taken for E03 and E05, its Job lets go of the
 /// four HDR10+ episodes, which read available with their files.
 #[tokio::test(start_paused = true)]
@@ -597,8 +597,8 @@ async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
 }
 
 /// The same in Active: the pack, complete with all six episodes, places E03 and E05, which
-/// it betters, and leaves the HDR10+ files of the other four. Fetched for the two alone
-/// (#2871), or for all six while HDR counted for nothing (#2873): then its Job refuses the four
+/// it betters, and leaves the HDR10+ files of the other four. Fetched for the two alone,
+/// or for all six while HDR counted for nothing: then its Job refuses the four
 /// as it places, each with a step saying why.
 #[tokio::test(start_paused = true)]
 async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {

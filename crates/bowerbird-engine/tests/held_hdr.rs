@@ -1,4 +1,4 @@
-//! #2250: a held file's HDR, as `title_get` serves it. A scan takes it from the file's
+//! A held file's HDR, as `title_get` serves it. A scan takes it from the file's
 //! headers where they say, else from its name; a placed file keeps its Release's, and its
 //! name says it. Videos are Matroska and MP4 heads built by `bowerbird_files::process::testing`
 //! and read from disk by `HeaderReader`.
@@ -96,7 +96,7 @@ fn unstated() -> Hevc {
 }
 
 /// A streaming drama's 4K episodes, some named by an earlier tool with only the source and
-/// resolution. Each records the HDR its headers or its first frame (#2410) give; where they
+/// resolution. Each records the HDR its headers or its first frame give; where they
 /// give none, its name's.
 #[tokio::test(start_paused = true)]
 async fn a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from_its_name() {
@@ -211,7 +211,7 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from
     scan(&rig).await;
     assert_eq!(served(&rig, &want.title.id).await, read, "scanned again");
 
-    // #2267: the first two as held before scans read HDR: a Header, the name's HDR, no mark
+    // The first two as held before scans read HDR: a Header, the name's HDR, no mark
     // of an HDR read.
     rig.store
         .call(|c| {
@@ -270,7 +270,7 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     assert_eq!(served(&rig, &want.title.id).await, placed, "scanned");
 }
 /// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_get` serves it after a
-/// scan. With `stored_before`, that scan's record is then left as stored before #2408 and
+/// scan. With `stored_before`, that scan's record is then left as stored by an older build and
 /// scanned again.
 async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
     let rig = rig(Vec::new());
@@ -295,7 +295,7 @@ async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
     held(&rig, &want.title.id).await.remove(0)
 }
 
-/// #2408: headers read that state no color fact prove nothing: the name's HDR word stands (8.1),
+/// Headers read that state no color fact prove nothing: the name's HDR word stands (8.1),
 /// and with none the file's HDR is not known, never SDR. `hdr_unread` says which.
 #[tokio::test(start_paused = true)]
 async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
@@ -303,9 +303,9 @@ async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
 
     let silent = || matroska(video(None, None));
     let bt_709 = || matroska(video(Some(1), None));
-    // #2625: the container, sequence header and first frame of 10-bit HEVC state no color.
+    // The container, sequence header and first frame of 10-bit HEVC state no color.
     let silent_10_bit = || matroska(framed(video(None, None), unstated(), FrameColor::default()));
-    // #2494: a file that never finished still states the Dolby Vision record at its start (no
+    // A file that never finished still states the Dolby Vision record at its start (no
     // compatible base, as profile 5 writes).
     let cut_short = cut_short_matroska(matroska(video(None, Some(0))));
     let (plain, hdr10) = ("WEBDL-2160p", "WEBDL-2160p HDR10");
@@ -344,7 +344,7 @@ async fn headers_that_state_a_color_prove_hdr_and_silent_ones_leave_the_name() {
     }
 }
 
-/// #2583: a UHD disc's stream placed on its size alone, its name silent on HDR, holds HDR10
+/// A UHD disc's stream placed on its size alone, its name silent on HDR, holds HDR10
 /// from its source until a scan reads its headers. Headers stating BT.709 then make it SDR:
 /// a read Verify never made does not leave the Release's reading standing. A Matroska head
 /// stands in for the stream.

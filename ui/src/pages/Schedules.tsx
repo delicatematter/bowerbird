@@ -168,7 +168,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [said] : [])]} />;
 }
 
-/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) its quota's reset (#3145) or its pause's end. */
+/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
   const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at || feed.waits_until) : [];
@@ -194,7 +194,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   );
 }
 
-/** A scan newer than the Schedule's last run, the Library's Scan or any other, shows in its place (#1910). */
+/** A scan newer than the Schedule's last run, the Library's Scan or any other, shows in its place. */
 function LastScan({ last }: { last: ScheduleRun | undefined }) {
   const loaded = useMediaPaths();
   const ran = last?.finished_at ?? last?.started_at;

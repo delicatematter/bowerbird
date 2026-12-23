@@ -1,4 +1,4 @@
-// An Adapter's own page, `/settings/adapters/<id>` (#1821).
+// An Adapter's own page, `/settings/adapters/<id>`.
 import { Th } from "../columns";
 import { useState, type ReactNode } from "react";
 import { call } from "../api";

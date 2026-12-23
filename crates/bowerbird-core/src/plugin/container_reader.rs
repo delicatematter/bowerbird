@@ -148,7 +148,7 @@ pub struct Tracks {
 }
 
 impl Tracks {
-    /// Why the video has no audio a person would watch it with (#2915): `no audio track`, or
+    /// Why the video has no audio a person would watch it with: `no audio track`, or
     /// `2 audio, all commentary`. Nothing when the headers list no video track: a reader that
     /// states no tracks. Verify refuses a download by it; Library Doctor reads a held file by it.
     pub fn no_audio(&self) -> Option<String> {

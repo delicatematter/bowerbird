@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# Prints the license texts of everything linked into the bowerbird binary: linked-packages.sh's
-# list, the UI's fonts and Rust's standard library.
+# Usage: third-party-notices.sh [crate], bowerbird by default
+# Prints the license texts of everything linked into the crate's binary: linked-packages.sh's
+# list, the UI's fonts for bowerbird, and Rust's standard library.
 # Each text once, under the names of the packages that carry it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+crate=${1:-bowerbird}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tab=$'\t'
 
-.github/linked-packages.sh >"$work/packages"
+.github/linked-packages.sh "$crate" >"$work/packages"
 
 mkdir "$work/texts"
 # The fonts the UI embeds are in no package.
-for file in ui/src/fonts/*-LICENSE.txt; do
+fonts=()
+[ "$crate" != bowerbird ] || fonts=(ui/src/fonts/*-LICENSE.txt)
+for file in ${fonts[@]+"${fonts[@]}"}; do
   text=$work/texts/$(git hash-object "$file")
   cp "$file" "$text"
   echo "$(basename "$file" -LICENSE.txt) font (OFL-1.1)" >>"$text.names"
@@ -29,7 +33,7 @@ while IFS=$tab read -r name version license repository folder _; do
   [ -n "$found" ] || echo "$name $version ($license) $repository" >>"$work/without"
 done <"$work/packages"
 
-echo "Bowerbird contains the packages below, each under its own license."
+echo "The $crate binary contains the packages below, each under its own license."
 if [ -s "$work/without" ]; then
   printf '\nThese ship no license file; their license is named after each:\n\n'
   sort -u "$work/without"

@@ -86,7 +86,7 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
                AND NOT EXISTS (
                    SELECT 1 FROM job_part AS mine
                    WHERE mine.job_id = job.id AND NOT EXISTS (
-                       -- Latest by id: Job ids are time-ordered (#193).
+                       -- Latest by id: Job ids are time-ordered.
                        SELECT 1 FROM job_part AS later
                        WHERE later.part_id = mine.part_id AND later.job_id > mine.job_id))
              ORDER BY json_extract(job.body, '$.updated_at') LIMIT ?2"
@@ -248,7 +248,7 @@ impl Retention {
     }
 
     /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says. A
-    /// Title not removed is refreshed by age instead (#2140).
+    /// Title not removed is refreshed by age instead.
     async fn forget_described(&self, before: i64) -> Result<(), StoreError> {
         let titles = self
             .store
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(kept, ["want_open", "at the cutoff", "newest"]);
     }
 
-    /// #1060: a done Want stays, so only one not done keeps its Title's history.
+    /// A done Want stays, so only one not done keeps its Title's history.
     #[tokio::test]
     async fn a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay() {
         let dir = tempfile::tempdir().unwrap();
@@ -352,7 +352,7 @@ mod tests {
                     ),
                 ] {
                     title(c, title_id);
-                    // Done needs a match, and a match an id (#2885).
+                    // Done needs a match, and a match an id.
                     c.execute(
                         "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', 1) WHERE id = ?1",
                         [title_id],
@@ -725,7 +725,7 @@ mod tests {
         assert_eq!(names, ["Recent"]);
     }
 
-    /// An Event as a build before #2150 logged it, `title` whole, at `at`.
+    /// An Event as an older build logged it, `title` whole, at `at`.
     fn logged_whole(c: &Connection, title: &bowerbird_core::Title, at: i64) -> String {
         let event = Event::TitleChanged {
             by: None,
@@ -746,7 +746,6 @@ mod tests {
         id.to_string()
     }
 
-    /// #2150.
     #[tokio::test]
     async fn an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place() {
         let dir = tempfile::tempdir().unwrap();
@@ -806,7 +805,6 @@ mod tests {
         assert_eq!(after[1], before[1], "{recent} is younger than five months");
     }
 
-    /// #2149.
     #[tokio::test]
     async fn a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed() {
         use crate::want::{self, NewWant};

@@ -12,14 +12,14 @@ CREATE TABLE IF NOT EXISTS indexer_sign_in_hold (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Each Indexer's day's sign-ins, so a restart keeps them (#1801). `body` is its
--- `DaysSignIns`. The Site session itself is never stored (#2662).
+-- Each Indexer's day's sign-ins, so a restart keeps them. `body` is its
+-- `DaysSignIns`. The Site session itself is never stored.
 CREATE TABLE IF NOT EXISTS indexer_site_session (
     indexer_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Each Adapter's fixtures (#1816). `body` is its `FixtureRecord`.
+-- Each Adapter's fixtures. `body` is its `FixtureRecord`.
 CREATE TABLE IF NOT EXISTS adapter_fixture (
     adapter_id TEXT NOT NULL,
     name TEXT NOT NULL,

@@ -80,7 +80,7 @@ impl<'a> From<&'a PartMetadata> for Dated<'a> {
 }
 
 /// The first day `part` is out: by its own dates ([`ReleaseDates::out_day`]), or, an
-/// episode with none, with the first later episode of its season in `listed` (#1789). It
+/// episode with none, with the first later episode of its season in `listed`. It
 /// aired before that one; the source only lacks its date. Not a special: season 0 is not
 /// numbered in airing order. `film_year` is [`ReleaseDates::film_year`] of its Title.
 pub fn out_day<'a, D: Into<Dated<'a>>>(
@@ -294,7 +294,7 @@ mod tests {
         }
     }
 
-    /// 6.1 (#2516).
+    /// 6.1.
     #[test]
     fn a_film_whose_only_date_is_a_cinema_date_of_yesterday_is_out() {
         let yesterday = released(Some("2026-05-09"), None);
@@ -303,14 +303,14 @@ mod tests {
         assert!(is_out(film(&today), none(), None, None, TODAY), "today");
     }
 
-    /// 6.1 (#2516).
+    /// 6.1.
     #[test]
     fn a_film_whose_cinema_date_is_tomorrow_is_not_out() {
         let tomorrow = released(Some("2026-05-11"), None);
         assert!(!is_out(film(&tomorrow), none(), None, None, TODAY));
     }
 
-    /// 6.1 (#2516).
+    /// 6.1.
     #[test]
     fn a_digital_date_earlier_than_the_cinema_date_decides() {
         let streamed_first = released(Some("2026-06-01"), Some("2026-05-09"));

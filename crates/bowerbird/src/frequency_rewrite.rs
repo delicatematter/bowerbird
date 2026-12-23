@@ -1,4 +1,4 @@
-//! #1281: no key names a unit of time. A start rewrites what an older build wrote, before
+//! No key names a unit of time. A start rewrites what an older build wrote, before
 //! settings and Config load it: a Rate limit's `per_minute` and `per_day` as `calls` and
 //! `daily`, and the `burst` beside them as `at_once`, in `tmdb.rate_limit` and in each Tracker and Adapter. A number that is not 0
 //! or more is left as written, so the load refuses it by its key.

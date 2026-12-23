@@ -1,4 +1,4 @@
-//! #331: TMDB's show type, through the operations, over made-up TMDB answers.
+//! TMDB's show type, through the operations, over made-up TMDB answers.
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -43,7 +43,7 @@ async fn surface() -> Surface {
         &bowerbird_profiles::Profiles::shipped(),
         &libraries,
         &bowerbird_wants::want::Served {
-            // These tests place nothing, and want_add needs a Media path (#2496).
+            // These tests place nothing, and want_add needs a Media path.
             unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
@@ -193,7 +193,7 @@ async fn a_scripted_show_has_no_type_tag() {
     assert_eq!(compass["suggested_tags"], json!([]));
 }
 
-/// #868: `title_lookup` takes title_search's ids as want_add does, as well as flat.
+/// `title_lookup` takes title_search's ids as want_add does, as well as flat.
 #[tokio::test]
 async fn title_lookup_takes_ids_as_want_add_does() {
     let bowerbird = surface().await;
@@ -208,7 +208,7 @@ async fn title_lookup_takes_ids_as_want_add_does() {
     assert_eq!(nested, flat);
 }
 
-/// #466: a Title Bowerbird has shows its stored Tags, so the add dialog sees `daily` taken.
+/// A Title Bowerbird has shows its stored Tags, so the add dialog sees `daily` taken.
 #[tokio::test]
 async fn title_lookup_shows_a_known_titles_stored_tags() {
     let bowerbird = surface().await;
@@ -223,7 +223,7 @@ async fn title_lookup_shows_a_known_titles_stored_tags() {
     assert_eq!(preview["suggested_tags"], json!([]));
 }
 
-/// #868: `title_refresh` reads nested ids as it reads flat ones; the entry a Title is already
+/// `title_refresh` reads nested ids as it reads flat ones; the entry a Title is already
 /// matched to is refused the same way for both.
 #[tokio::test]
 async fn title_refresh_takes_ids_as_want_add_does() {
@@ -246,7 +246,7 @@ async fn title_refresh_takes_ids_as_want_add_does() {
     }
 }
 
-/// #863: without a key, the hint names what to save, for an agent that cannot see the page.
+/// Without a key, the hint names what to save, for an agent that cannot see the page.
 #[tokio::test]
 async fn no_key_names_the_settings_to_save() {
     let dir = tempfile::tempdir().unwrap();

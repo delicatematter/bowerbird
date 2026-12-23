@@ -65,7 +65,7 @@ The first check that fails decides. In a season pack, a video no better than the
 
 Otherwise the Job places the rest, and its `processor` step lists what it left alone.
 **Over:** refusing for any archive that fails; telling a subtitle archive by its name or folder.
-**Because:** scene Releases ship a `Subs` archive beside the video set, and a damaged one refused a good Release (#1463). Only the Matcher knows which Parts got a video, so the decision waits for it. A subtitle archive is under a hundredth of its video; a video, or a piece of one, is far more than a tenth. A bigger archive may hold a better video than a loose one, and the Matcher takes the largest.
+**Because:** scene Releases ship a `Subs` archive beside the video set, and a damaged one refused a good Release. Only the Matcher knows which Parts got a video, so the decision waits for it. A subtitle archive is under a hundredth of its video; a video, or a piece of one, is far more than a tenth. A bigger archive may hold a better video than a loose one, and the Matcher takes the largest.
 **Revisit if:** a Release is refused for an archive that holds no video, or a film is placed from a loose file while its real video sat in a damaged archive.
 
 ## Checking a downloaded video
@@ -81,15 +81,15 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 - Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download.
 - Half catches samples and extras without refusing cuts or recaps a few minutes off. Extended cuts and double episodes run long, so no length is too long here.
 - A known running time replaces the sample floor, so a film whose metadata lists a few minutes lets a sample through.
-- The Level check measures Decide's share of the Release's bytes. A sample left out makes the file's own bytes a few percent smaller, enough to fall out of a narrow band (#873).
+- The Level check measures Decide's share of the Release's bytes. A sample left out makes the file's own bytes a few percent smaller, enough to fall out of a narrow band.
 - Headers prove the container, not every frame, and catch a file shorter than its container says. Frames would need a decoder, which hard rule 1 forbids.
 
 **Revisit if:** a placed file plays wrong despite passing, or real Releases are refused as under half their running time.
 
 ### A video named for another episode or show is refused
-**Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title or the episode is none of the Parts. It is one rule for a lone video and for each file of a season pack (#1040).
+**Chose:** a matched show video whose name gives both a show and an episode is refused as `wrong_video` when the show is not the Title or the episode is none of the Parts. It is one rule for a lone video and for each file of a season pack.
 - A name without both is taken. So is a name that gives what the Release's name gave.
-- A name that abbreviates the Title's name or an alias is the Title. It may be read whole, or after a one-word group before the first `-` (`grp-shw.s01e03`, #1460).
+- A name that abbreviates the Title's name or an alias is the Title. It may be read whole, or after a one-word group before the first `-` (`grp-shw.s01e03`).
 
 **Over:** refusing any name that does not parse to the Part; trusting the lone video whatever its name; skipping the show check for a pack's files, which their numbers matched.
 **Because:**
@@ -101,13 +101,13 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 **Revisit if:** right files are refused for abbreviations this does not cover (`svu` for Law & Order: Special Victims Unit); a file of another show passes because its name abbreviates the Title's; or a show with a hyphen passes because its second half is the Title (`loud-meadow` for Meadow).
 
 ### A video heard only in languages not taken is refused
-**Chose:** a video is refused as `wrong_language` when every audio track states a language Bowerbird names (`language::heard`) and none is taken (#2566). A pack refuses whole, and the Download seeds out as for a sample. The check is skipped for a pick, and for a Title whose own language is not known while `original` is taken.
+**Chose:** a video is refused as `wrong_language` when every audio track states a language Bowerbird names (`language::heard`) and none is taken. A pack refuses whole, and the Download seeds out as for a sample. The check is skipped for a pick, and for a Title whose own language is not known while `original` is taken.
 **Over:** a list of dubbing groups; refusing a video with any track in a language not taken; judging a video with an unstated track by the tracks that do state one.
 **Because:** what the file says is checked, not the Release's name, and a list of groups never ends. An unstated track may be the one that counts, as `heard` already rules for a held file. With no known own language, any heard language may be the original.
 **Revisit if:** right videos are refused because a muxer left out the Matroska `Language` element (read as English, 8.36) on a track in another language.
 
 ### A replacement far from both the held file and the listed time is another work
-**Chose:** two checks run after the quality check and skip a pick. They refuse the Release as `wrong_language` does (#2915).
+**Chose:** two checks run after the quality check and skip a pick. They refuse the Release as `wrong_language` does.
 - `other_length`, under `matching.refuse_replacement_of_other_length`: the video runs more than 40% off the held file of the same Parts, the longer over the shorter, and also more than 40% off their listed time. With no listed time the held file decides.
 - `no_audio`: no audio track, or only commentary tracks. Headers that list no video track stated no tracks, so they decide nothing about audio.
 
@@ -116,7 +116,7 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 **Revisit if:** a right replacement is refused as `other_length`, or a wrong film within 40% of the held one is placed.
 
 ### Which checks get a `matching` switch
-**Chose:** a check has a switch only when a person may want what it refuses (#2917).
+**Chose:** a check has a switch only when a person may want what it refuses.
 
 | Has a switch | Always on |
 |---|---|
@@ -139,7 +139,7 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
 **Over:** ending the Job on the first one.
-**Because:** the fix is another Release, and the Refusal keeps the next search off this one. Retries have no limit (#1055).
+**Because:** the fix is another Release, and the Refusal keeps the next search off this one. Retries have no limit.
 **Revisit if:** a Processor fails for a reason another Release would share, such as a missing tool; that should refuse nothing.
 
 ## Files already in the Library
@@ -162,25 +162,25 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 **Revisit if:** a source marks which episode times are the episode's own.
 
 ### A held film half again its listed time only warns
-**Chose:** `Longer`: a held film 50% or more over the minutes listed for its Parts raises a `file_longer` Warning, at placement and at every scan, from the stored running time. The file stays, holds its Part, and nothing is searched. The Warning takes no answer; Change match is the fix (#2910).
+**Chose:** `Longer`: a held film 50% or more over the minutes listed for its Parts raises a `file_longer` Warning, at placement and at every scan, from the stored running time. The file stays, holds its Part, and nothing is searched. The Warning takes no answer; Change match is the fix.
 **Over:** a lower line; judging episodes; searching or replacing the file.
 **Because:** Kingdom of Heaven's Director's Cut runs about a third over its listing, and a wrong film often runs further. A right film can also run far over a wrong listing, so the file is left. An episode's listing may be the show's usual.
 **Revisit if:** dismissing the Warnings for real long cuts becomes a chore: Once Upon a Time in America's 251-minute cut runs 81% over its 139 listed.
 
 ### An unreadable Library file is incomplete; an unreadable download is only refused
-**Chose:** a scan counts a held file whose container will not parse as `Incomplete` (`of_held`), with its Warning and a Want's search. Verify refuses such a download with no Warning (#1865).
+**Chose:** a scan counts a held file whose container will not parse as `Incomplete` (`of_held`), with its Warning and a Want's search. Verify refuses such a download with no Warning.
 **Over:** one rule for both; no Warning for a held one.
 **Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In Library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
 **Revisit if:** a file players open reads unreadable to the header reader.
 
 ### A file shorter than its container says is cut short
-**Chose:** the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) is compared with the file's. A larger one is `cut_short`, with the declared size kept on the media file; 0 bytes is `empty`. A transport stream declares no size, so it is never cut short. A cut file's color is still read and kept: a Matroska SeekHead past its end, or an entry in it for Tags, is skipped (#2494).
+**Chose:** the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) is compared with the file's. A larger one is `cut_short`, with the declared size kept on the media file; 0 bytes is `empty`. A transport stream declares no size, so it is never cut short. A cut file's color is still read and kept: a Matroska SeekHead past its end, or an entry in it for Tags, is skipped.
 **Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`; dropping its color too.
 **Because:** most files that will not read are empty or unfinished downloads, and that is what a person needs to see. A cut file's Header gives the whole film's length, which would hide the cut. Its color is written at its start and is true of the part that is there.
 **Revisit if:** a muxer writes a Segment or box size larger than a whole file, which would read healthy files as cut short.
 
 ### Library Doctor reads the checks a scan already makes
-**Chose:** a Finding is computed when `title_list` reads a page. Only Ignore (`finding_ignored`) and Replace (`replace_asked`) are stored, each a set of media file rows (#2928).
+**Chose:** a Finding is computed when `title_list` reads a page. Only Ignore (`finding_ignored`) and Replace (`replace_asked`) are stored, each a set of media file rows.
 
 | Finding | From |
 |---|---|
@@ -199,7 +199,7 @@ Otherwise the Job places the rest, and its `processor` step lists what it left a
 **Revisit if:** a person needs a finding Bowerbird has no check for.
 
 ### Want it again on an incomplete file leaves its Warning open
-**Chose:** `want` on a scan's `file_incomplete` makes or widens a Want for its Parts alone and makes them `missing`. The Warning stays open under that Want, and the placement closes it. Canceling the Want leaves it open with no Want, offering `want` again (#2273). It takes `want` only while a Part is held unwanted. A Job's Part with only an incomplete file is not held, so Locked does not stop its Job (#2251).
+**Chose:** `want` on a scan's `file_incomplete` makes or widens a Want for its Parts alone and makes them `missing`. The Warning stays open under that Want, and the placement closes it. Canceling the Want leaves it open with no Want, offering `want` again. It takes `want` only while a Part is held unwanted. A Job's Part with only an incomplete file is not held, so Locked does not stop its Job.
 **Over:** closing it on the answer, as other answers do; turning Locked off for the Title.
 **Because:** the broken file stays until the new one is placed, so the next scan would raise the Warning again. Locked guards files worth keeping, and only a person's ask for that one file overrides it.
 **Revisit if:** a person needs to set an incomplete file aside without a fetch.
@@ -211,16 +211,16 @@ Every reader is our own, reads a fixed amount, and never decodes a frame.
 ### Matroska and MP4 headers through our own bounded readers
 **Chose:** `matroska.rs` and `mp4.rs` read only the elements and boxes behind `Container`, a fixed number of levels deep, and seek over the rest. Every size is checked against its parent and the file before anything is allocated. One file may cost at most 16 MB read and 10,000 headers. A panic in `spawn_blocking` (its `JoinError`) is still an `unreadable` file: the one exception to rust.md's "never `catch_unwind`".
 **Over:** the `matroska` and `re_mp4` crates; patching them upstream.
-**Because:** both allocated from sizes in the file, and `matroska` recursed without a limit. So a 30-byte file aborted the process at every Verify and scan (#853), and an abort is not a panic, so no guard catches it.
+**Because:** both allocated from sizes in the file, and `matroska` recursed without a limit. So a 30-byte file aborted the process at every Verify and scan, and an abort is not a panic, so no guard catches it.
 **Revisit if:** a real file's headers need more than that, or a fact outside `Container` is wanted.
 
 ### MPEG-TS and M2TS by our own reader of the tables and sequence header
-**Chose:** `mpeg_ts.rs` reads the first 8 MiB and last 1 MiB (#1037):
+**Chose:** `mpeg_ts.rs` reads the first 8 MiB and last 1 MiB:
 - the PAT and PMT for the video stream;
 - its first sequence header for the picture (`sequence_header.rs`: MPEG-2, VC-1, H.264, HEVC);
 - the first and last clock for the duration.
 
-Up to 40 places of 2 MiB are sampled, and the steady runs between jumps added up, only in two cases (#2827, #2829):
+Up to 40 places of 2 MiB are sampled, and the steady runs between jumps added up, only in two cases:
 - the duration cannot be right: the last clock is below the first, or the file runs slower than 1 Mbit/s;
 - it looks too short: more than twice the bytes a second of both the head's and the tail's own clocks. Then the longer of the two readings stands.
 
@@ -233,7 +233,7 @@ Up to 40 places of 2 MiB are sampled, and the steady runs between jumps added up
 **Revisit if:** a real stream reads a wrong length or no picture.
 
 ### HDR signals from a stream's first frame, unit by unit
-**Chose:** `first_frame.rs` reads each unit's length and type and seeks over slices (#2410, #2494).
+**Chose:** `first_frame.rs` reads each unit's length and type and seeks over slices.
 
 | Codec | Read from the first frame |
 |---|---|
@@ -256,13 +256,13 @@ Up to 40 places of 2 MiB are sampled, and the steady runs between jumps added up
 **Revisit if:** a real first video block sits past 64 Cluster elements, or a fragmented MP4 (no `stco` sample) carries a signal only in its frames.
 
 ### A silent 10-bit stream read through its first frame is not HDR
-**Chose:** a stream reads not HDR (`Color::silent`) when its container, sequence header and first frame are all read and state no transfer, no Dolby Vision and no HDR10+. A name's HDR word still stands over it. A stream whose first frame was not read stays not known (#2625).
-**Over:** keeping every silent 10-bit stream not known (#2408).
+**Chose:** a stream reads not HDR (`Color::silent`) when its container, sequence header and first frame are all read and state no transfer, no Dolby Vision and no HDR10+. A name's HDR word still stands over it. A stream whose first frame was not read stays not known.
+**Over:** keeping every silent 10-bit stream not known.
 **Because:** a player shows such a stream as SDR. Read as not known, Prefer HDR could never better it. HDR10 and Dolby Vision state themselves in the headers or the first frame. HDR10+ metadata that appears only in a later frame is the one miss, and the name's word covers it.
 **Revisit if:** a real HDR stream states its HDR only after the first frame and its name has no HDR word.
 
 ### Audio facts from the first frame, by sync word
-**Chose:** `audio_frame.rs` reads the first block (Matroska), first sample (MP4) or first 64 KiB of the head (MPEG-TS) of each AC-3, E-AC-3, DTS and TrueHD track. DTS's kind is the extension substream's components by sync word. DTS:X is the X sync word at a 4-byte step after the lossless component's, as ffmpeg finds it (#2625).
+**Chose:** `audio_frame.rs` reads the first block (Matroska), first sample (MP4) or first 64 KiB of the head (MPEG-TS) of each AC-3, E-AC-3, DTS and TrueHD track. DTS's kind is the extension substream's components by sync word. DTS:X is the X sync word at a 4-byte step after the lossless component's, as ffmpeg finds it.
 **Over:** parsing each asset descriptor through its coding-component mask; decoding XLL band data to find the X mark where ffmpeg does.
 **Because:** the descriptor's mask sits behind dynamic metadata of variable layout. Sync words are 32 bits, so a false match in 64 KiB of random bytes is about one in ten thousand. An extension substream with no component found reads `dts_hd`, kind not known.
 **Revisit if:** a real track's first frame sits past the read: a Matroska block or MP4 sample that is not first, or past 64 KiB in MPEG-TS.

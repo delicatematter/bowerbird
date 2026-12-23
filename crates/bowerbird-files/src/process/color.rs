@@ -84,7 +84,7 @@ pub(crate) fn color(
     // An RPU with no record says nothing of the base: an empty record.
     let Some(record) = dolby_vision.or(frame.dolby_vision.then_some(&[][..])) else {
         // A player shows a stream whose sequence header and first frame state no transfer,
-        // no HDR10+ and no Dolby Vision as SDR (#2625).
+        // no HDR10+ and no Dolby Vision as SDR.
         let silent = with_plus.is_none() && frame_read && stream.read;
         return with_plus.or(silent.then_some(None)).map(|hdr| Color {
             dolby_vision: false,

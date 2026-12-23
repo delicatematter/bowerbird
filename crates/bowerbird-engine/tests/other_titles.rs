@@ -1,4 +1,4 @@
-//! #2021: a Release of another show reads as another title at every size, and is never
+//! A Release of another show reads as another title at every size, and is never
 //! a Want's closest (BEHAVIORS.md 4.51).
 #![allow(clippy::unwrap_used, reason = "tests")]
 

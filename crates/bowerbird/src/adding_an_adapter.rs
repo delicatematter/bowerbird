@@ -317,7 +317,7 @@ async fn the_page_adds_a_working_tracker() {
     assert!(holds(&feeds, &shown), "{feeds:#}");
 }
 
-/// #1523: a Tracker switched off keeps its item and Secret, is listed, and is never called;
+/// A Tracker switched off keeps its item and Secret, is listed, and is never called;
 /// switched on again it is polled with nothing typed again.
 #[tokio::test]
 async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
@@ -362,7 +362,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     assert_eq!(asked.lock().expect("not poisoned").len(), 1);
 }
 
-/// #2636: a Tracker added to a running instance has its Feed read at once, not at the next
+/// A Tracker added to a running instance has its Feed read at once, not at the next
 /// `new_releases`; a start reads it again.
 #[tokio::test]
 async fn a_new_trackers_feed_is_read_at_once() {
@@ -437,7 +437,7 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
     assert_eq!(tested["responses"][1]["yields"], json!({"request": null}));
 }
 
-/// #1818: `adapter_contract` with `text` is one document an agent fetches whole: this page,
+/// `adapter_contract` with `text` is one document an agent fetches whole: this page,
 /// the contract, then the Adapter's YAML, its fixtures, its problems and who uses it.
 #[tokio::test]
 async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
@@ -544,7 +544,7 @@ async fn stand_in(body: String, key: String) -> (String, Arc<Mutex<Vec<String>>>
     (url, asked)
 }
 
-/// #917's "Done when": an agent with only a Token adds a Tracker for a site Bowerbird ships
+/// An agent with only a Token adds a Tracker for a site Bowerbird ships
 /// no Adapter for, through MCP alone, and a Want is searched on it.
 #[tokio::test]
 async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
@@ -630,7 +630,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
 
     // Searched on the site, under the Job the search started. Asked before the worker
     // starts: its first round searches the new Part itself, and want_search then leaves
-    // out a Part a running Job holds (#1538).
+    // out a Part a running Job holds.
     let searched = mcp("want_search", json!({ "want_id": want_id })).await;
     let job_id = searched["jobs"][0]["id"].clone();
     assert!(job_id.is_string(), "{searched}");

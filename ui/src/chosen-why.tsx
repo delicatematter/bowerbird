@@ -1,11 +1,11 @@
-// Why a chosen Release won, beside its name: its constant and count (#2750, #2755).
+// Why a chosen Release won, beside its name: its constant and count.
 import { call } from "./api";
 import { sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
 import type { ChosenWhy, JobGetOutput, StepDetail } from "./types";
 import { chosenReason } from "./words";
 
-/** The line a `release_chosen` event carries; an event logged before #2755 has none. */
+/** The line a `release_chosen` event carries; an event logged by an older build has none. */
 export function ChosenReason({ why }: { why: ChosenWhy }) {
   return <code className="muted">{chosenReason(why)}</code>;
 }

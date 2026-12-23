@@ -1,4 +1,4 @@
-//! An Import makes Wants, so it is refused while the Library has no Media path (#2496).
+//! An Import makes Wants, so it is refused while the Library has no Media path.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use std::collections::BTreeMap;

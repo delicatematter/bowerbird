@@ -1,5 +1,5 @@
-//! A Download of a Title finished while its move is queued (#2693), or while the move is
-//! planned and queued (#2724): placed between the move's file Tasks, or after its plan listed
+//! A Download of a Title finished while its move is queued, or while the move is
+//! planned and queued: placed between the move's file Tasks, or after its plan listed
 //! the files, its file would stay behind in the old Media path, splitting the Title.
 #![allow(
     clippy::unwrap_used,

@@ -62,7 +62,7 @@ impl TitleMetadata {
     }
 }
 
-/// A Title as a search by name lists it (#2517): what the search bar shows (poster, name,
+/// A Title as a search by name lists it: what the search bar shows (poster, name,
 /// year, and a show's network beside a namesake), the other names the folder-name matcher
 /// reads, and what ranking reads (`votes`, else `name_languages`). The rest is the Title's
 /// own lookup.
@@ -162,7 +162,7 @@ pub struct OrderedEpisode {
 }
 
 /// What the source says a Title is, as it words it. The Classifier reads genres, keywords,
-/// `original_language` and `show_type`, never studios or countries (#1947); search ranks by
+/// `original_language` and `show_type`, never studios or countries; search ranks by
 /// `votes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -329,7 +329,7 @@ pub struct ReleaseDates {
 
 impl ReleaseDates {
     /// The first UTC day, in days since 1970-01-01, on which the Part is out: its earliest
-    /// date (#2516).
+    /// date.
     ///
     /// An air date alone counts from the end of that day in UTC, the next day's start: it
     /// is the broadcaster's local day with no time, and most broadcasts are in the
@@ -337,7 +337,7 @@ impl ReleaseDates {
     /// source that gives an air time would replace that day here.
     ///
     /// `film_year` is [`Self::film_year`]. A film with no date at all is out from 1 January
-    /// after its year (#2360): some sources give an old film only its year.
+    /// after its year: some sources give an old film only its year.
     pub fn out_day(&self, film_year: Option<u16>) -> Option<i64> {
         let day = |date: &Option<String>| date.as_deref().and_then(date::days);
         let announced = [
@@ -376,7 +376,7 @@ mod tests {
         }
     }
 
-    /// 6.1 (#2516).
+    /// 6.1.
     #[test]
     fn a_film_is_out_at_its_earliest_date() {
         let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
@@ -409,7 +409,7 @@ mod tests {
         );
     }
 
-    /// 6.1 (#2360).
+    /// 6.1.
     #[test]
     fn a_film_with_no_dates_is_out_once_its_year_ends() {
         let none = ReleaseDates::default();

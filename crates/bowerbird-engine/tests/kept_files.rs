@@ -1,6 +1,6 @@
-//! #1233: a Title removed with its file left on disk, then asked for again, adopts that file
+//! A Title removed with its file left on disk, then asked for again, adopts that file
 //! at once; a stranger's file at the same name is still refused. A Title a Want is
-//! matched to adopts it too (#1257). The real Placer and real scans over a temp folder.
+//! matched to adopts it too. The real Placer and real scans over a temp folder.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -208,7 +208,7 @@ impl Harness {
 }
 
 /// A removed Title's kept file is counted by no scan, yet listed `removed`; a file nothing
-/// recognizes still counts (#2735). Asked for again, the kept file is the Title's at once, with no
+/// recognizes still counts. Asked for again, the kept file is the Title's at once, with no
 /// scan: its Part is held and another copy in the Feed is not fetched. An on-target Release then
 /// replaces it under its name; the Part never needs help.
 #[tokio::test(start_paused = true)]
@@ -392,9 +392,9 @@ impl Harness {
     }
 }
 
-/// #2221: a film removed with its file kept (deleting off) lists that file under Removed at
+/// A film removed with its file kept (deleting off) lists that file under Removed at
 /// the next scan, naming the removed Title, whose page offers the Add that takes it back
-/// (#2444, BEHAVIORS.md 1.7); a file no Title held names none. Its Add says one file comes back,
+/// (BEHAVIORS.md 1.7); a file no Title held names none. Its Add says one file comes back,
 /// and once asked again the file leaves the list. Removed once more, it can be ignored, the one
 /// action Removed offers: no Title in the Library holds it, so it is not refused as a media file.
 #[tokio::test(start_paused = true)]

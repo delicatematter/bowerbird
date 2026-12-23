@@ -1,4 +1,4 @@
-//! #866: which sources an install asks at start; one that chose TMDB without a key hears why
+//! Which sources an install asks at start; one that chose TMDB without a key hears why
 //! it cannot from `onboarding_get`. A fresh one asks the relay (`relay_source.rs`).
 
 use bowerbird_core::{CallContext, Caller};
@@ -27,7 +27,7 @@ async fn sources_at_start(saved: &str) -> (Value, Value, String) {
     )
 }
 
-/// #2590: an install that set `metadata.films` and `metadata.shows` keeps them now that
+/// An install that set `metadata.films` and `metadata.shows` keeps them now that
 /// `relay` is the default.
 #[tokio::test]
 async fn an_install_that_set_its_sources_keeps_them() {
@@ -35,7 +35,7 @@ async fn an_install_that_set_its_sources_keeps_them() {
     assert_eq!((films, shows), (json!("tmdb"), json!("tvdb")));
 }
 
-/// #3027: Radarr's metadata service and Skyhook are gone. An install that saved them starts,
+/// Radarr's metadata service and Skyhook are gone. An install that saved them starts,
 /// and asks the relay for both; the saved words stay as they are.
 #[tokio::test]
 async fn an_install_that_saved_a_gone_source_starts_on_the_relay() {

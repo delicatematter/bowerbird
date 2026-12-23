@@ -1,4 +1,4 @@
-// A canceled Want's way back, in the search results (#1863).
+// A canceled Want's way back, in the search results.
 import { call } from "./api";
 import { ButtonPrimary } from "./button";
 import { ErrorBox, useAction } from "./common";

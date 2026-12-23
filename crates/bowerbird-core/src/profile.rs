@@ -9,7 +9,7 @@ use crate::text_enum;
 
 /// What we look for: Levels, best first.
 /// No id field: as a Config item its id is the file name.
-// #1919: its keys are bare under the item until a prefix is decided.
+// Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["description", "levels", "tolerance"]))]
@@ -30,7 +30,7 @@ pub struct Profile {
     ///
     /// Measured from a Level's `target`. A file further off wants better.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    // Served, so a form shows the value in force and marks it default (#2008).
+    // Served, so a form shows the value in force and marks it default.
     #[schemars(extend("default" = "20%"))]
     pub tolerance: Option<Percent>,
 }
@@ -181,7 +181,7 @@ impl Profile {
     }
 }
 
-/// A Profile item as older builds wrote it, in the shape this one reads: #1213's
+/// A Profile item as older builds wrote it, in the shape this one reads:
 /// `tolerance_percent: 10` as `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
 /// `min: 1.8GB/h`, to the byte, so it judges as it did. A target past the max, once how to ask
 /// for the largest, goes: no target asks for the same. `None` when nothing is old, or an old key's

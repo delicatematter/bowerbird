@@ -29,7 +29,7 @@ struct Hook {
     key: Option<SecretName>,
     #[serde(default)]
     headers: BTreeMap<String, SecretName>,
-    /// No Field shape fits it, so serde alone refuses a wrong value (#984).
+    /// No Field shape fits it, so serde alone refuses a wrong value.
     #[serde(default)]
     when: Option<When>,
 }
@@ -126,7 +126,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
         EventBus::default(),
         secrets,
     );
-    // Stands in for #933's check of a URL.
+    // Stands in for the check of a URL.
     let loaded = config
         .kind_validated(|hook: &Hook, _: &SaveItems| {
             if hook.url.contains('@') {

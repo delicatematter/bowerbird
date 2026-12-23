@@ -1,7 +1,7 @@
 //! The id qBittorrent gives a torrent, which its 5.0 and 5.1 add call does not answer
 //! with, so Bowerbird works it out before adding. A v1 torrent's id is its info hash. A
 //! v2 or hybrid torrent's is its SHA-256 info hash cut to 20 bytes (libtorrent's
-//! `get_best`), and `torrents/info?hashes=` finds it by nothing else: seen on 5.3.1, #457.
+//! `get_best`), and `torrents/info?hashes=` finds it by nothing else: seen on 5.3.1.
 
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::{InfoHash, TorrentHashes};

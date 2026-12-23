@@ -1,4 +1,4 @@
-//! #1220: a file a tidy script moved or renamed keeps its record (#1219, cases a to e, g
+//! A file a tidy script moved or renamed keeps its record (cases a to e, g
 //! and h). A placed and an adopted film and episode, real Matroska headers read by
 //! `HeaderReader`, placed by `FilePlacer` and scanned in two temp Media paths.
 #![allow(
@@ -413,8 +413,8 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
     );
 }
 
-/// #1438, design #1219: "Under a refusal, pairs found and Not found marks are kept. Nothing
-/// becomes gone and nothing is adopted." The placed film and episode are renamed while the
+/// Under a refusal, pairs found and Not found marks are kept. Nothing
+/// becomes gone and nothing is adopted. The placed film and episode are renamed while the
 /// adopted film is away, which alone is past `ask_when_missing_more_than`. The scan is refused, yet both
 /// records follow their files. Once the adopted film is back, a scan changes nothing more.
 #[tokio::test(start_paused = true)]
@@ -479,7 +479,7 @@ async fn a_file_paired_during_a_refused_scan_keeps_its_record() {
 
 /// Every file moved out of one Media path into another: the emptied one stays refused and
 /// the other adopts none of its files, so each Title still holds one. `confirm_gone` then
-/// lets each record follow its file (#1253).
+/// lets each record follow its file.
 #[tokio::test(start_paused = true)]
 async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
     let mut lib = Lib::new(10).await;
@@ -654,7 +654,7 @@ async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
 /// The Brass Kite upgrade of [`an_outside_upgrade_is_not_refused_as_unmounted`].
 const UPGRADE: &str = "Brass Kite (2011)/Brass.Kite.2011.1080p.BluRay.x264-NEW.mkv";
 
-/// #1451: Radarr upgrades a film in place: the old file is deleted, and the new one arrives under
+/// Radarr upgrades a film in place: the old file is deleted, and the new one arrives under
 /// a new name and size in the same folder. In Shadow the hourly Import may adopt the new file
 /// before the scan finds the old one gone. Either way, in a Media path of 5 files, the scan is not
 /// refused as unmounted: the old file is gone, its Part has the new one, and no Warning.
@@ -743,8 +743,8 @@ async fn import_upgrade(lib: &Lib) {
     );
 }
 
-/// #1451: only a new file for the same Part excuses a gone one, and an upgrade its own file only,
-/// an imported one too (#1673's neighbor). Each case deletes files and writes one new file: the
+/// Only a new file for the same Part excuses a gone one, and an upgrade its own file only,
+/// an imported one too. Each case deletes files and writes one new file: the
 /// scan still refuses, adopting nothing and marking nothing gone.
 #[tokio::test(start_paused = true)]
 async fn a_new_file_for_another_part_does_not_excuse_a_gone_one() {

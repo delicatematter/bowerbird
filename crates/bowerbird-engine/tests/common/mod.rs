@@ -549,7 +549,7 @@ impl World {
     }
 }
 
-/// A TMDB id no other matched Title of the test has: a Title with none is not matched (#2870).
+/// A TMDB id no other matched Title of the test has: a Title with none is not matched.
 pub fn matched_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(970_000_000);
     NEXT.fetch_add(1, Ordering::Relaxed)

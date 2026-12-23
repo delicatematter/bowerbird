@@ -1,5 +1,5 @@
-//! Only a Want looks for better copies (#1063): an open one from Feeds, a
-//! done one a higher Level from a Feed and, for a file off target, one nearer it (#2142), a
+//! Only a Want looks for better copies: an open one from Feeds, a
+//! done one a higher Level from a Feed and, for a file off target, one nearer it, a
 //! canceled one and a Title with no Want nothing.
 #![allow(
     clippy::unwrap_used,
@@ -305,7 +305,7 @@ async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
     }
 }
 
-/// #1933: canceling a done film while its upgrade downloads stops that Download at the next
+/// Canceling a done film while its upgrade downloads stops that Download at the next
 /// round, as for a first download; the held file stays.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
@@ -362,7 +362,7 @@ const STREET: &str = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv"
 
 /// BEHAVIORS.md 3.3: two days of rounds leave an open Want's held
 /// episode alone, however much better a copy there is; an ask finds it. A file that meets no
-/// Level takes a Release meeting any, never one meeting none (#1057).
+/// Level takes a Release meeting any, never one meeting none.
 #[tokio::test(start_paused = true)]
 async fn no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does() {
     let [low, fitting, higher] = ["720p", "1080p", "2160p"]
@@ -455,7 +455,7 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
-/// #1995: narrowing a Scope past a held episode while its upgrade downloads stops that
+/// Narrowing a Scope past a held episode while its upgrade downloads stops that
 /// Download, as a cancel does (BEHAVIORS.md 1.5); the held file stays.
 #[tokio::test(start_paused = true)]
 async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file() {
@@ -490,7 +490,7 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     assert!(h.path("films").join(STREET).exists());
 }
 
-/// #2142: a fulfilled Want whose file is off its Level's target reads Off target on every
+/// A fulfilled Want whose file is off its Level's target reads Off target on every
 /// read, wants better, and takes a Release on target from a Feed.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
@@ -499,7 +499,7 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
     h.engine.follow(start).await;
     let (want_id, title_id) = h.done_film().await;
     let off = json!("off_target");
-    // #2469: fulfilled, so `want_list`'s default leaves it out.
+    // Fulfilled, so `want_list`'s default leaves it out.
     let words = [off.clone(), Value::Null, off.clone(), off];
     assert_eq!(h.words(&want_id, &title_id).await, words);
     assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
@@ -509,10 +509,10 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
     assert_eq!(h.taken(), [on_target]);
 }
 
-/// #2469: Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
+/// Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
 /// `want_list` lists it only under its own state, and `open` does not count it. The default
 /// list's `total` and `open` are the sum of `by_state` over every state but available, canceled
-/// and off_target (BEHAVIORS 1.12, #2610).
+/// and off_target (BEHAVIORS 1.12).
 #[tokio::test(start_paused = true)]
 async fn want_list_leaves_out_an_off_target_want_unless_named() {
     let h = Harness::new();
@@ -547,7 +547,7 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
     assert_eq!(off["open"], 1, "`open` does not depend on `states`");
 }
 
-/// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,
+/// A file on target, or in range at a Level with no target, leaves the Want Done,
 /// and the worker never searches it.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {

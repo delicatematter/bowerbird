@@ -227,7 +227,7 @@ pub fn open_of_kinds(
 }
 
 /// An open Warning [`about_held_file`] as stored, without the Title and Parts
-/// [`get`] reads: a scan's commit reads every one (#2545).
+/// [`get`] reads: a scan's commit reads every one.
 #[derive(Debug, Clone)]
 pub struct HeldFileWarning {
     pub id: WarningId,
@@ -707,7 +707,7 @@ pub fn source_available(
 }
 
 /// Closes every `metadata_unavailable` about a source this build no longer has, such as
-/// Skyhook (#3027): no call goes to it, so nothing else would.
+/// Skyhook: no call goes to it, so nothing else would.
 pub fn close_about_gone_sources(
     connection: &mut Connection,
     bus: &EventBus,
@@ -845,7 +845,7 @@ fn raise_or_reword_kept_apart(
         && record.client == client
         && record.kept_apart == kept_apart;
     // Words that change every poll (a `MostlyDropped` count) log a `warning_raised` each poll:
-    // #1785 wants the open Warning to say the latest failure.
+    // the open Warning has to say the latest failure.
     if same_problem && record.message == message {
         return Ok(None);
     }
@@ -1951,7 +1951,7 @@ mod tests {
         assert_eq!(record.release_name, None);
     }
 
-    /// #3027: a Warning stored about Skyhook, a source that is gone, reads, and closes; one
+    /// A Warning stored about Skyhook, a source that is gone, reads, and closes; one
     /// about a source this build has stays.
     #[tokio::test]
     async fn a_warning_about_a_gone_source_reads_and_closes() {

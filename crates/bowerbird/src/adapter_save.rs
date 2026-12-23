@@ -1,4 +1,4 @@
-//! A save of an `adapter` (#1817), or one that turns a Tracker on over an Adapter (#2477), runs
+//! A save of an `adapter`, or one that turns a Tracker on over an Adapter, runs
 //! `adapter_check`; `Indexers::check_save` holds the rule.
 
 use std::collections::BTreeMap;

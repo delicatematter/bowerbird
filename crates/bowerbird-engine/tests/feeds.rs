@@ -110,7 +110,7 @@ impl Harness {
     }
 }
 
-/// An Indexer removed from Config leaves the next scrape's gauges (#251): each scrape sets
+/// An Indexer removed from Config leaves the next scrape's gauges: each scrape sets
 /// them into a fresh recorder, as `/metrics` does.
 #[tokio::test]
 async fn a_removed_indexer_leaves_the_next_scrape() {
@@ -155,9 +155,9 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
 }
 
 /// A film wanted after the first poll: what the Feed brings is judged with no search, what
-/// Decide turns down for the wanted Title is kept so a comparison can judge it again (#1297),
-/// the Job shows in its Stage's oldest age (#742), and a failed poll shows its own counts,
-/// none, not the last good poll's (#1944).
+/// Decide turns down for the wanted Title is kept so a comparison can judge it again,
+/// the Job shows in its Stage's oldest age, and a failed poll shows its own counts,
+/// none, not the last good poll's.
 #[tokio::test]
 async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     let h = harness();
@@ -300,7 +300,7 @@ async fn run(engine: &Engine, at: i64) {
     engine.tick_at(at).await.unwrap();
 }
 
-/// #1436: a search that failed counts as a failure of its Tracker, and every search as made.
+/// A search that failed counts as a failure of its Tracker, and every search as made.
 #[tokio::test]
 async fn a_failed_search_counts_for_its_tracker_only() {
     let recorder = PrometheusRecorder::default();
@@ -330,7 +330,7 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     }
 }
 
-/// #535: with no Indexer the worker starts no Job and marks no Part searched, so the
+/// With no Indexer the worker starts no Job and marks no Part searched, so the
 /// first Indexer saved searches every waiting Want at the start spacing.
 #[tokio::test]
 async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
@@ -384,7 +384,7 @@ async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
 
 /// A Part nothing finds, one whose every Release is rejected, and both through a week of
 /// the Indexer down, asked for every day for thirty days: one Job each that counts its searches,
-/// and the last search's time moves (#314).
+/// and the last search's time moves.
 #[tokio::test]
 async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     let h = harness();
@@ -597,8 +597,8 @@ impl Harness {
 }
 
 /// Two wanted films share a name and differ by year. A Release naming no year could be either:
-/// the Feed's is taken for neither (#1459), and the list marks it `Same name`. A pick names the
-/// Title, so it settles which film the Release is for (#1564), but only a Release that fits
+/// the Feed's is taken for neither, and the list marks it `Same name`. A pick names the
+/// Title, so it settles which film the Release is for, but only a Release that fits
 /// that film, and never one Download for both.
 #[tokio::test]
 async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for() {
@@ -644,9 +644,9 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     assert_eq!(state, PartState::Missing, "the 2021 film is still wanted");
 }
 
-/// #1459: two Releases naming different years carry one torrent, so the client answers
+/// Two Releases naming different years carry one torrent, so the client answers
 /// both adds with one Download. The Job that comes second waits while the first runs with
-/// it (#1528), then refuses it once the first placed from it: one Download is placed as
+/// it, then refuses it once the first placed from it: one Download is placed as
 /// one Title.
 #[tokio::test]
 async fn one_download_is_never_placed_as_two_titles() {
@@ -669,10 +669,10 @@ async fn one_download_is_never_placed_as_two_titles() {
     );
 }
 
-/// #1528: a Job of another Title running with the Download puts the Release off, not
+/// A Job of another Title running with the Download puts the Release off, not
 /// refuses it. That Job refuses it as far too small for its own Release and seeds it out,
 /// so the waiting Job takes the same Download and places it. While it waits it asks the
-/// Tracker for nothing, over a restart too (#1687), which writes no second waiting step.
+/// Tracker for nothing, over a restart too, which writes no second waiting step.
 #[tokio::test]
 async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
     for restart in [false, true] {
@@ -701,7 +701,7 @@ async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
     }
 }
 
-/// #1679: the 1984 Job's Download never gets a byte, and the 2021 Job waits on it, as its best
+/// The 1984 Job's Download never gets a byte, and the 2021 Job waits on it, as its best
 /// Release is the same torrent. Once stuck, both give it up and neither adds it again. Past
 /// the share its Tracker sets the 1984 Job keeps it, and the 2021 Job still moves on.
 #[tokio::test(start_paused = true)]
@@ -764,7 +764,7 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
     }
 }
 
-/// #1528: the Job of another Title placed from the Download and its rule removed it at
+/// The Job of another Title placed from the Download and its rule removed it at
 /// once. The waiting Job refuses it from the Download it waited on and adds nothing: a
 /// fresh copy would be placed as the second film.
 #[tokio::test]
@@ -783,7 +783,7 @@ async fn a_download_placed_for_another_title_and_removed_is_refused_after_the_wa
     assert_eq!(h.client.added().len(), 2, "never added after the wait");
 }
 
-/// #1553: a Job placed two of a season's three episodes from a Download, ended Failed, and its
+/// A Job placed two of a season's three episodes from a Download, ended Failed, and its
 /// rule removed the Download at once. Another Title's Release carrying the same torrent is
 /// refused: the client answers its add with the removed Download's id.
 #[tokio::test]
@@ -818,7 +818,7 @@ async fn a_download_partly_placed_for_another_title_is_refused_after_its_removal
     assert!(refusals.contains(&refused), "{refusals:?}");
 }
 
-/// #1590: the 1984 Job placed the Download before the 2021 Job adds the same torrent. The add
+/// The 1984 Job placed the Download before the 2021 Job adds the same torrent. The add
 /// is refused. Its fresh copy is removed when the first was, and left when the 1984 Job still
 /// seeds it.
 #[tokio::test]
@@ -846,7 +846,7 @@ async fn a_refused_add_leaves_no_copy_and_keeps_a_download_another_title_seeds()
     }
 }
 
-/// The nearest case #1528 guards: a Job that placed nothing from a Download it let go of
+/// The nearest case: a Job that placed nothing from a Download it let go of
 /// does not hold it, after its rule removed it.
 #[tokio::test]
 async fn a_download_another_title_placed_nothing_from_is_taken_after_its_removal() {
@@ -863,7 +863,7 @@ async fn a_download_another_title_placed_nothing_from_is_taken_after_its_removal
     h.placed_as(2021, "taken again").await;
 }
 
-/// #1541: the 1984 Job refuses the Download and seeds it out under its Tracker's 72 hours.
+/// The 1984 Job refuses the Download and seeds it out under its Tracker's 72 hours.
 /// The 2021 Job takes the same torrent from a Tracker whose rule removes it once placed.
 /// The Download stays until the first Tracker's rule is met too.
 #[tokio::test]
@@ -912,7 +912,7 @@ impl Placer for ThirdFails {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        // File name only: the temp folder can hold the marker too (#1940).
+        // File name only: the temp folder can hold the marker too.
         let name = destination.as_path().file_name().unwrap_or_default();
         if name.to_string_lossy().contains("E03") {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");

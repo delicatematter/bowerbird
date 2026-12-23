@@ -1,4 +1,4 @@
-//! #2928: Library Doctor. `title_list` serves each held Title's findings, from the checks a
+//! Library Doctor. `title_list` serves each held Title's findings, from the checks a
 //! scan and Verify already make; `file.ignore` sets a file's aside and `file.replace` fetches
 //! another Release for it by a person's hand. Real scans, real Matroska headers and the real
 //! Placer over a temp folder.
@@ -433,7 +433,7 @@ fn keep(kept: &str, dropped: &str) -> Value {
     }])
 }
 
-/// #3078: Keep this on the held file of a film with a second video, or on the second. With
+/// Keep this on the held file of a film with a second video, or on the second. With
 /// deleting on, the other is deleted; with it off, it stays on disk, ignored, and no scan
 /// takes it in again.
 #[tokio::test(start_paused = true)]
@@ -460,7 +460,7 @@ async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other()
 /// Two Titles for one stand-up special, kept apart by a `not_merged`: each reads `duplicate`
 /// naming the other, and lists both files. Keep this on one side takes the other Title's file
 /// out, deleted or ignored as the setting says; that Title, left with no file, is removed, and
-/// the Warning closes (#3078).
+/// the Warning closes.
 #[tokio::test(start_paused = true)]
 async fn a_not_merged_pair_reads_duplicate_until_one_side_is_kept() {
     const ONE: &str = "Evergreen Nora Quill (2017)/Evergreen Nora Quill (2017).mkv";

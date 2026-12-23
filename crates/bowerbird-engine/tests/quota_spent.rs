@@ -1,6 +1,6 @@
 //! A search no Tracker can take for spent daily quota is no search: none starts, the Want
 //! reads `quota_spent` until the first reset, and a Job that met spent quotas counts as no
-//! search (#3113).
+//! search.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -186,7 +186,7 @@ async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
 }
 
 /// A Feed refused for its spent quota waits: no error, not failing. A Feed that is down beside it failed. Read after the reset, it waits
-/// no more (#3145).
+/// no more.
 #[tokio::test]
 async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
     let feeds = [FakeFeed::new(true), FakeFeed::new(true)];

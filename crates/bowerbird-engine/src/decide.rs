@@ -63,10 +63,10 @@ pub(crate) struct Judged {
     /// Every row's, ruled out or not; one that meets no Level gets no `on_target` or HDR
     /// rows (the Tuner shows it).
     pub score: Score,
-    /// A pack of more than one season, the last choice (4.5, #2953).
+    /// A pack of more than one season, the last choice (4.5).
     pub several_seasons: bool,
     /// Passed over as such a pack while it would bring episodes of a season whose own
-    /// search has not run: the Job waits for that search before it chooses (#3044).
+    /// search has not run: the Job waits for that search before it chooses.
     pub waits: bool,
     /// It is, or may be, the file of every Part it holds.
     pub same: SameParts,
@@ -239,7 +239,7 @@ pub(crate) enum LeftOut {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holder {
     /// At Search, its search not yet run: as `Unchosen`, and a Job passing over a pack of
-    /// several seasons that holds the Part waits for it (#3044).
+    /// several seasons that holds the Part waits for it.
     Unsearched,
     /// At Search or Decide: a season pack another Job chooses takes the Part from it.
     Unchosen,
@@ -348,7 +348,7 @@ pub(crate) fn decide(
     (judged, best)
 }
 
-/// A pack of several seasons is the last choice (4.5, #2953): taken only when some season of
+/// A pack of several seasons is the last choice (4.5): taken only when some season of
 /// the Job's own that it brings has no narrower Release at its Level or above holding every
 /// episode it would bring there. It then serves every season it holds. A pack that brings
 /// none of the Job's own waits for those seasons' own searches.
@@ -409,7 +409,7 @@ fn narrower_first(judged: &mut [Judged], wanted: &Wanted<'_>) {
 
 /// Whether an accepted pack of several seasons that is needed (it passed [`narrower_first`])
 /// at `candidate`'s Level or above holds every episode `candidate` would bring: the pack is
-/// fetched once for them all, not beside it (4.5, #2953).
+/// fetched once for them all, not beside it (4.5).
 fn served_by_a_needed_pack(candidate: &Judged, judged: &[Judged]) -> bool {
     let Some(level) = candidate.fit.map(|fit| fit.level) else {
         return false;
@@ -424,7 +424,7 @@ fn served_by_a_needed_pack(candidate: &Judged, judged: &[Judged]) -> bool {
         })
 }
 
-/// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
+/// The Jobs accepted Releases start, one Part in one Job: the best Release's Parts
 /// get a Job with every Release that holds any of them, and the rest go round again. A
 /// pack and the singles it covers so share one Job, whichever ranks first.
 pub(crate) fn jobs(accepted: Vec<Judged>) -> Vec<(Vec<PartId>, Vec<Judged>)> {
@@ -624,7 +624,7 @@ pub(crate) fn missed(
 }
 
 /// Marks the closest Release `held` when a file the Title holds came from it, by the name
-/// the Import stored (#2752).
+/// the Import stored.
 pub(crate) fn mark_held(missed: &mut Missed, held_from: &[String]) {
     if let Some(best) = &mut missed.best {
         best.held = (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&best.release_name));
@@ -940,7 +940,7 @@ fn rejection_reasons(decision: &ChainDecision) -> String {
 
 /// A season pack's Parts but those another Job has chosen a Release for: the missing ones,
 /// and those with a file. Those of a Job that has not chosen are the pack's to take, whichever
-/// Job found it (#1446, #1458).
+/// Job found it.
 struct PackParts {
     missing: Vec<PartId>,
     with_file: Vec<PartId>,
@@ -975,7 +975,7 @@ impl PackParts {
     /// is taken when some season has more than one episode it would fill or better, and it
     /// brings every such episode, of any season; the rest keep their files. `why` is the
     /// refusal, or what it fills.
-    /// Its Comparisons name only its Job's Parts (#2561): taken, those it takes; refused, the
+    /// Its Comparisons name only its Job's Parts: taken, those it takes; refused, the
     /// Job's own. A Part outside the Job is never the why.
     fn judge(
         &self,
@@ -1214,7 +1214,7 @@ fn upgrade(
 }
 
 /// The Part's incomplete file against `offered`, which fills the Part whatever the file's
-/// facts: shown, never judged (#2814).
+/// facts: shown, never judged.
 fn incomplete(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
@@ -1230,7 +1230,7 @@ fn incomplete(
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
-/// as Decide would have taken it (#1210).
+/// as Decide would have taken it.
 pub(crate) fn betters(
     profile: &CompiledProfile,
     (held, languages): (&Held, &Languages),
@@ -1247,7 +1247,7 @@ pub(crate) fn betters(
 /// Part it holds must be wanted or available, and one outside the Job must not be another
 /// Job's, but a season pack leaves those to [`PackParts`]. A file that also holds a
 /// skipped episode brings back what a person left out, so it loses to the singles. A season pack may hold one [`LeftOut::ByNobody`]
-/// (4.4, #2184); [`PackParts`] leaves it untaken. A Part in `uncounted` is neither held nor refused: an
+/// (4.4); [`PackParts`] leaves it untaken. A Part in `uncounted` is neither held nor refused: an
 /// ended show's episode that never aired does not keep the pack from its season. `named` is
 /// [`named`]'s answer for the name: Unsure when one of its readings is the Job's. A season
 /// pack is read as [`Wanted::pack_for`] says.
@@ -1413,7 +1413,7 @@ pub(crate) fn pack_parts<'a>(
 }
 
 pub(crate) struct SeasonPack<'a> {
-    /// Every episode of the season it is read as (#2376).
+    /// Every episode of the season it is read as.
     pub season: Vec<&'a Part>,
     /// Under another order's season, only those of `own` or `also`.
     pub read_for: Vec<&'a Part>,
@@ -1844,8 +1844,8 @@ mod tests {
     }
 
     /// An episode another Job chose a Release for, a Shadow choice too, is found: one missing
-    /// episode alone takes no pack (#1236). One whose Job has not chosen is the pack's to
-    /// take (#1458).
+    /// episode alone takes no pack. One whose Job has not chosen is the pack's to
+    /// take.
     #[test]
     fn a_pack_takes_an_undecided_jobs_episode_and_leaves_a_chosen_one() {
         let parts = [
@@ -2003,7 +2003,7 @@ mod tests {
         );
     }
 
-    /// #2184: who left a skipped episode out decides whether a season pack may hold it. A
+    /// Who left a skipped episode out decides whether a season pack may hold it. A
     /// file of several episodes is placed whole, so it never may.
     #[test]
     fn a_pack_may_hold_an_episode_left_out_by_nobody_and_never_one_left_out_by_hand() {
@@ -2034,7 +2034,7 @@ mod tests {
         assert_eq!(holds(pack, None), skipped, "skipped as its file is gone");
     }
 
-    /// #2184: a pack beside an episode left out by nobody upgrades held episodes, and leaves
+    /// A pack beside an episode left out by nobody upgrades held episodes, and leaves
     /// that one untaken. One that would only fill missing episodes waits, as 4.4 says.
     #[test]
     fn a_pack_beside_an_episode_left_out_by_nobody_upgrades_and_never_only_fills() {
@@ -2200,9 +2200,9 @@ mod tests {
         judged.remove(0)
     }
 
-    /// #2376: a pack read under another order's season is measured over every episode it
+    /// A pack read under another order's season is measured over every episode it
     /// holds, as one read in the aired order is: 40 GB over ten hours, 4 GB/h, meets 1080p.
-    /// It takes the season, as the aired reading does (#2571). Before #2376, it was measured
+    /// It takes the season, as the aired reading does. Once it was measured
     /// over the Job's two: 20 GB/h, no Level.
     #[test]
     fn a_pack_under_another_orders_season_is_measured_over_every_episode_it_holds() {
@@ -2216,7 +2216,7 @@ mod tests {
         assert_eq!(other.held, aired.held);
     }
 
-    /// #2376: a pack is one order's season. `dvd`'s S1 is aired S1, none of the Job's, so the
+    /// A pack is one order's season. `dvd`'s S1 is aired S1, none of the Job's, so the
     /// pack is `alternate`'s S1 alone: ten episodes, not twelve.
     #[test]
     fn a_pack_under_another_order_is_measured_over_that_orders_season_alone() {
@@ -2225,14 +2225,14 @@ mod tests {
         assert_eq!(judged.held, (3..=12).map(part_id).collect::<Vec<_>>());
     }
 
-    /// #2395: a name of no Part, a film's, is measured over the Job's Parts.
+    /// A name of no Part, a film's, is measured over the Job's Parts.
     #[test]
     fn a_name_of_no_part_is_measured_over_the_jobs_parts() {
         let job = [part_id(1)];
         assert_eq!(measured_over(&Named::NoPart, &job, &HashSet::new()), job);
     }
 
-    /// #335: a pack is judged per episode, taken when it brings more than one, and brings
+    /// A pack is judged per episode, taken when it brings more than one, and brings
     /// only those.
     #[test]
     fn a_pack_brings_only_the_episodes_it_betters() {
@@ -2276,7 +2276,7 @@ mod tests {
         let (judged, best) = run_show(&mixed, &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
         assert_eq!(best, None, "{judged:?}");
         assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
-        // The one episode it betters must not read as its why (#2488).
+        // The one episode it betters must not read as its why.
         assert!(judged[0].compared.is_empty(), "{judged:?}");
 
         // One missing and one bettered: two, so it is taken for both.
@@ -2392,7 +2392,7 @@ mod tests {
     const FIVE_SEASONS: &str = "Who Hid The Lantern S07-S11 720p HDTV WEBRip,x264-Mixed";
     const SEASON_SIX: &str = "Who.Hid.the.Lantern.S06.720p.HDTV.x264-NTb";
 
-    /// #2869: the S07-S11 pack would fill S07E09 and S09E09 alone, one per
+    /// The S07-S11 pack would fill S07E09 and S09E09 alone, one per
     /// season, so it is refused as the S06 pack is for S06E09.
     #[test]
     fn a_pack_of_several_seasons_filling_one_episode_in_each_is_refused() {
@@ -2411,7 +2411,7 @@ mod tests {
         assert_eq!(judged[1].ruled_out, Some(RuledOut::OneMissing));
     }
 
-    /// #2869: season 8 lacks two, so the pack is taken, and fills the season 7 and 9 episodes
+    /// Season 8 lacks two, so the pack is taken, and fills the season 7 and 9 episodes
     /// too.
     #[test]
     fn a_pack_of_several_seasons_is_taken_when_one_season_lacks_two() {
@@ -2538,7 +2538,7 @@ mod tests {
         best.map(|index| judged[index].release.name.as_str())
     }
 
-    /// #2953: two season 5 episodes want better. Season 1's search finds the
+    /// Two season 5 episodes want better. Season 1's search finds the
     /// ten-season pack first and passes it over, as it would bring season 5 alone; season
     /// 5's search then takes its own pack.
     #[test]
@@ -2557,7 +2557,7 @@ mod tests {
         assert_eq!(judged[0].ruled_out, Some(RuledOut::Narrower));
     }
 
-    /// #2953: the ten-season pack outranks the season 5 pack on size alone, and is still
+    /// The ten-season pack outranks the season 5 pack on size alone, and is still
     /// passed over while the narrower one holds what it would bring.
     #[test]
     fn a_larger_pack_of_several_seasons_loses_to_a_narrower_one_at_its_level() {
@@ -2571,7 +2571,7 @@ mod tests {
         );
     }
 
-    /// #2953: with nothing narrower out, the complete pack is taken, and serves every season
+    /// With nothing narrower out, the complete pack is taken, and serves every season
     /// it fills.
     #[test]
     fn a_show_out_only_as_a_complete_pack_is_fetched_as_that_pack() {
@@ -2581,7 +2581,7 @@ mod tests {
         assert_eq!(judged[0].held.len(), 4, "{judged:?}");
     }
 
-    /// #2953: Level comes first: a 1080p pack of several seasons over a 720p season pack.
+    /// Level comes first: a 1080p pack of several seasons over a 720p season pack.
     #[test]
     fn a_pack_of_several_seasons_a_level_above_every_narrower_one_is_taken() {
         let found = [
@@ -2592,7 +2592,7 @@ mod tests {
         assert_eq!(name_of(&judged, best), Some(TEN_SEASONS), "{judged:?}");
     }
 
-    /// #2953: one Job for seasons 4 and 5; season 4 has its own pack, season 5 has none. The
+    /// One Job for seasons 4 and 5; season 4 has its own pack, season 5 has none. The
     /// pack of several seasons is needed for season 5 and taken alone, for both.
     #[test]
     fn a_pack_of_several_seasons_needed_for_one_season_is_taken_alone_for_both() {
@@ -2606,7 +2606,7 @@ mod tests {
         assert_eq!(judged[0].held.len(), 4, "{judged:?}");
     }
 
-    /// #2488: three held episodes a pack betters for one reason, from like files, read as one
+    /// Three held episodes a pack betters for one reason, from like files, read as one
     /// line, their sizes as one range.
     #[test]
     fn three_parts_of_a_pack_with_one_verdict_read_as_one_line() {
@@ -2649,7 +2649,7 @@ mod tests {
         );
     }
 
-    /// #2488: a file picked by hand is not replaced, whatever betters it: `picked`, no fact.
+    /// A file picked by hand is not replaced, whatever betters it: `picked`, no fact.
     #[test]
     fn a_picked_file_reads_picked() {
         let mut held = on_disk("Dune.2021.1080p.WEB-DL-A", 10);
@@ -2832,7 +2832,7 @@ mod tests {
         assert_eq!(best, None);
     }
 
-    /// #323: the best near miss says what it lacked, with the numbers for the film.
+    /// The best near miss says what it lacked, with the numbers for the film.
     #[test]
     fn a_miss_says_what_the_best_release_lacked() {
         let profile = older("4k-bluray");
@@ -2874,7 +2874,7 @@ mod tests {
         );
     }
 
-    /// #2752: the closest Release is `held` when a file the Title holds came from it, by the
+    /// The closest Release is `held` when a file the Title holds came from it, by the
     /// name the Import stored, whatever the file is called now.
     #[test]
     fn the_closest_release_says_a_held_file_came_from_it() {
@@ -2904,7 +2904,7 @@ mod tests {
         assert!(!held(&[]));
     }
 
-    /// #844: a Release over its Level's max reads the same figure in the Job's GB/h column
+    /// A Release over its Level's max reads the same figure in the Job's GB/h column
     /// as in what it lacked.
     #[test]
     fn a_judged_step_over_a_level_reads_its_per_hour_as_lacked_does() {
@@ -2923,7 +2923,7 @@ mod tests {
         assert!(lacked.starts_with("45.1GB/h, max 45GB/h"), "{lacked}");
     }
 
-    /// #476: when every Indexer asked failed, the miss names them, not "Nothing found".
+    /// When every Indexer asked failed, the miss names them, not "Nothing found".
     #[test]
     fn a_miss_with_no_indexer_answering_names_them() {
         let profile = older("4k-bluray");
@@ -2940,7 +2940,7 @@ mod tests {
         assert_eq!(miss.lead, "Not searched: x");
     }
 
-    /// #1856: a search that found nothing says what each Tracker was asked.
+    /// A search that found nothing says what each Tracker was asked.
     #[test]
     fn nothing_on_offer_says_what_each_tracker_was_asked() {
         let profile = older("4k-bluray");
@@ -3014,7 +3014,7 @@ mod tests {
                 assert_eq!(judged[0].ruled_out, Some(RuledOut::NotUpgrade));
             }
         }
-        // #1057: a plain name meets no Level, so any Level replaces it.
+        // A plain name meets no Level, so any Level replaces it.
         let plain = on_disk("Dune (2021).mkv", 60);
         let (judged, best) = run_film(
             &profile,
@@ -3242,7 +3242,7 @@ mod tests {
         }
     }
 
-    /// #2657: a preferred Tracker's points count toward replacing a file.
+    /// A preferred Tracker's points count toward replacing a file.
     #[test]
     fn another_release_on_a_preferred_tracker_still_replaces() {
         let held = placed_file("other", "Dune.2021.1080p.WEB-DL.H.264-GRP", 6 * GB);

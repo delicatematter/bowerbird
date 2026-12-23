@@ -2,19 +2,19 @@
 
 Every fixture under `recorded-5.3.1/` was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), the image `local/` pins.
 
-Written by hand, not recorded: `hand-written/torrents_info_seeding.json` and `torrents_files.json`. They hold a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented; the rest is #527's values.
+Written by hand, not recorded: `hand-written/torrents_info_seeding.json` and `torrents_files.json`. They hold a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented.
 
-`hand-written/torrents_trackers_unreachable.json` is a private torrent's `torrents/trackers` while its one Tracker cannot be reached (#2025): the DHT, PeX and LSD rows qBittorrent lists first, then the Tracker `not working` (4) with libtorrent's message. URL and passkey are invented.
+`hand-written/torrents_trackers_unreachable.json` is a private torrent's `torrents/trackers` while its one Tracker cannot be reached: the DHT, PeX and LSD rows qBittorrent lists first, then the Tracker `not working` (4) with libtorrent's message. URL and passkey are invented.
 
 Every file in `recorded-5.3.1/` is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-indexers/tests/fixtures/qbittorrent/recorded-5.3.1 <answer.json>...`.
 
-For #457, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.
+For finding a download by its id, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.
 
 - `torrents_info_states.json`: one torrent per state reached without a peer, in the order `torrent.rs`'s test lists them. Data in place gives `checkingResumeData`, `checkingDL` then `stalledUP`; a recheck `checkingUP` (with `progress` 0); half the pieces in the incomplete folder `stalledDL` at 0.5 with `download_path` set; no data `stalledDL` at 0; a trackerless magnet `metaDL` (`size` 0, `total_size` -1); force start `forcedDL`, `forcedUP`, `forcedMetaDL`; stop `stoppedDL`, `stoppedUP`; queueing `queuedDL`, `queuedUP`; a move to another disk `moving`; a file that is a folder `error`; a file deleted before a restart `missingFiles`. Every `eta` is 8640000 and every `ratio` 0.
 - `torrents_files_folder.json`, `torrents_files_partial.json`: a two-file torrent's folder names, and the half-there torrent. A magnet without metadata answers `[]`, an unknown hash 404.
 - `hybrid.torrent`, `torrents_info_hybrid.json`: a hybrid v1+v2 torrent is listed under its SHA-256 info hash cut to 20 bytes, and `torrents/info?hashes=` does not find it by its v1 hash. A v2-only torrent and a hybrid magnet (`btih` and `btmh`) are listed the same way.
 
-For #743, `torrents_info_downloading.json` and `torrents_info_uploading.json`: from two qBittorrent containers on a private Docker network, DHT, PeX and LSD off in both, with a private torrent of 96 MiB of random bytes and no announce URL. One seeded it; the other fetched it under a 512 KiB/s limit, its only peer added by hand (`torrents/addPeers`). `downloading` is the fetching side 8 s after the peer was added; `uploading` the seeding side later. No tracker, so no passkey, and no session id in any answer: every value is as qBittorrent sent it. Seen there:
+For a download in progress, `torrents_info_downloading.json` and `torrents_info_uploading.json`: from two qBittorrent containers on a private Docker network, DHT, PeX and LSD off in both, with a private torrent of 96 MiB of random bytes and no announce URL. One seeded it; the other fetched it under a 512 KiB/s limit, its only peer added by hand (`torrents/addPeers`). `downloading` is the fetching side 8 s after the peer was added; `uploading` the seeding side later. No tracker, so no passkey, and no session id in any answer: every value is as qBittorrent sent it. Seen there:
 
 - `hashes=a|b` lists both torrents, a hash qBittorrent does not hold is left out, and an empty `hashes` lists every torrent. 2,001 hashes in one request (82 KB of URL) answered 200.
 - `filter=downloading` lists `downloading`, `stalledDL` and `stoppedDL`, not `error` and no seeding state.

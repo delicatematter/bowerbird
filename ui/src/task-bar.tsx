@@ -1,4 +1,4 @@
-// The Task queue's progress under the top menu (#2663): drawn only while a Task waits.
+// The Task queue's progress under the top menu: drawn only while a Task waits.
 // Its list opens over the page, so nothing under it moves.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";

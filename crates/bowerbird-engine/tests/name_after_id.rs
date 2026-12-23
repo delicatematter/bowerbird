@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 3.32 (#2636): a film asked by id and not found is asked once more by name.
+//! BEHAVIORS.md 3.32: a film asked by id and not found is asked once more by name.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;

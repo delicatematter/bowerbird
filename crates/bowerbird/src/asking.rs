@@ -1,4 +1,4 @@
-//! #1424: asking for a film or a show end to end, as the web UI asks over REST and an agent
+//! Asking for a film or a show end to end, as the web UI asks over REST and an agent
 //! over MCP, through the project's relay in front of the stand-in TMDB and TheTVDB.
 
 use axum::Router;
@@ -126,7 +126,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     let listed = rest(&router, &session, "profile_list", json!({})).await;
     assert_eq!(
         listed["new_want_profile_id"], "2160p-compressed",
-        "#1880: an ask naming a Profile leaves the default"
+        "an ask naming a Profile leaves the default"
     );
 }
 
@@ -207,7 +207,7 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     );
 }
 
-/// #1909: a removed film is found as removed, by name and from the source, with no Want to
+/// A removed film is found as removed, by name and from the source, with no Want to
 /// open, so search offers Add; asked for again, it is the film it was.
 #[tokio::test]
 async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
@@ -248,7 +248,7 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     );
 }
 
-/// #1829: a stand-up special as TMDB answers it is tagged `standup` from its keyword
+/// A stand-up special as TMDB answers it is tagged `standup` from its keyword
 /// `stand-up comedy`, and keeps TMDB's score.
 #[tokio::test]
 async fn a_stand_up_special_from_tmdb_is_tagged_standup() {

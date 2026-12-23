@@ -1,5 +1,5 @@
 //! A multi-episode file of two episodes against single episodes, placed by the real Placer into a real
-//! folder (#1013): its name carries both numbers, and an upgrade either way leaves no
+//! folder: its name carries both numbers, and an upgrade either way leaves no
 //! stale file.
 #![allow(
     clippy::unwrap_used,

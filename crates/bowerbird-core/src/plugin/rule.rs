@@ -23,7 +23,7 @@ pub struct Candidate<'a> {
     pub names: NameChecks,
 }
 
-/// The `matching` switches a Release's name is judged by (#2916, #2917). All on by default.
+/// The `matching` switches a Release's name is judged by. All on by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct NameChecks {
     /// `matching.skip_names_in_other_languages`: an Alias or translation counts only in some languages,

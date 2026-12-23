@@ -1,5 +1,5 @@
 //! `title_search` ranks one answer, films and shows together, by one rule (BEHAVIORS 1.9):
-//! the better-known of one name first, the same every time (#1897, #2026).
+//! the better-known of one name first, the same every time.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
@@ -149,7 +149,7 @@ const DRAMA: u64 = 910003;
 const OLD_DRAMA: u64 = 910004;
 const UNVOTED: u64 = 910005;
 
-/// #2026: a well-known show and an obscure film of one name. Without a Kind both are
+/// A well-known show and an obscure film of one name. Without a Kind both are
 /// searched, once each, and the better known leads whichever Kind it is.
 #[tokio::test(start_paused = true)]
 async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
@@ -185,7 +185,7 @@ async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
     assert_eq!(source.searches.load(Ordering::Relaxed), 3);
 }
 
-/// #2026: two shows of one name and different years, the better known listed second.
+/// Two shows of one name and different years, the better known listed second.
 #[tokio::test(start_paused = true)]
 async fn two_shows_of_one_name_rank_the_better_known_first() {
     let dir = tempfile::tempdir().unwrap();
@@ -208,7 +208,7 @@ async fn two_shows_of_one_name_rank_the_better_known_first() {
     assert_eq!(ids(&found), [DRAMA, OLD_DRAMA, ART_FILM]);
 }
 
-/// #2026: a two-word query with an exact answer; the rest share one word with it, or none.
+/// A two-word query with an exact answer; the rest share one word with it, or none.
 /// Those not holding the name are left out; when no answer holds it, all stay.
 #[tokio::test(start_paused = true)]
 async fn a_two_word_query_lists_only_results_holding_it() {
@@ -249,7 +249,7 @@ fn unvoted_show(tmdb_id: u64, name: &str, year: u16, languages: u32) -> TitleMet
     show
 }
 
-/// #2031: shows from a source that counts no Votes, beside rated films of their name. Each
+/// Shows from a source that counts no Votes, beside rated films of their name. Each
 /// language a show is named in stands in for Votes: a show named widely passes all but
 /// a famous film, and a show named once passes only a film almost nobody rated.
 #[tokio::test(start_paused = true)]

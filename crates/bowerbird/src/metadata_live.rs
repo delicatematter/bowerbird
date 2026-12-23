@@ -1,4 +1,4 @@
-//! #1306: a save of `metadata` or `tmdb` applies at the next call, with no restart.
+//! A save of `metadata` or `tmdb` applies at the next call, with no restart.
 
 use std::sync::{Arc, Mutex};
 

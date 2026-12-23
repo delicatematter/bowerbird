@@ -1,4 +1,4 @@
-/* "From the booth" (#514). */
+/* "From the booth". */
 
 /* Latin only: the binary carries the fonts, so it carries no more than the pages need. */
 @font-face {
@@ -154,7 +154,7 @@ h3 {
   color: var(--faint);
 }
 
-/* One focus ring for every control; not red, which means a refusal (#1890, #2094). */
+/* One focus ring for every control; not red, which means a refusal. */
 :focus-visible {
   outline: 2px solid var(--beam);
   outline-offset: 2px;
@@ -164,7 +164,7 @@ main:focus {
   outline: none;
 }
 
-/* First in the page: hidden until a keyboard reaches it. Transparent too: a full-page capture draws what is above the window (#2446). */
+/* First in the page: hidden until a keyboard reaches it. Transparent too: a full-page capture draws what is above the window. */
 a.skip-link {
   position: fixed;
   top: 8px;
@@ -537,7 +537,7 @@ button.primary:disabled:hover {
   color: var(--ink);
 }
 
-/* Drawn only by Confirm (#1870). Filled, so it outweighs Keep with color off too. */
+/* Drawn only by Confirm. Filled, so it outweighs Keep with color off too. */
 button.danger {
   background: var(--red);
   border-color: var(--red);
@@ -629,7 +629,7 @@ textarea:hover {
   border-color: var(--line-hover);
 }
 
-/* The ring is the one focus mark (:focus-visible); red is for errors only (#1802). */
+/* The ring is the one focus mark (:focus-visible); red is for errors only. */
 input:focus,
 select:focus,
 textarea:focus {
@@ -641,7 +641,7 @@ select[aria-invalid="true"] {
   border-color: var(--red);
 }
 
-/* #2008: dashed and groundless, so a disabled field never reads as a default or an example. */
+/* Dashed and groundless, so a disabled field never reads as a default or an example. */
 input:disabled,
 select:disabled,
 textarea:disabled {
@@ -658,7 +658,7 @@ select {
   cursor: pointer;
 }
 
-/* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle (#2451). */
+/* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle. */
 input[list]::-webkit-calendar-picker-indicator {
   width: 10px;
   height: 6px;
@@ -680,7 +680,7 @@ textarea.prose {
   resize: vertical;
 }
 
-/* On or off (checkbox.tsx, rule 6): a switch, or a tick in a table row (#959). The button is the tap target, the track and knob are drawn inside it. */
+/* On or off (checkbox.tsx, rule 6): a switch, or a tick in a table row. The button is the tap target, the track and knob are drawn inside it. */
 button.switch {
   position: relative;
   flex: none;
@@ -738,7 +738,7 @@ button.switch:disabled:hover {
   transform: none;
 }
 
-/* Hover rings the track and never recolors it: an on track drawn gray under the pointer read as disabled (#2192). */
+/* Hover rings the track and never recolors it: an on track drawn gray under the pointer read as disabled. */
 button.switch:hover:not(:disabled)::before {
   box-shadow: 0 0 0 2px var(--line-bright);
 }
@@ -808,7 +808,7 @@ button[aria-busy="true"] {
   position: relative;
   z-index: var(--layer-header);
   isolation: isolate;
-  /* Sideways only: the search results hang below it (#1873). */
+  /* Sideways only: the search results hang below it. */
   overflow-x: clip;
   display: flex;
   align-items: center;
@@ -921,7 +921,7 @@ button[aria-busy="true"] {
   gap: var(--space-6);
 }
 
-/* Underlined as every other link: gray text read as a label (#1931). */
+/* Underlined as every other link: gray text read as a label. */
 .site-header .account a {
   max-width: 16rem;
   overflow: hidden;
@@ -1078,7 +1078,7 @@ main {
   padding: var(--space-10) var(--gutter) 56px;
 }
 
-/* One head for every page (`PageHead`, #2007): heading, its one summary, actions at the line's end, tabs below. */
+/* One head for every page (`PageHead`): heading, its one summary, actions at the line's end, tabs below. */
 .page-head {
   display: flex;
   align-items: baseline;
@@ -1114,7 +1114,7 @@ main {
   max-width: 100%;
 }
 
-/* A long name ellipsizes and keeps its count; the whole name is its `title` (#2452). */
+/* A long name ellipsizes and keeps its count; the whole name is its `title`. */
 .head-tabs > .segmented > button {
   display: inline-flex;
   align-items: center;
@@ -1218,7 +1218,7 @@ main {
 
 /* ---- Search */
 
-/* Never narrower than its placeholder (#2204). It shrinks first, so a long account name gives way
+/* Never narrower than its placeholder. It shrinks first, so a long account name gives way
  * only once the search is at its least. */
 .search {
   position: relative;
@@ -1237,7 +1237,7 @@ main {
     12px center no-repeat;
 }
 
-/* The shortcut as a key cap, gone once the field is in use (#1931). */
+/* The shortcut as a key cap, gone once the field is in use. */
 .search-key {
   position: absolute;
   top: 50%;
@@ -1261,7 +1261,7 @@ main {
   display: none;
 }
 
-/* The key cap's room goes to the clear mark, which keeps a gap from the text (#2204). */
+/* The key cap's room goes to the clear mark, which keeps a gap from the text. */
 .search input:focus,
 .search input:not(:placeholder-shown) {
   padding-right: var(--space-6);
@@ -1271,7 +1271,7 @@ main {
   margin-left: var(--space-5);
 }
 
-/* Hung from the field, so it scrolls with it (#1873). */
+/* Hung from the field, so it scrolls with it. */
 .search-panel {
   position: absolute;
   z-index: var(--layer-popover);
@@ -1491,7 +1491,7 @@ main {
   margin: 0;
 }
 
-/* #1886: one place on every form, under its input, which keeps its width. */
+/* One place on every form, under its input, which keeps its width. */
 .field-error {
   color: var(--error);
   display: block;
@@ -1927,7 +1927,7 @@ td .field-error {
   color: var(--ink);
 }
 
-/* Filled, not a shade: on must read apart from off in grayscale too (#2003). */
+/* Filled, not a shade: on must read apart from off in grayscale too. */
 .segmented button.on,
 .segmented button.on:hover {
   background: var(--selected);
@@ -1947,7 +1947,7 @@ td .field-error {
   color: var(--dim);
 }
 
-/* `TextFilter`: the box, and what it takes under it (#2320). While one shows, the row aligns to the tops of its boxes. */
+/* `TextFilter`: the box, and what it takes under it. While one shows, the row aligns to the tops of its boxes. */
 .toolbar .text-filter {
   display: flex;
   flex-direction: column;
@@ -2066,7 +2066,7 @@ td .field-error {
 }
 
 /* Every card leaves a show's stack room above and to the right of its poster, so film and show posters are one
-   size on one line (the agreed Stack mock, #2967). */
+   size on one line (the agreed Stack mock). */
 .card .gate {
   position: relative;
   padding: calc(2 * var(--stack-step)) calc(2 * var(--stack-step)) 0 0;
@@ -2120,7 +2120,7 @@ td .field-error {
 }
 
 /* One line. The gaps are tight so a short genre ("Adventure") stays whole beside a rating and year on
-   the narrowest card, 165 px at 768 (#2464); only a long one ellipsizes. */
+   the narrowest card, 165 px at 768; only a long one ellipsizes. */
 .card .card-meta {
   flex-wrap: nowrap;
   gap: calc(var(--space-5) / 2);
@@ -2209,7 +2209,7 @@ td .field-error {
 }
 
 /* Two lines' room whatever the name's length, and the bar last on the card, so the lines under the
-   name sit level across a row (#2010). The full name is the card's `title`. */
+   name sit level across a row. The full name is the card's `title`. */
 .card .card-name {
   display: -webkit-box;
   height: 2.6em;
@@ -3327,7 +3327,7 @@ table:not(.rows) > tbody > tr:is(.off, .episode-off) .tag:not(.tone-bad) {
   color: var(--faint);
 }
 
-/* #2003: a table row cannot anchor the Field's positioned ::before bar, and its cells paint over a shadow of its own. */
+/* A table row cannot anchor the Field's positioned ::before bar, and its cells paint over a shadow of its own. */
 tr.changed > :first-child {
   box-shadow: inset 2px 0 0 var(--pending);
 }
@@ -3415,7 +3415,7 @@ td.added {
   text-align: left;
 }
 
-/* In the cell's padding, so a folded Event's text starts where the others' does (#2459). 5px is the caret's
+/* In the cell's padding, so a folded Event's text starts where the others' does. 5px is the caret's
    width; the stacked row's 16px gutter leaves room for both. */
 .events button.fold .caret {
   margin-inline-start: calc(-5px - var(--fold-gap));
@@ -3620,7 +3620,7 @@ tr.arrived {
 }
 
 /* `ReleaseName` wraps at its <wbr>s. `anywhere` or `break-all` would let a table column shrink
-   to a letter and split `DETAiLS` (#2019); `break-word` breaks only a piece wider than the line. */
+   to a letter and split `DETAiLS`; `break-word` breaks only a piece wider than the line. */
 code.release {
   display: block;
   overflow-wrap: break-word;
@@ -3781,11 +3781,11 @@ span.nowrap {
 
 /* ---- Media paths and Unmatched */
 
-/* One column per Kind, from the Kinds list, so a third Kind needs no rule here (#2518). Stacked when tight. */
+/* One column per Kind, from the Kinds list, so a third Kind needs no rule here. Stacked when tight. */
 .media-board {
   display: grid;
   grid-template-columns: repeat(var(--kinds), minmax(0, 1fr));
-  /* A column as tall as its cards: a short one leaves no gap above its default (#2604). */
+  /* A column as tall as its cards: a short one leaves no gap above its default. */
   align-items: start;
   gap: var(--space-6);
   margin-bottom: var(--space-6);
@@ -3915,7 +3915,7 @@ span.nowrap {
   color: var(--dim);
 }
 
-/* Explain (#2946): one fixed example, three columns joined by lines; rows of one height so the lines meet them. */
+/* Explain: one fixed example, three columns joined by lines; rows of one height so the lines meet them. */
 .explain-picture {
   --explain-step: 56px;
   display: grid;
@@ -4059,7 +4059,7 @@ button.media-default-pick[aria-pressed="true"] .radio {
   box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--selected);
 }
 
-/* `PathName` wraps only at its <wbr>s; `anywhere` let the column shrink to a letter (#2190). A folder name wider
+/* `PathName` wraps only at its <wbr>s; `anywhere` let the column shrink to a letter. A folder name wider
    than the line scrolls inside the path, so the page never does. */
 code.path {
   display: inline-block;
@@ -4415,7 +4415,7 @@ td .download {
   margin-top: var(--space-7);
 }
 
-/* A count of changes not yet applied reads pending (#2985). */
+/* A count of changes not yet applied reads pending. */
 .changed-count {
   color: var(--pending);
 }
@@ -4477,7 +4477,7 @@ td .download {
   margin: 0;
 }
 
-/* The side wraps under the title once both no longer fit on one line (#715). */
+/* The side wraps under the title once both no longer fit on one line. */
 .panel-head h2:has(.fold) {
   flex: 1 1 16rem;
   min-width: 0;
@@ -4527,7 +4527,7 @@ button.fold:hover {
   position: relative;
 }
 
-/* The mark sits in the gutter, so marking a row never moves its inputs (#1474). */
+/* The mark sits in the gutter, so marking a row never moves its inputs. */
 .field.changed::before,
 .field.invalid::before,
 .field:has(> .field-value > .field-error)::before {
@@ -4558,7 +4558,7 @@ button.fold:hover {
   white-space: nowrap;
 }
 
-/* A name's last piece and its marks never wrap apart (FieldKey #2007, ReleaseName #2443). */
+/* A name's last piece and its marks never wrap apart (FieldKey, ReleaseName). */
 .key-end {
   white-space: nowrap;
 }
@@ -4641,7 +4641,7 @@ button.tip-value:active {
   font-weight: 400;
   line-height: 1.45;
   white-space: normal;
-  /* A click on a control under the tip reaches it (#2012). */
+  /* A click on a control under the tip reaches it. */
   pointer-events: none;
 }
 
@@ -4679,7 +4679,7 @@ button.tip-value:active {
   flex: 0 1 var(--text-box);
 }
 
-/* One width, a long option cut, so a long Media path neither widens the row nor pushes Reset under it (#2453). */
+/* One width, a long option cut, so a long Media path neither widens the row nor pushes Reset under it. */
 select {
   max-width: 100%;
   text-overflow: ellipsis;
@@ -4690,7 +4690,7 @@ select {
   min-width: 0;
 }
 
-/* In a Settings row the select gives way before Reset does: Reset stays on its input's line (#2453). */
+/* In a Settings row the select gives way before Reset does: Reset stays on its input's line. */
 .field-value:has(> .profile-select) {
   flex-wrap: nowrap;
 }
@@ -4738,7 +4738,7 @@ select {
   padding-top: var(--space-5);
 }
 
-/* One line, cut with an ellipsis; the title holds the whole value (#2681). */
+/* One line, cut with an ellipsis; the title holds the whole value. */
 .pinned-value {
   min-width: 0;
   max-width: 100%;
@@ -4902,7 +4902,7 @@ table.rows td.row-end > .field-error {
   margin-left: var(--space-7);
 }
 
-/* OIDC's keys: one column on the key grid of the keys around it, so every value starts at the same left edge (#2681). */
+/* OIDC's keys: one column on the key grid of the keys around it, so every value starts at the same left edge. */
 .field-group[data-key="auth.oidc"] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -4922,7 +4922,7 @@ table.rows td.row-end > .field-error {
   box-shadow: none;
 }
 
-/* A Sign-in list leaves the gap other blocks leave before the next (#2681). */
+/* A Sign-in list leaves the gap other blocks leave before the next. */
 table.account-list {
   margin-bottom: var(--space-6);
 }
@@ -4997,7 +4997,7 @@ table.account-list {
 }
 
 /* Within the backdrop's padding, so Save and Cancel stay in view while the fields scroll. */
-/* Only the Loading line shows until the dialog's reads answer (#2004). */
+/* Only the Loading line shows until the dialog's reads answer. */
 .dialog.dialog-waiting {
   width: auto;
   min-height: 0;
@@ -5209,7 +5209,7 @@ table.account-list {
   color: var(--faint);
 }
 
-/* Onboarding's Media paths step: one slot per kind, side by side (#2519). */
+/* Onboarding's Media paths step: one slot per kind, side by side. */
 .paths-step h2 {
   margin: 0 0 var(--space-3);
 }
@@ -5415,7 +5415,7 @@ table.account-list {
   grid-template-columns: 6rem minmax(0, 1fr);
 }
 
-/* The placeholder no longer fits beside the nav: the search takes a row of its own (#2204).
+/* The placeholder no longer fits beside the nav: the search takes a row of its own.
  * 901px starts where the narrow-window block below ends. */
 @media (min-width: 901px) and (max-width: 75rem) {
   /* A key and its control at full width no longer fit beside the side list. */
@@ -5453,7 +5453,7 @@ table.account-list {
     padding-top: var(--space-6);
   }
 
-  /* Entries that do not fit wrap: a row that scrolled sideways hid Warnings and Settings at 390 px (#2209). Pulled
+  /* Entries that do not fit wrap: a row that scrolled sideways hid Warnings and Settings at 390 px. Pulled
    * out by the links' padding, so every row's first word lines up with the page. */
   .site-header nav {
     order: 3;
@@ -5664,7 +5664,7 @@ table.account-list {
   }
 
   /* The brand, the account and Sign out, then the search on a row of its own, so neither the
-   * account nor the placeholder is cut (#1931). */
+   * account nor the placeholder is cut. */
   .site-header {
     column-gap: var(--space-6);
   }
@@ -5916,7 +5916,7 @@ table.account-list {
   white-space: nowrap;
 }
 
-/* ---- A list's rows, and the dialog or page its Add and Edit open (#1218) */
+/* ---- A list's rows, and the dialog or page its Add and Edit open */
 
 .row-name {
   font-weight: 600;
@@ -6076,7 +6076,7 @@ td.row-actions {
   margin-top: var(--space-8);
 }
 
-/* ---- Settings > Trackers and a Tracker's page (#1229) */
+/* ---- Settings > Trackers and a Tracker's page */
 
 .client-state {
   display: inline-flex;
@@ -6314,7 +6314,7 @@ td.row-actions {
   overflow-wrap: break-word;
 }
 
-/* #2488: a comparison's line; opened, held against the Release with the deciding row marked. */
+/* A comparison's line; opened, held against the Release with the deciding row marked. */
 .comparisons {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -6440,7 +6440,7 @@ td.row-actions {
   padding-left: var(--space-8);
 }
 
-/* ---- The Adapter page (#1821) */
+/* ---- The Adapter page */
 .adapter-hosts-added {
   margin-bottom: var(--space-6);
 }
@@ -6501,7 +6501,7 @@ td.row-actions {
   list-style: none;
 }
 
-/* ---- Organizer (#2660, #2695, #2758): the Library in Organize mode; only the list scrolls. */
+/* ---- Organizer: the Library in Organize mode; only the list scrolls. */
 
 .organizer-page {
   display: flex;
@@ -6527,7 +6527,7 @@ td.row-actions {
   }
 }
 
-/* Not on the page: the head's figures read as on the Library (#2941). */
+/* Not on the page: the head's figures read as on the Library. */
 .organizer-card {
   font-variant-numeric: tabular-nums;
   display: flex;
@@ -6537,7 +6537,7 @@ td.row-actions {
   overflow: hidden;
 }
 
-/* The table's frame starts at the head row: no box stands around the names band (#2941). */
+/* The table's frame starts at the head row: no box stands around the names band. */
 /* As tall as its rows, up to the window, so the footer's summary sits right under the last row. */
 .organizer-scroll {
   position: relative;
@@ -6588,7 +6588,7 @@ td.row-actions {
   z-index: calc(var(--layer-raised) + 3);
 }
 
-/* The band over the head (#2941): only the Profile and Media path names, slanted over their dots, on the page's
+/* The band over the head: only the Profile and Media path names, slanted over their dots, on the page's
    ground; its height comes from the longest name (useBandHeight). */
 .organizer-band {
   display: grid;
@@ -6787,7 +6787,7 @@ td.row-actions {
   --org-tint: var(--row-alt);
 }
 
-/* Library Doctor (#2928): a row with a finding not ignored is warm, apart from the picked edge and the planned red. */
+/* Library Doctor: a row with a finding not ignored is warm, apart from the picked edge and the planned red. */
 .organizer-body > .organizer-row.finding {
   --org-tint: var(--finding);
 }
@@ -7149,7 +7149,7 @@ table.file-copies .file-copies-path {
   white-space: nowrap;
 }
 
-/* ---- Tuner (#2658, #2932): Settings sections on top, Fitting below; the page scrolls as every Settings page does. */
+/* ---- Tuner: Settings sections on top, Fitting below; the page scrolls as every Settings page does. */
 
 .tuner-number,
 .field-value > input.tuner-number {
@@ -7798,7 +7798,7 @@ button.bin-button:active {
   animation: spin 0.8s linear infinite;
 }
 
-/* A Test or Check running (#2978): the spinner sits over the word, which keeps the button's width. */
+/* A Test or Check running: the spinner sits over the word, which keeps the button's width. */
 .asking-button {
   position: relative;
 }
@@ -7928,7 +7928,7 @@ button.bin-button:active {
   font-weight: 600;
 }
 
-/* Every list of Releases to choose from (#3033): the base table's rows say held, recommended or ruled out. */
+/* Every list of Releases to choose from: the base table's rows say held, recommended or ruled out. */
 .release-table .rel {
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -7973,7 +7973,7 @@ button.bin-button:active {
   color: inherit;
   font: inherit;
   text-align: left;
-  /* A button's nowrap kept a name with spaces on one line, pushing Score out of the list (#3053). */
+  /* A button's nowrap kept a name with spaces on one line, pushing Score out of the list. */
   white-space: normal;
 }
 

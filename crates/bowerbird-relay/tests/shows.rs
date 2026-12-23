@@ -93,7 +93,7 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_json() {
     );
 }
 
-/// #2517: an episode is its season, number, name and air date; the upstream's overview stays
+/// An episode is its season, number, name and air date; the upstream's overview stays
 /// behind.
 #[tokio::test]
 async fn a_shows_episodes_hold_no_overview_and_hold_season_number_name_and_air_date() {

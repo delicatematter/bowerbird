@@ -1,5 +1,5 @@
-//! #1221: a tidy script moves a file, then an upgrade or a removal acts on it before any
-//! scan (#1219, case f). The Job scans first and acts on the file where it is now. A placed
+//! A tidy script moves a file, then an upgrade or a removal acts on it before any
+//! scan (case f). The Job scans first and acts on the file where it is now. A placed
 //! and an adopted film and episode, placed by `FilePlacer` in a temp Media path.
 #![allow(
     clippy::unwrap_used,

@@ -1,4 +1,4 @@
-// The one shell over the page: every dialog and the leave question open in it (#1890).
+// The one shell over the page: every dialog and the leave question open in it.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { InDialog, setBackCloses } from "./router";

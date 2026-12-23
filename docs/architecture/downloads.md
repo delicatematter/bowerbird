@@ -18,12 +18,12 @@ Three questions settle most cases:
 ## Adding
 
 ### A Job fetches nothing while the client is down or turning down adds
-**Chose:** a Job with a Release it has not added fetches no torrent file in two cases ([#1157]):
+**Chose:** a Job with a Release it has not added fetches no torrent file in two cases:
 
 - while `client_unavailable` is open for any state but `error`
 - for ten minutes after the client turned down an add; then the Job tries once
 
-The Warning for turned-down adds stays open through those tries. It closes when an add gets another answer, or when no Job waits to add ([#1174]). The turned-down add is kept in memory only, so after a restart the first waiting Job tries at once.
+The Warning for turned-down adds stays open through those tries. It closes when an add gets another answer, or when no Job waits to add. The turned-down add is kept in memory only, so after a restart the first waiting Job tries at once.
 **Over:** fetching every round; waiting on any open `client_unavailable`; keeping the fetched file between rounds; closing the Warning after ten minutes; storing the turned-down add.
 **Because:** each fetch is a call to the Tracker for a file the client cannot take yet. Only an add tells whether adds work again. `error` means one torrent the client stopped, and that must not hold back every other Job. A Warning that closes between tries makes one fault look like many.
 **Revisit if:** a client turns down adds one torrent at a time, so that one must not hold back every Job.
@@ -44,7 +44,7 @@ A Download missing from the answer is gone. The exception is one just added that
 **Because:** a page wants figures as fresh as the client has them, about every 1.5 s, but only while someone watches. A shorter round would write the Parts and run every Job each time. A stream queues 32 messages and drops Nudges past that, so 50 Nudges for 50 Downloads would lose most.
 **Revisit if:** another client charges per request, or an open stream stops meaning that someone is watching. A hidden tab holds one open too.
 
-### Every read of the client stores a new state ([#2429](https://github.com/delicatematter/bowerbird/issues/2429))
+### Every read of the client stores a new state
 **Chose:** the Live read and `download_list` store a running Download's state on its Parts when it differs from the stored one (`keep_states`). A Stuck mark is kept only while the client says it downloads. The Live read stores through one task that takes only the newest read, so a slow store never slows the reads, and writes stay in order.
 **Over:** `download_list` serving the stored state; the Want reading the client.
 **Because:** the Want's state comes from the store, while pages and `download_list` show what the client says. Without this, one Download read Downloading in one place and Queued in another for up to a round. A state changes seldom, so the writes are few.
@@ -77,15 +77,15 @@ A Download missing from the answer is gone. The exception is one just added that
 **Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
 ### A stuck Download is canceled by a Schedule
-**Chose:** a Download is stuck once it gained less than `downloads.least_daily_progress` (`1%`) of its size a day for `downloads.stuck_after` (`7d`). Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule looks hourly and marks each one in memory (`Engine::give_up_stuck`). At its next look the worker removes a marked one, refuses its Release with `blocked_by: bowerbird`, and the Job takes the next. Past the Tracker's `must_finish_at` it goes on and reads Stalled. A client that does not answer skips the check. There is no cap on refusals ([#1055]).
+**Chose:** a Download is stuck once it gained less than `downloads.least_daily_progress` (`1%`) of its size a day for `downloads.stuck_after` (`7d`). Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` Schedule looks hourly and marks each one in memory (`Engine::give_up_stuck`). At its next look the worker removes a marked one, refuses its Release with `blocked_by: bowerbird`, and the Job takes the next. Past the Tracker's `must_finish_at` it goes on and reads Stalled. A client that does not answer skips the check. There is no cap on refusals.
 **Over:** keeping it until another Release is found; a limit for each kind of stuck; two checks in a row before a cancel; canceling at any poll of the worker.
 **Because:** a week under the least is not a slow torrent but a dead one, and one rule for every Download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. The Schedule's first run comes an hour after a launch, so a client that just came back has time to go on first.
 **Revisit if:** outages of the network, with the client up, cancel healthy Downloads.
 
 ### A Download the Profile rules out is searched for once
-**Chose:** a Download that no longer fits its Profile is replaced by another fitting one ([#1859]), and its Release is not refused. A Profile change, or a saved edit to its Levels ([#2777]), marks the Job (`profile_check`). The worker's next look judges the Release, then looks at the Job's alternatives, then searches once. With nothing found the Download goes on and its Parts are flagged `needs_upgrading`, like one that must finish. A Feed's Release can still replace it. A season pack is replaced only by Releases that cover every Part it still owes. A save counts what its edit rules out with the same Decide, before the write.
+**Chose:** a Download that no longer fits its Profile is replaced by another fitting one, and its Release is not refused. A Profile change, or a saved edit to its Levels, marks the Job (`profile_check`). The worker's next look judges the Release, then looks at the Job's alternatives, then searches once. With nothing found the Download goes on and its Parts are flagged `needs_upgrading`, like one that must finish. A Feed's Release can still replace it. A season pack is replaced only by Releases that cover every Part it still owes. A save counts what its edit rules out with the same Decide, before the write.
 **Over:** stopping it at once; a daily search of its own; judging at every poll or start; keying on the whole Profile.
-**Because:** stopping it at once can leave the Part with nothing. The Release does not change, so judging at every poll repeats the same Decide. Judged again at a start, a season pack that a pick shrank to one episode reads as a pack for one episode, and is ruled out with no Profile change ([#1998]). The flag's daily run already searches for what a Download left short, so a second timer would do the same work. Only Levels decide what a Profile takes. Its other fields rank.
+**Because:** stopping it at once can leave the Part with nothing. The Release does not change, so judging at every poll repeats the same Decide. Judged again at a start, a season pack that a pick shrank to one episode reads as a pack for one episode, and is ruled out with no Profile change. The flag's daily run already searches for what a Download left short, so a second timer would do the same work. Only Levels decide what a Profile takes. Its other fields rank.
 **Revisit if:** Profile fields other than Levels start ruling Releases out.
 
 ### A better Release replaces a running Download, unless its Tracker makes it finish
@@ -102,7 +102,7 @@ A Download missing from the answer is gone. The exception is one just added that
 |---|---|
 | **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck. | The Release is refused and the next is tried. |
 | **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and waits for a Feed or an ask. |
-| **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does ([#1115]). Nothing is refused. |
+| **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does. Nothing is refused. |
 
 A Release placed for only some Parts ends the Job, and the rest waits for a Feed or an ask.
 **Over:** refusing on every failure after Fetch.
@@ -110,7 +110,7 @@ A Release placed for only some Parts ends the Job, and the rest waits for a Feed
 **Revisit if:** a failure that refuses nothing often turns out to be the Release's fault.
 
 ### A Download's file Bowerbird cannot read is sorted where it is read
-**Chose:** Unpack and Verify sort each read error with `Blame` ([#1461]):
+**Chose:** Unpack and Verify sort each read error with `Blame`:
 
 - A file not where the client says, a permission denied or a disk error ends the Job and refuses nothing. The step names the path and says to check the path mapping, the mount and the permissions.
 - A file cut short, or bytes that do not decode, refuses the Release.
@@ -133,7 +133,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 **Revisit if:** different uploads under one name are often refused together.
 
 ### A Job's refusal reads forgotten from the stored Refusals
-**Chose:** each `refuse` step of a Job is a `JobRefusal`. It is `forgotten` when no Refusal of that Job names its Release any more ([#1867]). A forgotten one still counts as a try, but Activity's Refused table leaves it out.
+**Chose:** each `refuse` step of a Job is a `JobRefusal`. It is `forgotten` when no Refusal of that Job names its Release any more. A forgotten one still counts as a try, but Activity's Refused table leaves it out.
 **Over:** matching each refuse step to a later step that took the same Release again.
 **Because:** the stored Refusal is what Decide skips, so it is what "refused" means. The cost: when a Job refuses a Release, has it forgotten, takes it again and refuses it again, both refusals read as kept.
 
@@ -141,7 +141,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 
 ### A canceled Download blocks its Release
 **Chose:** a download cancel removes the Download with its files, ends the Job and writes a Blocked Refusal. Its Parts go back to `missing`, or stay held. Decide reads a Blocked Refusal for every Part of the Title, so a season pack canceled while it brought one episode stays blocked for the others.
-**Over:** blocking nothing, which this doc had until a Feed brought a canceled Release back seven minutes later; a mark on each Part that held every search back until a person searched or picked ([#1899]).
+**Over:** blocking nothing, which this doc had until a Feed brought a canceled Release back seven minutes later; a mark on each Part that held every search back until a person searched or picked.
 **Because:** a cancel says "not this one". The Want still says whether to look for another. Canceling the Want, or a season of it, turns no Release down, so it blocks none.
 **Revisit if:** people cancel to stop a Download for now, and miss the Release later.
 
@@ -152,7 +152,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 **Except:** no Media path takes the Title. The Download then moves nowhere until a person adds one, so it reads No place and can be canceled.
 
 ### A Job that ended on a cancel stays `failed` and reads Canceled
-**Chose:** the Job stays `failed`. `job_list` serves `canceled` when its newest step is the refuse step of a person's cancel. That step names who canceled (`StepDetail::Canceled`) ([#1879]).
+**Chose:** the Job stays `failed`. `job_list` serves `canceled` when its newest step is the refuse step of a person's cancel. That step names who canceled (`StepDetail::Canceled`).
 **Over:** ending such a Job in state `canceled`.
 **Because:** the state `canceled` means no search ran. Pacing skips such a Job when it reads when a Part was last searched, and the fold reads `failed`.
 **Revisit if:** another reader needs to tell such a Job from a failed one.
@@ -166,19 +166,19 @@ Once the cause is gone, the next search takes the same Release. The client answe
 ## Leaving the client
 
 ### A placed Download follows its Tracker's rule, read every round
-**Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`) ([#1217]). A Tracker gone from Config is Unmanaged. Seed time counts from placing. Ratios come from the round's list, and a Download missing from it is no longer Bowerbird's. An old `downloads.after_placing: remove` became `seed_time: 0s`, since Managed needs a condition.
+**Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`). A Tracker gone from Config is Unmanaged. Seed time counts from placing. Ratios come from the round's list, and a Download missing from it is no longer Bowerbird's. An old `downloads.after_placing: remove` became `seed_time: 0s`, since Managed needs a condition.
 **Over:** copying the rule onto each Job when it places; global `downloads` settings.
 **Because:** a saved rule applies from the next round to every Download of that Tracker, old ones too, with no stored copy to edit. Counting from placing works with any client.
 **Revisit if:** a client reports its own seeding time and sites count from completion.
 
 ### Only the Tracker states a seeding rule
-**Chose:** no rule is read from a site's Listings, and a stored `seed_rule` key is ignored ([#699], [#1228]).
+**Chose:** no rule is read from a site's Listings, and a stored `seed_rule` key is ignored.
 **Over:** a Listing's `seed_rule` that every removal waited for.
-**Because:** no shipped Adapter filled it. See [trackers.md](trackers.md#a-seeding-rule-lives-only-on-its-tracker-1217).
+**Because:** no shipped Adapter filled it. See [trackers.md](trackers.md#a-seeding-rule-lives-only-on-its-tracker).
 **Revisit if:** a site states its rule in its answers and people want it read.
 
 ### A complete Download nothing was placed from follows its Tracker's rule
-**Chose:** when a Job lets go of a Download it did not place, one function decides (`Engine::let_go`) ([#990], [#1228]):
+**Chose:** when a Job lets go of a Download it did not place, one function decides (`Engine::let_go`):
 
 | The Download | What happens |
 |---|---|
@@ -188,47 +188,25 @@ Once the cause is gone, the next search takes the same Release. The client answe
 | complete, Managed | seeds until its rule is met, counted from the let-go |
 | complete, Unmanaged, or its Tracker is gone from Config | stays in the client |
 
-One that stays is listed in the Job's `seeding_out`, and the sweep treats it as a placed one. No path removes a Download another hold still has ([#1044], [#1541]). A hold is a Job running with it, one placed from it and still seeding, or one seeding it out. The last hold to go removes it.
+One that stays is listed in the Job's `seeding_out`, and the sweep treats it as a placed one. No path removes a Download another hold still has. A hold is a Job running with it, one placed from it and still seeding, or one seeding it out. The last hold to go removes it.
 **Over:** removing every unplaced Download at once; keeping incomplete ones too; a rule of its own for unplaced ones.
 **Because:** Trackers count a snatch when a download completes, so removing a full one early is a hit-and-run. An incomplete torrent cannot seed what it lacks. The same torrent from two Trackers is one Download in the client, so each hold keeps its own Tracker's rule and no Tracker sees a hit-and-run. The cost is disk: an Unmanaged one stays until the client's own limits or a person remove it.
 **Revisit if:** a site counts a partial download as a snatch.
 
 ### A Job that fails seeds its Download out, and keeps it while its files may still be placed
-**Chose:** a Job may fail with nothing placed, and not for the Release's sake. It then puts its Download in `seeding_out` without asking the client, so the Download counts as complete ([#1464]). An unfinished one is included: under Managed it keeps downloading until its seed time removes it. A Download whose files were not placed (`SeedingOut::unplaced`) stays while a Part of the Job is wanted and no later Job placed it, even under `0s` (`job::Seeding::placeable`). Seed time counts from the Job's end.
+**Chose:** a Job may fail with nothing placed, and not for the Release's sake. It then puts its Download in `seeding_out` without asking the client, so the Download counts as complete. An unfinished one is included: under Managed it keeps downloading until its seed time removes it. A Download whose files were not placed (`SeedingOut::unplaced`) stays while a Part of the Job is wanted and no later Job placed it, even under `0s` (`job::Seeding::placeable`). Seed time counts from the Job's end.
 **Over:** a `needs_help` state that waited for a person; removing at once, as for an incomplete Download.
 **Because:** there is nothing for a person to answer. The client may be what failed, so it cannot be asked, and removing a complete Download early is a hit-and-run. The next search takes the same Release again, and would otherwise download it a second time.
 **Revisit if:** Downloads that never place pile up in the client.
 
 ### A removal the client does not answer stays a hold
-**Chose:** when the client does not answer the removal of a refused or replaced Download, the Job records a `seeding_out` entry marked `removal_unanswered` ([#1681]). The sweep removes it in the first round the client answers, whatever the Tracker's rule. Like any hold, it removes nothing another hold still has. A person's cancel waits and tries the whole step again.
+**Chose:** when the client does not answer the removal of a refused or replaced Download, the Job records a `seeding_out` entry marked `removal_unanswered`. The sweep removes it in the first round the client answers, whatever the Tracker's rule. Like any hold, it removes nothing another hold still has. A person's cancel waits and tries the whole step again.
 **Over:** waiting and trying the whole refusal or replacement again, as a cancel does.
 **Because:** only the removal needs the client. The Refusal and the next Release do not. The hold is stored, so a restart keeps it.
 **Revisit if:** a refusal ever needs the removal done before the Job moves on.
 
 ### One query for who holds a Download; removal and placed-as read it apart
-**Chose:** one query, `job::download_holders` ([#1581]). Removal reads `in_client`, and placed-as reads `placed_as`.
+**Chose:** one query, `job::download_holders`. Removal reads `in_client`, and placed-as reads `placed_as`.
 **Over:** two queries, one per caller.
-**Because:** the two ask different things. Removal asks whether a copy in the client is still needed. Placed-as asks which Title the files went to. A torrent client answers a later add of the same torrent with the same id, so that must outlive the copy. A seeding-out entry placed nothing ([#1528]). One query keeps the set of holds in one place.
+**Because:** the two ask different things. Removal asks whether a copy in the client is still needed. Placed-as asks which Title the files went to. A torrent client answers a later add of the same torrent with the same id, so that must outlive the copy. A seeding-out entry placed nothing. One query keeps the set of holds in one place.
 **Revisit if:** a third rule needs a hold the query leaves out.
-
-[#699]: https://github.com/delicatematter/bowerbird/issues/699
-[#990]: https://github.com/delicatematter/bowerbird/issues/990
-[#1044]: https://github.com/delicatematter/bowerbird/issues/1044
-[#1055]: https://github.com/delicatematter/bowerbird/issues/1055
-[#1115]: https://github.com/delicatematter/bowerbird/issues/1115
-[#1157]: https://github.com/delicatematter/bowerbird/issues/1157
-[#1174]: https://github.com/delicatematter/bowerbird/issues/1174
-[#1217]: https://github.com/delicatematter/bowerbird/issues/1217
-[#1228]: https://github.com/delicatematter/bowerbird/issues/1228
-[#1461]: https://github.com/delicatematter/bowerbird/issues/1461
-[#1464]: https://github.com/delicatematter/bowerbird/issues/1464
-[#1528]: https://github.com/delicatematter/bowerbird/issues/1528
-[#1541]: https://github.com/delicatematter/bowerbird/issues/1541
-[#1581]: https://github.com/delicatematter/bowerbird/issues/1581
-[#1681]: https://github.com/delicatematter/bowerbird/issues/1681
-[#1859]: https://github.com/delicatematter/bowerbird/issues/1859
-[#1867]: https://github.com/delicatematter/bowerbird/issues/1867
-[#1879]: https://github.com/delicatematter/bowerbird/issues/1879
-[#1899]: https://github.com/delicatematter/bowerbird/issues/1899
-[#1998]: https://github.com/delicatematter/bowerbird/issues/1998
-[#2777]: https://github.com/delicatematter/bowerbird/issues/2777

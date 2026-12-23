@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ErrorBox, useAction } from "./common";
 import { Checkbox } from "./checkbox";
 
-/** A tick in a table row, saved as soon as it is clicked: it reads the new value at once, busy until the save answers (#2192). */
+/** A tick in a table row, saved as soon as it is clicked: it reads the new value at once, busy until the save answers. */
 export function SavedCheckbox(props: { on: boolean; label: string; disabled?: boolean; onSet: (on: boolean) => Promise<unknown> }) {
   const action = useAction();
   const [clicked, setClicked] = useState<boolean>();

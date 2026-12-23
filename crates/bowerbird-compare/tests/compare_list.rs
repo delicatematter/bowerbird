@@ -360,7 +360,7 @@ impl World {
     }
 
     /// Decide's accepted `rule chain` step of `job_id` for `release`, at `level`.
-    /// `compared` as Decide stores it: a step from before #2488 has none.
+    /// `compared` as Decide stores it: a step from an older build has none.
     async fn decided(&self, job: (&JobId, &Title), release: &str, level: usize, compared: Value) {
         let step = json!({
             "stage": "decide", "step": "rule chain", "outcome": "accepted",
@@ -722,7 +722,7 @@ async fn a_differed_row_lists_exactly_what_differs() {
     assert_eq!(brass["theirs"]["lines"][0]["bytes"], 4 * GB);
 }
 
-/// #1949: an HDR season beside their SDR one differs by HDR alone, and each line carries
+/// An HDR season beside their SDR one differs by HDR alone, and each line carries
 /// the HDR its name reads to.
 #[tokio::test]
 async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
@@ -1130,7 +1130,7 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
     );
 }
 
-/// #1526: a Feed's Release from a Tracker not used for the Title was never judged; it reads
+/// A Feed's Release from a Tracker not used for the Title was never judged; it reads
 /// ruled out for that reason, as of when the Feed showed it, not not seen.
 #[tokio::test]
 async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
@@ -1160,7 +1160,7 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
     );
 }
 
-/// #1773: a Feed showed an episode the source did not list, even looked up again. By the
+/// A Feed showed an episode the source did not list, even looked up again. By the
 /// time Compare reads, the source lists it and today's rules take the name. The row gives
 /// the reason as it stood when the Feed showed it.
 #[tokio::test]
@@ -1246,7 +1246,7 @@ async fn a_feed_reject_todays_rules_take_has_no_reason_and_a_pack_is_one_row() {
     assert_eq!(row["bowerbird"]["nothing"]["reason"], Value::Null, "{list}");
 }
 
-/// #1584: a Release in the film's own language is `original`, as Decide reads it, not a dub.
+/// A Release in the film's own language is `original`, as Decide reads it, not a dub.
 #[tokio::test]
 async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
     let world = World::new(true);
@@ -1284,7 +1284,7 @@ async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
     );
 }
 
-/// BEHAVIORS.md 4.50 (#1781): a bare name from a Hungarian Category is explained as the
+/// BEHAVIORS.md 4.50: a bare name from a Hungarian Category is explained as the
 /// Hungarian dub Decide turned down.
 #[tokio::test]
 async fn a_feed_rejects_category_language_gives_its_reason() {
@@ -1573,13 +1573,13 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
         })
         .await;
     world.grab(3.0, film(86), "Long.Tide.2024.2160p-GRP").await;
-    // An open Want's file at the top Level, on target, held at their grab (#1468).
+    // An open Want's file at the top Level, on target, held at their grab.
     let (_, part) = world.film("Velvet Harbor", 87).await;
     world.file(&part, Resolution::P1080, 6, 30.0).await;
     world
         .grab(2.75, film(87), "Velvet.Harbor.2024.2160p-GRP")
         .await;
-    // Near-miss: a done Want's file at the top Level, off target, is still looked for (#2142).
+    // Near-miss: a done Want's file at the top Level, off target, is still looked for.
     let (finished, part) = world.film("Hollow Pines", 88).await;
     world.file(&part, Resolution::P1080, 4, 30.0).await;
     world.with(move |c| done(c, &finished)).await;
@@ -1784,7 +1784,7 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
     world
         .grab(1.0, special, "Glass.Orchard.S00E01.1080p-GRP")
         .await;
-    // Nothing later, but nothing listed yet: the first listing joins "all" (#1775).
+    // Nothing later, but nothing listed yet: the first listing joins "all".
     let (show, _) = world.show("Copper Bay", 75, 0).await;
     let scope = Scope {
         future: false,
@@ -1812,7 +1812,7 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
 
 const GB: u64 = 1_000_000_000;
 
-/// #2542: a choice judged again reads its latest step, its Level and Comparison both. One that,
+/// A choice judged again reads its latest step, its Level and Comparison both. One that,
 /// judged again, is no longer taken is gone.
 #[tokio::test]
 async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone() {
@@ -1821,7 +1821,7 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
     world.file(&part, Resolution::P720, 4, 10.0).await;
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world.choose(1.0, &film, &[part], release).await;
-    // As a build before #2488 stored it: no Comparison.
+    // As an older build stored it: no Comparison.
     world.decided((&job, &film), release, 1, json!([])).await;
     let side = |level: usize, resolution: &str| {
         json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
@@ -1869,7 +1869,7 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
     );
 }
 
-/// #2888: a pack's rows follow its Job as it is now. A season pack was chosen for
+/// A pack's rows follow its Job as it is now. A season pack was chosen for
 /// seven episodes, then judged again to hold only three.
 #[tokio::test]
 async fn a_pack_choice_shows_only_on_the_episodes_it_still_holds() {
@@ -1908,7 +1908,7 @@ async fn a_pack_choice_shows_only_on_the_episodes_it_still_holds() {
     assert_eq!(word(first), "bowerbird_nothing", "{first}");
 }
 
-/// #2888: a line kept from the search at their grab follows Bowerbird's own Job for that
+/// A line kept from the search at their grab follows Bowerbird's own Job for that
 /// Release. A kept line with no Job stays as it was read then.
 #[tokio::test]
 async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
@@ -1950,8 +1950,8 @@ async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
     assert_eq!(lines("Quiet Harbor"), [alone], "{list}");
 }
 
-/// #1772: a row only Bowerbird chose on says whether it fills a missing Part or replaces a
-/// held file, and with which Levels: the held one only in its Comparison (#2532).
+/// A row only Bowerbird chose on says whether it fills a missing Part or replaces a
+/// held file, and with which Levels: the held one only in its Comparison.
 #[tokio::test]
 async fn a_bowerbird_choice_says_what_it_replaces() {
     let world = World::new(true);
@@ -2083,7 +2083,7 @@ async fn a_bowerbird_choice_says_what_it_replaces() {
     );
 }
 
-/// #2609: a pack's kind comes from the comparison Decide made, not from judging each held
+/// A pack's kind comes from the comparison Decide made, not from judging each held
 /// file again: a 1080p file the Profile reads as Level 1 today still reads Higher level
 /// when the step held it at Level 2.
 #[tokio::test]
@@ -2125,7 +2125,7 @@ async fn one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison() {
     );
 }
 
-/// #2609: a held file no comparison covers reads no kind, never Missing.
+/// A held file no comparison covers reads no kind, never Missing.
 #[tokio::test]
 async fn a_held_file_with_no_comparison_reads_no_kind() {
     let world = World::new(true);
@@ -2159,7 +2159,7 @@ fn verdicts(list: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// #1771: a Not seen grab carries Bowerbird's verdict on their Release, judged with the
+/// A Not seen grab carries Bowerbird's verdict on their Release, judged with the
 /// Title's aliases and Tags and the file held at their grab, and each verdict is counted.
 #[tokio::test]
 async fn a_not_seen_grab_carries_bowerbirds_verdict() {
@@ -2281,7 +2281,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
         ],
         "{list}"
     );
-    // #2488, #2657: the held file against their Release, the score deciding.
+    // The held file against their Release, the score deciding.
     let long_shore = (list["items"].as_array().unwrap().iter())
         .find(|row| row["name"] == "Long Shore")
         .unwrap();
@@ -2315,7 +2315,7 @@ fn id_made_at(prefix: &str, seconds: i64) -> String {
     )
 }
 
-/// #1771: an episode Bowerbird listed only after their grab, of a Title it had then, reads
+/// An episode Bowerbird listed only after their grab, of a Title it had then, reads
 /// Not listed, not Not seen. A Title made after their grab is judged instead.
 #[tokio::test]
 async fn an_episode_listed_after_their_grab_reads_not_listed() {
@@ -2347,7 +2347,7 @@ async fn an_episode_listed_after_their_grab_reads_not_listed() {
     assert_eq!(causes(&list), ["not_listed", "not_seen"], "{list}");
 }
 
-/// #1771: a read back makes thousands of rows; each page judges its Not seen rows, and the
+/// A read back makes thousands of rows; each page judges its Not seen rows, and the
 /// pages hold each row once.
 #[tokio::test]
 async fn compare_list_pages_through_thousands_of_judged_rows() {
@@ -2437,7 +2437,7 @@ impl World {
     }
 }
 
-/// #1771: a held two-episode file is measured as Decide measures it: its bytes split across
+/// A held two-episode file is measured as Decide measures it: its bytes split across
 /// its episodes, over its container's running time. 4 GB over two hours is 2 GB/h held, off
 /// the 3.3 GB/h target; their 1.5 GB episode is 2 GB/h too, no nearer, so not better. Measured
 /// whole over one listed episode, the file would read 5.4 GB/h and theirs Takes.
@@ -2467,7 +2467,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
     );
 }
 
-/// #1771: a season pack grabbed over two episodes, each with its own held file, folds into
+/// A season pack grabbed over two episodes, each with its own held file, folds into
 /// one row judged for both: the files differ, the grab does not.
 #[tokio::test]
 async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
@@ -2498,7 +2498,7 @@ async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
     );
 }
 
-/// #1771: a Not seen row whose Title's Profile is gone carries no verdict.
+/// A Not seen row whose Title's Profile is gone carries no verdict.
 #[tokio::test]
 async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
     let world = World::new(true);
@@ -2526,7 +2526,7 @@ async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
     );
 }
 
-/// #2359: a season pack grabbed with no size is measured by the files it imported, summed
+/// A season pack grabbed with no size is measured by the files it imported, summed
 /// over its episodes: 2 GB an episode fits Level 1, so it Takes.
 #[tokio::test]
 async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
@@ -2567,7 +2567,7 @@ async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
     );
 }
 
-/// #2359: a grab with no size and no import reads Size unknown, not turned down by Level.
+/// A grab with no size and no import reads Size unknown, not turned down by Level.
 #[tokio::test]
 async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
     let world = World::new(true);
@@ -2586,7 +2586,7 @@ async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
 }
 
 /// Two wanted films share a name and differ by year. Their grab naming no year could
-/// be either, so it is turned down as a search would (#1459); one naming its year Takes.
+/// be either, so it is turned down as a search would; one naming its year Takes.
 #[tokio::test]
 async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films() {
     let mut world = World::new(true);
@@ -2637,9 +2637,9 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
     );
 }
 
-/// #2760: a Feed reject under a foreign title carries its Tracker's ids, so a re-judging
+/// A Feed reject under a foreign title carries its Tracker's ids, so a re-judging
 /// reads the Title match as the search did. The foreign title holds the Title's name, as an
-/// agreeing id needs since #2916.
+/// agreeing id needs.
 #[tokio::test]
 async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
     let world = World::new(true);
@@ -2718,7 +2718,7 @@ async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
     job
 }
 
-/// #2762: both sides kept one file when Bowerbird's Job judged their grab's name as no
+/// Both sides kept one file when Bowerbird's Job judged their grab's name as no
 /// better than the file held. A Job that judged another name says nothing of it.
 #[tokio::test]
 async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_does_not() {
@@ -2760,7 +2760,7 @@ async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_doe
     );
 }
 
-/// #2814: a held file that runs 20 of 120 minutes is named on the row, marked Incomplete
+/// A held file that runs 20 of 120 minutes is named on the row, marked Incomplete
 /// with its Level, and their Release is held against it as `held_incomplete`. A choice
 /// whose comparison is `held_incomplete` fills the film: it reads Missing.
 #[tokio::test]
@@ -2830,7 +2830,7 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
     assert_eq!(line["compared"][0]["held"]["incomplete"], true, "{line}");
 }
 
-/// #2867: the count is the header badge's, without dismissed Warnings.
+/// The count is the header badge's, without dismissed Warnings.
 #[tokio::test]
 async fn warnings_count_those_not_dismissed() {
     let world = World::new(false);
@@ -2904,7 +2904,7 @@ impl World {
     }
 }
 
-/// #3080: Go Active's list. Each waiting choice goes under what most of its Parts get, with
+/// Go Active's list. Each waiting choice goes under what most of its Parts get, with
 /// its size and the bytes of the held files it replaces. Only a Job's latest choice counts,
 /// and a Job no longer waiting counts none.
 #[tokio::test]

@@ -5,7 +5,7 @@ import { numbersIn } from "./numbers-in.ts";
 
 const line = (key: string, to: string) => ({ key, text: key, to, fix: "Fix" });
 
-test("#3177: a Config file's line names the file, its first reason and how many more", () => {
+test("a Config file's line names the file, its first reason and how many more", () => {
   const field = { field: "media_paths", message: "a list" };
   const library = invalidItemLine({ kind: "library", file: "library/library.yaml", errors: [field] });
   assert.match(library.text, /^library\/library\.yaml .*media_paths.*a list/);
@@ -16,7 +16,7 @@ test("#3177: a Config file's line names the file, its first reason and how many 
   assert.deepEqual(numbersIn(whole.text), ["1"]);
 });
 
-test("#3177: a Config file's line stands beside another line to the same page, and hides none", () => {
+test("a Config file's line stands beside another line to the same page, and hides none", () => {
   const files = ["harbor", "lantern"].map((id) =>
     invalidItemLine({ kind: "tracker", file: `trackers/${id}.yaml`, errors: [{ field: "", message: "not valid YAML" }] }),
   );

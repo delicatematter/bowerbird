@@ -142,7 +142,7 @@ pub enum Joins<'a> {
 
 /// Records each file as a media file of the Title it joins, and marks its Parts
 /// `available`; a multi-episode file is recorded once for each Part it holds. A new file of a
-/// Part that [`holds`] another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
+/// Part that [`holds`] another is listed `extra_video` instead. `gone` is what this scan found missing
 /// from the Media path. Runs in the caller's transaction, so a file is adopted whole or not
 /// at all.
 pub fn adopt(
@@ -430,8 +430,8 @@ fn film_folder_title(
 
 /// Whether the Part holds a live file this scan did not find missing, so a new file at
 /// `path` would be its second. An upgrade retires every live file of its Part, and a video
-/// a person put beside the film may be another film (#1480). `path` where an upgrade retired the Part's own file is
-/// not second: that is the old file put back, which the next upgrade may delete (#1328).
+/// a person put beside the film may be another film. `path` where an upgrade retired the Part's own file is
+/// not second: that is the old file put back, which the next upgrade may delete.
 fn holds(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -450,7 +450,7 @@ fn holds(
 
 /// Whether the Part holds a live file this scan did not find missing. A piece of `set`,
 /// the pieces coming back together, does not count: they come back one by one. A piece of
-/// another set does (#1675).
+/// another set does.
 fn holds_other(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -562,7 +562,7 @@ impl Adoption {
     }
 
     /// Records a known multi-episode file for each of its episodes whose own file went and
-    /// that holds nothing now (#1569). Not where a person said which episodes it is, nor for
+    /// that holds nothing now. Not where a person said which episodes it is, nor for
     /// an episode that never lost a file: Radarr or Sonarr may have said the file is not
     /// that episode's (`relink`). Unlike [`holds`], with no put-back exception: an upgrade
     /// that retired an episode's row here moved it off this file.
@@ -610,7 +610,7 @@ impl Adoption {
 
     /// A file marked gone that is back: its rows are live again and each Part it holds
     /// that is not `available` meanwhile is. A row whose Part holds another file now stays
-    /// gone and the file is listed `extra_video`, as a second copy is (#1480); a piece's own
+    /// gone and the file is listed `extra_video`, as a second copy is; a piece's own
     /// `set` coming back with it is not another file. `false` when no row at `path` is gone,
     /// or its Title was removed: a removed Title's files never come back.
     fn revive(
@@ -963,7 +963,7 @@ pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool
 }
 
 /// Whether the Part is held: it has a live file and none is [`Incomplete`]. An incomplete file
-/// holds nothing, Locked or not (#2251).
+/// holds nothing, Locked or not.
 pub fn holds_whole(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
     Ok(!live(connection, part_id)?.is_empty() && !part_incomplete(connection, part_id)?)
 }
@@ -986,7 +986,7 @@ pub fn judged(
     ))
 }
 
-/// The Title of each file's Part, in one read: a Media path may hold thousands (#2545).
+/// The Title of each file's Part, in one read: a Media path may hold thousands.
 fn titles_of(
     connection: &Connection,
     files: &[MediaFile],
@@ -1308,7 +1308,7 @@ fn clear_retired(
 }
 
 /// Every path the Media path has a row for, gone ones too. A path only replaced rows hold
-/// is not known: the upgrade deleted that file, so one found there is new (#1328).
+/// is not known: the upgrade deleted that file, so one found there is new.
 pub fn known_paths(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1570,7 +1570,7 @@ pub(crate) fn set_not_found(
 
 /// A removed Title's file: kept on disk when it was removed, or back since. No Title in the
 /// Library holds it, so a scan lists it under `removed` (BEHAVIORS.md 8.27); its rows stay
-/// for asking again to take it back (#1233).
+/// for asking again to take it back.
 fn of_removed(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1622,7 +1622,7 @@ pub(crate) fn is_known(
     path: &LibraryPath,
 ) -> Result<bool, StoreError> {
     // The unary `+` keeps the planner off `media_file_live_media_path`, which it would walk
-    // over every live file; the UNIQUE key finds the path's rows (#2472).
+    // over every live file; the UNIQUE key finds the path's rows.
     let mut statement = connection.prepare(
         "SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
              AND +json_extract(body, '$.replaced_by') IS NULL",
@@ -1748,7 +1748,7 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracks: Option<Tracks>,
     /// Its headers' last read, unless that read failed. A scan reads them again only when
-    /// this build has not or the file changed since (#2394).
+    /// this build has not or the file changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub headers_read: Option<HeadersRead>,
@@ -1758,7 +1758,7 @@ pub struct MediaFile {
     pub read_failed: bool,
     /// What a Level measures a file a Job placed by: its share, by running time, of the
     /// size its Release was judged at, so a sample left out of the Library does not move it
-    /// out of the Level that took it (#873). None: its own `bytes`, as for an adopted file.
+    /// out of the Level that took it. None: its own `bytes`, as for an adopted file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub judged_bytes: Option<u64>,
@@ -1901,7 +1901,7 @@ impl MediaFile {
     }
 
     /// A Job placed it and Verify read its headers: a disc image or a container Bowerbird
-    /// does not read was placed on its size alone (#2583).
+    /// does not read was placed on its size alone.
     fn verified(&self) -> bool {
         self.release_name.is_some() && self.unchecked.is_none()
     }
@@ -2024,7 +2024,7 @@ fn record_with(
 }
 
 /// `file` as [`record`] would store it once a scan read its headers, but not stored: what a
-/// video beside a held file is weighed as (#3078).
+/// video beside a held file is weighed as.
 pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFailure>) -> MediaFile {
     let mut unrecorded = MediaFile {
         id: MediaFileId::generate(),
@@ -2219,7 +2219,7 @@ pub fn live_of_title(
 }
 
 /// [`on_disk`] of each of the Titles' Parts holding a file, with the Parts it is [`sharing`]
-/// with: two statements for them all, not two a Part (#2813, #2830).
+/// with: two statements for them all, not two a Part.
 pub fn on_disk_of_titles(
     connection: &Connection,
     title_ids: &[&TitleId],
@@ -2410,7 +2410,7 @@ pub struct MediaPathHeld {
     /// Held Titles with a live file in the Media path, found or not.
     pub titles: u32,
     /// Live files in the Media path, not a removed Title's kept ones: the Library lists
-    /// neither (#1909). Nor not found ones: a refused scan did not find them (#1900).
+    /// neither. Nor not found ones: a refused scan did not find them.
     pub files: u32,
     /// Those files' bytes.
     pub bytes: u64,
@@ -2792,7 +2792,7 @@ mod tests {
         assert_eq!(names(unknown).await, [show]);
     }
 
-    /// #2466: an upgrade placed at the old file's path deletes the replaced row; the Title
+    /// An upgrade placed at the old file's path deletes the replaced row; the Title
     /// still arrived when its first file did.
     #[tokio::test]
     async fn an_upgrade_at_the_same_path_keeps_the_titles_place_in_recently_added() {

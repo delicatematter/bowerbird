@@ -125,7 +125,7 @@ mod tests {
 
     use super::*;
 
-    /// #2633: every run in the shared file sets its kind from a track name in any case, so the
+    /// Every run in the shared file sets its kind from a track name in any case, so the
     /// UI reading the same file drops exactly the names the reader turned into kinds.
     #[test]
     fn every_kind_word_in_the_shared_file_sets_its_kind() {

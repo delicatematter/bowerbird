@@ -1,6 +1,6 @@
 //! Compare's own search for a grab Bowerbird has no choice for, and the poll's import of
 //! what they added. Times are the wall clock's, as the poller reads it. Reading begins at
-//! the first poll, so a grab after it is written after that poll (#1835).
+//! the first poll, so a grab after it is written after that poll.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use crate::common;
@@ -122,7 +122,7 @@ fn release(name: &str) -> Release {
     }
 }
 
-/// #1774: a film added there is grabbed there at once, and its file is there by the next
+/// A film added there is grabbed there at once, and its file is there by the next
 /// poll. That poll imports it and asks the Trackers once what Bowerbird would have chosen.
 #[tokio::test]
 async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
@@ -160,7 +160,7 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     );
 }
 
-/// #1774: the first read goes back 30 days and keeps an older grab, but searches only for
+/// The first read goes back 30 days and keeps an older grab, but searches only for
 /// grabs since reading began.
 #[tokio::test]
 async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
@@ -186,7 +186,7 @@ async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
     );
 }
 
-/// #1774: a film with no file yet is the engine's own to search for.
+/// A film with no file yet is the engine's own to search for.
 #[tokio::test]
 async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     let setup = Setup::new(|_, now| {
@@ -218,7 +218,7 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     );
 }
 
-/// #1774: their Release on Bowerbird's own Tracker, judged as Best Release judges it.
+/// Their Release on Bowerbird's own Tracker, judged as Best Release judges it.
 #[tokio::test]
 async fn a_search_that_lists_their_release_judges_it() {
     let setup = Setup::new(|file, now| {
@@ -237,7 +237,7 @@ async fn a_search_that_lists_their_release_judges_it() {
     assert_eq!(row["theirs"]["lines"][0]["seen"], true, "{row}");
 }
 
-/// #1774: a search that would take nothing is why Bowerbird chose nothing.
+/// A search that would take nothing is why Bowerbird chose nothing.
 #[tokio::test]
 async fn a_search_that_takes_nothing_says_why() {
     let setup = Setup::new(|file, now| {
@@ -265,7 +265,7 @@ async fn a_search_that_takes_nothing_says_why() {
     );
 }
 
-/// #1774: a search no Tracker answered says nothing about what they list: the row keeps
+/// A search no Tracker answered says nothing about what they list: the row keeps
 /// its own cause.
 #[tokio::test]
 async fn a_search_no_tracker_answered_does_not_read_not_seen() {

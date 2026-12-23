@@ -137,7 +137,7 @@ text_enum! {
 
 /// The Classifier: what a Title is, from its metadata. Kind and decade always; genres,
 /// language and the descriptive words below when the metadata names them. Never where it
-/// comes from or who made it (#1947), and never `daily` or `anime`: see `suggested`.
+/// comes from or who made it, and never `daily` or `anime`: see `suggested`.
 pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
     let mut tags = BTreeSet::new();
     let mut add = |raw: &str| tags.extend(Tag::new(raw));
@@ -359,7 +359,7 @@ mod tests {
         }
     }
 
-    /// #1947: where a Title comes from and who made it are not what it is. Made-up answers.
+    /// Where a Title comes from and who made it are not what it is. Made-up answers.
     #[test]
     fn no_country_studio_or_network_is_a_tag() {
         let cases: &[(Kind, TitleFacts, &[&str])] = &[
@@ -402,7 +402,7 @@ mod tests {
         }
     }
 
-    /// Design #926: `daily` and `anime` are offered, never classified.
+    /// `daily` and `anime` are offered, never classified.
     #[test]
     fn numbering_tags_are_only_suggested() {
         let talk = TitleFacts {

@@ -1,4 +1,4 @@
-//! #1466: scene-shaped Releases from finished Download to placed, verified file, with the real
+//! Scene-shaped Releases from finished Download to placed, verified file, with the real
 //! Unpack, HeaderReader and Placer. Each Release in `fixtures/scene` holds a real H.264 video in
 //! stored RAR 4 or RAR 5 volumes, beside a sample, an nfo, an sfv and a subtitles archive.
 #![allow(

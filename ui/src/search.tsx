@@ -127,7 +127,7 @@ export async function addWant(
     release_name: releaseName,
   });
   const ids = idsOf(pick);
-  // #763: start_spacing_seconds spaces the worker's matches apart, so a second quick add would wait.
+  // Start_spacing_seconds spaces the worker's matches apart, so a second quick add would wait.
   if (ids == null || want.matched) return { want };
   try {
     const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, ...ids });

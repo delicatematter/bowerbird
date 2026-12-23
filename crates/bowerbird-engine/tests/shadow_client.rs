@@ -1,5 +1,5 @@
-//! Every path that could reach the download client in Shadow (invariant 7, #1437). Design
-//! #1234: a stuck download added while Active is given up on under the same rule,
+//! Every path that could reach the download client in Shadow (invariant 7).
+//! A stuck download added while Active is given up on under the same rule,
 //! and its replacement is only recorded. A download added while Active finishes as in
 //! Active, so a seeding rule or a cancel still removes it. Nothing new is ever added.
 #![allow(
@@ -165,7 +165,7 @@ impl Harness {
     }
 }
 
-/// #1234: a download added while Active that never starts is given up on in Shadow, as in
+/// A download added while Active that never starts is given up on in Shadow, as in
 /// Active. The stuck one is removed and refused; the next Release is recorded and never added.
 /// Back in Active that one is added once.
 #[tokio::test(start_paused = true)]
@@ -292,7 +292,7 @@ async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
     }
 }
 
-/// #2866: a film held by a waiting Shadow choice reads Shadowed
+/// A film held by a waiting Shadow choice reads Shadowed
 /// as its last search, and Pick Release lists its Releases as with nothing downloading. Any of
 /// them can be picked, the choice too, and is recorded in its place, with nothing added or
 /// removed.

@@ -1,5 +1,4 @@
-//! A long name the source finds nothing for is found by its start, at one more call
-//! (#2023).
+//! A long name the source finds nothing for is found by its start, at one more call.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;

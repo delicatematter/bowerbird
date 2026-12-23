@@ -1,15 +1,15 @@
-// The Organizer's rules (#2660, #2758): marks, the plan Apply sends and the footer's sums. Marks live in the Library
+// The Organizer's rules: marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
 import { keepChange, sameAt } from "./file-keep.ts";
 import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
 import { countOf } from "./words.ts";
 
-/** What Library Doctor's expansion marks a held file for (#2928). */
+/** What Library Doctor's expansion marks a held file for. */
 export type FileMark = "replace" | "ignore" | "unignore";
 
 /**
  * What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. `files`: by media file.
- * `keeps`: by a duplicate's media file, which of its files is kept (#3078).
+ * `keeps`: by a duplicate's media file, which of its files is kept.
  */
 export type Mark = {
   profile?: ProfileId;

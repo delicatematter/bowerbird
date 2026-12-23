@@ -4,8 +4,8 @@ import type { Ref } from "react";
 export type CheckboxType = "inside-table-row" | "switch";
 
 /**
- * Every on/off value on every page (#959). `busy` while its change saves: it reads its new value at full strength
- * and takes no click; `disabled` is drawn faded, which reads as unavailable (#2192).
+ * Every on/off value on every page. `busy` while its change saves: it reads its new value at full strength
+ * and takes no click; `disabled` is drawn faded, which reads as unavailable.
  */
 export function Checkbox(props: {
   type: CheckboxType;

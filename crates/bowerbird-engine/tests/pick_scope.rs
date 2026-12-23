@@ -80,7 +80,7 @@ impl Harness {
         });
         let added = self.call("want_add", input).await;
         // Behind the wall clock, so a match stamped by the wall clock and not by the round's
-        // `now` hides the round's own search (#1986).
+        // `now` hides the round's own search.
         self.minutes(now() - 10 * MINUTE, 0..=2).await;
         self.call("want_get", json!({"want_id": added["id"]})).await
     }
@@ -108,7 +108,7 @@ impl Harness {
 type Asked = (Option<u32>, Option<u32>);
 
 /// Each search says what each Tracker was asked and how many Releases it brought: a Want's
-/// that found nothing (#1856), and a list's (#2636). A list asks for the episode or season it
+/// that found nothing, and a list's. A list asks for the episode or season it
 /// is for, though season 1 is still missing.
 #[tokio::test(start_paused = true)]
 async fn each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for() {
@@ -125,7 +125,7 @@ async fn each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for() {
 
     let title_id = &got["want"]["title"]["id"];
     let (listed, asked) = h.list(title_id, Some(1)).await;
-    // Finding nothing, it asks the season too (#2784).
+    // Finding nothing, it asks the season too.
     let episode_then_season = [(Some(2), Some(1)), (Some(2), None)];
     assert_eq!(asked, episode_then_season, "episode 1");
     assert_eq!(listed["terms"], json!([terms(0), terms(0)]), "episode 1");
@@ -166,7 +166,7 @@ async fn a_pick_with_no_kept_list_searches_its_episode_and_is_then_listed_runnin
 /// BEHAVIORS.md 1.24: a pick of one episode out of a running season pack, itself a pick or
 /// Decide's choice, takes that episode alone, and the pack goes on for the other. A restart
 /// judges the shrunk pack no more: its Profile never changed, so it keeps downloading even once
-/// a single for its last episode turns up (#1998).
+/// a single for its last episode turns up.
 #[tokio::test(start_paused = true)]
 async fn a_pick_out_of_a_running_pack_leaves_it_the_rest_across_a_restart() {
     for pack_picked in [true, false] {

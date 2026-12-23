@@ -54,7 +54,7 @@ async fn held(world: &World, name: &str) -> (Want, PathBuf) {
     (want, video)
 }
 
-/// #2793: a fresh instance deletes a removed Title's files; saved off, the next removal keeps
+/// A fresh instance deletes a removed Title's files; saved off, the next removal keeps
 /// them.
 #[tokio::test]
 async fn a_removed_titles_files_are_deleted_until_a_save_turns_it_off() {

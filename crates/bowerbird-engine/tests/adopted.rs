@@ -346,8 +346,8 @@ async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() 
     assert!(rating.is_none(), "a source with no score: {none}");
 }
 
-/// The folder's name finds nothing; the file's finds the film, asked by the worker (#1032) or
-/// by `title_refresh` without an id (#1186).
+/// The folder's name finds nothing; the file's finds the film, asked by the worker or
+/// by `title_refresh` without an id.
 #[tokio::test]
 async fn a_folder_name_that_finds_nothing_tries_the_files() {
     for asked in ["the worker", "title_refresh"] {
@@ -370,7 +370,7 @@ async fn a_folder_name_that_finds_nothing_tries_the_files() {
     }
 }
 
-/// #2023: the source finds nothing for the folder's whole name, and finds it by its start.
+/// The source finds nothing for the folder's whole name, and finds it by its start.
 #[tokio::test]
 async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
     let long = "Night Kitchen with Ada Vale";
@@ -401,7 +401,7 @@ async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
     );
 }
 
-/// #1042: the source lists the best-known first, so an exact tie of name and year takes it
+/// The source lists the best-known first, so an exact tie of name and year takes it
 /// and says so. Wanting the second by its id makes it its own Title, placed second, so its
 /// folder will carry the id.
 #[tokio::test]
@@ -416,7 +416,7 @@ async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_o
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(2082), false));
     assert_eq!(title.namesakes, Some(Namesakes { place: 1, of: 2 }));
     let logged = events.recv().await.unwrap();
-    // An Event holds no Described text (#2150).
+    // An Event holds no Described text.
     let named = Title {
         poster: None,
         genre: None,
@@ -442,7 +442,7 @@ async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_o
 }
 
 /// A film with no year that fits several still needs a match; title_refresh records the
-/// attempt with the mark, so the Unmatched tab has the candidates to pick from (#265).
+/// attempt with the mark, so the Unmatched tab has the candidates to pick from.
 #[tokio::test]
 async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
     let h = Harness::new();
@@ -471,7 +471,7 @@ async fn a_film_with_no_year_waits_for_a_match_and_takes_one() {
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(841), false));
 }
 
-/// #1042: a folder's id is matched by a lookup, then placed by one search, beside a plain
+/// A folder's id is matched by a lookup, then placed by one search, beside a plain
 /// folder of the same name and year, which takes the source's first.
 #[tokio::test]
 async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_first() {
@@ -501,9 +501,9 @@ async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_firs
 }
 
 /// A Title the source cannot fit stays as it is, waiting, with the reason, and is not due
-/// again until the match backoff has passed: a name it does not know, an id it does not know
-/// (#1042), and "Glass Orchard Bonus Disc", which an older build left with `metadata_at` and no id and
-/// so is not matched (#2870).
+/// again until the match backoff has passed: a name it does not know, an id it does not know,
+/// and "Glass Orchard Bonus Disc", which an older build left with `metadata_at` and no id and
+/// so is not matched.
 #[tokio::test]
 async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
     let h = Harness::new();
@@ -560,7 +560,7 @@ async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
     let listed = h.attempts(not_found.clone()).await;
     assert_eq!(listed["total"], 1, "{listed:#}");
 
-    // #345: its only file gone, nobody is asked what it is; file_gone asks the rest.
+    // Its only file gone, nobody is asked what it is; file_gone asks the rest.
     let gone_id = id.clone();
     h.store
         .call(move |c| {
@@ -577,7 +577,7 @@ async fn a_title_the_source_does_not_know_stays_as_it_is_with_the_reason() {
     assert_eq!(listed["total"], 0, "its file gone: {listed:#}");
 }
 
-/// #255: a library of 120 films fills in within minutes on the default budget, oldest
+/// A library of 120 films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]
 async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
@@ -648,7 +648,7 @@ async fn wants_with_an_id_are_matched_by_the_budget_and_one_by_name_waits_its_tu
     assert!(!matched(&by_name).await, "by name");
 }
 
-/// #573: a source that pauses mid-library holds the rest only until the pause ends, spaced
+/// A source that pauses mid-library holds the rest only until the pause ends, spaced
 /// by the budget, each asked once meanwhile; a name it does not know still backs off.
 #[tokio::test]
 async fn a_pause_holds_adopted_titles_until_it_ends_not_an_hour() {
@@ -772,7 +772,7 @@ impl MetadataSource for Pausing {
     }
 }
 
-/// #1049: a show matched to its namesake is matched to the right one. Files stay on the
+/// A show matched to its namesake is matched to the right one. Files stay on the
 /// Parts of the same number, an episode only the old entry had is skipped, a held one gets
 /// a Warning, and the Want stays.
 #[tokio::test]
@@ -841,7 +841,7 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     assert!(message.contains("download under way"), "{message}");
 }
 
-/// #1186: `title_refresh` without an id matches an adopted show as the worker does, by the
+/// `title_refresh` without an id matches an adopted show as the worker does, by the
 /// episodes it holds: only the second Copper Street the source lists has S02E01.
 #[tokio::test]
 async fn title_refresh_matches_an_adopted_show_by_its_episodes_on_disk() {
@@ -864,7 +864,7 @@ async fn title_refresh_matches_an_adopted_show_by_its_episodes_on_disk() {
 }
 
 /// Searches as TMDB does: a film is found by its name or an alias, and the answer lists no
-/// aliases; only a lookup does (#2362).
+/// aliases; only a lookup does.
 struct AliasesOnLookup(Vec<TitleMetadata>);
 
 impl MetadataSource for AliasesOnLookup {
@@ -951,7 +951,7 @@ fn ada_vale() -> Vec<TitleMetadata> {
     ]
 }
 
-/// #2362: a file named exactly as an alternative title of the one result of its year
+/// A file named exactly as an alternative title of the one result of its year
 /// matches that result, though the search answer lists no alternative titles. Two such
 /// results stay a question listing both; the search found them, so it is not `not_found`.
 #[tokio::test]
@@ -997,7 +997,7 @@ async fn an_alternative_title_matches_when_one_result_of_the_year_has_it() {
 }
 
 /// [`AliasesOnLookup`] whose lookups list no alternative titles until it `learns`: a miss
-/// recorded before the source, or Bowerbird, could tell the name was one (#2405).
+/// recorded before the source, or Bowerbird, could tell the name was one.
 struct LearnsAliases {
     source: AliasesOnLookup,
     learned: AtomicBool,
@@ -1081,7 +1081,7 @@ async fn want_the_special(h: &Harness, file: Option<&'static str>) -> TitleId {
     title_id
 }
 
-/// #2405: a miss recorded before the source could tell the name was an alternative title is
+/// A miss recorded before the source could tell the name was an alternative title is
 /// asked again when its wait ends, at most a day after the last try. A scan asks nothing.
 #[tokio::test]
 async fn a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan() {
@@ -1103,7 +1103,7 @@ async fn a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan() {
     assert_eq!(listed["total"], 0, "{listed:#}");
 }
 
-/// #2405, 8.17: the film a recorded miss turns out to be is already held, with no file of
+/// BEHAVIORS.md 8.17: the film a recorded miss turns out to be is already held, with no file of
 /// its own; the asked-again match joins it, so the Library holds one Title for the film.
 #[tokio::test]
 async fn a_recorded_miss_joins_the_film_held_without_a_file() {
@@ -1117,7 +1117,7 @@ async fn a_recorded_miss_joins_the_film_held_without_a_file() {
     assert!(h.open_warnings(WarningKind::NotMerged).await.is_empty());
 }
 
-/// #2405, 8.17: both hold a file for the film, so the asked-again match keeps them two; the
+/// BEHAVIORS.md 8.17: both hold a file for the film, so the asked-again match keeps them two; the
 /// scan's Title stays unmatched under the one `not_merged` a person's pick raised.
 #[tokio::test]
 async fn a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged() {

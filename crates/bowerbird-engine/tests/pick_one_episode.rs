@@ -175,7 +175,7 @@ async fn a_running_episode_reads_running_on_its_season_list() {
     assert_eq!(row(&rows, E2_UHD)["ruled_out"], "Not wanted", "{rows:#?}");
 }
 
-/// A pick asks for its whole season: it answers the left-out episode it brings back (#2220).
+/// A pick asks for its whole season: it answers the left-out episode it brings back.
 #[tokio::test(start_paused = true)]
 async fn a_pick_answers_the_episodes_it_brings_back() {
     let widened = json!([{"season": 1, "number": 2}]);
@@ -191,8 +191,8 @@ async fn a_pick_answers_the_episodes_it_brings_back() {
 }
 
 /// A Want for two of three episodes whose search finds only a season pack takes nothing (4.4),
-/// and its miss names the cause: the pack holds an episode left out (#2747). Pick Release on
-/// the season then lists the pack as not Best, and pickable (4.8, #2748).
+/// and its miss names the cause: the pack holds an episode left out. Pick Release on
+/// the season then lists the pack as not Best, and pickable (4.8).
 #[tokio::test(start_paused = true)]
 async fn a_pack_holding_a_left_out_episode_is_not_taken_and_stays_pickable() {
     let h = Harness::of(Some(60), 3);

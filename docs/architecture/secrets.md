@@ -57,7 +57,7 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 **Over:** `mlock`.
 **Because:** encrypting swap is the host's job, and containers get very little `mlock`.
 
-### A Secret's last use is kept in memory ([#2662](https://github.com/delicatematter/bowerbird/issues/2662))
+### A Secret's last use is kept in memory
 **Chose:** `Secrets::get` takes what reads the value (`SecretUse`) and keeps the time and that use for each name. `secret_list` answers it as `last_use`. `peek` reads without marking a use, for a save's comparison and a Tracker's state.
 **Over:** a row written at each read.
 **Because:** a Tracker or metadata source reads its key at every call, so a stored last use would cost a write per call. Since the last start is enough to see what still reads a Secret.
@@ -77,17 +77,17 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 - The environment sets no Secret field ([settings.md](settings.md)).
 
 **Over:** naming any Secret, or a list of Bowerbird's own that no field may name.
-**Because:** any caller, a Token included, can point an item at an address of its choice. If it could name another item's Secret, or the Session signing key, that Secret would be sent there (#854).
+**Because:** any caller, a Token included, can point an item at an address of its choice. If it could name another item's Secret, or the Session signing key, that Secret would be sent there.
 
-### An empty Secret field takes its own name when that Secret is set (#1852)
-**Chose:** a Secret field that is left out or `""` names its own place (`tmdb.api_key`, `tracker.<id>.username`) once that Secret is set. A required setting names it even before, so its group loads and reads Not set up (#2700). Null on a field that allows it means none, which is what Remove writes.
+### An empty Secret field takes its own name when that Secret is set
+**Chose:** a Secret field that is left out or `""` names its own place (`tmdb.api_key`, `tracker.<id>.username`) once that Secret is set. A required setting names it even before, so its group loads and reads Not set up. Null on a field that allows it means none, which is what Remove writes.
 **Over:** a name only when the field holds one; doing this only on the page.
 **Because:** after `bowerbird secret set` and before the first save, every page would otherwise read the Secret as missing, and a new Tracker could not be saved.
 **Given up:** a setting sees a Secret set on the command line only at the next start or settings save.
 
 ### A save deletes the Secrets it leaves unnamed
 **Chose:** a save that deletes a Config item, empties its Secret field or resets a setting also deletes the Secret named there. It keeps one that something else still names or that the same save sets. Only a Secret under the item's or section's own prefix goes. The answer lists them in `secrets_removed`, and so does a `plan`: both come from `Config::work`.
-**Over:** leaving them for `secret_remove`, or a second call from the page, which can fail alone and which an agent would not make (#3284).
+**Over:** leaving them for `secret_remove`, or a second call from the page, which can fail alone and which an agent would not make.
 **Because:** a key that nothing uses should not stay stored. The prefix keeps a hand-edited file that names another Secret from deleting it.
 
 ### Secret operations live in `bowerbird_settings::config`
@@ -109,12 +109,12 @@ A stored Secret that has no address yet may get one from a person. A Token has t
 ### Credentials follow no redirect to another place
 **Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on the default ports. Any other fails and names where it led. Metadata calls follow the same rule.
 **Over:** reqwest's default policy; a second client for requests without a Secret.
-**Because:** reqwest drops only Authorization and Cookie when the host changes, and sends a body again on a 307. `X-Api-Key` and the qBittorrent login would reach the other host (#855). When a metadata API moves, change its url.
+**Because:** reqwest drops only Authorization and Cookie when the host changes, and sends a body again on a 307. `X-Api-Key` and the qBittorrent login would reach the other host. When a metadata API moves, change its url.
 
 ### A URL field takes no user, query or fragment
 **Chose:** every URL field in Config and settings (`url_field::check`) refuses a user or password, any query and any fragment, at save and at load. A refused Config item is listed without the value. A settings file that holds one stops the start and names the key.
 **Over:** refusing only query parameters whose names look secret; dropping the setting and starting without it.
-**Because:** a site names its key as it likes (#328), and no address Bowerbird is given needs a query. A dropped setting would start Bowerbird without a download client or sign-in, and only the log would say so.
+**Because:** a site names its key as it likes, and no address Bowerbird is given needs a query. A dropped setting would start Bowerbird without a download client or sign-in, and only the log would say so.
 **Revisit if:** a service's address needs a query. That field then says why and checks its own.
 
 ## Secrets sealed with age

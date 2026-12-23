@@ -115,11 +115,11 @@ CREATE INDEX IF NOT EXISTS task_title_id ON task (json_extract(body, '$.change.t
 CREATE INDEX IF NOT EXISTS task_media_path_id ON task (
     json_extract(body, '$.change.media_path_id'), id
 );
--- The next queued Task of a kind that runs ahead of the bulk kinds (#2690).
+-- The next queued Task of a kind that runs ahead of the bulk kinds.
 CREATE INDEX IF NOT EXISTS task_kind ON task (
     run, json_extract(body, '$.state'), json_extract(body, '$.change.kind'), id
 );
--- The next queued Task planned with no search while every searching place is taken (#2933).
+-- The next queued Task planned with no search while every searching place is taken.
 CREATE INDEX IF NOT EXISTS task_searches ON task (
     run, json_extract(body, '$.state'), json_extract(body, '$.change.kind'),
     json_extract(body, '$.searches'), id

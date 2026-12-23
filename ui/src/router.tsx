@@ -12,7 +12,7 @@ history.scrollRestoration = "manual";
  */
 type LeaveGuard = (go: () => void) => boolean;
 let leaving: LeaveGuard | null = null;
-/** The open dialog's close: Back closes it instead of leaving the page (#1890). */
+/** The open dialog's close: Back closes it instead of leaving the page. */
 let closing: (() => void) | null = null;
 /** The next popstate is a `go` the guard let through. */
 let passing = false;

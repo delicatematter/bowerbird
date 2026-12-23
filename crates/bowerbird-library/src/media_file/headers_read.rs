@@ -10,7 +10,7 @@ use super::{Header, MediaFile};
 /// held file again when another reader read it, so a build that changes nothing here reads none.
 pub const READER: &str = env!("BOWERBIRD_HEADER_READER");
 
-/// A read of a file's headers that did not fail (#2394).
+/// A read of a file's headers that did not fail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeadersRead {
     /// The [`READER`] that read them; in an older record, the build's version and commit.
@@ -19,7 +19,7 @@ pub struct HeadersRead {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<u64>,
     /// They stated a color fact, so a recorded absence of HDR is proven. Without one, the
-    /// name's HDR word stands, and with no word its HDR is not known (#2408). None: a read
+    /// name's HDR word stands, and with no word its HDR is not known. None: a read
     /// stored before it, which [`super::to_read`] reads again; not a bool, which any rewrite of
     /// such a record would store as false.
     #[serde(default)]

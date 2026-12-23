@@ -1,4 +1,4 @@
-//! Library Doctor (#2928): a held file that a check Bowerbird already has judges wrong, read
+//! Library Doctor: a held file that a check Bowerbird already has judges wrong, read
 //! for a page of Titles, and what a person did about it: Ignore or Replace. It adds no
 //! judgment of its own.
 
@@ -66,7 +66,7 @@ pub struct Finding {
     pub ignored: bool,
 }
 
-/// One of two files for one film or episode, with what `file.keep` weighs it by (#3078).
+/// One of two files for one film or episode, with what `file.keep` weighs it by.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FileCopy {
     pub media_path_id: MediaPathId,
@@ -424,7 +424,7 @@ pub struct Kept {
     pub logged: Vec<LoggedEvent>,
 }
 
-/// `file.keep` (#3078): `kept` becomes the file of its film or episode and each of `dropped`
+/// `file.keep`: `kept` becomes the file of its film or episode and each of `dropped`
 /// leaves the Library. With a `guard`, `storage.delete_files_of_removed_titles` is on and a dropped file
 /// is deleted; without, it is marked gone and its path ignored, so no scan takes it in again.
 /// A video the Library did not hold, kept, is recorded for the dropped files' Parts. A Part

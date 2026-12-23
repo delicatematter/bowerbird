@@ -1,4 +1,4 @@
-//! #1423: a Release's size per hour is over the episodes it holds, never over the Job's.
+//! A Release's size per hour is over the episodes it holds, never over the Job's.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -92,7 +92,7 @@ impl ContainerReader for Hour {
     }
 }
 
-/// #2395: ten hour-long episodes, the first eight held at 4 GB. A 40 GB pack, 4 GB an hour, is
+/// Ten hour-long episodes, the first eight held at 4 GB. A 40 GB pack, 4 GB an hour, is
 /// taken for episodes 9 and 10. Each placed file's share is a tenth, as Decide measured it, so
 /// it is on target and a later 4 GB single is no better. Over the Job's two it would be 20 GB
 /// an hour, past the Level.

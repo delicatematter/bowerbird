@@ -51,7 +51,7 @@ export const WATCHED_SORT: { label: string; value: TitleSort } = { label: "Last 
 /** The row's Library Doctor findings that count: those not ignored. */
 export const liveFindings = (row: ListedTitle) => row.findings.filter((finding) => !finding.ignored);
 
-/** A sort the page alone has: Library Doctor's, only in Organize (#2928). */
+/** A sort the page alone has: Library Doctor's, only in Organize. */
 export type LibrarySort = TitleSort | "findings";
 
 /** Titles with a finding not ignored first, then Recently added. */

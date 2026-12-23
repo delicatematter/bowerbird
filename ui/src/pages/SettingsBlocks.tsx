@@ -209,9 +209,9 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
 const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (oidc as { enabled?: unknown }).enabled !== false;
 
 /**
- * Your Account, then Password sign-in and OIDC, a section each (#2944). A switch the server would refuse from this Session is drawn disabled, its
+ * Your Account, then Password sign-in and OIDC, a section each. A switch the server would refuse from this Session is drawn disabled, its
  * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
- * Session, and on only with the DNS name (#2694). Off, OIDC keeps its fields for turning on again.
+ * Session, and on only with the DNS name. Off, OIDC keeps its fields for turning on again.
  */
 export function SignInMethods({ signIn, account, password }: { signIn: SessionState; account: ReactNode; password: (on: boolean) => ReactNode }) {
   const loaded = useSettings();
@@ -318,7 +318,7 @@ export function Server() {
   );
 }
 
-/** Advanced's Matching: the checks that are always on, then each `matching` safety net as a setting row (#2917). */
+/** Advanced's Matching: the checks that are always on, then each `matching` safety net as a setting row. */
 export function Matching() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -488,7 +488,7 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 /** The one Library's kind and id (invariant 1), as Rust `Library::ID` and `refuse_id` hold it. */
 const LIBRARY = "library";
 
-/** The Library's default Media path for each Kind (#2127). */
+/** The Library's default Media path for each Kind. */
 const DEFAULT_KEYS = RULE_KINDS.map(defaultKey);
 
 const mapping = (value: unknown) =>
@@ -503,12 +503,12 @@ const idOf = (mediaPath: unknown) => {
   return typeof id === "string" ? id : "";
 };
 
-/** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
+/** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so. */
 function blank(fields: Field[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
 }
 
-/** The one Library item's fields; never removed whole (#1854). */
+/** The one Library item's fields; never removed whole. */
 function LibraryItem() {
   const kind = LIBRARY;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
@@ -522,7 +522,7 @@ function LibraryItem() {
   return (
     <SettingsGroup title={groupWords(LIBRARY)} add={draft.bar} className="config-item" data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
       {draft.bar && draft.failed && <ErrorBox error={draft.failed} />}
-      {/* #1919: the keys are stored bare; the page shows them under their base, as every other key. */}
+      {/* The keys are stored bare; the page shows them under their base, as every other key. */}
       <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} base={LIBRARY} />
     </SettingsGroup>
   );
@@ -870,7 +870,7 @@ function columnsOf(kinds: readonly string[], placed: Placed[], item: unknown): C
 type Moving = Moved & { id: string; kind: string };
 
 /**
- * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last (#2518), then
+ * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last, then
  * those that take nothing new. The one form adds and edits one.
  */
 export function MediaPaths(props: { kinds?: readonly string[] }) {
@@ -959,7 +959,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
     const remove = (id: string, defaults: Record<string, string>) => save(libraryWithout(item, id, defaults));
     const change = (kind: string, id: string) =>
       save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
-    // The first place a Media path shows keeps its controls' plain names; a later one names its column (#1890).
+    // The first place a Media path shows keeps its controls' plain names; a later one names its column.
     const first = new Map<string, string>();
     for (const column of columns) {
       for (const card of column.cards) if (!first.has(card.id)) first.set(card.id, column.kind);
@@ -1485,7 +1485,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const was = mediaPathList(at(base, "media_paths")) ?? [];
   const current = mapping(edited?.item) ?? base;
   const drafted = mediaPathList(at(edited?.item, "media_paths"));
-  // No placement: what a save with only an id and a folder makes, a Media path that takes nothing new (#2604).
+  // No placement: what a save with only an id and a folder makes, a Media path that takes nothing new.
   const [added, setAdded] = useState<Record<string, unknown>>(BLANK_MEDIA_PATH);
   const id = adding ? idOf(added) : (props.id ?? "");
   const before = was.find((entry) => idOf(entry) === id);
@@ -1537,7 +1537,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
         </span>
       ),
   };
-  // A save without both defaults is refused (#2127), so one the Library lacks is picked here, adding or editing (#2144).
+  // A save without both defaults is refused, so one the Library lacks is picked here, adding or editing.
   const unset = props.defaults.filter((child) => !listed(at(base, child.key)));
   const library: Access = {
     read: (key) => ({ value: at(current, key), original: at(base, key) }),
@@ -1559,7 +1559,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
     if (props.kind) write(withAt(value, "placement", [...rules, { kind: props.kind }]) as Record<string, unknown>);
   }, []);
   // Every refusal no field here draws, named by its key. Another Media path's path naming this one is the other half
-  // of an overlap already under its path, so it is not read twice (#2222, #2485).
+  // of an overlap already under its path, so it is not read twice.
   const naming = new RegExp(`Media path ${id.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")}(?![a-z0-9-])`);
   const half = (error: SaveFieldError) => id !== "" && /^media_paths\.[^.]+\.path$/.test(error.field) && naming.test(error.message);
   const elsewhere = errors.filter(

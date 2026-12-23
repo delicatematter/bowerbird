@@ -83,7 +83,7 @@ async fn a_show_is_found_by_its_english_name_with_its_ids() {
         ["Kikō no Akari", "Harbour Lights"],
         "Latin only"
     );
-    // A Search row (#2517): the rest is the show's lookup.
+    // A Search row: the rest is the show's lookup.
     assert_eq!(first.overview, None);
     assert_eq!(first.facts.original_language, None);
     assert_eq!(first.facts.show_type, None);

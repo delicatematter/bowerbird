@@ -1,5 +1,5 @@
 //! A held film far longer than its listed running time: most likely another film under its
-//! name (#2910). It only warns; the file stays.
+//! name. It only warns; the file stays.
 
 use std::time::Duration;
 

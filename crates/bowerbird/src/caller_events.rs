@@ -1,4 +1,4 @@
-//! #653: an operation that changes a Want, a Title or a Secret logs an Event naming its
+//! An operation that changes a Want, a Title or a Secret logs an Event naming its
 //! Caller, signed in through a Session or a Token alike.
 
 use std::path::Path;

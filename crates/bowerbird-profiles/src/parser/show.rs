@@ -936,7 +936,7 @@ mod tests {
         );
     }
 
-    /// #1733: the words between the numbering and the tags, split where the audio language
+    /// The words between the numbering and the tags, split where the audio language
     /// is read.
     #[test]
     fn the_words_after_the_episode_tag_may_be_its_name() {
@@ -967,7 +967,7 @@ mod tests {
         }
     }
 
-    /// #1184: a bare far-future number is part of the name.
+    /// A bare far-future number is part of the name.
     #[test]
     fn a_trailing_year_is_one_only_up_to_next_year_unless_in_brackets() {
         let cases = [
@@ -1023,7 +1023,6 @@ mod tests {
         assert_eq!(film.title(), Some("Some Film"));
     }
 
-    /// #2358.
     #[test]
     fn a_pack_of_extras_is_not_a_season_pack() {
         for name in [
@@ -1087,7 +1086,7 @@ mod tests {
         assert_eq!(titled.absolute_numbers, [1], "{titled:?}");
     }
 
-    /// #1086: a season before an anime's number counts that number within the season.
+    /// A season before an anime's number counts that number within the season.
     #[test]
     fn a_season_before_an_anime_number_keeps_it() {
         for (name, season) in [
@@ -1120,7 +1119,7 @@ mod tests {
         }
     }
 
-    /// #1086 keeps the absolute number beside a spaced `S01 E05`.
+    /// The absolute number is kept beside a spaced `S01 E05`.
     #[test]
     fn a_spaced_season_and_number_keep_the_absolute_beside_them() {
         for name in ["Show S01 E05 - 005", "Show - 05 - S01 E05"] {

@@ -394,7 +394,7 @@ async fn a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke() {
     bowerbird.assert_nowhere(&session, &[&token]).await;
 }
 
-/// #713: Activity names a revoked Token's earlier Events by its name, not its id.
+/// Activity names a revoked Token's earlier Events by its name, not its id.
 #[tokio::test]
 async fn a_revoked_tokens_events_keep_its_name() {
     let dir = tempfile::tempdir().unwrap();
@@ -455,7 +455,7 @@ async fn a_user_and_a_token_read_back_the_same_after_a_restart() {
     assert_eq!(tokens_after, tokens_before);
 }
 
-/// #1310: a save that needs a restart runs the binary again in place after the hold; the
+/// A save that needs a restart runs the binary again in place after the hold; the
 /// new process answers another `started_at`, and the Session still works.
 #[tokio::test]
 async fn a_saved_setting_restarts_the_binary_in_place() {
@@ -487,7 +487,7 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
     );
 }
 
-/// #2700: an environment variable for a Secret field is left out at start, logged by its
+/// An environment variable for a Secret field is left out at start, logged by its
 /// key, and raises the `unknown_key` Warning; the start goes on. A client secret sealed
 /// before keeps OIDC on with no variable for it, and its field reads not pinned
 /// though the environment pins the rest of the group.

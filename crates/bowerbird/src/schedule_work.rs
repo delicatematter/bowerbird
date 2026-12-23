@@ -172,14 +172,14 @@ fn title_refresh(e: Engine) -> Work {
                 .refresh_titles_since(run.started_at, run.asked)
                 .await
                 .map_err(|e| e.to_string())?;
-            // Due, not refreshed: the worker looks them up at its own pace (#1910).
+            // Due, not refreshed: the worker looks them up at its own pace.
             let said = format!("{} due", count(titles, "Title"));
             Ok(Outcome::nothing_if(titles == 0, said))
         }
     })
 }
 
-/// At a start, the last Run now of `title_refresh` goes on where it stopped (#2654).
+/// At a start, the last Run now of `title_refresh` goes on where it stopped.
 pub async fn resume(engine: &Engine, schedules: &Schedules) {
     let listed = match schedules.list().await {
         Ok(listed) => listed,
@@ -290,7 +290,7 @@ mod tests {
         }
     }
 
-    /// A Feed waiting for its quota is no failure, alone or beside others (#3145).
+    /// A Feed waiting for its quota is no failure, alone or beside others.
     #[test]
     fn a_feed_poll_fails_only_for_a_feed_that_failed() {
         let polled = |read, failed, waiting| {
@@ -386,7 +386,7 @@ mod tests {
         );
     }
 
-    /// #2654: a start resumes the last Run now of `title_refresh`. The film it left due is
+    /// A start resumes the last Run now of `title_refresh`. The film it left due is
     /// still due after the restart, and an on-time run there counts it.
     #[tokio::test]
     async fn a_start_resumes_the_last_run_now_of_title_refresh() {
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(due.unwrap(), 1, "the Run now goes on");
     }
 
-    /// #2690: the library scan Schedule queues a scan Task per Media path, as `library_scan`
+    /// The library scan Schedule queues a scan Task per Media path, as `library_scan`
     /// does. Fired again while they wait, it queues none twice.
     #[tokio::test]
     async fn a_scan_schedule_fired_while_its_tasks_wait_queues_nothing_twice() {
@@ -450,7 +450,7 @@ mod tests {
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
     }
 
-    /// #2759, #2769: turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs
+    /// Turning `sync_watch_data` on runs `watch_sync` at once, saved off it runs
     /// nothing. The server is on a closed port, so the run fails.
     #[tokio::test]
     async fn turning_a_jellyfins_or_plexs_watch_sync_on_runs_it_at_once() {
@@ -505,7 +505,7 @@ mod tests {
                 .starts_with(&format!("{kind}/home")),
             "{run}"
         );
-        // #2936: the Schedule follows the switch, and turning it off clears at once.
+        // The Schedule follows the switch, and turning it off clears at once.
         let listed = call(&app.registry, "schedule_list", json!({})).await;
         let watch = listed["schedules"].as_array().unwrap().iter();
         let on = |name: &str| {

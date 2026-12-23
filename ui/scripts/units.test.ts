@@ -104,7 +104,6 @@ test("a shown duration's unit is singular for 1 only", () => {
   assert.deepEqual([timeAmount(1, "d"), timeAmount(41, "s"), timeAmount(0, "h")], ["1 day", "41 secs", "0 hrs"]);
 });
 
-// #3053.
 test("the unit after a field is singular when the field reads 1", () => {
   const days = spanUnit("d");
   assert.deepEqual(["1", " 1 ", "2", "1.5", ""].map((shown) => wordAfter(days, shown)), ["day", "day", "days", "days", "days"]);

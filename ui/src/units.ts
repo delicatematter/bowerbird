@@ -230,7 +230,7 @@ export const unitWords = (stored: string, unit: Unit) => {
  */
 export const defaultOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
 
-/** What an empty input with no default value shows (#1805). */
+/** What an empty input with no default value shows. */
 export const placeholderOf = (field: Field) => (defaultOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
 /** An address or a path, by its key, example or default, never by what is typed: its input is long (rule 44). */

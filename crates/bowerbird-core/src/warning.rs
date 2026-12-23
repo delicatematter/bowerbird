@@ -68,7 +68,7 @@ pub struct Warning {
 
 impl Warning {
     /// A `client_unavailable` saying the client does not answer. One in Client state `error`
-    /// answers: it stopped one Download, which only that Download's Want reads (#2047).
+    /// answers: it stopped one Download, which only that Download's Want reads.
     pub fn client_down(&self) -> bool {
         self.kind == WarningKind::ClientUnavailable && self.client != Some(ClientState::Error)
     }

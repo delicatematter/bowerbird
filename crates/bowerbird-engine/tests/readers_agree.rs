@@ -1,5 +1,5 @@
-//! BEHAVIORS.md 4.52 (#2015): a search, the pick list, `release_explain` and a Profile's
-//! Check give one verdict and one reason for the same name, size and film. 7.14 (#2104):
+//! BEHAVIORS.md 4.52: a search, the pick list, `release_explain` and a Profile's
+//! Check give one verdict and one reason for the same name, size and film. 7.14:
 //! History, `job_get` and the Want give one outcome for a search.
 #![allow(
     clippy::unwrap_used,
@@ -20,7 +20,7 @@ use common::{GB, Rig, Uncached, World, hd, levels, release_gb};
 use serde_json::{Value, json};
 
 /// Name, its Tracker category's language, and whether a language is named at all. `MULTi`
-/// or Dual Audio alone names none (#2135).
+/// or Dual Audio alone names none.
 const NAMES: [(&str, Option<Language>, bool); 14] = [
     ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
@@ -51,7 +51,7 @@ const NAMES: [(&str, Option<Language>, bool); 14] = [
     ("Glass.Orchard.2019.3D.1080p.BluRay-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.HC-GRP", None, false),
     ("Glass.Orchard.2019.EXTRAS.1080p.BluRay-GRP", None, false),
-    // #2887: as "Obsession 2025 COMPLETE UHD BLURAY-SURCODE", at 1080p to meet the Level.
+    // As "Obsession 2025 COMPLETE UHD BLURAY-SURCODE", at 1080p to meet the Level.
     ("Glass.Orchard.2019.1080p.COMPLETE.BLURAY-GRP", None, false),
 ];
 
@@ -293,7 +293,7 @@ async fn lantern_field(
     (rig, want, jobs[0].id.clone())
 }
 
-/// BEHAVIORS.md 7.14 and 7.15 (#2104). The stored state stays `failed`; the outcome tells
+/// BEHAVIORS.md 7.14 and 7.15. The stored state stays `failed`; the outcome tells
 /// the cases apart.
 #[tokio::test]
 async fn every_reader_gives_one_search_outcome() {
@@ -328,7 +328,7 @@ async fn every_reader_gives_one_search_outcome() {
     }
 }
 
-/// BEHAVIORS.md 5.34 (#2147): a Job ended by a person's Cancel and remove reads
+/// BEHAVIORS.md 5.34: a Job ended by a person's Cancel and remove reads
 /// canceled on History (`job_list`), `job_get` and the Want's last search, never failed.
 #[tokio::test]
 async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
@@ -345,7 +345,7 @@ async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
     assert!(row["canceled"].is_object(), "who canceled: {row:#}");
 }
 
-/// #2106's band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
+/// The band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
 /// `(name, GB/h in tenths, replaces the file)`.
 const BAND: [(&str, u64, bool); 4] = [
     ("Glass.Harbor.S01E01.1080p.WEB-DL-A", 33, false),
@@ -359,7 +359,7 @@ fn two_hours_at(tenths: u64) -> u64 {
     tenths * 2 * GB / 10
 }
 
-/// BEHAVIORS.md 2.3 (#2106, #2488): the search, the pick list and `release_explain` give one
+/// BEHAVIORS.md 2.3: the search, the pick list and `release_explain` give one
 /// verdict and one reason constant for a Release nearer the target, and the Check places it at the
 /// same Level and on or off target.
 #[tokio::test]
@@ -462,7 +462,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     assert_eq!(upgrade["held"]["bytes_per_hour"], Value::Null, "{upgrade}");
 }
 
-/// #2183, #2142: a fulfilled Want's files that want better are judged by the done rule, a
+/// A fulfilled Want's files that want better are judged by the done rule, a
 /// higher Level or, off target, one nearer it (BEHAVIORS 2.9), by every reader. Of three
 /// two-hour episodes, one is a Level below the top, one at the top above its band (10 GB/h
 /// against 9 ± 10%), one on target.
@@ -525,11 +525,10 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
     assert_eq!(searched, 3, "want_search");
 }
 
-/// Decide takes a film's Release through the Title's alternative title (#2365), or under a
-/// foreign title whose Tracker id is the Title's (#2760), and `release_explain` given the Title
+/// Decide takes a film's Release through the Title's alternative title, or under a
+/// foreign title whose Tracker id is the Title's, and `release_explain` given the Title
 /// and that id takes it too, with the same `title_match` reason. Without the id, or with another
-/// film's, the foreign title is another Title. It holds the Title's name, as an agreeing id needs
-/// since #2916.
+/// film's, the foreign title is another Title. It holds the Title's name, as an agreeing id needs.
 #[tokio::test]
 async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
     const ALIAS: &str = "Rock.and.Roll.Harbor.2019.1080p.WEB-DL-GRP";
@@ -600,7 +599,7 @@ async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
     }
 }
 
-/// #2439: an English film under the default `engine.languages` (`[original]`). Given its
+/// An English film under the default `engine.languages` (`[original]`). Given its
 /// `title_id`, the Check judges a name's language as Pick Release and `release_explain`
 /// do: one stating Hungarian is turned down for it with the same reason; one stating
 /// English, the film's own, or nothing is taken. One stating Hungarian on a Tracker that marks

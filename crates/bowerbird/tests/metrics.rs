@@ -140,7 +140,7 @@ async fn small_run() -> Run {
     }
 }
 
-/// #742: each name the issue added has a series, with a value the run makes true.
+/// Each name the issue added has a series, with a value the run makes true.
 #[tokio::test]
 async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let run = small_run().await;
@@ -221,7 +221,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
             r#"bowerbird_indexer_quota_remaining{indexer="alpha"}"#
         ),
         100.0,
-        "a call that never connects spends no quota (#1523)"
+        "a call that never connects spends no quota"
     );
     assert_eq!(
         value(&scrape, r#"bowerbird_indexer_quota_limit{indexer="alpha"}"#),
@@ -309,7 +309,7 @@ fn labels(line: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// observability.md, "Labels are fixed sets or Config names" (#456): text a caller or the
+/// observability.md, "Labels are fixed sets or Config names": text a caller or the
 /// library chose reaches no label, even when it rides on a request that is counted.
 #[tokio::test]
 async fn every_label_is_a_fixed_word_or_a_config_name() {

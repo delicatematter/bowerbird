@@ -87,7 +87,7 @@ impl Engine {
 
     /// Stores the state a read of the client found for each Download a running Job watches in
     /// Fetch, where the stored one differs or none is stored yet. The Want's state is read
-    /// from the store, so every read of the client moves it with the Download's word (#2429).
+    /// from the store, so every read of the client moves it with the Download's word.
     pub(crate) async fn keep_states(&self, read: &[ClientDownload], now: i64) {
         let read: HashMap<ClientDownloadId, ClientDownload> = (read.iter())
             .map(|download| (download.client_download_id.clone(), download.clone()))

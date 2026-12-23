@@ -572,8 +572,8 @@ impl RateLimiter {
         Ok(waited)
     }
 
-    /// Gives back the day's quota a turn took, for a call that never reached the service
-    /// (#1523). Its pace stays spent. The store stays ahead: a crash may cost it, never grant it.
+    /// Gives back the day's quota a turn took, for a call that never reached the service.
+    /// Its pace stays spent. The store stays ahead: a crash may cost it, never grant it.
     pub(crate) fn refund(&self, key: &RateLimitKey) {
         let today = (self.now_seconds)().div_euclid(DAY);
         if let Some(service) = self.services().get_mut(key)
@@ -978,7 +978,7 @@ mod tests {
         limiter.wait_turn(&busy).await.unwrap();
     }
 
-    /// #3179: a site that refuses again once its pause ended is left alone twice as long each
+    /// A site that refuses again once its pause ended is left alone twice as long each
     /// time, to an hour; calls it refused together count once; a good answer starts it short
     /// again. A search is held until then, and by a turn too far away.
     #[tokio::test(start_paused = true)]
@@ -1014,7 +1014,7 @@ mod tests {
         assert_eq!(left().await, 5, "short again, as the site asked");
     }
 
-    /// #3179: the next free turn is an hour away and a call waits 5 minutes at most, so a
+    /// The next free turn is an hour away and a call waits 5 minutes at most, so a
     /// search is held until 5 minutes before it.
     #[tokio::test(start_paused = true)]
     async fn a_turn_past_the_longest_wait_holds_a_search() {
@@ -1248,7 +1248,7 @@ mod tests {
         );
     }
 
-    /// #826: four calls read as seven after a restart that sent nothing.
+    /// Four calls read as seven after a restart that sent nothing.
     #[tokio::test(start_paused = true)]
     async fn a_restart_serves_the_calls_made_apart_from_those_reserved() {
         let limit = per_minute_and_day(10, 3, 100);

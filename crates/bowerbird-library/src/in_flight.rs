@@ -1,5 +1,5 @@
 //! Table `in_flight`: destinations a Job or a move's Task has named and not yet recorded. Stored, not in
-//! memory, so a scan after a crash leaves them to the Job too (#1285). See
+//! memory, so a scan after a crash leaves them to the Job too. See
 //! docs/architecture/library.md.
 
 use std::collections::HashSet;

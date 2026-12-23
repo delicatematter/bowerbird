@@ -86,7 +86,7 @@ const RETRY_SECONDS: i64 = 600;
 
 /// How long a Tracker goes unanswered before its `tracker_unavailable` is raised. A site
 /// down for minutes fixes itself and needs nobody; an hour spans several Feed polls, so a
-/// person hears of an outage that runs through a night (#1642).
+/// person hears of an outage that runs through a night.
 const UNANSWERED_FOR: i64 = 3600;
 
 /// The same for a Tracker that asks every call to wait (a 429 or a 503): it is up, and often
@@ -94,7 +94,7 @@ const UNANSWERED_FOR: i64 = 3600;
 const REFUSED_FOR: i64 = 24 * 3600;
 
 /// A show a Feed Release names a Not listed episode of is refreshed past the File cache at
-/// most this often (#1770): Feeds poll every 15 minutes, and a source rarely lists a season
+/// most this often: Feeds poll every 15 minutes, and a source rarely lists a season
 /// minutes late.
 const REFRESHED_FOR: i64 = 3600;
 
@@ -167,7 +167,7 @@ pub(crate) struct Inner {
     /// The same for `title_refresh` and the Titles it refreshes.
     refresh_since: Mutex<Option<i64>>,
     /// The start of the Run now of `title_refresh` still going: every filled Title last looked
-    /// up before it is due (#2644). An on-time run leaves it; a start resumes it (#2654).
+    /// up before it is due. An on-time run leaves it; a start resumes it.
     run_now_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
@@ -212,7 +212,7 @@ pub(crate) struct Inner {
     /// When the waiting `title.search` Tasks are read again, by `task_clock`; none while none
     /// waits.
     pub(crate) searches_wake_at: std::sync::Mutex<Option<i64>>,
-    /// Each Title whose Tuner search runs, or whose last one failed (#2845). A restart forgets
+    /// Each Title whose Tuner search runs, or whose last one failed. A restart forgets
     /// both: the next ask searches.
     pub(crate) tuner_searches:
         std::sync::Mutex<HashMap<TitleId, crate::release_rank::TunerSearching>>,
@@ -226,8 +226,8 @@ pub(crate) struct FileWork {
     task: FileTask,
 }
 
-/// One Job's search and judgment, in a task of its own so the round goes on meanwhile
-/// (#2940), with what it judged from: the write checks those for moves (#397).
+/// One Job's search and judgment, in a task of its own so the round goes on meanwhile,
+/// with what it judged from: the write checks those for moves.
 struct SearchWork {
     task: tokio::task::JoinHandle<Transition>,
     running: JobRow,
@@ -316,8 +316,8 @@ type Refreshable = (Title, Option<i64>, Option<i64>);
 
 /// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
 /// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
-/// films waiting on a date (#1788), until out. Every other filled Title is looked up by age
-/// ([`AgedRefresh`]), or, with `every` (a Run now going on), once in the run (#2644): those
+/// films waiting on a date, until out. Every other filled Title is looked up by age
+/// ([`AgedRefresh`]), or, with `every` (a Run now going on), once in the run: those
 /// have no rest.
 fn refreshed_titles(
     connection: &rusqlite::Connection,
@@ -388,7 +388,7 @@ async fn folder_exists(path: &Path) -> bool {
 }
 
 /// An Event whose answer is the worker's next round: a match or a search a person waits
-/// to see (#735), or a running Download to leave the client (#1905). Events that start
+/// to see, or a running Download to leave the client. Events that start
 /// their Jobs themselves wake it through `started`. `WantAdded` from the worker's own show
 /// refresh also wakes it, to search the new Parts. `TitleRemoved` counts only for a Want
 /// canceled before: otherwise the removal logs `WantCanceled` too.
@@ -397,7 +397,7 @@ fn wakes_worker(event: &Event) -> bool {
         event,
         Event::WantAdded { .. }
             | Event::WantMatched { by: Some(_), .. }
-            // Any person's edit, so a change of match (#1901) is searched at once.
+            // Any person's edit, so a change of match is searched at once.
             | Event::TitleChanged { by: Some(_), .. }
             | Event::WantRescoped { .. }
             | Event::WantCanceled { .. }
@@ -408,7 +408,7 @@ fn wakes_worker(event: &Event) -> bool {
             // Ending Onboarding raises what it held back (BEHAVIORS.md 8.12).
             | Event::OnboardingSkipped { .. }
     ) || matches!(event, Event::SettingsSaved { keys, .. }
-        // The round's list says at once whether the client saved answers (#2025).
+        // The round's list says at once whether the client saved answers.
         if keys.iter().any(|key| key.starts_with("qbittorrent.")))
 }
 
@@ -439,7 +439,7 @@ struct AddsTurnedDown {
     reason: String,
     tried_at: i64,
     /// A Job reached the add gate since the round's list last looked: while one does,
-    /// the Warning stays open (#1174). A Job waiting before the gate, such as one with
+    /// the Warning stays open. A Job waiting before the gate, such as one with
     /// nowhere to go, does not count.
     asked: bool,
 }
@@ -1319,7 +1319,7 @@ impl Engine {
     }
 
     /// At a start: the Run now of `title_refresh` that started at `since` goes on. A Title
-    /// looked up since is not due again (#2654).
+    /// looked up since is not due again.
     pub async fn resume_run_now(&self, since: i64) {
         *self.inner.run_now_since.lock().await = Some(since);
         self.inner.wake.notify_one();
@@ -1328,7 +1328,7 @@ impl Engine {
     /// Of `titles` with their rests and fill times, those due a `title_refresh` lookup at
     /// `now`, most overdue first, each marked when it is the Run now's. A Title is due
     /// when its last lookup (this process's, else the stored fill) is before `since` and its
-    /// rest has passed, so neither a restart nor a match makes it due (#2260). With no rest,
+    /// rest has passed, so neither a restart nor a match makes it due. With no rest,
     /// `run_now` stands in for `since`.
     async fn refreshes_due(
         &self,
@@ -1867,7 +1867,7 @@ impl Engine {
             tracing::error!(%error, "refreshing Titles");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
-        // search: no Part would get its real first search (#535).
+        // search: no Part would get its real first search.
         if self.any_tracker()
             && let Err(error) = self.search_due(now).await
         {
@@ -2166,7 +2166,7 @@ impl Engine {
     /// A Title that failed waits out its own backoff, one the Rate limit refused only until
     /// the refusal ends; the rest go on. Who still waits is in the store, so a restart
     /// resumes where it stopped.
-    // #2726: these lookups become `title.lookup` Tasks.
+    // These lookups become `title.lookup` Tasks.
     pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
         let mut budget = self.inner.adopted_budget.lock().await;
         budget.set_calls(self.adopted_cap());
@@ -2286,7 +2286,7 @@ impl Engine {
             .await
     }
 
-    // #2726: the Schedule's lookups become `title.refresh` Tasks.
+    // The Schedule's lookups become `title.refresh` Tasks.
     async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
         if !self.inner.match_pacer.lock().await.ready(now) {
             return Ok(());
@@ -2370,7 +2370,7 @@ impl Engine {
     }
 
     /// Refreshes the show past the File cache, unless this process refreshed it in the last
-    /// hour; answers whether it did (#1770).
+    /// hour; answers whether it did.
     pub(crate) async fn refresh_past_the_cache(
         &self,
         title: Title,
@@ -2784,7 +2784,7 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// #2792: starts a Job for each group [`search_now`] gives, now. Not an ask: it ends no
+    /// Starts a Job for each group [`search_now`] gives, now. Not an ask: it ends no
     /// Feed's wait and keeps a person's picks and stops.
     pub(crate) async fn search_title_once(&self, title_id: TitleId) -> Result<(), OperationError> {
         if self.not_searched(&title_id).await?.is_some() {
@@ -3183,7 +3183,7 @@ impl Engine {
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
-    /// Turning locked off searches the same way for what [`search_unlocked`] gives (#1790).
+    /// Turning locked off searches the same way for what [`search_unlocked`] gives.
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
     /// `want_changed`. A running Download the new Profile rules out is
@@ -3211,7 +3211,7 @@ impl Engine {
             bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
             // The Profile is the Want's: only a Want looks for better. A Title with none
             // gets one over what it holds, as a scan's adopted Profile gives it, and is
-            // searched at once as a new Profile on a Want is (#2163).
+            // searched at once as a new Profile on a Want is.
             let unsearched = if searching {
                 self.not_searched(&title_id).await?
             } else {
@@ -3302,7 +3302,7 @@ impl Engine {
 
     /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again
     /// (choosing, or a Feed's Job not yet judged) changed before its write: a Feed collected
-    /// or offered more for it, or its Profile moved (#674). Answers too whether it only unlocked
+    /// or offered more for it, or its Profile moved. Answers too whether it only unlocked
     /// the Title, whose search is then [`search_unlocked`]'s.
     async fn try_set_title(
         &self,
@@ -3354,7 +3354,7 @@ impl Engine {
                 rejudged.push((running, seen, transition));
             }
         }
-        // Turning locked off is an ask for better files (#1790).
+        // Turning locked off is an ask for better files.
         let unlocked = new_profile.is_none() && before.locked && change.locked == Some(false);
         let asked = searching && (new_profile.is_some() || unlocked);
         let unsearched = if asked {
@@ -3850,8 +3850,7 @@ impl Engine {
         let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
-        // whether they are still wanted may have moved while this judged outside the store
-        // (#397, #847, #1446, #1847).
+        // whether they are still wanted may have moved while this judged outside the store.
         let applied = self
             .inner
             .store
@@ -4269,7 +4268,7 @@ impl Engine {
             }
         };
         // A pack of several seasons passed over that would bring a season not searched yet:
-        // that season's search may need it, so the choice waits for it (4.5, #3044).
+        // that season's search may need it, so the choice waits for it (4.5).
         if !fed && judged.iter().any(|judged| judged.waits) {
             steps.extend(judged_steps);
             steps.push(NewStepResult::new(
@@ -4483,7 +4482,7 @@ impl Engine {
             now,
             line: (asker != Asker::PickRelease).then_some(&title.id),
         };
-        // Every Tracker at once: a search waits only for the Trackers it asks (#2940).
+        // Every Tracker at once: a search waits only for the Trackers it asks.
         let asked = (indexers.iter())
             .map(|(id, indexer)| asking.ask(self, id, indexer.as_ref(), season_asked.contains(id)));
         let asked = futures::future::join_all(asked).await;
@@ -4805,7 +4804,7 @@ impl Engine {
 
     /// Closes the `indexer_failing` and `tracker_unavailable` of each Indexer no longer
     /// configured or off, and clears its failing, `unanswered_since` and `worked_at`: no poll
-    /// or search runs for it again to do so (#430).
+    /// or search runs for it again to do so.
     async fn forget_removed_indexers(&self) {
         let failing = match self
             .inner
@@ -5025,7 +5024,7 @@ impl Engine {
                 && stored.detail.as_ref() == chosen.detail.as_deref()
         });
         // Checked even when the step reads the same: a narrower step stored by an older build
-        // left the Job's Parts as they were (#2871).
+        // left the Job's Parts as they were.
         let kept: Vec<PartId> = (job.part_ids.iter())
             .filter(|id| {
                 takes.contains(id)
@@ -5162,7 +5161,7 @@ impl Engine {
             }
         }
         // The add would fail too: the torrent file would cost a call to the Indexer for
-        // nothing (#1157).
+        // nothing.
         if self.client_refusing_adds(now).await {
             return None;
         }
@@ -5388,7 +5387,7 @@ impl Engine {
         }
     }
 
-    /// Reads a season pack's `files` against the Title's Episode orders (#1734), before any
+    /// Reads a season pack's `files` against the Title's Episode orders, before any
     /// of it is placed. A pick's Parts settle an Unsure list. `None`: the store did not
     /// answer, and the round tries again.
     async fn file_list(
@@ -5556,7 +5555,7 @@ impl Engine {
                     None => {
                         // A magnet's list is first known here. A torrent file's reading at
                         // Fetch stands: read again, a season closed since could make it
-                        // Unsure (#1749).
+                        // Unsure.
                         let listed = if running.listed.as_ref() == Some(id) {
                             FileList::Holds
                         } else {
@@ -6129,7 +6128,7 @@ impl Engine {
 
     /// How many running Downloads saving `edited` as Profile `profile_id` rules out that it does
     /// not rule out now, as [`Engine::ruled_out`] judges them; nothing is written. An edit that
-    /// keeps its Levels rules out none (#2777).
+    /// keeps its Levels rules out none.
     pub async fn ruled_out_by_edit(
         &self,
         profile_id: &ProfileId,
@@ -6598,7 +6597,7 @@ impl Engine {
         }))
     }
 
-    /// One Download is placed as one Title; the fresh copy the add made is let go (#1590).
+    /// One Download is placed as one Title; the fresh copy the add made is let go.
     async fn refuse_placed_as(
         &self,
         job: &Job,
@@ -6984,7 +6983,7 @@ impl Engine {
 
     /// At start, before the first round: lists the client until it answers, or
     /// [`START_WAITS`] are spent, so a client or network that comes up a moment after
-    /// Bowerbird raises no `client_unavailable` (#1738). Records nothing: the first round's
+    /// Bowerbird raises no `client_unavailable`. Records nothing: the first round's
     /// own calls decide the Warning. Only a missed answer (no `client_state`) waits; a
     /// refusal or an unreadable answer goes straight to the round.
     pub async fn wait_for_client(&self) {
@@ -7526,7 +7525,7 @@ impl Engine {
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
         let parser = bowerbird_profiles::parser::for_kind(title.kind);
-        // Every Part of the Title, so the Release's running time is Decide's (#2395).
+        // Every Part of the Title, so the Release's running time is Decide's.
         let parts = all_parts.clone();
         let wanted_ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
         let title_id = title.id.clone();
@@ -7575,7 +7574,7 @@ impl Engine {
                         .into()
                 })
                 .collect();
-            // Pieces numbered only by their folders share a file name (#1492).
+            // Pieces numbered only by their folders share a file name.
             let alike = names.iter().skip(1).any(|name| *name == names[0]);
             let shown_names: Vec<String> = if alike {
                 pieces
@@ -7601,8 +7600,8 @@ impl Engine {
                 (Some(_), Kind::Film) => None,
                 (None, _) if !matching.refuse_one_disc_of_a_set => None,
                 (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
-                    // A disc-marked video that runs the whole listed length is no disc of it
-                    // (#1677). An assumed length or an unread one cannot show that.
+                    // A disc-marked video that runs the whole listed length is no disc of it.
+                    // An assumed length or an unread one cannot show that.
                     Some(why) if !file_running.assumed => {
                         let read = plugins.container_reader.read(&pieces[0].0).await;
                         let runs = read.ok().flatten().and_then(|container| container.duration);
@@ -7659,7 +7658,7 @@ impl Engine {
                 (claimed, measured)
             };
             // Decide's share, not the file's own bytes: a sample left out of a narrow band
-            // would drop the file below the Level that took it (#873). Verify measures it
+            // would drop the file below the Level that took it. Verify measures it
             // over the container's running time.
             let (claimed, measured) = sized(judged_bytes.or(own_bytes));
             let mut claim = (claimed, measured);
@@ -7717,7 +7716,7 @@ impl Engine {
                     if allow_unchecked_files && joined.is_none() {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
-                        // Sized alike, so a left-out sample is never "below the claim" (#873).
+                        // Sized alike, so a left-out sample is never "below the claim".
                         claim = (claimed, measured);
                         verify::size_only(why, claimed, measured, profile)
                             .map(|reason| (reason, claimed, measured))
@@ -7875,7 +7874,7 @@ impl Engine {
                         None
                     })
             };
-            // Moved away and not found again, the scan refused (#1221): placed as for a Part
+            // Moved away and not found again, the scan refused: placed as for a Part
             // with no file, rather than in a folder made again.
             let existing = match existing {
                 Some(folder) if !is_dir(&media_path.path, &folder).await => None,
@@ -7937,7 +7936,7 @@ impl Engine {
                         Stage::Place,
                         "placer",
                         StepOutcome::Ok,
-                        // A take of the Release a held file came from finds it too (#2781).
+                        // A take of the Release a held file came from finds it too.
                         if resumed {
                             format!("{placed_path} in {media_path_id}, placed before a restart")
                         } else {
@@ -7974,7 +7973,7 @@ impl Engine {
             };
             let mut destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
             // A piece under an old piece's name waits beside it, named as a placing file,
-            // until every piece is placed: then the old pieces are replaced together (#1675).
+            // until every piece is placed: then the old pieces are replaced together.
             let mut retiring = retiring;
             let mut waiting = None;
             if piece.is_some()
@@ -8360,7 +8359,7 @@ impl Engine {
         })
     }
 
-    /// `file.keep` (#3078), with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
+    /// `file.keep`, with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
     /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
     /// a removal is. A plan checks and changes nothing. Returns the kept file's Title.
     pub async fn keep_file(
@@ -8451,7 +8450,7 @@ impl Engine {
         Ok(title_id)
     }
 
-    /// #1221: a tidy script may have moved the Title's files since the last scan. When a live
+    /// A tidy script may have moved the Title's files since the last scan. When a live
     /// file is not at its path, one scan of its Media path (every Media path when the missing
     /// files span several) moves its record to where it is, so what follows acts on the file
     /// there. Without `scan`, only says which are not found. Returns, as recorded, the files
@@ -9076,7 +9075,7 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
 }
 
 /// Parts the chosen Release leaves out start one Job on the other accepted Releases, with
-/// no new search (#465). One group, unlike the replace path's one per Part, so two Jobs
+/// no new search. One group, unlike the replace path's one per Part, so two Jobs
 /// never take the same double. `None` when `chosen` holds every Part, or nothing else
 /// fits the rest.
 fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Option<Starts> {
@@ -9178,14 +9177,14 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     }
 }
 
-/// A Year season (#2763): its Releases are named `S1933`, never `S1933E23`, so it is
+/// A Year season: its Releases are named `S1933`, never `S1933E23`, so it is
 /// searched whole, even for one episode (BEHAVIORS.md 3.35).
 fn by_year(numbering: Numbering, season: Option<u32>) -> bool {
     numbering == Numbering::Seasons
         && season.is_some_and(|season| bowerbird_profiles::parser::YEARS.contains(&season))
 }
 
-/// A season pack Decide took under another Episode order's season (#1743): its aired
+/// A season pack Decide took under another Episode order's season: its aired
 /// seasons hold none of the Job's Parts, so only its file list may place it.
 fn under_another_order(title: &Title, release: &Release, held: &[Part]) -> bool {
     if title.kind != Kind::Show {
@@ -9338,7 +9337,7 @@ pub(crate) enum Asker<'a> {
     Job,
     /// A Job that asks no Tracker whose Feed is off (`JobRecord::followed_only`).
     FollowedJob,
-    /// The search a Job owes these Trackers, whose limits held it back (#3179).
+    /// The search a Job owes these Trackers, whose limits held it back.
     Owed(&'a [IndexerId]),
     PickRelease,
     /// The search of the Library after a tuning save, of these Trackers (library_search.rs).
@@ -9408,7 +9407,7 @@ impl Asking<'_> {
         // Each later query only while nothing found yet holds the Parts. A failed query
         // leaves the Tracker counted as searched: it answered. An episode it answered
         // with no Release is asked as its season last, unless it answered that season
-        // lately: a season search just left this episode (#2787).
+        // lately: a season search just left this episode.
         let mut season = self.season.filter(|_| first.is_empty());
         if let Some((label, _)) = season.filter(|_| season_asked) {
             steps.push(NewStepResult::new(
@@ -9455,7 +9454,7 @@ impl Asking<'_> {
     }
 }
 
-/// The `Sxx` query after an empty `SxxEyy` answer: a Tracker may hold the episode only inside a pack (#2784).
+/// The `Sxx` query after an empty `SxxEyy` answer: a Tracker may hold the episode only inside a pack.
 fn season_after(query: &SearchQuery, numbering: Numbering) -> Option<(String, SearchQuery)> {
     let episode = numbering == Numbering::Seasons && query.season.is_some();
     (episode && query.number.is_some()).then(|| {
@@ -9693,7 +9692,7 @@ pub(crate) fn decide_inputs_at(
 
 /// Why a file, as Verify measured it, is refused though Decide took its Release: it meets
 /// a lower Level than the Release claimed, or it does not better the file a Part holds.
-/// Let in, the next like Release would replace it, and so on without end (#1210).
+/// Let in, the next like Release would replace it, and so on without end.
 fn falls_short(
     profile: &CompiledProfile,
     inputs: &DecideInputs,
@@ -9733,7 +9732,7 @@ fn falls_short(
     })
 }
 
-/// The audio and running time checks (#2915) on a read video that would be placed: why it is
+/// The audio and running time checks on a read video that would be placed: why it is
 /// refused.
 /// Any piece with no audio refuses the whole video.
 fn matching_refusal(
@@ -9890,8 +9889,8 @@ fn held_file(
     running: &HashMap<PartId, u32>,
 ) -> Held {
     let (quality, measured) = measured_file(file, part_id, others, kind, running);
-    // Its audio tracks over its name, where they state every language (#2565): then the name
-    // is not parsed, the costliest step of judging a Library page (#2830).
+    // Its audio tracks over its name, where they state every language: then the name
+    // is not parsed, the costliest step of judging a Library page.
     let heard =
         (file.tracks.as_ref()).and_then(|tracks| bowerbird_core::language::heard(&tracks.audio));
     let (stated, several_tracks) = match heard {
@@ -10041,7 +10040,7 @@ pub(crate) struct HeldJudgment {
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
     /// A Profile judges the file, so a Release may replace it by Level and score, wanting
-    /// better or not (#2756).
+    /// better or not.
     replaceable: bool,
 }
 
@@ -10180,7 +10179,7 @@ impl JudgedTitle {
 
 /// Each `available` Part of the Titles judged as [`judge_held`] does; none of a Title whose
 /// Want looks for nothing. Their files and kept Parts in one read for them all, not one a
-/// Title (#2830), or from the page's.
+/// Title, or from the page's.
 pub(crate) fn judge_titles(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -10351,7 +10350,7 @@ impl TitleFiles {
 }
 
 /// The [`TitleFiles`] one `title_list` request read: its page's files are judged and
-/// measured from one read (#2813). Made per request and dropped with it, so no write can
+/// measured from one read. Made per request and dropped with it, so no write can
 /// leave it stale.
 #[derive(Clone, Default)]
 pub(crate) struct PageFiles {
@@ -10404,7 +10403,7 @@ fn start_search_now(
 }
 
 /// What searching the Title now starts: its missing Parts, and each held file a Release may
-/// replace ([`replaceable`]), grouped a season to a search (#1645). Parts a running Job holds
+/// replace ([`replaceable`]), grouped a season to a search. Parts a running Job holds
 /// are left out. Every search of a whole Title takes this. The store's thread only.
 pub(crate) fn search_now(
     connection: &rusqlite::Connection,
@@ -10828,7 +10827,7 @@ fn needed_unread<'a>(
         .find(|archive| archive.bytes.saturating_mul(10) >= smallest)
 }
 
-/// The file's headers over the Release's name (#2566): a video whose every audio track
+/// The file's headers over the Release's name: a video whose every audio track
 /// states a language, none of them taken. Its reason holds the languages heard and taken.
 fn wrong_language(languages: &Languages, read: &[Container]) -> Option<String> {
     read.iter().find_map(|container| {
@@ -10888,7 +10887,7 @@ fn refused(
 
 /// A pack that placed some videos refuses itself only for the Parts whose video measured no
 /// better than the held file (2.6, 4.5): the Job no longer holds them and they keep their files.
-/// The Refusal keeps the Release from being taken for them again (#1210).
+/// The Refusal keeps the Release from being taken for them again.
 fn refuse_no_better(
     placing: Placing,
     no_better: Vec<(Vec<PartId>, String)>,
@@ -11230,7 +11229,7 @@ mod tests {
         vec![(Some(2), None, None, None)]
     }
 
-    /// #961: one Job for the season, asked by name, so a batch named `(01-12)` answers.
+    /// One Job for the season, asked by name, so a batch named `(01-12)` answers.
     fn by_name() -> Vec<Asked> {
         vec![(None, None, None, None)]
     }

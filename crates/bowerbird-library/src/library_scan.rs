@@ -1328,7 +1328,7 @@ fn commit_scan(
 
 /// How many `gone` files count toward refusing the Media path. A gone file whose every Part
 /// holds another live file in the Media path is not counted: Sonarr and Radarr upgrade under
-/// a new name, and this scan or an Import before it may have taken the new file in (#1673).
+/// a new name, and this scan or an Import before it may have taken the new file in.
 /// A file of another Part excuses nothing, so an emptied Media path is still refused.
 fn counted_gone(
     connection: &Connection,
@@ -1628,7 +1628,7 @@ fn scan_logged(connection: &Connection, media_path_id: &MediaPathId) -> Result<b
 
 /// What a person already settled from the unmatched list: an ignored path is never adopted,
 /// and a file adopted by hand is not listed again under the reason the names gave. An
-/// ignored film or episode is still written, so Restore lists it at once (#2172): under the
+/// ignored film or episode is still written, so Restore lists it at once: under the
 /// reason a scan last gave it, such as `extra_video`, else `not_imported` when the whole film or
 /// show is ignored, else `unscanned`.
 fn leave_out_settled(
@@ -1946,7 +1946,7 @@ impl Walked {
 }
 
 /// Files one store call adopts ahead of the commit: thousands in one call held the store for
-/// minutes, every read in the app waiting (#2472). Retention bounds its store calls the same
+/// minutes, every read in the app waiting. Retention bounds its store calls the same
 /// way with `BATCH`.
 const CHUNK: usize = if cfg!(test) { 3 } else { 250 };
 
@@ -2709,7 +2709,7 @@ pub(crate) struct Entry {
 }
 
 /// How many folder entries and file headers one scan has read: standing still, the scan is
-/// stuck (#2690). A clone counts into the same number.
+/// stuck. A clone counts into the same number.
 #[derive(Debug, Clone, Default)]
 pub struct ReadCount(Arc<AtomicU64>);
 
@@ -3065,7 +3065,7 @@ mod tests {
             .unwrap()
     }
 
-    /// #1313: Sonarr or Radarr replacing a file at its own path. A file of another size there
+    /// Sonarr or Radarr replacing a file at its own path. A file of another size there
     /// is a new file, read and recorded under a new id; the one before is in `replaced`.
     #[tokio::test]
     async fn a_file_replaced_at_its_path_is_a_new_file() {
@@ -3171,7 +3171,7 @@ mod tests {
         );
     }
 
-    /// #1328: an upgrade's file renamed back to the path of the file it replaced keeps its
+    /// An upgrade's file renamed back to the path of the file it replaced keeps its
     /// record. The replaced row there gives way: one row per path and Part.
     #[tokio::test]
     async fn a_file_renamed_to_a_replaced_files_path_keeps_its_record() {
@@ -3962,7 +3962,7 @@ mod tests {
             .unwrap()
     }
 
-    /// #2472: a scan adopting thousands of files held the store for minutes, every read
+    /// A scan adopting thousands of files held the store for minutes, every read
     /// waiting. A read from another task, made after each chunk, sees the files adopted so far.
     #[tokio::test]
     async fn each_chunk_is_committed_before_the_next() {
@@ -4218,7 +4218,7 @@ mod tests {
         }
     }
 
-    /// #2127: the default for films takes films, so a film there is adopted though its rules
+    /// The default for films takes films, so a film there is adopted though its rules
     /// take only shows.
     #[tokio::test]
     async fn a_film_in_the_films_default_whose_rules_take_only_shows_is_adopted() {
@@ -4497,8 +4497,8 @@ mod tests {
         );
     }
 
-    /// #797: a file that could not be opened or parsed is tried again, and says nothing once
-    /// read; #2394: it says `unreadable` at its second failure in a row. #1036: an empty or
+    /// A file that could not be opened or parsed is tried again, and says nothing once
+    /// read; it says `unreadable` at its second failure in a row. An empty or
     /// cut-short file is adopted, says which (a cut-short one with its whole size) and is not
     /// opened again.
     #[tokio::test]
@@ -4564,7 +4564,7 @@ mod tests {
         assert_eq!(unchecked().await.unwrap(), expected);
     }
 
-    /// #1214: a cut-short and an empty file each raise one `file_incomplete`, at every scan
+    /// A cut-short and an empty file each raise one `file_incomplete`, at every scan
     /// still one, and with no Want nothing else; a gone one's closes.
     #[tokio::test]
     async fn an_incomplete_file_raises_one_warning_until_it_is_gone() {
@@ -4632,7 +4632,7 @@ mod tests {
         assert_eq!(incomplete().await, both[1..], "a gone file's closes");
     }
 
-    /// #1036, #1037: a file stored as `unreadable`, or as a `container` Bowerbird now reads,
+    /// A file stored as `unreadable`, or as a `container` Bowerbird now reads,
     /// is read again.
     #[tokio::test]
     async fn a_stored_unreadable_or_newly_read_container_is_read_again() {
@@ -4781,7 +4781,7 @@ mod tests {
         std::mem::take(&mut *reader.opens.lock().unwrap())
     }
 
-    /// #2267: files held before scans read HDR are opened once each. #2394: a file a Job
+    /// Files held before scans read HDR are opened once each. A file a Job
     /// placed is too.
     #[tokio::test]
     async fn held_files_are_read_for_their_hdr_once_each() {
@@ -4820,7 +4820,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2381: `count` episodes recorded by a first scan, then left needing their headers read,
+    /// `count` episodes recorded by a first scan, then left needing their headers read,
     /// as files held before scans recorded their reads are.
     async fn held_needing_headers(dir: &Path, count: usize) -> (Store, PathBuf) {
         let media_path = dir.join("media");
@@ -4842,7 +4842,7 @@ mod tests {
 
     const HELD: usize = 48;
 
-    /// 600 files: above the per-scan cap of 500 that #2381 removed.
+    /// 600 files: above the per-scan cap of 500 there once was.
     #[tokio::test]
     async fn a_scan_reads_every_held_file_that_needs_its_headers() {
         let dir = tempfile::tempdir().unwrap();
@@ -4852,7 +4852,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2394: a file read is read again once its size or its modified time
+    /// A file read is read again once its size or its modified time
     /// changes, and only then.
     #[tokio::test]
     async fn a_held_file_is_read_again_only_when_its_size_or_modified_time_changed() {
@@ -4874,7 +4874,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2394: a placed file read again keeps its Release's HDR (8.1); an adopted one takes
+    /// A placed file read again keeps its Release's HDR (8.1); an adopted one takes
     /// its headers'.
     #[tokio::test]
     async fn a_placed_file_read_again_keeps_its_releases_hdr() {
@@ -4937,7 +4937,7 @@ mod tests {
             .unwrap();
     }
 
-    /// #2394, #2414: a file another header reader read is read again once, and so is one an
+    /// A file another header reader read is read again once, and so is one an
     /// earlier build recorded with its version and commit.
     #[tokio::test]
     async fn the_first_scan_by_another_header_reader_reads_every_held_file_once() {
@@ -5020,7 +5020,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2267: a held file whose read finds nothing is not opened again.
+    /// A held file whose read finds nothing is not opened again.
     #[tokio::test]
     async fn a_held_file_whose_read_finds_nothing_is_not_opened_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -5039,7 +5039,7 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2394: a read that fails, whether the file would not open or not parse, is tried once
+    /// A read that fails, whether the file would not open or not parse, is tried once
     /// at every scan. The Unreadable Warning opens at the second failure in a row and stays
     /// one; once dismissed, no failure opens another; a read that works closes it.
     #[tokio::test]
@@ -5106,7 +5106,7 @@ mod tests {
         }
     }
 
-    /// #1037: a Blu-ray remux in M2TS takes its picture's resolution.
+    /// A Blu-ray remux in M2TS takes its picture's resolution.
     #[tokio::test]
     async fn a_transport_stream_takes_its_pictures_resolution() {
         let dir = tempfile::tempdir().unwrap();
@@ -5137,7 +5137,7 @@ mod tests {
     /// Name, year, IMDb id, TMDB id.
     type Named<'a> = (&'a str, Option<u16>, Option<&'a str>, Option<u64>);
 
-    /// #282: a Media path refused at every interval raises one Warning, replaced when the cause
+    /// A Media path refused at every interval raises one Warning, replaced when the cause
     /// changes and closed by a scan that succeeds.
     #[tokio::test]
     async fn a_refused_media_path_raises_one_warning_until_a_scan_succeeds() {
@@ -5206,7 +5206,7 @@ mod tests {
         );
     }
 
-    /// #1900: a scan refused again after its Warning was dismissed still lists the refusal and
+    /// A scan refused again after its Warning was dismissed still lists the refusal and
     /// the last good scan, and the Media path counts only the files found.
     #[tokio::test]
     async fn a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found() {
@@ -5281,7 +5281,7 @@ mod tests {
         assert_eq!((held, all), ((1, 2000), found));
     }
 
-    /// #1112: a Media path with files recorded whose folder is gone, or which holds only hidden
+    /// A Media path with files recorded whose folder is gone, or which holds only hidden
     /// names and a symlink into what is not mounted, is refused with the Guard's reason and
     /// none of its files is gone. One empty with nothing recorded is scanned.
     #[tokio::test]
@@ -5805,7 +5805,7 @@ mod tests {
         assert!(listed.media_paths.is_empty());
     }
 
-    /// #2144: a default whose rules an earlier Media path takes first still takes what no rule
+    /// A default whose rules an earlier Media path takes first still takes what no rule
     /// takes.
     #[tokio::test]
     async fn a_default_behind_earlier_rules_takes_what_no_rule_takes() {
@@ -5908,7 +5908,7 @@ mod tests {
             check_gone(1, 1, Percent::whole(0)).is_err(),
             "0 asks every time"
         );
-        // #2607: the bound is at most 100%, a fraction included.
+        // The bound is at most 100%, a fraction included.
         let share = "12.5%".parse().unwrap();
         assert!(check_gone(125, 1000, share).is_ok(), "at 12.5%");
         assert!(check_gone(126, 1000, share).is_err(), "past 12.5%");
@@ -5947,7 +5947,7 @@ mod tests {
                     vec![numbered(2, 3), numbered(2, 4)],
                 )),
             ),
-            // The name Bowerbird writes for a multi-episode file (#1013).
+            // The name Bowerbird writes for a multi-episode file.
             (
                 "Moss Lane (2021)/Season 02/Moss Lane - S02E05-E06 [WEBDL-1080p].mkv",
                 Ok((
@@ -6711,7 +6711,7 @@ mod tests {
         assert_eq!(again.known, 1, "the adopted file");
     }
 
-    /// #1453: a show adopted without its episode keeps the name's guess, which an Import
+    /// A show adopted without its episode keeps the name's guess, which an Import
     /// may correct; only an episode the person named is theirs.
     #[tokio::test]
     async fn only_an_episode_a_person_names_is_by_hand() {
@@ -6850,8 +6850,8 @@ mod tests {
         assert_eq!((again.unmatched, again.known), (0, 1), "{again:?}");
     }
 
-    /// #865: ignoring again changes and logs nothing; what is ignored is listed and taken
-    /// back, and is listed again at once (#1979).
+    /// Ignoring again changes and logs nothing; what is ignored is listed and taken
+    /// back, and is listed again at once.
     #[tokio::test]
     async fn an_ignore_is_listed_repeated_without_a_change_and_taken_back() {
         use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
@@ -7148,7 +7148,7 @@ mod tests {
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
     }
 
-    /// #1676: a film whose title carries `Part 2`, in two discs, is one film of two pieces.
+    /// A film whose title carries `Part 2`, in two discs, is one film of two pieces.
     #[tokio::test]
     async fn a_part_2_film_on_two_discs_is_joined() {
         let dir = tempfile::tempdir().unwrap();
@@ -7166,7 +7166,7 @@ mod tests {
         assert_eq!(paths, pieces, "{unmatched:?}");
     }
 
-    /// #1569's neighbor: a gone file comes back only to a Part that holds no other, but the
+    /// The neighboring case: a gone file comes back only to a Part that holds no other, but the
     /// pieces of a film are one file and come back together.
     #[tokio::test]
     async fn a_film_in_pieces_that_went_comes_back_whole() {
@@ -7198,7 +7198,7 @@ mod tests {
         assert_eq!(live.len(), 3, "{live:?}");
     }
 
-    /// #1675's neighbor: cd2 went while cd1 stayed. Put back, it is the film's again.
+    /// The neighboring case: cd2 went while cd1 stayed. Put back, it is the film's again.
     #[tokio::test]
     async fn a_piece_that_went_alone_comes_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -7226,7 +7226,7 @@ mod tests {
         assert_eq!(live().await.unwrap().len(), 2);
     }
 
-    /// #1673's neighbor: a gone piece is counted toward refusing while only the film's other
+    /// The neighboring case: a gone piece is counted toward refusing while only the film's other
     /// piece or a file in another Media path is left. A new file of the same piece excuses it.
     #[tokio::test]
     async fn only_the_same_piece_in_the_same_media_path_excuses_a_gone_piece() {
@@ -7269,7 +7269,7 @@ mod tests {
         assert_eq!(counted, [1, 1, 0]);
     }
 
-    /// #269: two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
+    /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
     /// Title the old rule joined them under is split at the next scan and keeps its Profile.
     #[tokio::test]
     async fn films_numbered_by_part_are_not_joined_and_an_old_join_is_split() {
@@ -7294,7 +7294,7 @@ mod tests {
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
 
-        // As #266 left it: both pieces of one Part.
+        // As an older build left it: both pieces of one Part.
         let part_id = adoption.adopted[0].part_id.clone();
         let title_id = adoption.adopted[0].title_id.clone();
         store
@@ -7377,7 +7377,7 @@ mod tests {
         assert_eq!(files(store, first.adopted).await, before);
     }
 
-    /// #1042: an id in a folder's name keeps a namesake apart from the plain folder, and a
+    /// An id in a folder's name keeps a namesake apart from the plain folder, and a
     /// new file in a folder named with an id joins the Title with that id.
     #[tokio::test]
     async fn an_id_in_a_folder_name_is_its_own_title() {
@@ -7424,7 +7424,7 @@ mod tests {
             ]
         );
 
-        // In place of the old file: one beside it would be an extra video (#1480).
+        // In place of the old file: one beside it would be an extra video.
         let better = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Remux-2160p].mkv";
         fs::remove_file(media_path.join(other)).unwrap();
         touch(&media_path, better, 9000);
@@ -7450,7 +7450,7 @@ mod tests {
         let store = store_in(dir.path());
         let mut owners = Vec::new();
         for path in [other, plain, better] {
-            // In place of the plain file: one beside it would be an extra video (#1480).
+            // In place of the plain file: one beside it would be an extra video.
             if path == better {
                 fs::remove_file(media_path.join(plain)).unwrap();
             }
@@ -7491,7 +7491,7 @@ mod tests {
         }
     }
 
-    /// #2434: a page opened mid-scan reads that the scan runs, whichever clone of the one
+    /// A page opened mid-scan reads that the scan runs, whichever clone of the one
     /// scan (the Schedule's, a call's) started it.
     #[tokio::test(start_paused = true)]
     async fn media_path_list_says_a_media_path_is_scanning_until_its_scan_ends() {
@@ -7542,7 +7542,7 @@ mod tests {
         assert!(after.status("media").last_scan.is_some());
     }
 
-    /// #1979: a path a scan passed while it was ignored is listed again, with that scan's
+    /// A path a scan passed while it was ignored is listed again, with that scan's
     /// reason and counted, as soon as the ignore is taken back: no scan runs in between.
     #[tokio::test]
     async fn an_ignore_taken_back_lists_what_the_last_scan_found_at_once() {
@@ -7615,7 +7615,7 @@ mod tests {
         );
     }
 
-    /// #2172: a film and a show a scan passed only because they were ignored are listed for
+    /// A film and a show a scan passed only because they were ignored are listed for
     /// import as soon as the ignore is taken back, with no scan.
     #[tokio::test]
     async fn an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once() {
@@ -7690,7 +7690,7 @@ mod tests {
         assert_eq!(listed().await.0, second);
     }
 
-    /// #1855: a folder removed as a Media path and added again under a new id keeps its films
+    /// A folder removed as a Media path and added again under a new id keeps its films
     /// and its ignores, and lists none of its films' own files as a second video.
     #[tokio::test]
     async fn a_folder_added_again_under_a_new_id_keeps_its_files_and_ignores() {
@@ -7772,7 +7772,7 @@ mod tests {
         assert_eq!(live, films);
     }
 
-    /// #1926: a Title a person placed on a folder stays placed there when the folder is added
+    /// A Title a person placed on a folder stays placed there when the folder is added
     /// again as a Media path under a new id, though the new id goes last.
     #[tokio::test]
     async fn a_folder_added_again_under_a_new_id_keeps_its_titles_picks() {
@@ -7877,7 +7877,7 @@ mod tests {
         );
     }
 
-    /// #2545: a scan that changes nothing runs as many statements reading Warnings, Titles
+    /// A scan that changes nothing runs as many statements reading Warnings, Titles
     /// and Parts with 9 open `file_incomplete` as with 3; reading each one held the store for
     /// seconds with 10,000 open.
     #[tokio::test]

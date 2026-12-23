@@ -1,4 +1,4 @@
-//! A Jellyfin's watch history for `watch_sync` (#2759): every user's played films and
+//! A Jellyfin's watch history for `watch_sync`: every user's played films and
 //! episodes, paged, in one pass. Calls as in Jellyfin's API documentation
 //! (api.jellyfin.org): `GET /Users`, then per user `GET /Items` played, then `GET /Items` by
 //! `Ids` for the shows those episodes belong to.

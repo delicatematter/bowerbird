@@ -1,4 +1,4 @@
-//! One Want for a Title's whole life (#1057, #1432), on the paused clock: asked for, matched,
+//! One Want for a Title's whole life, on the paused clock: asked for, matched,
 //! searched, downloaded, placed by the real Placer into a temp Media path, Done, then
 //! reopened on the same id and Done again. Every word is the one `want_get` serves.
 #![allow(
@@ -147,7 +147,7 @@ impl Life {
     }
 
     /// The Want's word as `want_get` serves it. `want_list` serves the same, and lists it
-    /// unasked while it is open (`want::is_open`, #2469).
+    /// unasked while it is open (`want::is_open`).
     async fn word(&self) -> String {
         let got = self
             .call("want_get", json!({"want_id": self.want_id}))
@@ -351,7 +351,7 @@ fn web(code: &str, quality: &str) -> String {
     format!("Lantern.Bay.{code}.{quality}.WEB-DL-GRP")
 }
 
-/// #1057's Done when: a show's one Want from Not matched to Done, reopened by a season
+/// A show's one Want from Not matched to Done, reopened by a season
 /// click, by new episodes and by a new Profile, Done again each time, on the same id.
 #[tokio::test(start_paused = true)]
 async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
@@ -419,7 +419,7 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     assert_eq!(life.word().await, "available", "ended");
     assert_eq!(life.logged("want_fulfilled").await, 2);
 
-    // A new Profile keeps it Done; a Feed may still move a file up a Level (#1057).
+    // A new Profile keeps it Done; a Feed may still move a file up a Level.
     let uhd = json!({"kind": "show", "name": SHOW, "year": 2022, "profile_id": "uhd"});
     let changed = life.call("want_add", uhd).await;
     assert_eq!(changed["id"], life.want_id);
@@ -495,7 +495,7 @@ fn heron_at(quality: &str) -> String {
 
 /// A film's one Want from Not matched to Done; asked again, given a new Profile, canceled
 /// and asked again, on the same id. The done Want's running upgrade reads its Download's own
-/// word, as a Part's does, and the Want stays done (#2048).
+/// word, as a Part's does, and the Want stays done.
 #[tokio::test(start_paused = true)]
 async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     let asked = json!({"kind": "film", "name": HERON, "year": 2019});
@@ -561,7 +561,7 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     );
 }
 
-/// A film with only a cinema date, as Radarr's service gives one with only a premiere (#1782).
+/// A film with only a cinema date, as Radarr's service gives one with only a premiere.
 fn cinema_only(name: &str, cinema: &str) -> TitleMetadata {
     TitleMetadata {
         name: name.into(),
@@ -588,7 +588,7 @@ fn undated(name: &str) -> TitleMetadata {
 
 /// BEHAVIORS.md 6.9: a film with only a premiere is searched once that day has come, and
 /// reads Missing until found. One premiering next year reads Unreleased. One with no date at
-/// all and a past year is out and searched (6.1, #2360).
+/// all and a past year is out and searched (6.1).
 #[tokio::test(start_paused = true)]
 async fn a_film_is_searched_once_its_premiere_or_its_year_is_past() {
     let next_year = date::year(&date::today()).unwrap() + 1;
@@ -619,7 +619,7 @@ async fn a_film_is_searched_once_its_premiere_or_its_year_is_past() {
     }
 }
 
-/// BEHAVIORS.md 6.1, 3.2 (#2516): a film in cinemas since yesterday, with only a cam on the
+/// BEHAVIORS.md 6.1, 3.2: a film in cinemas since yesterday, with only a cam on the
 /// Tracker, is searched once as it comes out, then left to the Feeds.
 #[tokio::test(start_paused = true)]
 async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once() {
@@ -640,7 +640,7 @@ async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once() {
     assert_eq!(life.feed.searches(), 1, "two days on");
 }
 
-/// BEHAVIORS.md 6.11 (#2500): a film not out yet is looked up a day after its last lookup,
+/// BEHAVIORS.md 6.11: a film not out yet is looked up a day after its last lookup,
 /// the match included, and not before. A digital date in the past, learned at one, makes it
 /// Missing, and it is searched.
 #[tokio::test(start_paused = true)]
@@ -677,7 +677,7 @@ async fn a_film_not_out_yet_is_looked_up_daily_until_it_is_out() {
     assert!(life.feed.searches() > 0, "searched once out");
 }
 
-/// BEHAVIORS.md 6.11 (#2500): a film out when it was matched is not looked up daily or weekly.
+/// BEHAVIORS.md 6.11: a film out when it was matched is not looked up daily or weekly.
 #[tokio::test(start_paused = true)]
 async fn a_film_that_is_out_is_not_looked_up_daily_or_weekly() {
     let mut life = Life::film("Saltmere").await;

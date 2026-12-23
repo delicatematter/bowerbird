@@ -70,7 +70,7 @@ fn profile_of(want: &Value) -> &str {
     want["title"]["profile_id"].as_str().expect("profile_id")
 }
 
-/// #2642: the Profile a first Want starts on.
+/// The Profile a first Want starts on.
 #[tokio::test]
 async fn a_first_want_starts_on_2160p_compressed() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -93,7 +93,7 @@ async fn a_rename_of_the_default_profile_is_followed_by_a_user_who_chose_none() 
     assert_eq!(preferred(&app, &ada).await, "big");
 }
 
-/// #1880: an ask naming a Profile gets it and leaves the default; only Make default moves it.
+/// An ask naming a Profile gets it and leaves the default; only Make default moves it.
 #[tokio::test]
 async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -183,7 +183,7 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
     );
 }
 
-/// #1803: making a Profile the default sets the caller's own New Want Profile, which a new
+/// Making a Profile the default sets the caller's own New Want Profile, which a new
 /// Want then takes; another user keeps theirs, and an unknown Profile is refused.
 #[tokio::test]
 async fn new_want_profile_set_moves_only_the_callers_default() {
@@ -222,7 +222,7 @@ async fn new_want_profile_set_moves_only_the_callers_default() {
     assert_eq!(preferred(&app, &ada).await, "2160p-lossless");
 }
 
-/// #655: profile_list counts the Titles that have each Profile; a removed one is not counted.
+/// Profile_list counts the Titles that have each Profile; a removed one is not counted.
 #[tokio::test]
 async fn profile_list_counts_each_profiles_titles() {
     let dir = tempfile::tempdir().expect("temp dir");

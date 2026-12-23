@@ -1,4 +1,4 @@
-// Settings > Trackers, under the Adapters headline: every Adapter in the same rows (#1820); a row opens its page (#1821).
+// Settings > Trackers, under the Adapters headline: every Adapter in the same rows; a row opens its page.
 import { ColumnTable, Th } from "../columns";
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api";

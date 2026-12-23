@@ -364,7 +364,7 @@ fn held_by(
         let Some(id) = row.job.client_download_id else {
             continue;
         };
-        // Jobs share a Download (#1954): the row names one that goes on, so Cancel acts.
+        // Jobs share a Download: the row names one that goes on, so Cancel acts.
         if holders.get(&id).is_some_and(|other| !other.stopping) {
             continue;
         }
@@ -387,7 +387,7 @@ fn held_by(
         if seeding.removal_unanswered {
             continue;
         }
-        // A later Job holding the Download keeps when its seeding began (#2781).
+        // A later Job holding the Download keeps when its seeding began.
         let earlier = (holders.get(&seeding.client_download_id)).and_then(|h| h.seeding_since);
         let since = earlier.map_or(seeding.since, |earlier| earlier.min(seeding.since));
         holders.insert(
@@ -1146,7 +1146,7 @@ pub struct ListedTitle {
     pub wants_better: bool,
     /// The `warned` filter keeps it.
     pub warned: bool,
-    /// Library Doctor's findings on its held files, by file (#2928).
+    /// Library Doctor's findings on its held files, by file.
     pub findings: Vec<Finding>,
 }
 
@@ -1218,12 +1218,12 @@ impl Operation for TitleList {
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
             .collect();
-        // On its own connection: the Library's longest read keeps no other request waiting (#2830).
+        // On its own connection: the Library's longest read keeps no other request waiting.
         let (page, counts) = self
             .store
             .read(move |connection| {
                 // Only this filter judges the whole library: a row's own flag is judged with its
-                // page, so the Library read page by page judges each Title once (#2812).
+                // page, so the Library read page by page judges each Title once.
                 if input.wants_better {
                     filter.title_ids =
                         Some(want::wanting_better_titles(connection, &served, None)?);
@@ -1235,7 +1235,7 @@ impl Operation for TitleList {
                         .and_then(|library| media_path_choice::listed_under(library, title, placed))
                 };
                 // Every Title the filter matches is placed only for the first page's counts and
-                // for a tab's filter, not on every page the Library reads (#2813).
+                // for a tab's filter, not on every page the Library reads.
                 let mut counts = None;
                 if first || asked.is_some() {
                     let mut counted: HashMap<Option<MediaPathId>, u32> = HashMap::new();
@@ -1252,7 +1252,7 @@ impl Operation for TitleList {
                     }
                     counts = first.then_some(counted);
                 }
-                // Judged and measured from one read of each row's files (#2813).
+                // Judged and measured from one read of each row's files.
                 let files = PageFiles::of(kept.on_disk.clone());
                 let served = Served {
                     judged_of: judging(Some(files.clone())),
@@ -1484,7 +1484,7 @@ pub struct TitleFile {
     /// Why it meets no Level of the Profile, when it meets none.
     pub unmet: Option<String>,
     /// Its HDR is not known: no read of its headers has worked, and its name states none.
-    /// `quality.hdr` is then null without meaning SDR (#2391).
+    /// `quality.hdr` is then null without meaning SDR.
     pub hdr_unread: bool,
 }
 
@@ -1679,7 +1679,7 @@ fn judged(
                 part: part.clone(),
             };
             let mut judgment = judge_held(connection, profiles, &mut compiled, &wanted)?;
-            // Nothing looks for better outside the Scope (#1898).
+            // Nothing looks for better outside the Scope.
             if outside.contains(&part.id) {
                 judgment.want_nothing_better();
             }
@@ -1914,7 +1914,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 .map(Size::from_bytes),
             release_quality: release.map(|release| parser.parse_release(&release).quality),
             replaced: if replaced_files.is_empty() {
-                // A Job recorded before #893: its rows, none taken over.
+                // A Job recorded by an older build: its rows, none taken over.
                 let mut files = Vec::new();
                 for file in media_file::of_ids(connection, &replaced)? {
                     job::add_replaced(&mut files, job::replaced_file(&file));
@@ -2219,7 +2219,7 @@ mod tests {
     use super::*;
     use crate::judged_library::KeptPage;
 
-    /// A long show's page reads summaries, then the seasons it opens (#779).
+    /// A long show's page reads summaries, then the seasons it opens.
     #[tokio::test]
     async fn title_get_serves_the_parts_and_files_of_the_seasons_asked_for() {
         let dir = tempfile::tempdir().unwrap();
@@ -2512,7 +2512,7 @@ mod tests {
         );
     }
 
-    /// A show no metadata source knows: two held episodes, no dates (#1471).
+    /// A show no metadata source knows: two held episodes, no dates.
     #[test]
     fn a_season_of_held_episodes_with_no_dates_counts_them_out() {
         let title_id = TitleId::generate();
@@ -2568,9 +2568,9 @@ mod tests {
         })
     }
 
-    /// #2812: the Library reads every held Title page by page. Over the whole read each Title
+    /// The Library reads every held Title page by page. Over the whole read each Title
     /// is judged once, and each row says what the Wants better filter keeps, whatever its Want.
-    /// #2842: a row is judged from the Parts its page read, the filter from the store, and a
+    /// A row is judged from the Parts its page read, the filter from the store, and a
     /// pick and a Locked Title keep their file on both.
     #[tokio::test]
     async fn reading_the_library_page_by_page_judges_each_title_once() {
@@ -2705,7 +2705,7 @@ mod tests {
         assert_eq!(flagged, kept);
     }
 
-    /// #2813: read page by page, each held Title's files are read once, though its page both
+    /// Read page by page, each held Title's files are read once, though its page both
     /// judges and measures them, and every Title is placed for the counts once, on the first
     /// page. The rows are what one whole read gives.
     #[tokio::test]
@@ -2875,7 +2875,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            // #2830: a page reads its rows' files together, the Titles judged then those not.
+            // A page reads its rows' files together, the Titles judged then those not.
             assert!(
                 (1..=2).contains(&(files_read() - before)),
                 "each Title's files read once, a page's together"
@@ -2891,7 +2891,7 @@ mod tests {
         assert_eq!(counted[0], Some(u32::try_from(FILMS + SHOWS).unwrap()));
         assert!(counted[1..].iter().all(Option::is_none), "{counted:?}");
 
-        // #2842: asked without counts, the first page places no Title and lists the same rows.
+        // Asked without counts, the first page places no Title and lists the same rows.
         let uncounted = list
             .call(
                 context(),
@@ -2913,7 +2913,7 @@ mod tests {
         );
     }
 
-    /// #2824: read page by page, a page reads its Wants in one statement and counts the filter
+    /// Read page by page, a page reads its Wants in one statement and counts the filter
     /// with its rows, never per row or in a second walk. Each page still says the whole total,
     /// a page past the end too.
     #[tokio::test]
@@ -3071,7 +3071,7 @@ mod tests {
         assert_eq!(past.page.total, u32::try_from(TITLES).unwrap());
     }
 
-    /// #2830, #2836: a Library page works out its rows' states, placement and counts in
+    /// A Library page works out its rows' states, placement and counts in
     /// statements for the whole page, so a page of shows runs as many statements for 6 rows as
     /// for 2, and never reads a Title's Parts, files or Warnings on their own. The rows are those
     /// one whole read gives.
@@ -3286,7 +3286,7 @@ mod tests {
         );
     }
 
-    /// #2842: a Library page runs as many statements for shows of 20 episodes as of 2. It
+    /// A Library page runs as many statements for shows of 20 episodes as of 2. It
     /// reads the Parts once, for its counts, states and judging, and the Titles' Media paths
     /// once, for its placement and its rows.
     #[tokio::test]

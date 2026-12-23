@@ -1,4 +1,4 @@
-Synthetic input through a real muxer: no real AVI film at 1080p was at hand, so ffmpeg wrote one from a black picture, one frame a minute for 112 minutes, with a silent AC-3 track, as Verify refuses a film with no audio (#2915). Its head was cut before the `movi` list with the RIFF size rewritten to the cut length.
+Synthetic input through a real muxer: no real AVI film at 1080p was at hand, so ffmpeg wrote one from a black picture, one frame a minute for 112 minutes, with a silent AC-3 track, as Verify refuses a film with no audio. Its head was cut before the `movi` list with the RIFF size rewritten to the cut length.
 
 | File | What it is |
 |---|---|

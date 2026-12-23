@@ -1,4 +1,4 @@
-//! #2752 (BEHAVIORS 4.54): a miss's closest Release says a file the Title holds came from it, by
+//! BEHAVIORS.md 4.54: a miss's closest Release says a file the Title holds came from it, by
 //! the name the Import stored, not by what the file is called now.
 #![allow(
     clippy::unwrap_used,

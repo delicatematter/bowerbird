@@ -202,7 +202,7 @@ const PAUSE = 250;
  * Every typed filter's one rule. The box keeps what is typed. The filter follows once the text
  * reads as a value: after a pause, or at once on Enter or when the box is emptied. Text judged
  * to read as none takes the box's filter off, and `takes` shows under the box, so the box and
- * the chips agree (#2320). A change from elsewhere (a chip, Clear, Back) shows in the box.
+ * the chips agree. A change from elsewhere (a chip, Clear, Back) shows in the box.
  */
 export function TextFilter(props: {
   label: string;

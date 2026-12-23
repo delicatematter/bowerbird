@@ -23,7 +23,7 @@ fn touch(media_path: &Path, path: &str) {
     std::fs::write(path, b"video").unwrap();
 }
 
-/// [`crate::app_in`] with one Media path, `media`: want_add is refused without one (#2496).
+/// [`crate::app_in`] with one Media path, `media`: want_add is refused without one.
 pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
     let app = crate::app_in(dir);
     let media = dir.join("media");
@@ -102,7 +102,7 @@ fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::System
     files
 }
 
-/// #2558: onboarding's "A scan only reads the folder." Adding a Media path over a folder of
+/// Onboarding's "A scan only reads the folder." Adding a Media path over a folder of
 /// files, its check and its first scan leave each file's name, size and modified time as they
 /// were, in Shadow and in Active.
 #[tokio::test]
@@ -214,7 +214,7 @@ async fn onboarding_goes_on_past_the_media_paths_until_it_is_ended() {
     }
 }
 
-/// #2024: with no Media path a skip is refused and onboarding stays unfinished; with
+/// With no Media path a skip is refused and onboarding stays unfinished; with
 /// one it is skipped once.
 #[tokio::test]
 async fn onboarding_is_skipped_only_once_a_media_path_exists() {
@@ -430,7 +430,7 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     );
 }
 
-/// #2604: a removed Media path's Titles are under no Media path. The Library's tabs, its header
+/// A removed Media path's Titles are under no Media path. The Library's tabs, its header
 /// and a Media path's Remove count them the same way: in the Library, in no tab.
 #[tokio::test]
 async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() {
@@ -471,7 +471,7 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     );
 }
 
-/// #2604: a Media path saved with only an id and a folder takes nothing new. The page's Add starts from the same save.
+/// A Media path saved with only an id and a folder takes nothing new. The page's Add starts from the same save.
 #[tokio::test]
 async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
     let dir = tempfile::tempdir().unwrap();
@@ -542,7 +542,7 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
     );
 }
 
-/// #2497: a save is never refused because the client does not answer. The address is kept, and
+/// A save is never refused because the client does not answer. The address is kept, and
 /// its test reads `down`.
 #[tokio::test]
 async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which() {
@@ -635,7 +635,7 @@ async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
     assert_eq!(hard_errors(registry).await, ["download_client", "trackers"]);
 }
 
-/// #2519: onboarding's folder check answers what `media_path_list`'s probe would, for a folder
+/// Onboarding's folder check answers what `media_path_list`'s probe would, for a folder
 /// that is no Media path yet, and leaves the folder and the Library as they were.
 #[tokio::test]
 async fn the_folder_check_probes_a_folder_and_records_nothing() {

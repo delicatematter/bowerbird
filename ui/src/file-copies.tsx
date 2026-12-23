@@ -1,4 +1,4 @@
-// Two files for one film or episode side by side, each with Keep this (#3078): Organize's duplicate and the
+// Two files for one film or episode side by side, each with Keep this: Organize's duplicate and the
 // Import tab's extra video draw the same table.
 import { ButtonSecondary } from "./button";
 import { atOf, sameAt } from "./file-keep";

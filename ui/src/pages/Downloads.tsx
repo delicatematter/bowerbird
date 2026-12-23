@@ -56,7 +56,7 @@ const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "err
 
 type ClientHeadProps = { title: ReactNode };
 
-/** The client's state and a Test of the saved client settings, off while one is edited (#2427). Needs a DraftProvider. */
+/** The client's state and a Test of the saved client settings, off while one is edited. Needs a DraftProvider. */
 export function ClientHead(props: ClientHeadProps) {
   return <ClientHeadOf {...props} shown={useClientState()} />;
 }
@@ -201,7 +201,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
   );
 }
 
-/** Its Release's name, as the Want page names it (#2443); the client's own name behind the mark where it differs. */
+/** Its Release's name, as the Want page names it; the client's own name behind the mark where it differs. */
 function DownloadName({ download, className }: { download: DownloadSummary; className?: "cell-note" }) {
   const name = download.release_name ?? download.name;
   const mark = !sameRelease(name, download.name) && <Help details text={download.name} about={name} />;

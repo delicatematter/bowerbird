@@ -83,10 +83,10 @@ impl Email {
     }
 }
 
-/// The longest display name, in characters (#1864).
+/// The longest display name, in characters.
 pub const DISPLAY_NAME_MAX: usize = 64;
 
-/// The shortest new password, in characters (#2211). A stored shorter one still signs in.
+/// The shortest new password, in characters. A stored shorter one still signs in.
 pub const PASSWORD_MIN: usize = 10;
 
 /// A name nobody typed, from an email or the OIDC provider: cut, never refused.

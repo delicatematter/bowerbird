@@ -1,5 +1,5 @@
 # A 4K disc near a remux (about 32 GB/h), else 4K web (about 9), else 1080p for a film with
-# no 4K at all (#2642). Exactly 18 GB/h meets Level 1, the first whose range holds it.
+# no 4K at all. Exactly 18 GB/h meets Level 1, the first whose range holds it.
 levels:
   - {resolution: 2160p, min: 18GB/h, max: 45GB/h, target: 30GB/h, prefer_hdr: true}
   - {resolution: 2160p, min: 4GB/h, max: 18GB/h, target: 10GB/h, prefer_hdr: true}

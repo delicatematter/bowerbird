@@ -73,7 +73,7 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 - The Profile stays on the Title. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 
 **Over:** `follow` on the Title, with a new Want for each batch of new episodes.
-**Because:** one show has one Want for life (#1057), so its Scope keeps what was asked, past seasons included, and its id stays.
+**Because:** one show has one Want for life, so its Scope keeps what was asked, past seasons included, and its id stays.
 
 ## What a Scope says
 
@@ -100,23 +100,23 @@ A Want reuses the Title, film or show, whatever Wants held it before, and sets i
 ### Done is read; `done_at` marks it for SQL
 **Chose:** a Want reads In Library from its Scope, Parts and the Title's `status` at read (`WantState::of`). `fulfill` sets `WantRecord.done_at`, logging `want_fulfilled`, and clears it, logging `want_changed` `reopened`. SQL reads open Wants by it (`open_want!`: no `done_at`, and a Scope that is not empty): `want_list`, the `bowerbird_wants` gauges, Retention, `still_wanted` and the match loop. So done ones lag until the next `fulfill`. A Part the source dropped is a flag on the Part (`dropped`), set and cleared by each refresh.
 **Over:** a stored state; marking a dropped Part `skipped`.
-**Because:** a stored state goes stale whenever a Part, the status or the Scope moves. A stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back (#1045).
+**Because:** a stored state goes stale whenever a Part, the status or the Scope moves. A stale `done_at` only delays an Event and a list. `skipped` means outside the Scope, and the next `apply_scope` would move it back.
 **Revisit if:** something must act the moment a Want becomes done, outside the callers of `fulfill`.
 
 ### "Still wanted?" is a Warning, not a state
 **Chose:** after `schedules.ask_if_still_wanted_after` (default `180d`, counted in whole days) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want. Searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted. It names a Title, maybe a Want, and Parts; a `scan_refused` names a Media path instead ([library.md](library.md)).
 **Over:** a `stuck` Want state; a flag on the Want.
-**Because:** a Warning only asks. It has to stay after the Want is looked at, and be reusable: #190 raises one for files that disappeared.
+**Because:** a Warning only asks. It has to stay after the Want is looked at, and be reusable: a scan raises one for files that disappeared.
 **Revisit if:** Warnings pile up unanswered and need expiry.
 
 ### Removing a Title deletes its files by default
-**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again. Its media files are deleted unless `storage.delete_files_of_removed_titles` is off (default on, #2793). Shadow refuses a removal that deletes. `want_add` for the Title clears the mark.
+**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again. Its media files are deleted unless `storage.delete_files_of_removed_titles` is off (default on). Shadow refuses a removal that deletes. `want_add` for the Title clears the mark.
 **Over:** deleting the rows; keeping files by default and asking per removal.
 **Because:** deleting rows would let the next scan adopt the files again. People who remove a Title expect the space back, and one setting beats a question on every removal. The Guard still refuses files it cannot prove are the Title's.
 **Revisit if:** a removal deletes a file someone wanted.
 
 ### "Locked" is a flag beside the Profile
-**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set` sets the Profile and Locked apart, each leaving the other, so the Title page shows two controls (#1802). `title.locked_chosen` marks one a person set, which an Import then leaves alone. `want_add` keeps it (#1898), because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
+**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set` sets the Profile and Locked apart, each leaving the other, so the Title page shows two controls. `title.locked_chosen` marks one a person set, which an Import then leaves alone. `want_add` keeps it, because an ask names Parts and a Profile, not whether held files may be replaced. An Import sets it only for what Radarr or Sonarr hold unmonitored, with no Profile ([import.md](import.md)).
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
 **Because:** a Profile says what to download, Locked says not to upgrade what is held, and a person needs both. A reserved id would leak into every place that compiles or lists Profiles.
 **Revisit if:** something must tell a Profile a person chose from one a scan gave.

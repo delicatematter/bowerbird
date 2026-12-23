@@ -1,4 +1,4 @@
-// Explain on Settings > Storage (#2946): one fixed example that ships with the binary, never the Library. The Rust test
+// Explain on Settings > Storage: one fixed example that ships with the binary, never the Library. The Rust test
 // `the_explain_example_lands_where_it_is_drawn` runs the real placement over `placement-example.json`.
 import { useState, type CSSProperties } from "react";
 import { KindMark } from "./common";

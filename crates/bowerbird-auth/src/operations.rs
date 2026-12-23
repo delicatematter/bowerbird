@@ -46,7 +46,7 @@ impl Subject {
 }
 
 /// Managing users and passwords is a person's call: an agent could otherwise add a user, sign
-/// in as it and remove the owner (#856).
+/// in as it and remove the owner.
 fn by_a_person(context: &CallContext, what: &str) -> Result<(), OperationError> {
     match context.caller {
         Caller::User(_) | Caller::OidcUser(_) => Ok(()),
@@ -96,7 +96,7 @@ fn short_name(field: &str, text: &str) -> Result<String, OperationError> {
     Ok(name)
 }
 
-/// Refused shorter than `PASSWORD_MIN` characters (#2211).
+/// Refused shorter than `PASSWORD_MIN` characters.
 pub(crate) fn new_password(password: &str) -> Result<(), OperationError> {
     if password.chars().count() < PASSWORD_MIN {
         return Err(OperationError::new(

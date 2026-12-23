@@ -1,4 +1,4 @@
-// Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
+// Settings > Tuner: what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
 import { at } from "./tree.ts";
 import { A_NUMBER, percentValue, rateBytes, REQUIRED } from "./words.ts";
@@ -79,7 +79,7 @@ function profileOnto(stored: unknown, profile: Profile, was: Profile | null | un
   return item;
 }
 
-/** `saved` is what the edits began on, not what is saved now: another tab's change is no edit of this one (#3285). */
+/** `saved` is what the edits began on, not what is saved now: another tab's change is no edit of this one. */
 export function changesOf(draft: Draft, saved: Saved) {
   const edited = (section: "engine" | "scoring") => {
     const [now, was] = [draft[section] as Record<string, unknown>, saved.draft[section] as Record<string, unknown>];

@@ -1,6 +1,6 @@
 //! Log capture for tests: one global subscriber that writes to the capturing thread.
 //!
-//! Not a per-test `set_default` (#1088): tracing caches a callsite's interest when any
+//! Not a per-test `set_default`: tracing caches a callsite's interest when any
 //! thread first hits it. A test thread with no subscriber caches it as never, and the
 //! capturing test loses its line. The level is the capturing thread's, so the filter is
 //! asked at every event rather than cached per callsite.

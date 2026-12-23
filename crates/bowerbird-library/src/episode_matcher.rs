@@ -34,7 +34,7 @@ pub(crate) fn identify(
 }
 
 /// The season and numbers each video's name gives: what a season pack's file list says it
-/// holds (#1734). Samples and extras give none.
+/// holds. Samples and extras give none.
 pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
     (files.iter())
         .filter(|file| is_main_video(&file.path))
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(matched(&[part(3, 2, 1)], &two), [], "no file holds S02E01");
     }
 
-    /// #1493: an episode in numbered pieces comes back as its pieces, for Place to refuse.
+    /// An episode in numbered pieces comes back as its pieces, for Place to refuse.
     #[test]
     fn an_episode_in_numbered_pieces_comes_back_as_pieces() {
         let pieces = [
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(numbers, [1, 2]);
     }
 
-    /// #961: an anime batch names its files by Absolute number, counted across seasons.
+    /// An anime batch names its files by Absolute number, counted across seasons.
     #[test]
     fn a_batch_named_by_absolute_number_fills_each_part() {
         let all_parts: Vec<Part> = (1..=3)
@@ -343,7 +343,7 @@ mod tests {
         );
     }
 
-    /// #1086: a season in the name beats an Absolute Numbering.
+    /// A season in the name beats an Absolute Numbering.
     #[test]
     fn an_anime_season_and_number_fill_that_part() {
         let all_parts: Vec<Part> = (1..=6)
@@ -474,7 +474,7 @@ mod tests {
         );
     }
 
-    /// #1040: one file in a season pack names the show short.
+    /// One file in a season pack names the show short.
     #[test]
     fn a_pack_with_one_abbreviated_name_is_placed() {
         let show = Title {

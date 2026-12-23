@@ -152,7 +152,7 @@ mod tests {
         );
     }
 
-    /// #2694: a Session from before it said how it was made counts as made with a password.
+    /// A Session from before it said how it was made counts as made with a password.
     #[test]
     fn a_session_that_does_not_say_how_it_was_made_reads_as_password() {
         let sub = UserId::generate();

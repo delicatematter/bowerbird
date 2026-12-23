@@ -1,5 +1,5 @@
 // pnpm check
-// #1428, statement 9.4: each kind of field a Settings page edits waits in the Draft, and Save sends it in one
+// BEHAVIORS.md 9.4: each kind of field a Settings page edits waits in the Draft, and Save sends it in one
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";

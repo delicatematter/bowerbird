@@ -819,7 +819,7 @@ mod tests {
         );
         assert_eq!(flatmates.files.len(), 7);
         assert_eq!(count(&flatmates.files, |f| f.episodes.len() == 2), 2);
-        // #1772: their word on each file, the episodes it holds sharing it.
+        // Their word on each file, the episodes it holds sharing it.
         let cutoffs: Vec<(Vec<u32>, bool)> = crate::import::FileCutoff::of(flatmates)
             .map(|c| (c.episodes.iter().map(|e| e.number).collect(), c.met))
             .collect();

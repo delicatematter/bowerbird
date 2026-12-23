@@ -78,7 +78,7 @@ fn sonarr_item() -> SourceItem {
     }
 }
 
-/// #1066: an imported, ended show held whole at the top Level is `available` once matched, and
+/// An imported, ended show held whole at the top Level is `available` once matched, and
 /// keeps its one Want; nothing is searched.
 #[tokio::test(start_paused = true)]
 async fn an_imported_ended_complete_show_reads_done_after_its_match() {

@@ -1,4 +1,4 @@
-//! #2210: the search finds a Title by its IMDb, TMDB or TheTVDB id or link. A Title
+//! The search finds a Title by its IMDb, TMDB or TheTVDB id or link. A Title
 //! Bowerbird has costs no call; any other one lookup by id, never a search by name.
 
 use bowerbird_metadata::tvdb::testing::KEY;
@@ -149,7 +149,7 @@ fn through(relay: &TestRelay) -> Value {
     json!({"values": {"metadata.shows": "relay", "metadata.relay_url": relay.url}})
 }
 
-/// #2217: a slug costs one call for the show's id, then the lookup a number link costs.
+/// A slug costs one call for the show's id, then the lookup a number link costs.
 #[tokio::test]
 async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
     let (tmdb, _) = tmdb().await;

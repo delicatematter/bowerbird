@@ -1,5 +1,5 @@
 //! Sign-in holds in the Store: a restart must not post a password the site may have
-//! counted (#675).
+//! counted.
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::FailingCause;

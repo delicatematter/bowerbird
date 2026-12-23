@@ -25,7 +25,7 @@ use crate::warning::{Warning, WarningAnswer};
 /// A Library file a placement replaced, as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReplacedFile {
-    /// None: recorded before #914, when a replaced file did not name its Media path.
+    /// None: recorded by an older build, when a replaced file did not name its Media path.
     pub media_path_id: Option<MediaPathId>,
     pub path: LibraryPath,
     pub quality: Quality,
@@ -121,8 +121,7 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
-    /// One of two files for one film or episode kept, the others taken out of the Library
-    /// (#3078).
+    /// One of two files for one film or episode kept, the others taken out of the Library.
     FileKept {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -147,7 +146,7 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
-    /// Moved to another Media path by Move to (#2128).
+    /// Moved to another Media path by Move to.
     TitleMoved {
         /// The Caller, as `Caller` displays.
         by: String,
@@ -200,7 +199,7 @@ pub enum Event {
         /// Dotted keys as the save named them.
         keys: Vec<String>,
         /// Each setting under `keys` with its value before and after. Empty in Events logged
-        /// before #2196.
+        /// by an older build.
         #[serde(default)]
         values: Vec<crate::config::ChangedValue>,
     },
@@ -253,7 +252,6 @@ pub enum Event {
         /// The User's email.
         user: String,
         /// What Activity called them when added, as `user_removed`'s. None: logged before
-        /// #2223.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user_name: Option<String>,
     },
@@ -265,7 +263,7 @@ pub enum Event {
         /// The User's email.
         user: String,
         /// What Activity called them before the change, as `user_removed`'s. None: logged
-        /// before #2223.
+        /// by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user_name: Option<String>,
         /// The new display name, when it changed.
@@ -286,7 +284,7 @@ pub enum Event {
         release_id: ReleaseId,
         release_name: String,
         /// Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
-        /// logged before #2755.
+        /// logged by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<ChosenWhy>,
     },
@@ -333,7 +331,7 @@ pub enum Event {
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
-        /// The Library files an upgrade's placement replaced. None: logged before #874,
+        /// The Library files an upgrade's placement replaced. None: logged by an older build,
         /// when a placement did not name them.
         replaced: Option<Vec<ReplacedFile>>,
     },
@@ -367,7 +365,7 @@ pub enum Event {
         cause: RefusalCause,
         replacement: String,
     },
-    /// Logged before #1055, when too many Releases refused in a row stopped a Part's
+    /// Logged by an older build, when too many Releases refused in a row stopped a Part's
     /// search; no longer logged.
     PartNeedsHelp {
         job_id: JobId,
@@ -669,7 +667,7 @@ mod tests {
     /// A `release_chosen` the fixture's first build stored: no `why`.
     const STORED_CHOSEN: &str = r#"{"name":"release_chosen","job_id":"job_0VdiYHxQU2XywSZjz","title":{"id":"title_0VdiXxYJJoSKKTmfK","kind":"film","name":"Salt Meridian","year":2021,"ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":false,"removed":false,"needs_pick":false,"tags":["2020s","film"]},"want_id":"want_0VdiXxYJJoSKKTmfL","parts":[],"release_id":"release_kGSUDO0QiTpoja3P0","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP"}"#;
 
-    /// #2755: an event stored before `why` reads without it, and a new one keeps it.
+    /// An event stored before `why` reads without it, and a new one keeps it.
     #[test]
     fn a_release_chosen_stored_without_why_still_reads() {
         let old: Event = serde_json::from_str(STORED_CHOSEN).expect("a stored event reads");
@@ -718,7 +716,7 @@ mod tests {
         assert_eq!(serde_json::json!(event)["name"], event.name());
     }
 
-    /// A `release_placed` logged before #874 has no `replaced` key and still decodes.
+    /// A `release_placed` logged by an older build has no `replaced` key and still decodes.
     #[test]
     fn an_older_release_placed_decodes() {
         let event = Event::ReleasePlaced {
@@ -739,7 +737,7 @@ mod tests {
         assert_eq!(replaced, None);
     }
 
-    /// A replaced file stored before #914 has no `media_path_id`; its `path` keeps its bytes.
+    /// A replaced file stored by an older build has no `media_path_id`; its `path` keeps its bytes.
     #[test]
     fn an_older_replaced_file_decodes() {
         let stored = serde_json::json!({
@@ -755,7 +753,7 @@ mod tests {
         assert_eq!(written, stored);
     }
 
-    /// A `library_scanned` stored before #1313 has no `replaced`: the store is frozen at
+    /// A `library_scanned` stored by an older build has no `replaced`: the store is frozen at
     /// 4ae39ba5.
     #[test]
     fn an_older_library_scanned_decodes() {
@@ -777,7 +775,7 @@ mod tests {
         assert_eq!(serde_json::json!(event), stored);
     }
 
-    /// User Events stored before #2223 have no `user_name` and decode without a rewrite.
+    /// User Events stored by an older build have no `user_name` and decode without a rewrite.
     #[test]
     fn older_user_events_decode() {
         for stored in [

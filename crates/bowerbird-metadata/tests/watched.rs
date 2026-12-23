@@ -241,7 +241,7 @@ async fn an_unusable_source_at_start_is_tried_once() {
     );
 }
 
-/// #2311: a source that says when to ask again is up; a try before then is refused unasked.
+/// A source that says when to ask again is up; a try before then is refused unasked.
 #[tokio::test(start_paused = true)]
 async fn a_source_asking_to_wait_at_start_is_a_warning_at_once() {
     let mut busy = no(ErrorKind::Unavailable);

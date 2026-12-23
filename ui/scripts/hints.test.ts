@@ -1,5 +1,5 @@
 // pnpm check
-// Every hint lives in src/hints.ts (#2964): a component passes Help an id (`tip`), never the words. An id no component
+// Every hint lives in src/hints.ts: a component passes Help an id (`tip`), never the words. An id no component
 // reaches fails. A setting's or Config key's id is reached through the schema's keys, which `cargo test` writes to
 // tooltips.json, under a HintScope the code names; `want.${state}` reaches every id under `want.`.
 import assert from "node:assert/strict";

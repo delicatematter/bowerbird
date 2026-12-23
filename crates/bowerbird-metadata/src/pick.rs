@@ -20,7 +20,7 @@ pub enum Pick<'a> {
     Near(&'a TitleMetadata),
     /// Several have exactly its name (or original name) and year, in the source's order; a
     /// show with no year, exactly its name. Unless the files on disk narrow them, the first
-    /// is taken (#1042).
+    /// is taken.
     Tie(Vec<&'a TitleMetadata>),
     /// These do, in the source's order, and nothing narrows them: the Want needs a match.
     Several {
@@ -36,7 +36,7 @@ pub enum Pick<'a> {
 /// them, the Title's name equals its name, that name without a trailing year or country
 /// (TheTVDB's "Copper Street (2009)", "The Depot (US)"), its original name or an alias.
 /// Results that agree [`exactly`] shut out the rest, except that a show with no year keeps
-/// its suffixed namesakes beside them (#1031). Its year must equal the Title's when the
+/// its suffixed namesakes beside them. Its year must equal the Title's when the
 /// Title has one; only when no agreeing result has that year does one a year off count,
 /// as sources disagree on festival and release years. The source's order breaks only an
 /// exact tie ([`Pick::Tie`]): a suffix, an alias or a year off is a person's call.
@@ -57,7 +57,7 @@ fn pick_named<'a>(
     let name = comparable(name);
     let named: Vec<&TitleMetadata> = found.iter().filter(|t| agrees(&name, t)).collect();
     let yearless_show = kind.is_show() && year.is_none();
-    // #1181: an alias or a suffix never turns an exact match into a question.
+    // An alias or a suffix never turns an exact match into a question.
     let named = if named.iter().any(|t| exactly(&name, kind, year, t)) {
         (named.into_iter())
             .filter(|t| {
@@ -391,7 +391,7 @@ async fn find_ranked(
 }
 
 /// The Title looked up by all its ids. When the source finds nothing by the one it reads,
-/// each id is looked up alone (#2815): a source may have dropped one id and still know
+/// each id is looked up alone: a source may have dropped one id and still know
 /// another. Which id a source reads is its own, so the first lookup's comes again.
 async fn by_ids(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
     let first = match source.lookup(title.kind, &title.ids).await {
@@ -459,7 +459,7 @@ fn each_alone(kind: Kind, ids: &ExternalIds) -> Vec<(String, ExternalIds)> {
 }
 
 /// Gives the results of the Title's year, at most [`MOST_LOOKED_UP`], their aliases from a
-/// lookup: TMDB's search finds a film by an alternative title but answers without it (#2362).
+/// lookup: TMDB's search finds a film by an alternative title but answers without it.
 async fn with_aliases(
     source: &dyn MetadataSource,
     title: &Title,
@@ -736,7 +736,7 @@ mod tests {
         }
     }
 
-    /// #2517: a Search row from the relay still carries the names a folder is matched by.
+    /// A Search row from the relay still carries the names a folder is matched by.
     #[test]
     fn matching_by_folder_name_still_works_on_a_search_answer() {
         let mut lantern = found("Copper Lantern", 2031, 900_201);
@@ -773,7 +773,7 @@ mod tests {
         );
     }
 
-    /// #1042: the best known Title takes the plain name; the others get their id in it.
+    /// The best known Title takes the plain name; the others get their id in it.
     #[test]
     fn an_exact_tie_takes_the_sources_first() {
         let halloweens = [
@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(fits("Dune", 1984), (Sure::None, vec![]));
     }
 
-    /// #1181: a result that agrees only by an alias or a suffix never turns an exact match
+    /// A result that agrees only by an alias or a suffix never turns an exact match
     /// into a question.
     #[test]
     fn an_exact_name_and_year_wins_over_an_alias_or_a_suffix() {
@@ -870,7 +870,7 @@ mod tests {
             pick(&show_title("Lantern", None), &shows),
             Pick::One(&shows[0])
         );
-        // A show with no year keeps its suffixed namesakes beside the exact one (#1031).
+        // A show with no year keeps its suffixed namesakes beside the exact one.
         let streets = [
             show("Copper Street (2009)", 2009, 5, 1, 1),
             show("Copper Street", 1975, 6, 1, 1),
@@ -1314,7 +1314,7 @@ mod tests {
         let (found, calls) = adopted("Night Raid", Some(2019), Kind::Film, night_raid).await;
         assert_eq!((found.unwrap(), calls), (1, 2), "search, lookup");
 
-        // An exact tie takes the source's first, never the files' name (#1042).
+        // An exact tie takes the source's first, never the files' name.
         let other = files("Harbour Lights", Some(2011));
         let (found, calls) = adopted("The Depot", None, Kind::Show, other).await;
         assert_eq!((found.unwrap(), calls), (4, 2), "search, lookup");
@@ -1357,7 +1357,7 @@ mod tests {
         assert_eq!(calls, 2);
     }
 
-    /// #1182: a source lists one show per country under one name.
+    /// A source lists one show per country under one name.
     #[tokio::test]
     async fn every_namesake_up_to_eight_is_checked_against_the_episodes() {
         let mut shows = vec![show("Late Hour Live", 1975, 30, 50, 5)];
@@ -1409,7 +1409,7 @@ mod tests {
         Ok(matched.metadata.ids.tvdb_id.unwrap_or_default())
     }
 
-    /// #1183: the files' name outranks a folder name that agrees only by a suffix or an
+    /// The files' name outranks a folder name that agrees only by a suffix or an
     /// alias.
     #[tokio::test]
     async fn the_files_name_outranks_a_near_match_by_the_folder() {
@@ -1472,7 +1472,7 @@ mod tests {
         listed.chain(extra.iter().copied()).collect()
     }
 
-    /// #1194: the source files the newest season under a separate show.
+    /// The source files the newest season under a separate show.
     #[tokio::test]
     async fn a_near_match_lacking_a_few_episodes_of_a_newer_season_is_taken() {
         let source = Shows {

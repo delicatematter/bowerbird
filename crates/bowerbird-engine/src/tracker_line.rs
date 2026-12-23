@@ -1,4 +1,4 @@
-//! Each Tracker's line of waiting searches (#2940). One search at a Tracker at a time, as
+//! Each Tracker's line of waiting searches. One search at a Tracker at a time, as
 //! when the round searched Jobs one by one, so its Rate limit never queues more than one
 //! search and no wait reaches the limiter's bound. The turn goes round the Titles waiting:
 //! one Title's many searches never hold another Title's one.

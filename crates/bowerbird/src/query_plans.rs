@@ -1,6 +1,6 @@
 //! Each page's store queries, and what a scrape and a search read, find their rows
-//! through an index instead of walking a table that grows with the Library: #631's filter by Media
-//! path walked every live file for each Title and took 72 s at 5,000 Titles (#649). The store never
+//! through an index instead of walking a table that grows with the Library: a filter by Media
+//! path once walked every live file for each Title and took 72 s at 5,000 Titles. The store never
 //! runs ANALYZE, so SQLite plans from default estimates and the plan on a store holding one Title
 //! is the plan at any size. A sort needs no rule of its own: it is as big as the loop under it,
 //! which is checked.
@@ -67,7 +67,7 @@ const LIBRARY: &[Walk] = &[
     ),
 ];
 
-/// The page and its count work out every Want's state, done ones too (#2142), and filter by
+/// The page and its count work out every Want's state, done ones too, and filter by
 /// name from the body: one walk of the Wants joined to their Titles, one row per Title asked
 /// for, the planner walking either side. The Open tab reads the open Wants' ids from the body.
 /// `match_at` reads the Wants not matched, in the match pacer's order.
@@ -318,8 +318,8 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
 }
 
 /// Statements no one screen runs, whitespace collapsed. The background runs them at start and
-/// after each save, at no fixed time, so they land in whichever screen is traced then
-/// (#2045, #3131). Forgetting removed Trackers' Site sessions: one row per Tracker. Every
+/// after each save, at no fixed time, so they land in whichever screen is traced then.
+/// Forgetting removed Trackers' Site sessions: one row per Tracker. Every
 /// Want's Title, every Part and every file on disk: kept until their table changes, so read in
 /// whichever screen asks first.
 const BACKGROUND: &[&str] = &[

@@ -19,7 +19,7 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' https:
 /// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
 /// step with `bowerbird_auth::AUTH_PATH`; `.well-known` holds MCP login's metadata.
 const SERVER_PREFIXES: &[&str] = &["auth", ".well-known"];
-/// Vite's output folder (#2445).
+/// Vite's output folder.
 const ASSET_DIR: &str = "assets";
 
 /// Serves an embedded file, or `index.html` for any path that could be a client-side route.

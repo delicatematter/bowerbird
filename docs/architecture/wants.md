@@ -14,7 +14,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ## The crate and its records
 
 ### Titles, Parts, Wants and Warnings have their own crate
-**Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with Tags, the gauges and Retention. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log (#445).
+**Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with Tags, the gauges and Retention. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log.
 **Over:** keeping them in the store crate; putting them in the engine, which acts on them most.
 **Because:** library, metadata, import and the engine all write Wants, so the domain must sit below all of them. The cost: `want_add` cannot reach a Metadata source or the engine, so `AskAgainOf`, `MatchAtOf` and `Served` cross in as functions.
 **Revisit if:** one area becomes the only writer of Wants.
@@ -34,68 +34,68 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** the wants area must run without the library area.
 
 ### A merged-in Part takes the Want's Scope, but never back on
-**Chose:** a Part a match or Refresh merges in from another Title (#1575) resolves under the Want's Scope as an existing Part, counted `Before`. A held one outside the Scope reads `skipped`, its file kept. A `skipped` one with no live file stays `skipped` when its file is gone or the source does not list it.
+**Chose:** a Part a match or Refresh merges in from another Title resolves under the Want's Scope as an existing Part, counted `Before`. A held one outside the Scope reads `skipped`, its file kept. A `skipped` one with no live file stays `skipped` when its file is gone or the source does not list it.
 **Over:** keeping the moved Part's state; resolving every moved Part, as `apply_scope` does.
 **Because:** a kept state left the Want blind to episodes it asked for, and upgraded held ones it did not. A file that is gone had its `file_gone` answered, or the merge would have been refused, so `missing` would undo a person's answer. An unlisted episode is never searched (BEHAVIORS 6.3).
 **Revisit if:** a person can skip a single Part by hand; that needs a stored mark.
 
 ### A held Part outside the Scope is stored `skipped` and read `available`
-**Chose:** the stored state is the Want's: a held Part outside its Scope is `skipped`. The Library's reads (`title_get`, `title_list`'s counts, the episodes gauge) take a `skipped` Part with a live file as `available` (#2014).
+**Chose:** the stored state is the Want's: a held Part outside its Scope is `skipped`. The Library's reads (`title_get`, `title_list`'s counts, the episodes gauge) take a `skipped` Part with a live file as `available`.
 **Over:** storing it `available` and checking the Scope wherever a Want reads its Parts.
-**Because:** every Want reader already ignores `skipped` ([model.md](model.md#scope-is-stored-as-part-states)). The Library reads Part state in only three places: two through `held_state`, and the gauge, which repeats it in SQL. A cancel (`let_go`) stores a held Part `available` (#1930); that difference is intended.
+**Because:** every Want reader already ignores `skipped` ([model.md](model.md#scope-is-stored-as-part-states)). The Library reads Part state in only three places: two through `held_state`, and the gauge, which repeats it in SQL. A cancel (`let_go`) stores a held Part `available`; that difference is intended.
 **Revisit if:** another Library read of Part state appears.
 
 ### A canceled Want keeps the Scope it had on its record
-**Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `want_get` serves as `ask_again` (#1863).
+**Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `want_get` serves as `ask_again`.
 **Over:** reading the newest `want_added` or `want_rescoped` Event with a Scope.
 **Because:** Retention prunes the Event log, so the way back would depend on the Want's age.
 **Revisit if:** a Want needs more of its past Scopes than the last one.
 
 ### A Want records that its Scope came from what its Title held
-**Chose:** a `held_scope` flag on the stored Want, set by `ask_held_in` (BEHAVIORS 2.11, Adopted Profile) and first start, and cleared by a Scope set whole (#2184).
+**Chose:** a `held_scope` flag on the stored Want, set by `ask_held_in` (BEHAVIORS 2.11, Adopted Profile) and first start, and cleared by a Scope set whole.
 **Over:** reading who set the Scope from the Event log.
-**Because:** the Event log is pruned. A Want stored before #2184 lacks the flag and reads as a person's Scope, so BEHAVIORS 4.4 holds as it was for those Wants.
+**Because:** the Event log is pruned. A Want stored by an older build lacks the flag and reads as a person's Scope, so BEHAVIORS 4.4 holds as it was for those Wants.
 
 ## The state word
 
 ### No Tracker, Read-only, No place and file quality are served, never logged
-**Chose:** every Want read fills the facts the store holds: stuck Downloads and the client Warning. The reads for a page add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state` (#1198). Those reads are `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, `title_search`, `title_lookup`, and `warning_list` and `warning_get` for `title_want`. Events keep the stored word.
+**Chose:** every Want read fills the facts the store holds: stuck Downloads and the client Warning. The reads for a page add what `want::Served` brings in from Config, the Probes and the engine's file judging, through `want::with_state`. Those reads are `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, `title_search`, `title_lookup`, and `warning_list` and `warning_get` for `title_want`. Events keep the stored word.
 **Over:** filling them in `want::get`, which every Event and the engine also read.
 **Because:** the wants crate cannot see Trackers, Media paths, Probes or measured files, and only pages need these words. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. The cost: a Library page of 60 held Titles takes 83 ms, against 75 ms when the files are not judged. Each Profile is compiled once a call (`want::JudgedOf` takes every Title at once).
 **Revisit if:** a reader of the log needs the word to say why nothing happens.
 
 ### A running upgrade shows in the word, not in the counts
-**Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `want_list`'s filter keep the Want done (#1432).
+**Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `want_list`'s filter keep the Want done.
 **Over:** counting the Part as downloading in `WantProgress`.
 **Because:** a done Want shows the working word while its upgrade runs, then Done again. Counting the Part would reopen the Want and log `want_changed` and `want_fulfilled` for every upgrade. `WantProgress` is also stored in Events and served.
 **Revisit if:** a page needs the number of files being upgraded.
 
 ### A Download in error reads Error before Client down
-**Chose:** a Part whose Download the client stopped on its own error counts as `error`, and `WantState::of` reads Error before Client down (#1989).
+**Chose:** a Part whose Download the client stopped on its own error counts as `error`, and `WantState::of` reads Error before Client down.
 **Over:** Client down first, as for every other running Part.
-**Because:** when the client comes back, that Download is still in error, so Error is the word that still holds. Client down reads only a `client_unavailable` not in Client state `error`: that client answers, and every other Want keeps its Download's word (#2047). The cost: while the client is truly down, a Download stored in error keeps reading Error.
+**Because:** when the client comes back, that Download is still in error, so Error is the word that still holds. Client down reads only a `client_unavailable` not in Client state `error`: that client answers, and every other Want keeps its Download's word. The cost: while the client is truly down, a Download stored in error keeps reading Error.
 **Revisit if:** the client coming back clears a Download stored in error.
 
-### Matched is read, not stored: a Title with no id is never matched (#2870)
+### Matched is read, not stored: a Title with no id is never matched
 **Chose:** every read of a match (`Want::matched`, `matched_want!`, `matched_title!`) also asks for an id. A stored `matched_at` or `metadata_at` on a Title with none is left as written and not trusted.
 **Over:** a sweep at start that clears `matched_at` on those Wants.
 **Because:** older builds left that shape, and so does a match whose ids stay with a Title it is kept apart from. Reading the id needs no rewrite of stored records. Such a Want may keep Parts from that match, so the search reads (`missing`, `available`, `available_done`) ask for the match themselves.
 **Revisit if:** a new read of `matched_at` skips the macros, or a fourth id source arrives: `has_id!` and `ExternalIds::is_empty` list the sources apart and must change together.
 
 ### Best seen is read from the last search, not kept
-**Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held. Its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads its word from the newest Job not canceled, or from the `match_attempt` row while unmatched.
+**Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held. Its Trackers come from that Job's `rule chain` steps. `last_attempt` reads its word from the newest Job not canceled, or from the `match_attempt` row while unmatched.
 **Over:** a stored best per Part; the Feed rejects, which keep Releases but no verdict.
 **Because:** the store already keeps every fact. The cost: past `pruning.keep_jobs` a Part's latest Job loses its `rule chain` steps, so the Trackers read empty while the rest stays.
 **Revisit if:** a missing film's latest Job is often older than `pruning.keep_jobs`.
 
 ### A last search is dated when the Trackers were asked
-**Chose:** a matched Want's `last_attempt.at` is its `searched_at`. Only a first search not sent yet reads its Job's `updated_at` (#2224).
+**Chose:** a matched Want's `last_attempt.at` is its `searched_at`. Only a first search not sent yet reads its Job's `updated_at`.
 **Over:** the newest Job's `updated_at`.
 **Because:** `updated_at` moves until the Job ends, so one page showed when a search failed and another when it began. The cost: the time is any Part's newest search, even a skipped Part's or a canceled Job's, while the word is the newest Job not canceled. The two can come from different Jobs.
 **Revisit if:** a card's word does not fit its time.
 
 ### The next search is foreseen at each read
-**Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `want_list` and `want_get`. A season of one state counts as one search (#1825). It judges the held files of open Wants, and of done ones for a file off target (#2142).
+**Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `want_list` and `want_get`. A season of one state counts as one search. It judges the held files of open Wants, and of done ones for a file off target.
 **Over:** the time a Part becomes due; a stored schedule.
 **Because:** at one search a minute a queue of hundreds takes hours, so a due time alone reads "now" long before the search. A stored time goes stale with every search and setting.
 **Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.
@@ -105,23 +105,23 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### A Part's state is read from expression indexes; joins to files start at the Part
 **Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`, and `part CROSS JOIN media_file` where a Title's files are looked up.
 **Over:** a `state` column; no index.
-**Because:** the gauges took 58 ms reading every Part's body and 32 ms with the indexes (#617). Without `CROSS JOIN`, SQLite starts from `media_file_live_media_path` and walks every live file for each Title: a filter by Media path took 72 s, and 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plan of each page, a scrape and a search on a store of one Title. Nothing runs ANALYZE, so SQLite plans from default estimates and a small store plans as a full one.
+**Because:** the gauges took 58 ms reading every Part's body and 32 ms with the indexes. Without `CROSS JOIN`, SQLite starts from `media_file_live_media_path` and walks every live file for each Title: a filter by Media path took 72 s, and 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plan of each page, a scrape and a search on a store of one Title. Nothing runs ANALYZE, so SQLite plans from default estimates and a small store plans as a full one.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
 ### The name, year and added sorts use no index
-**Chose:** `title_list` sorts by name and by `year` on `json_extract`, and by `added` on the Title's first media file id, which sorts by creation. Before that file's row is deleted or given a new id, `keep_first_file` copies the Title's oldest file id onto it as `first_file_id`, once (#2466).
+**Chose:** `title_list` sorts by name and by `year` on `json_extract`, and by `added` on the Title's first media file id, which sorts by creation. Before that file's row is deleted or given a new id, `keep_first_file` copies the Title's oldest file id onto it as `first_file_id`, once.
 **Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want; an arrival time written with every Title's first file.
 **Because:** at 5,000 Titles a first page takes 16 ms by name, 16 by year and 19 by added: the filter is the cost, not the sort. A file's id already is its arrival time while its row stays. An upgrade at the old file's path deletes the replaced row, and a file found replaced on disk gets a new id. Either one put the Title first though nothing new arrived. The cost: a Title whose files all went and came back keeps its place by its first file.
 **Revisit if:** a first page passes 50 ms.
 
 ### The size sort reads a liveness index
-**Chose:** `media_file_live_bytes` holds live files by Part with resolution, Media path, path and bytes. A Title's `bytes` and its lowest resolution come from the index alone (#772). `bytes` counts distinct Media path and path, so a file of several episodes counts once.
+**Chose:** `media_file_live_bytes` holds live files by Part with resolution, Media path, path and bytes. A Title's `bytes` and its lowest resolution come from the index alone. `bytes` counts distinct Media path and path, so a file of several episodes counts once.
 **Over:** reading each file's body.
 **Because:** the first page by size took 70 ms reading bodies and 43 ms with the index; the other first pages did not change. The cost: one more index entry per file written.
 **Revisit if:** the first page by size passes 50 ms.
 
 ### The Complete filter counts in Rust
-**Chose:** `complete` binds the Titles `PartCounts::complete` calls short, counted over every Title with a Part not `available` (#2022).
+**Chose:** `complete` binds the Titles `PartCounts::complete` calls short, counted over every Title with a Part not `available`.
 **Over:** the out-day rule written again in SQL.
 **Because:** whether a Part is out depends on its dates, the later episodes of its season and today (`part::is_out`). A second copy in SQL made the filter and the card disagree. The cost: at 5,000 shows of 10 Parts, half with an unheld aired episode, `titles` takes 66 to 74 ms with the filter on and 12 ms off, and `title_list` reads it twice.
 **Revisit if:** a first page with `complete` set passes 150 ms.
@@ -133,30 +133,30 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** `profile_list` is read on a hot path or the count passes 50 ms.
 
 ### `want_list` works out every listed Want's state before paging
-**Chose:** read every Want whose name matches, done and canceled ones too, work out each state in Rust, then filter, count, sort and page (#2142).
-**Over:** a coarse state rank in SQL with `LIMIT`; reading done Wants only when `states` names Done and counting them from `done_at` (#1825).
+**Chose:** read every Want whose name matches, done and canceled ones too, work out each state in Rust, then filter, count, sort and page.
+**Over:** a coarse state rank in SQL with `LIMIT`; reading done Wants only when `states` names Done and counting them from `done_at`.
 **Because:** the state needs facts SQL cannot see: Trackers, Probes, file quality. A fulfilled Want is `off_target` or `available` by its files' sizes, so a count from `done_at` would disagree with the rows. The cost: every call judges the files of the whole Library, as the next search's forecast already does.
 **Revisit if:** the Wants page gets slow on a large library.
 
-### A page reads each row's files once; only the first page places the whole library (#2813)
-**Chose:** a `title_list` request reads each row's files once (`PageFiles`), and both judging and `held_rates` use that read. Every Title the filter matches is placed only for the first page's `media_paths` and `all`, or to filter by `media_path_id`. Other pages place only their rows and serve no counts. The Library asks with `counts: false`, since it counts its tabs from the rows (#2842).
+### A page reads each row's files once; only the first page places the whole library
+**Chose:** a `title_list` request reads each row's files once (`PageFiles`), and both judging and `held_rates` use that read. Every Title the filter matches is placed only for the first page's `media_paths` and `all`, or to filter by `media_path_id`. Other pages place only their rows and serve no counts. The Library asks with `counts: false`, since it counts its tabs from the rows.
 **Over:** counts on every page.
 **Because:** a whole read of about 5,000 Titles takes under half the time it did.
 **Revisit if:** a caller needs the counts on a later page.
 
-### A page works out its rows' states and counts in reads of the whole page (#2830)
-**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`, #2836, #2842). While the kept Parts, files or judged library ([store.md](store.md)) are up to date, the page takes them from there; it never waits for them to be read anew. The judged library also holds each Want's Title and its `TitleFigures` (Media paths, first file, size, resolution, files not found), so a page then walks no Title's files: a few hundred Titles took 38 ms before and 21 after. A held file's name is parsed only when its audio tracks do not state its languages.
+### A page works out its rows' states and counts in reads of the whole page
+**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`), for its Wants' states, its counts and judging. Their files, Lookings, `file_gone` Warnings, running upgrades and Media paths are each one statement for the page (`UnplaceableOf`). While the kept Parts, files or judged library ([store.md](store.md)) are up to date, the page takes them from there; it never waits for them to be read anew. The judged library also holds each Want's Title and its `TitleFigures` (Media paths, first file, size, resolution, files not found), so a page then walks no Title's files: a few hundred Titles took 38 ms before and 21 after. A held file's name is parsed only when its audio tracks do not state its languages.
 **Over:** reads per Title, with each Part decoded three times.
 **Because:** a page then runs as many statements for 500 rows as for 2. On a store of 650 Titles (450 shows of 60 to 150 episodes, 45,000 files), the whole Library read went from about 1 s to 0.55 s, and a 500-row page from 0.75 s to 0.38 s. What is left is mostly judging each held file by its Profile, about 130 ms of a 500-row page of shows, which no statement can do. A page's cost follows its Parts and files, so a page of long shows costs far more than one of films.
 **Revisit if:** judging passes half of a page's time.
 
-### A row's Wants better is judged with its page; only the filter judges the library (#2812)
+### A row's Wants better is judged with its page; only the filter judges the library
 **Chose:** `want::titles` reads each row's `wants_better` from its Want's progress, which `with_state` already judged, and judges only the page's Titles with no Want. Only the `wants_better` filter judges the whole library.
 **Over:** one whole-library set carried across the pages of a read.
 **Because:** nothing outlives a request, so nothing goes stale after a save. A read page by page judges each Title once.
 **Revisit if:** another page reads the `wants_better` filter page by page.
 
-### A page's total is counted by its own walk of the filter (#2824)
+### A page's total is counted by its own walk of the filter
 **Chose:** the page statement counts the matching Titles with `count(*) OVER ()`, so `total` comes on every page without a second walk. Only an empty page past the end counts on its own.
 **Over:** a total on the first page only, as `media_paths` is.
 **Because:** `total` is on every `Page` and ends the read through `next_offset`. A separate count cost 7 to 8 ms a page. The page statement's own sort, 40 to 55 ms on every page, is now the cost.
@@ -174,7 +174,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
-| Metadata text of removed Titles and in Events | after 150 days, whatever the settings say: TMDB's terms cap it (#2140) | |
+| Metadata text of removed Titles and in Events | after 150 days, whatever the settings say: TMDB's terms cap it | |
 
 ### Retention runs apart from the Engine
 **Chose:** `Retention::prune`, run by the `pruning` Schedule ([schedules.md](schedules.md)) in its own task, in batches of 500 rows.
@@ -202,8 +202,8 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 ## What Compare reads
 
 ### A Feed reject keeps the Release, not its verdict, save Passed over and Not listed
-**Chose:** `feed_reject` keeps a Feed Release that Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links (#1297), in Active and in Shadow. It also keeps one from a Tracker not used for the Title, flagged `passed_over` (#1526), and one naming an episode the source did not list at the poll, flagged `not_listed` (#1770).
-**Over:** keeping nothing, so Compare (#1241) reads a Release Bowerbird saw as never seen; keeping the Rule's verdict too.
+**Chose:** `feed_reject` keeps a Feed Release that Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, in Active and in Shadow. It also keeps one from a Tracker not used for the Title, flagged `passed_over`, and one naming an episode the source did not list at the poll, flagged `not_listed`.
+**Over:** keeping nothing, so Compare reads a Release Bowerbird saw as never seen; keeping the Rule's verdict too.
 **Because:** Compare asks why Bowerbird passed on what Sonarr or Radarr took, and `release_explain` can answer that again from the Release. A stored verdict would go stale. The two flags are facts it cannot work out later. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (from a recorded page of 100 in 2.8 hours), so at most about 430 KB a day per Tracker. The cap of 200 holds one page's 16 Releases of one show from three Trackers four times over.
 **Revisit if:** a busy Title keeps hitting the cap, Compare needs the verdict as it was at the poll, or a person changes `search_for` and Compare misreads a kept `passed_over`.
 
@@ -216,13 +216,13 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 ## Older stores
 
 ### Removed Kinds are rewritten in SQL at open, read as show in the log
-**Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show` (#930). The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag (#931).
+**Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show`. The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag.
 **Over:** an alias on `Kind`; rewriting the log; the rule in config.md, [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
-**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why #1344 differs). The Tag is `added` because the Classifier no longer gives it from the Kind.
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why that rename differs). The Tag is `added` because the Classifier no longer gives it from the Kind.
 **Revisit if:** no kept store or Event log can still hold the removed Kinds.
 
 ### An older store's Titles get their one Want at open
-**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite. The removed `follow` key on a Title body marks what it has yet to handle; the rules are the table in #1057 (#1062). It logs `want_added`, and `fulfill` may log `want_fulfilled` or `reopened`, but it publishes nothing: nothing listens yet.
+**Chose:** each open runs `first_start` in the same transaction as the Kind rewrite. The removed `follow` key on a Title body marks what it has yet to handle; the rules are in `first_start`. It logs `want_added`, and `fulfill` may log `want_fulfilled` or `reopened`, but it publishes nothing: nothing listens yet.
 **Over:** a call from the binary after Config loads; a marker row saying the pass ran.
 **Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. A Title with a Profile, no held file and no `follow` gets a canceled Want, not a missing one, so nothing is downloaded that nobody asked for again.
 **Revisit if:** no kept store can still hold `follow`.

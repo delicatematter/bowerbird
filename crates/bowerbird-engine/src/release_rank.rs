@@ -1,8 +1,8 @@
-//! The Tuner's preview (#2658): a Title's last stored search ranked by Decide's own code under
+//! The Tuner's preview: a Title's last stored search ranked by Decide's own code under
 //! the points, Tracker numbers and Profiles a person is trying, beside what the saved ones pick.
 //! A ranking reads stored searches only, so an edit asks no Tracker. A card asks once with
-//! `search` (#2839): a Title with no search younger than 12 hours is searched then, in a task
-//! of its own that outlives the ask (#2845). Every search is kept (last_search.rs).
+//! `search`: a Title with no search younger than 12 hours is searched then, in a task
+//! of its own that outlives the ask. Every search is kept (last_search.rs).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::PoisonError;
@@ -80,7 +80,7 @@ pub struct ReleaseRankOutput {
     /// The Release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
     /// The pick under what is tried is another Release than `saved_best`, one of the same
-    /// name from another Tracker included (#2986).
+    /// name from another Tracker included.
     pub differs: bool,
 }
 
@@ -151,7 +151,7 @@ fn found(step: StepResult) -> Option<Release> {
     else {
         return None;
     };
-    // A step stored before #2658 has `size`, per Part, and no `bytes`.
+    // A step stored by an older build has `size`, per Part, and no `bytes`.
     let bytes = bytes.or_else(|| size.map(|per_part| per_part.saturating_mul(parts.max(1) as u64)));
     Some(Release {
         id: release_id.unwrap_or_else(|| ReleaseId::of(&indexer_id, &name)),
@@ -399,7 +399,7 @@ impl Engine {
         self.inner.store.read(read).await
     }
 
-    /// Starts the Title's Tuner search as a task of its own, so it outlives the ask (#2845):
+    /// Starts the Title's Tuner search as a task of its own, so it outlives the ask:
     /// none while one runs, while a Job searches, or while a search under 12 hours old stands.
     async fn start_tuner_search(&self, title_id: &TitleId) -> Result<(), OperationError> {
         let now = self.inner.task_clock.now();

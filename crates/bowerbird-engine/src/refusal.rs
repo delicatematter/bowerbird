@@ -32,12 +32,12 @@ pub struct Refusal {
     /// for the whole Title, and a pick may still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
-    /// A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
+    /// A season pack whose file list is Unsure. Best Release skips it, and a pick may
     /// still take it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
     /// Its video against the held file, refused after download for a cause one of the
-    /// video's facts decides (#2923).
+    /// video's facts decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compared: Option<FileComparison>,
 }
@@ -220,7 +220,7 @@ pub(crate) fn clear(
 mod tests {
     use super::*;
 
-    /// A Refusal stored before #1517 has no `blocked_by`, and one not Unsure omits `unsure`:
+    /// A Refusal stored by an older build has no `blocked_by`, and one not Unsure omits `unsure`:
     /// refused, neither blocked nor Unsure.
     #[test]
     fn a_refusal_without_blocked_by_reads_as_not_blocked() {

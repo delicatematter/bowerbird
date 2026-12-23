@@ -1,5 +1,5 @@
 //! A recorded file a tidy script moved or renamed: the scan finds it again and its record
-//! follows it (#1220). Following runs before any Media path's walk, so a moved file is
+//! follows it. Following runs before any Media path's walk, so a moved file is
 //! never marked gone, adopted again, or counted toward `too_many_gone`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -74,8 +74,7 @@ pub(crate) struct Followed {
     /// How many files moved, by the Media path they left.
     pub(crate) moved: BTreeMap<MediaPathId, u32>,
     /// By Media path, unrecorded videos that fit a record of a Media path refused as empty:
-    /// not adopted until `confirm_gone`, so a file moved out of it is never recorded twice
-    /// (#1253).
+    /// not adopted until `confirm_gone`, so a file moved out of it is never recorded twice.
     pub(crate) awaiting_confirm: BTreeMap<MediaPathId, HashSet<LibraryPath>>,
 }
 

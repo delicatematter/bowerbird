@@ -68,7 +68,6 @@ test("a variable emptied is left out, a Secret it needs is not", () => {
   assert.equal(written("variables.path", "v2"), "v2");
 });
 
-// #1819.
 test("a switched Tracker keeps what both Adapters ask for, and drops the rest", () => {
   const saved = { adapter: "key", name: "Mine", url: "https://a.example", api_key: "tracker.a.api_key", variables: { path: "v2", key_header: "X-Key" } };
   const copy = adapter("copy", "Copy", [secret("api_key"), secret("extra"), { name: "path", label: "Path", default: "api" }]);

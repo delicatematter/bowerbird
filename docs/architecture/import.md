@@ -14,13 +14,13 @@ A run lists each source's films and shows, then takes them one at a time through
 ### Radarr and Sonarr are read once, at setup; only Shadow follows them
 **Chose:** an Import (`import_check`, `import_run`, and setup) reads them once. Address and API key come in the call's input and live in memory for that call or run. No setting, table, Event or answer holds them, and the keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`). There the Compare poller runs the Import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
-**Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. A stored key would be a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key is needed.
+**Because:** Bowerbird replaces them, so the link matters once, as a setup step that can be skipped. A stored key would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.
 
 ### Each Shadow poll imports what was added since
 **Chose:** between hourly runs, each Compare poll lists each source's films or shows and runs the Import over those `added` at or after the last import began, less a minute. Nothing added starts no run.
 **Over:** the hourly run alone; taking a film from their grab's history record.
-**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in (#1774). An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
+**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in. An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
 ### Setup reads the sources first and imports once the Media paths are saved
@@ -31,7 +31,7 @@ A run lists each source's films and shows, then takes them one at a time through
 ### Setup's first scan does not wait for the Import
 **Chose:** a Media path saved in setup is scanned at once, like any other ([library.md](library.md)).
 **Over:** scanning only after the Import step, which spares each file Radarr or Sonarr knows a place on the list of what waits.
-**Because:** adding a Media path starts a scan everywhere else (#395). Waiting left a Library empty until its Schedule ran (#3312).
+**Because:** adding a Media path starts a scan everywhere else. Waiting left a Library empty until its Schedule ran.
 
 ### Each item commits alone; the run's state is in memory
 **Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.
@@ -50,12 +50,12 @@ A run lists each source's films and shows, then takes them one at a time through
 ### A file counts where the source says it is, or at the same place under a root folder's Media path
 **Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Media path as Bowerbird sees it, and is on disk there. A file under a root folder a person named a Media path for is looked for at the same place under that Media path, and is taken from there when it is on disk. One that is not keeps its reported path, so it is outside and held, not missing: a wrong folder would else ask for a whole library again. Others are counted and the first 20 outside are listed (`outside`, `files_not_found`), never moved.
 **Over:** a setting for path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Media path.
-**Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
+**Because:** both usually mount the library at the same paths, and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** files a mapped root folder lacks should read missing, as those under a Media path do.
 
 ### A file under a Media path not mounted counts as held
 **Chose:** before its items, a run asks `absent` of each Media path, counting a file the source names there as recorded, so an empty folder is absent too. A file under an absent one is held: a show's Want leaves out its episodes, as for a file outside, and a film held only there gets none. The run counts it (`files_absent`) and raises the scan's `scan_refused` Warning; a scan that succeeds closes it.
-**Over:** counting it not found, which wanted every held episode of a show again (#1456); refusing the whole run.
+**Over:** counting it not found, which wanted every held episode of a show again; refusing the whole run.
 **Because:** an unmounted disk looks like one whose files were all deleted, and in Active a Want for them downloads the show a second time. The other Media paths still import.
 **Revisit if:** a Media path is legitimately empty while Radarr or Sonarr name files in it. Until then such a Media path opens the Warning at each Shadow Import and a scan closes it, which is expected.
 
@@ -68,8 +68,8 @@ A run lists each source's films and shows, then takes them one at a time through
 | at the path of a Media path (a trailing `/` aside) | that Media path |
 | neither | none, listed so: the placement rules choose |
 
-**Over:** the Tag the Media path held (#952 removed `holds`); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
-**Because:** a Radarr or Sonarr may sort by root folder and use no tags (#531). A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. `import_run` keeps the names its input gives in the table `import_root_folder`, so Shadow's hourly run follows them.
+**Over:** the Tag the Media path held (`holds`, since removed); the folder's name as a Tag (`/standup` → `standup`); a Media path guessed from a similar path.
+**Because:** a Radarr or Sonarr may sort by root folder and use no tags. A pick says where the source kept a Title without inventing a Tag the rules would then have to name. The folder's name is the source's word. `import_run` keeps the names its input gives in the table `import_root_folder`, so Shadow's hourly run follows them.
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ## Titles
@@ -79,11 +79,11 @@ A run lists each source's films and shows, then takes them one at a time through
 - **A Title whose ids do not contradict the item's** takes the item's ids, and its name and year while unmatched. Most often it has none, because the scan could not match it. It is then matched by those ids.
 - **A file held by a Title with other ids,** or on other episodes of the same show than Sonarr names, moves to the Parts the source names. One `title_changed` is logged per Title it left, and one for the moves within the Title.
 - **A Part left with no file** goes `skipped`, as when a file goes from disk. The Want's widen then asks again for those in its Scope.
-- **A seasonless Part left with no file** is deleted, unless a Job, a refusal or an open Warning names it. It was only the scan's reading of a bare number or air date, and the match would leave it a stray `skipped` episode (#1496).
+- **A seasonless Part left with no file** is deleted, unless a Job, a refusal or an open Warning names it. It was only the scan's reading of a bare number or air date, and the match would leave it a stray `skipped` episode.
 - **A file a person adopted by hand** (`MediaFile::by_hand`) stays where they put it.
 
 **Over:** finding the Title by name and year alone. That made an empty second Title whenever the scan's folder name differed from the source's, and kept a scan's wrong match.
-**Because:** Radarr and Sonarr know each file's film or show for certain; a scan only reads names. A Title holding the files is the one a person already sees. Scene numbering (anime and some other shows) names episodes differently from TheTVDB, which Sonarr maps to. Left on the scan's guess, the real episode read missing and was searched for, in Shadow beside a copy Sonarr holds (#1453). A person's adoption is a decision, as a cancel is.
+**Because:** Radarr and Sonarr know each file's film or show for certain; a scan only reads names. A Title holding the files is the one a person already sees. Scene numbering (anime and some other shows) names episodes differently from TheTVDB, which Sonarr maps to. Left on the scan's guess, the real episode read missing and was searched for, in Shadow beside a copy Sonarr holds. A person's adoption is a decision, as a cancel is.
 **Revisit if:** the scan learns ids for certain too (`.nfo`), so a scan and an import can disagree with both sure.
 
 ### A run only adds
@@ -107,19 +107,19 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 - Its Scope is the seasons the source monitors whole, less those with a file outside every Media path.
 - Its Profile is the one its quality profile maps to; a Profile a person chose stands.
 - A Title with a Want widens it; a canceled one stays canceled.
-- A file not on disk under a mounted Media path is missing, not held: a monitored film of it is wanted, as an episode is (#1671).
+- A file not on disk under a mounted Media path is missing, not held: a monitored film of it is wanted, as an episode is.
 
-**Over:** a Want only for what is missing, and a Profile with no Want for what is held (what ran before one Want per Title, #1057).
-**Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is. A file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
+**Over:** a Want only for what is missing, and a Profile with no Want for what is held (what ran before one Want per Title).
+**Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope. A person's cancel is a decision about this Title, as a chosen Profile is. A file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
 ### A held item the source does not monitor is Locked
-**Chose:** a run sets a Title Locked, under the mapped Profile and with no Want, when it holds a file and the source monitors nothing of it. A held item the source monitors that gets no Want takes the Profile alone: its files are ones this run cannot see (not mounted, outside, not found) (#1672), or its only monitored season is monitored in part. Once the source monitors a Locked item, a run asks for it and leaves it Locked.
+**Chose:** a run sets a Title Locked, under the mapped Profile and with no Want, when it holds a file and the source monitors nothing of it. A held item the source monitors that gets no Want takes the Profile alone: its files are ones this run cannot see (not mounted, outside, not found), or its only monitored season is monitored in part. Once the source monitors a Locked item, a run asks for it and leaves it Locked.
 **Because:** Locked only means no upgrades, so a Title needs its Profile like any other. A Locked Title with no Profile, from an older build, stays as it is: nothing records who set it.
 
 ### Upgrades off at the source locks nothing
 **Chose:** an item whose quality profile has upgrades off comes in as any other: its Want under the mapped Profile, not Locked. Only what is monitored decides Locked. A Locked an earlier Import set for it stays.
-**Over:** a switch for the whole import that locks them (#3366); Locked beside the mapped Profile, following the source's switch at each run (#1780, #1802).
+**Over:** a switch for the whole import that locks them; Locked beside the mapped Profile, following the source's switch at each run.
 **Because:** Bowerbird looks only at monitored or not. An earlier Import's Locked stays, since a person may have come to rely on it; Organize unlocks many at once.
 **Revisit if:** people import and are surprised by the upgrades.
 
@@ -145,7 +145,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Revisit if:** people change most of the suggested Profiles.
 
 ### An ended show is read as ended from Sonarr's status
-**Chose:** Sonarr's series `status` decides that a show has ended. An ended show that asks only for new episodes, with no file here, is skipped (#2367).
+**Chose:** Sonarr's series `status` decides that a show has ended. An ended show that asks only for new episodes, with no file here, is skipped.
 **Over:** the show's status from Bowerbird's own metadata.
 **Because:** an Import comes before Bowerbird looks the show up, so a new Title has no status yet. Once matched, Bowerbird's status alone decides whether a Want is Closed.
 **Revisit if:** the two disagree on a real show, such as one Sonarr reads ended that came back.

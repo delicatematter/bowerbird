@@ -81,7 +81,7 @@ fn event_kinds() -> BTreeSet<String> {
     kinds
 }
 
-/// The fixture's kinds, a renamed one (#1344) by its new name.
+/// The fixture's kinds, a renamed one by its new name.
 fn logged_kinds(store: &rusqlite::Connection) -> BTreeSet<String> {
     store
         .prepare("SELECT DISTINCT name FROM event")
@@ -209,7 +209,7 @@ fn fixture_copy() -> tempfile::TempDir {
 }
 
 /// The Shadow capture stamped `matched_at` with a test helper and no id, which no source's
-/// match leaves; with no id a Want is not matched (#2870). Each gets an id, so its rows still
+/// match leaves; with no id a Want is not matched. Each gets an id, so its rows still
 /// read in the states the capture made.
 fn shadow_ids(dir: &Path) {
     let store = rusqlite::Connection::open(dir.join("state/bowerbird.db")).unwrap();
@@ -230,11 +230,11 @@ fn shadow_ids(dir: &Path) {
 }
 
 /// The hand edits an operator makes at the deploy that renames a Tracker script to an
-/// Adapter (#1812, which has no migration): a Tracker's `script:` is `adapter:`, and
+/// Adapter (which has no migration): a Tracker's `script:` is `adapter:`, and
 /// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
-/// (#1217 moves it at the start) takes the same edit. So does the move of each `site`,
+/// (`tracker_rename` moves it at the start) takes the same edit. So does the move of each `site`,
 /// `site.access` and `searching` entry to a key of the Tracker. A key this build does not know
-/// refuses the start, so `feed` and what #1055 removed go too.
+/// refuses the start, so `feed` and the removed keys go too.
 fn hand_edited(dir: &Path) {
     let settings = dir.join("state/settings.yaml");
     let yaml = std::fs::read_to_string(&settings).unwrap();
@@ -364,7 +364,7 @@ fn old_title(id: &str, kind: &str, name: &str, tags: &str) -> String {
     )
 }
 
-/// #930, #931: a Title of the removed Kind `daily_show` or `anime` starts as `show` with the
+/// A Title of the removed Kind `daily_show` or `anime` starts as `show` with the
 /// Tag, numbered and placed as its Kind had it; a logged Event of one reads the same.
 #[tokio::test]
 async fn old_kinds_start_as_show_with_the_tag() {
@@ -511,7 +511,7 @@ fn stored_rows(store: &rusqlite::Connection) -> Vec<(String, String)> {
     rows.unwrap().collect::<Result<_, _>>().unwrap()
 }
 
-/// #1344: a start rewrites the older build's `want_cancelled` and `cancelled` once.
+/// A start rewrites the older build's `want_cancelled` and `cancelled` once.
 #[tokio::test]
 async fn a_start_spells_cancelled_as_canceled_once() {
     let dir = fixture_copy();
@@ -565,8 +565,8 @@ async fn a_start_spells_cancelled_as_canceled_once() {
     );
 }
 
-/// #1062: the first start gives each Title of the older store its one Want or none, by the
-/// table in #1057, and a second start changes nothing.
+/// The first start gives each Title of the older store its one Want or none, by the
+/// rules of `first_start`, and a second start changes nothing.
 #[tokio::test]
 async fn the_first_start_gives_each_title_one_want_or_none() {
     let dir = fixture_copy();
@@ -633,7 +633,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             // No Want, a Profile, its last Want canceled: canceled.
             json!(["Copper Fields", "canceled", nothing, false]),
             // The Shadow state's (fixtures/kept_state/README.md).
-            // Fulfilled by files off their Level's target (#2142).
+            // Fulfilled by files off their Level's target.
             json!(["Ember Road", "off_target", {"selection": "all", "future": false}, true]),
             // No Want, a Profile, followed: new episodes. Unmatched, no season is known whole.
             json!([
@@ -891,7 +891,7 @@ async fn a_newer_build_reads_every_kept_row() {
     );
 
     let mut wanted = Vec::new();
-    // Off target is fulfilled, so not in the default (#2469).
+    // Off target is fulfilled, so not in the default.
     for input in [json!({}), json!({"states": ["off_target"]})] {
         let wants = bowerbird.call("want_list", input).await;
         for item in wants["items"].as_array().unwrap() {
@@ -901,7 +901,7 @@ async fn a_newer_build_reads_every_kept_row() {
                 .await;
         }
     }
-    // Glass Harbour: the first start gave the followed show its Want (#1062). Lantern Harbor:
+    // Glass Harbour: the first start gave the followed show its Want. Lantern Harbor:
     // its Want stays open, its Shadow pick waiting or dropped.
     assert_eq!(
         wanted,
@@ -999,7 +999,7 @@ async fn a_newer_build_reads_every_kept_row() {
             "tracker/alpha",
             "tracker/example",
         ],
-        "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
+        "Config items; the old build's webhook_sinks/hook.yaml is dropped at load"
     );
     let fixtures = json!({"adapter": "example"});
     let fixtures = bowerbird.call("adapter_fixture_list", fixtures).await;
@@ -1011,7 +1011,7 @@ async fn a_newer_build_reads_every_kept_row() {
         "{fixtures}"
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
-    // #2697: its one Task's kind word, `move`, has no handler: it is ignored.
+    // Its one Task's kind word, `move`, has no handler: it is ignored.
     let tasks = bowerbird.call("task_list", json!({})).await;
     assert_eq!(
         (&tasks["total"], &tasks["items"]),
@@ -1030,10 +1030,10 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         kept["item"]["levels"],
         json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"}]),
-        "a Profile written with min_gb_per_hour and the like (#1213)"
+        "a Profile written with min_gb_per_hour and the like"
     );
 
-    // Its one saved setting, `downloads.give_up_after_minutes`, went with #1055: the file
+    // Its one saved setting, `downloads.give_up_after_minutes`, is gone: the file
     // still starts, and the settings there now read their defaults.
     let settings = bowerbird.call("settings_get", json!({})).await;
     let downloads = &settings["values"]["downloads"];
@@ -1111,7 +1111,7 @@ async fn a_newer_build_reads_every_kept_row() {
     );
 }
 
-/// #2642: `4k-preferred` became `4k-web` with no alias. A Title stored on the old id still
+/// `4k-preferred` became `4k-web` with no alias. A Title stored on the old id still
 /// reads with it, and `title_set` moves it to `4k-web`.
 #[tokio::test]
 async fn a_title_on_4k_preferred_reads_and_moves_to_4k_web() {
@@ -1191,7 +1191,7 @@ async fn shadow_state(bowerbird: &Bowerbird) -> (Vec<Value>, Vec<Value>) {
     (picks, waiting)
 }
 
-/// #1292: what Shadow recorded, written by the build that added it, waits across a restart in
+/// What Shadow recorded, written by the build that added it, waits across a restart in
 /// Shadow with nothing recorded twice; a start in Active then decides each pick afresh and
 /// keeps what was recorded.
 #[tokio::test]
@@ -1219,7 +1219,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
         kept = Some(state);
     }
     let (picks, waiting) = kept.unwrap();
-    // #1236's one, then the Shadow state's four.
+    // The older one, then the Shadow state's four.
     assert_eq!(picks.len(), 5, "{picks:?}");
     assert!(
         picks.contains(&json!([
@@ -1249,7 +1249,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     }
 }
 
-/// The copy with counts per time as the old build wrote them (#1281): `settings.yaml`'s
+/// The copy with counts per time as the old build wrote them: `settings.yaml`'s
 /// `indexers` and `tmdb` sections, and a `rate_limit` on the old Tracker and its Adapter.
 fn with_old_counts(dir: &Path) {
     let append = |path: &str, text: &str| {
@@ -1291,7 +1291,7 @@ fn kept_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-/// #1224: starts on `dir`, which then holds the old build's Indexers as Trackers alone, each
+/// Starts on `dir`, which then holds the old build's Indexers as Trackers alone, each
 /// loaded with its Secrets.
 async fn starts_with_trackers(dir: &Path) {
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -1424,7 +1424,7 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
     }
 }
 
-/// The fixture as a build between #1217 and #1812 leaves it: Trackers in `config/trackers/`
+/// The fixture as a later build, still with `script`, leaves it: Trackers in `config/trackers/`
 /// naming their `script`, Adapters in `config/tracker_scripts/`, Secrets under `tracker.`.
 fn tracker_script_copy() -> tempfile::TempDir {
     let dir = old_names_copy();
@@ -1476,7 +1476,7 @@ fn config_items(config: &Value, kind: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// A store with the names before the Adapter rename (#1812) refuses the start, naming every
+/// A store with the names before the Adapter rename refuses the start, naming every
 /// key it no longer reads and its file.
 #[test]
 fn a_store_with_old_names_refuses_the_start_naming_each_key() {
@@ -1504,7 +1504,7 @@ fn a_store_with_old_names_refuses_the_start_naming_each_key() {
 /// The fixture's Site session sealed again, as [`seal_moved_secrets`] seals the Secrets:
 /// under this copy's key and the moved Access, with no cookies. The fixture's own opens
 /// under neither, so the engine's first search of the Tracker deletes it, then writes a new
-/// one as it signs in: a kill between the two left no row (#2547).
+/// one as it signs in: a kill between the two left no row.
 fn seal_moved_session(dir: &Path) {
     use base64::Engine as _;
     let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
@@ -1531,7 +1531,7 @@ fn seal_moved_session(dir: &Path) {
     assert_eq!(sealed_again, 1, "the fixture holds one Site session");
 }
 
-/// #1812: the same store after [`hand_edited`] keeps its Trackers, their Adapter,
+/// The same store after [`hand_edited`] keeps its Trackers, their Adapter,
 /// Secrets and Site session. The fixture's Sign-in hold is for the old password, which
 /// [`seal_moved_secrets`] replaces, so it reads cleared.
 #[tokio::test]
@@ -1586,8 +1586,8 @@ async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
     assert_eq!(count(&store, "indexer_site_session"), 1, "the Site session");
 }
 
-/// #1227: what each mix of the old `downloads` seeding settings becomes on every Tracker, as
-/// #1217's first-start table says. A Tracker that states its own rule keeps it.
+/// What each mix of the old `downloads` seeding settings becomes on every Tracker, as
+/// `tracker_rename` does it. A Tracker that states its own rule keeps it.
 /// A YAML `2` reads back as an integer, a saved `2.0` as a float.
 fn as_rule(rule: Value) -> bowerbird_core::SeedingRule {
     serde_json::from_value(rule).unwrap()
@@ -1698,10 +1698,10 @@ fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
     stderr
 }
 
-/// Salt Meridian's Job, whose steps hold the words #2678 retired, in f35596956's shape.
+/// Salt Meridian's Job, whose steps hold retired words, in f35596956's shape.
 const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 
-/// #2682: decisions stored before the points ranking read, their retired words served raw,
+/// Decisions stored before the points ranking read, their retired words served raw,
 /// through `job_get`, `job_list`, `compare_list`, `release_explain` and `release_rank`.
 #[tokio::test]
 async fn decisions_stored_before_the_points_ranking_read() {
@@ -1774,7 +1774,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
     );
 }
 
-/// #2685, #2697: a store from before a move was a Task per file: its done move Task holds
+/// A store from before a move was a Task per file: its done move Task holds
 /// `files` with no `placed`, under the old kind word `move`. Its kind has no handler, so
 /// nothing lists or counts it, its row stays as it was, and a move of that Title still plans.
 #[tokio::test]

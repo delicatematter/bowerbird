@@ -698,12 +698,12 @@ async fn a_feed_and_a_search_choose_and_replace_alike() {
     example(two_levels(), Some(("1080p", 10)), &offers, Some("A")).await;
 }
 
-/// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins (#1005).
+/// `uhd` without its target: 20 to 60 GB for a two-hour film, the largest wins.
 fn uhd_plain() -> Value {
     json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h"})
 }
 
-/// #2142, #2757: an open Want's file and a done one's are replaced alike, by a higher score
+/// An open Want's file and a done one's are replaced alike, by a higher score
 /// or a higher Level, and a Locked Title's is kept.
 #[tokio::test]
 async fn a_locked_titles_file_is_kept_though_a_release_is_better() {
@@ -789,7 +789,7 @@ async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
     assert_eq!(h.taken(), Vec::<String>::new());
     assert_eq!(h.choose_at().await, Some(start + HOUR), "not moved later");
 
-    // What the Want and Title pages show meanwhile (#827).
+    // What the Want and Title pages show meanwhile.
     let want = h.want().await;
     let [choosing] = want.choosing.as_slice() else {
         panic!("{:?}", want.choosing);
@@ -829,7 +829,7 @@ async fn no_wait_chooses_at_once() {
     }
 }
 
-/// #1908: a pick takes the Part of a Job still choosing, which ends Taken over. `job_list`
+/// A pick takes the Part of a Job still choosing, which ends Taken over. `job_list`
 /// names who picked, and the reason names no Job id.
 #[tokio::test]
 async fn a_pick_takes_over_a_choosing_job_and_names_who_picked() {
@@ -870,7 +870,7 @@ async fn a_pick_takes_over_a_choosing_job_and_names_who_picked() {
 }
 
 /// Adding a Want is the sign it is wanted now: the search on adding takes a Release
-/// published a minute ago at once, with no wait (#1386).
+/// published a minute ago at once, with no wait.
 #[tokio::test]
 async fn a_want_added_takes_a_release_published_a_minute_ago_at_once() {
     let h = Harness::new(Way::Search, profile(json!([uhd()]))).await;
@@ -885,7 +885,7 @@ async fn a_want_added_takes_a_release_published_a_minute_ago_at_once() {
 }
 
 /// A search by hand ends a Feed's wait: it chooses at once among what was collected and what
-/// it found, better or worse (#1386, #1669).
+/// it found, better or worse.
 #[tokio::test]
 async fn a_search_by_hand_during_a_wait_chooses_at_once() {
     for (found_gb, taken) in [(40, "B"), (20, "A")] {
@@ -908,7 +908,7 @@ async fn a_search_by_hand_during_a_wait_chooses_at_once() {
     }
 }
 
-/// No search ends a Feed's wait: the worker skips a Part a choosing Job holds (#1386).
+/// No search ends a Feed's wait: the worker skips a Part a choosing Job holds.
 #[tokio::test]
 async fn a_scheduled_search_during_a_wait_leaves_it() {
     let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
@@ -967,9 +967,9 @@ fn lean() -> Value {
     )
 }
 
-/// A Profile change ends a Feed's wait, whether its Job judged what it was offered (#370,
-/// #1386) or not yet (#1670): all of it is judged under the new Profile, the best is taken
-/// at once, and the answer reads `queued` with the Job before the client has it (#827).
+/// A Profile change ends a Feed's wait, whether its Job judged what it was offered
+/// or not yet: all of it is judged under the new Profile, the best is taken
+/// at once, and the answer reads `queued` with the Job before the client has it.
 #[tokio::test]
 async fn a_profile_change_while_choosing_takes_the_best_at_once() {
     let hd = json!([{"resolution": "1080p", "min": "1GB/h", "max": "10GB/h"}]);
@@ -1024,7 +1024,7 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
 }
 
 /// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
-/// the Want's last search stays the Feed's (#527).
+/// the Want's last search stays the Feed's.
 #[tokio::test]
 async fn judging_what_was_collected_is_not_a_search() {
     let profiles = json!({ "p": profile(json!([uhd()])), "q": lean() });
@@ -1089,7 +1089,7 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
 }
 
 /// Without a target the larger beats more seeders, and the Want page's best is the Release
-/// the Job takes (#527, #1005).
+/// the Job takes.
 #[tokio::test]
 async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
@@ -1109,8 +1109,8 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
 }
 
 /// Tied on every rung above score, `want_get`'s best is the Release from the Tracker with
-/// more points: the one the Job takes (#707). Both Trackers bring theirs in one Feed pass or
-/// one search, for a missing episode and for an upgrade (#726).
+/// more points: the one the Job takes. Both Trackers bring theirs in one Feed pass or
+/// one search, for a missing episode and for an upgrade.
 #[tokio::test]
 async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
     let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
@@ -1167,7 +1167,7 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
 
 /// One name from two Trackers, one with more seeders and the other more points,
 /// is two Releases to the Job: a rival both beat on its own is the Want page's best, as it
-/// is the Job's (#731).
+/// is the Job's.
 #[tokio::test]
 async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
@@ -1214,7 +1214,7 @@ async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
 }
 
 /// Decide choosing at once, the Job choosing what it collected and the Want page's order
-/// agree where a PROPER and then seeders break the tie (#678).
+/// agree where a PROPER and then seeders break the tie.
 #[tokio::test]
 async fn decide_the_job_and_the_want_page_rank_alike() {
     let named = |group: &str, proper: bool, seeders: u32| {
@@ -1262,7 +1262,7 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
 }
 
 /// Past 100 collected for a Part, what is kept is what the Job ranks best: the last to
-/// appear stays when it has more seeders (#384).
+/// appear stays when it has more seeders.
 #[tokio::test]
 async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
     let h = Harness::new(Way::Feed, profile(json!([{"resolution": "any"}]))).await;
@@ -1293,7 +1293,7 @@ fn held_profiles() -> Value {
 
 /// A held Title's new Profile that wants better searches at once, its Want open or done,
 /// with no timer, through the Indexer, where its Rate limit sits, and what it finds
-/// is taken with no wait (#640, #1365, #1386, BEHAVIORS.md 2.8).
+/// is taken with no wait (BEHAVIORS.md 2.8).
 #[tokio::test]
 async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
     for done in [false, true] {
@@ -1326,8 +1326,8 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
     }
 }
 
-/// `title_get` judges a held file as a search does (#771), and `title_list`'s
-/// `wants_better` lists the Titles it says so of (#795): at its Profile's top it wants nothing
+/// `title_get` judges a held file as a search does, and `title_list`'s
+/// `wants_better` lists the Titles it says so of: at its Profile's top it wants nothing
 /// better; under a Profile with a higher Level it does; without one, never.
 #[tokio::test]
 async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
@@ -1366,7 +1366,7 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     assert_eq!(judged().await, (json!(2), json!(false)), "Locked");
 }
 
-/// #868: a held file that meets no Level says why, not only `level: null`.
+/// A held file that meets no Level says why, not only `level: null`.
 #[tokio::test]
 async fn title_get_says_why_a_file_meets_no_level() {
     let profiles = json!({
@@ -1391,7 +1391,7 @@ async fn title_get_says_why_a_file_meets_no_level() {
     assert_eq!(file().await, (Value::Null, json!("no Level for 720p")));
 }
 
-/// The Title page reads a held episode's upgrade from `title_get` (#664): searching, then
+/// The Title page reads a held episode's upgrade from `title_get`: searching, then
 /// downloading with its progress and Release, while the Part stays `available`; placed,
 /// only the new file.
 #[tokio::test]
@@ -1508,7 +1508,7 @@ async fn a_new_profile_met_by_the_held_file_searches_and_the_points_decide() {
     assert!(h.taken().is_empty(), "it scores no more than the file");
 }
 
-/// #1489: a Feed brings a higher Level while the search a new Profile started waits to run.
+/// A Feed brings a higher Level while the search a new Profile started waits to run.
 /// The Tracker's search does not find it yet. The search Job keeps it, through a restart,
 /// and takes it.
 #[tokio::test]
@@ -1528,7 +1528,7 @@ async fn a_feed_release_waits_for_the_search_job_that_holds_its_part() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// #1489: the search Job judges the Feed's Release with what its search finds, and takes
+/// The search Job judges the Feed's Release with what its search finds, and takes
 /// the best of both at once.
 #[tokio::test]
 async fn a_search_job_judges_a_feed_release_with_what_it_finds() {
@@ -1545,7 +1545,7 @@ async fn a_search_job_judges_a_feed_release_with_what_it_finds() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "the larger");
 }
 
-/// #1669: a Feed brings a better Release and its Job has not judged it yet. A search asked
+/// A Feed brings a better Release and its Job has not judged it yet. A search asked
 /// now ends the wait. The Tracker's search does not list the Release yet. The search Job
 /// still judges the Feed's Release and takes it.
 #[tokio::test]
@@ -1576,7 +1576,7 @@ async fn a_search_asked_before_a_feeds_job_judges_keeps_the_feeds_release() {
 }
 
 /// Asking again for a done Want reopens it, and that searches at once for its held file its
-/// Profile wants better (#1365).
+/// Profile wants better.
 #[tokio::test]
 async fn reopening_a_done_want_searches_its_file_at_once() {
     let h = Harness::with_profiles(Way::Search, held_profiles()).await;
@@ -1650,7 +1650,7 @@ async fn title_set_on_a_wanted_title_is_want_set() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// No Indexer, no Job (#584): neither a new Profile nor `want_search` for a Title starts one.
+/// No Indexer, no Job: neither a new Profile nor `want_search` for a Title starts one.
 #[tokio::test]
 async fn without_an_indexer_nothing_is_searched_for_better() {
     let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
@@ -1778,7 +1778,7 @@ impl IndexerProtocol for Paused {
 }
 
 /// A Profile change that commits while the worker searches under the old one: its choice
-/// is judged again under the new Profile, not sent to the download client (#397).
+/// is judged again under the new Profile, not sent to the download client.
 #[tokio::test]
 async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken() {
     let hd = json!([{"resolution": "1080p"}]);
@@ -1806,7 +1806,7 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
 
 /// A Profile change that commits while a Feed poll judges under the old one takes what was
 /// collected at once; the poll's write finds the Job chosen, and its better Release replaces
-/// the Download that started (#674, #1386).
+/// the Download that started.
 /// `Paused` blocks the poll's worker thread, so the Profile change needs the second one:
 /// with one worker this test hangs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1843,9 +1843,9 @@ async fn a_profile_changed_mid_feed_poll_takes_what_was_collected() {
     );
 }
 
-/// #873: a 21 GB Release meets `uhd` (10.5 GB/h); its 19 GB film, a 2 GB sample left out,
+/// A 21 GB Release meets `uhd` (10.5 GB/h); its 19 GB film, a 2 GB sample left out,
 /// is measured as the Release was, so it holds the Level that took it. An on-target Release
-/// still replaces it, and the upgrade's `release_placed` names the file it replaced (#874).
+/// still replaces it, and the upgrade's `release_placed` names the file it replaced.
 #[tokio::test]
 async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     let mut h = Harness::new(Way::Search, profile(json!([uhd()]))).await;
@@ -1897,7 +1897,7 @@ async fn a_file_placed_without_its_sample_holds_the_level_that_took_it() {
     assert_eq!(replaced["path"], old);
 }
 
-/// #1210: a Release that says 1080p, 4 GB/h over the episode's two hours, is a 2160p file
+/// A Release that says 1080p, 4 GB/h over the episode's two hours, is a 2160p file
 /// running four, 2 GB/h. It is held as Verify measured it, at the 2160p Level, so the
 /// Want wants nothing better; measured over two hours it would be over 2160p's max, meet
 /// no Level, and every like Release would replace it.
@@ -1921,7 +1921,7 @@ async fn a_file_is_held_at_the_level_it_measured_not_the_one_claimed() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// #1210: a Release that says 2160p holds a 1080p file. Placed, it would meet the 1080p
+/// A Release that says 2160p holds a 1080p file. Placed, it would meet the 1080p
 /// Level, an open Want would want better, and the next Release saying 2160p would replace
 /// it with another 1080p file, again and again. Each such Release is refused for the Part
 /// once, and never taken again.
@@ -1973,11 +1973,11 @@ async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_a
             .contains(bowerbird_core::RefusalCause::BelowClaim.as_str()),
         "{refused:?}"
     );
-    // #2923: the claimed Level decided, which neither file shows, so no table opens.
+    // The claimed Level decided, which neither file shows, so no table opens.
     assert_eq!(refused[0].1, None, "{refused:?}");
 }
 
-/// #1210: a 40 GB Release is on target over the two hours the 30 GB file held runs, so it
+/// A 40 GB Release is on target over the two hours the 30 GB file held runs, so it
 /// is taken to replace it; its own file runs three hours, 13.3 GB/h, no better than the
 /// 15 GB/h held. Placed, the next like Release would replace it in turn. It is refused.
 #[tokio::test(start_paused = true)]
@@ -2013,7 +2013,7 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
     assert!(reason.contains("score_short · "), "{reason}");
 }
 
-/// #1210: the 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is
+/// The 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is
 /// on target over the metadata's two hours, but 13.3 GB/h over the three the file held
 /// runs, no better. It is never taken.
 #[tokio::test(start_paused = true)]
@@ -2074,7 +2074,7 @@ async fn an_adopted_file_outside_every_level_meets_none() {
 
 /// A Feed's Release in a later pass, while the Job a Feed started waits for the worker,
 /// joins that Job's judgment: before the worker reads the Job, and after it has read what
-/// was offered but before it writes what it judged (#847).
+/// was offered but before it writes what it judged.
 // `Paused` blocks the worker's thread, so the poll needs the second one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
@@ -2113,7 +2113,7 @@ async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
     }
 }
 
-/// #893: an upgrade to a higher Level lands at a new path, then one on target within it at
+/// An upgrade to a higher Level lands at a new path, then one on target within it at
 /// the same path, taking over its row. Each earlier Job reads Replaced, and History and
 /// Activity name the file each upgrade replaced as it was.
 #[tokio::test]
@@ -2250,7 +2250,7 @@ enum Cut {
     Judged,
 }
 
-/// #1469: the Feed's 2160p a downloading Job kept is taken once the 1080p is placed, wherever a restart falls between
+/// The Feed's 2160p a downloading Job kept is taken once the 1080p is placed, wherever a restart falls between
 /// the download and the next Decide.
 #[tokio::test]
 async fn a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_release() {
@@ -2286,7 +2286,7 @@ async fn a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_re
     }
 }
 
-/// #1469: a kept Release no better than the placed file starts nothing, before or after a
+/// A kept Release no better than the placed file starts nothing, before or after a
 /// restart.
 #[tokio::test]
 async fn a_placed_jobs_alternative_no_better_than_its_file_starts_nothing() {
@@ -2301,7 +2301,7 @@ async fn a_placed_jobs_alternative_no_better_than_its_file_starts_nothing() {
     assert_eq!(h.jobs("running").await, 0, "no Job for it");
 }
 
-/// #1448: a Feed's better Release that lands while the Job places is kept too, and taken
+/// A Feed's better Release that lands while the Job places is kept too, and taken
 /// once the file is held.
 #[tokio::test]
 async fn a_feeds_better_release_while_placing_is_taken_after_placing() {
@@ -2330,7 +2330,7 @@ async fn a_feeds_better_release_while_placing_is_taken_after_placing() {
     );
 }
 
-/// #1668: a search that found many acceptable Releases fills the Job's alternatives. A
+/// A search that found many acceptable Releases fills the Job's alternatives. A
 /// Feed's better Release just before the download is done is still kept and taken after placing.
 #[tokio::test]
 async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
@@ -2361,7 +2361,7 @@ async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
     );
 }
 
-/// #2252's Level: 4K of 4 to 45 GB/h near 9, HDR preferred when `prefer_hdr`. A two-hour
+/// A Level of 4K of 4 to 45 GB/h near 9, HDR preferred when `prefer_hdr`. A two-hour
 /// film is on target at 16.2 to 19.8 GB.
 fn hdr_level(prefer_hdr: bool) -> Value {
     json!([{"resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
@@ -2417,7 +2417,7 @@ async fn hdr_example(
     }
 }
 
-/// #2756: a file on target with no HDR, 1000, read as SDR under a done or an open Want, or not
+/// A file on target with no HDR, 1000, read as SDR under a done or an open Want, or not
 /// read yet, wants nothing better. An HDR copy, 1186, still replaces it.
 #[tokio::test]
 async fn an_hdr_copy_replaces_a_file_without_hdr_on_target() {
@@ -2427,7 +2427,7 @@ async fn an_hdr_copy_replaces_a_file_without_hdr_on_target() {
     }
 }
 
-/// #2792: a queued `title.search` replaces by the same rule: the HDR copy on target, 1200, over
+/// A queued `title.search` replaces by the same rule: the HDR copy on target, 1200, over
 /// the done Want's SDR file on target, 1000.
 #[tokio::test]
 async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
@@ -2463,7 +2463,7 @@ async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
     assert_eq!(h.taken(), [web_name("A", true)]);
 }
 
-/// #2657: a held file whose headers no scan has read is scored from its name, which states
+/// A held file whose headers no scan has read is scored from its name, which states
 /// no HDR: off target, 833, an SDR copy on target, 1000, or an HDR one, 1200, replaces it, as
 /// once read as SDR.
 #[tokio::test]
@@ -2474,7 +2474,7 @@ async fn a_held_file_not_read_yet_is_scored_from_its_name() {
     }
 }
 
-/// #2252: a held file whose name states no HDR has three readings in `title_get`: not
+/// A held file whose name states no HDR has three readings in `title_get`: not
 /// known while its headers are unread or their read failed, SDR once a read states its
 /// color.
 #[tokio::test]
@@ -2495,7 +2495,7 @@ async fn a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known(
     assert_eq!(h.served_hdr().await, hdr, "HDR by its name");
 }
 
-/// #2657: a held file whose headers could not be read is scored from its name: an SDR copy
+/// A held file whose headers could not be read is scored from its name: an SDR copy
 /// on target, 1000, replaces it off target, 833.
 #[tokio::test]
 async fn a_held_file_whose_header_read_failed_is_scored_from_its_name() {
@@ -2510,8 +2510,8 @@ async fn a_held_file_whose_header_read_failed_is_scored_from_its_name() {
     }
 }
 
-/// #2408: a held file whose headers were read and state no color, named with no HDR word,
-/// has HDR not known. #2756: it is scored from its name, 1000, so an HDR copy on target,
+/// A held file whose headers were read and state no color, named with no HDR word,
+/// has HDR not known. It is scored from its name, 1000, so an HDR copy on target,
 /// 1186, replaces it.
 #[tokio::test]
 async fn under_prefer_hdr_an_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score() {
@@ -2527,7 +2527,7 @@ async fn under_prefer_hdr_an_hdr_copy_replaces_a_file_whose_headers_state_no_col
     }
 }
 
-/// #2252: a done Want's SDR file on target is `available`, and the worker never searches
+/// A done Want's SDR file on target is `available`, and the worker never searches
 /// it for HDR.
 #[tokio::test]
 async fn held_sdr_on_target_reads_done_and_is_not_searched() {
@@ -2544,7 +2544,7 @@ async fn held_sdr_on_target_reads_done_and_is_not_searched() {
     assert_eq!(word, "available");
 }
 
-/// #2252: a done Want's HDR file off target, 1033, reads Off target and takes an HDR copy on
+/// A done Want's HDR file off target, 1033, reads Off target and takes an HDR copy on
 /// target, 1200, never the SDR one on it, 1000.
 #[tokio::test]
 async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
@@ -2557,7 +2557,7 @@ async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
     hdr_example(true, held, true, &offers, Some("A")).await;
 }
 
-/// #2252 (2.6): a Release taken for its HDR, 700 over a held SDR file off target at 500,
+/// BEHAVIORS.md 2.6: a Release taken for its HDR, 700 over a held SDR file off target at 500,
 /// whose file's headers say SDR measures 500, no better: the held file stays, and an ask
 /// does not take it again.
 #[tokio::test(start_paused = true)]
@@ -2602,7 +2602,7 @@ fn reads_sdr() -> Reads {
     }
 }
 
-/// #2252 (2.6): a Release claiming HDR whose file has none is not refused for the mismatch:
+/// BEHAVIORS.md 2.6: a Release claiming HDR whose file has none is not refused for the mismatch:
 /// it is placed with nothing held, and over a held SDR file it is nearer the target than, by
 /// more than the band as measured.
 #[tokio::test(start_paused = true)]

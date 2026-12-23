@@ -45,7 +45,7 @@ pub struct Poller {
     /// Each failing source's cause, so a WARN is logged only when it starts or changes.
     failing: HashMap<ImportSource, Reached>,
     /// When the Import last began over each source since start. One that first answers late
-    /// is imported then, not at the next hour (#1240).
+    /// is imported then, not at the next hour.
     imported: HashMap<ImportSource, i64>,
     /// The last Import was refused or stopped short: its WARN is logged once.
     import_failing: bool,

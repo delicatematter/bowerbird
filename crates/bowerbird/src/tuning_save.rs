@@ -1,7 +1,7 @@
 //! What a save changes past itself: one that edits a Profile's Levels says how many running
-//! Downloads the edit rules out (#2777), one that changes a Profile, a point, a language, an
-//! upgrade threshold or a Tracker's points offers a search of the Titles it judges anew
-//! (#2792), refused while such a search runs.
+//! Downloads the edit rules out, one that changes a Profile, a point, a language, an
+//! upgrade threshold or a Tracker's points offers a search of the Titles it judges anew,
+//! refused while such a search runs.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -182,7 +182,7 @@ mod tests {
         let (name, profile) = (name.to_owned(), ProfileId::new(profile));
         (app.store)
             .call(move |c| {
-                // An id of its own keeps its Want matched (#2904).
+                // An id of its own keeps its Want matched.
                 let tmdb_id = name.bytes().map(u64::from).sum::<u64>();
                 let new = NewWant {
                     kind: Kind::Film,

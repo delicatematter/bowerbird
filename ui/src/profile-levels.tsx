@@ -1,4 +1,4 @@
-// A Profile's Levels as plain values; editing is the Tuner's (#3079).
+// A Profile's Levels as plain values; editing is the Tuner's.
 import { TableRow } from "./table-row";
 import type { LevelSummary } from "./types";
 import { choiceWords, perHour, PREFER_HDR_WORD, rateLabel, sizeLabel } from "./words";

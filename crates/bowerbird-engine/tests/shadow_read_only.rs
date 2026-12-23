@@ -1,4 +1,4 @@
-//! Shadow on a read-only library (#1238): no Probe runs, no Media path counts as read-only,
+//! Shadow on a read-only library: no Probe runs, no Media path counts as read-only,
 //! and a removal that would delete files is refused. The Media path is a real folder with its
 //! write bit off, over the real Placer. CI runs as root, where the bit stops nothing, so a
 //! write would show there as a changed folder.

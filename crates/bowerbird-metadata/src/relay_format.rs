@@ -5,7 +5,7 @@ use bowerbird_upstream::relay;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// The relay's own paths (bowerbird-relay#16): one answer per search, film or show, in the
+/// The relay's own paths: one answer per search, film or show, in the
 /// relay's format whichever upstream it came from.
 pub struct RelayFormat {
     client: MetadataClient,

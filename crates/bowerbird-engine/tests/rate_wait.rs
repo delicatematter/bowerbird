@@ -1,5 +1,5 @@
 //! A search its Trackers' limits hold back waits in the queue and is made once they take one
-//! again (#3179): a pause the site asked for, no free turn soon, or a spent daily quota. It is
+//! again: a pause the site asked for, no free turn soon, or a spent daily quota. It is
 //! no failure and raises no Warning, and a restart keeps it. The paused tokio clock is the
 //! Tasks'.
 #![allow(

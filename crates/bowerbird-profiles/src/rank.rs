@@ -42,7 +42,7 @@ pub struct Scored<'a> {
 pub struct Rank {
     /// Best being 0. Ranks through its points alone.
     pub level: usize,
-    /// Its language is a row of its own (#3135).
+    /// Its language is a row of its own.
     pub score: Score,
     /// Breaks an equal score: larger first.
     pub bytes_per_hour: Option<u64>,
@@ -299,7 +299,7 @@ mod tests {
         }
     }
 
-    /// #3083: equal on every rung, seeders included, Releases of two Trackers go by Release
+    /// Equal on every rung, seeders included, Releases of two Trackers go by Release
     /// id. No Tracker comes first.
     #[test]
     fn a_full_tie_across_trackers_goes_by_release_id() {
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(b.max(a).release_id, lower, "whatever the order given");
     }
 
-    /// #2657: under `4k-web`: the whole-season pack gets `full_season`
+    /// Under `4k-web`: the whole-season pack gets `full_season`
     /// once, not per episode, and a 2160p single still ranks before the 1080p pack.
     #[test]
     fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
@@ -426,7 +426,7 @@ mod tests {
         )
     }
 
-    /// #3135: of two alike, the one in the language with more points ranks first.
+    /// Of two alike, the one in the language with more points ranks first.
     #[test]
     fn the_language_with_more_points_wins_among_similar_releases() {
         let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 9000);
@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(original.decided_by(&dub), DecidedBy::Score);
     }
 
-    /// #3135: a gap in quality wider than the gap in points wins: Dolby Vision over HDR10, 250,
+    /// A gap in quality wider than the gap in points wins: Dolby Vision over HDR10, 250,
     /// against 50.
     #[test]
     fn a_quality_gap_larger_than_the_languages_points_gap_wins() {

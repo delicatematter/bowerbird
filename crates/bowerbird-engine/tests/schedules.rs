@@ -240,7 +240,7 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2, "on again, it runs");
 }
 
-/// The time it has already, set again, keeps the next run and logs nothing (#865).
+/// The time it has already, set again, keeps the next run and logs nothing.
 #[tokio::test]
 async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     let h = harness();
@@ -389,9 +389,9 @@ async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_
     assert!(!kept, "the write left it out");
 }
 
-/// #1524: a long run answers at once, as started. While it runs, a second call is refused and a
+/// A long run answers at once, as started. While it runs, a second call is refused and a
 /// due run is not started beside it. Its end is read from `schedule_list` and its
-/// `schedule_ran`, and the next run counts from it (#2635).
+/// `schedule_ran`, and the next run counts from it.
 #[tokio::test(start_paused = true)]
 async fn run_now_answers_at_once_and_its_end_is_read_later() {
     let h = harness();
@@ -413,8 +413,7 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
     );
     assert_eq!(started.by.as_deref(), Some("test"));
 
-    // Not a poll of `running_since`: it shows from the claim, before the run is recorded
-    // (#831).
+    // Not a poll of `running_since`: it shows from the claim, before the run is recorded.
     h.started.notified().await;
     let refused = h.schedules.run(&scan_ref, "test".into()).await;
     let refused = refused.unwrap_err();
@@ -451,7 +450,7 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
     );
 }
 
-/// #2936: a Schedule that follows a feature is on exactly while it is set up, whatever the
+/// A Schedule that follows a feature is on exactly while it is set up, whatever the
 /// store holds, and it runs once a day for the certificate.
 #[tokio::test]
 async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
@@ -515,7 +514,7 @@ async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
     }
 }
 
-/// #2936: the Schedule was `retention`; a row an older build stored under that name is not
+/// The Schedule was `retention`; a row an older build stored under that name is not
 /// read, and `pruning` starts and runs at its default.
 #[tokio::test]
 async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() {

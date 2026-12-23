@@ -1,4 +1,4 @@
-//! A person's act wakes the worker rather than waiting for its poll (#735).
+//! A person's act wakes the worker rather than waiting for its poll.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -100,7 +100,7 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     assert_eq!(json!(matched.id), added["id"]);
 }
 
-/// #1871: the add from search wakes the worker, which matches first; the page's `want_match`
+/// The add from search wakes the worker, which matches first; the page's `want_match`
 /// with the same id then answers the matched Want rather than a conflict.
 #[tokio::test(start_paused = true)]
 async fn want_match_after_the_workers_match_answers_the_matched_want() {
@@ -140,7 +140,7 @@ async fn want_match_after_the_workers_match_answers_the_matched_want() {
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
 }
 
-/// #1905: a canceled Want's running Download leaves the client at the round its cancel
+/// A canceled Want's running Download leaves the client at the round its cancel
 /// wakes, not at the poll an hour on.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_download_leaves_the_client_at_once() {

@@ -250,7 +250,7 @@ pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool)
         .iter()
         .flat_map(|file| file.episodes.iter().copied());
     let scope = show.scope(&left_out.collect());
-    // #2367: an ended show's new episodes never come. One holding a file here keeps
+    // An ended show's new episodes never come. One holding a file here keeps
     // its Want, which reads done.
     let asks_nothing = show.ended && scope.only_later() && !held_inside;
     (!scope.is_empty() && !asks_nothing).then_some(scope)
@@ -363,7 +363,7 @@ pub fn import_item(
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
     let Some(scope) = scope else {
-        // #2582: a Want an earlier run made for an ended show asking nothing stays as it is.
+        // A Want an earlier run made for an ended show asking nothing stays as it is.
         // Locked stands for good, so only what the source monitors decides it (BEHAVIORS.md
         // 8.20). A Scope left empty by files this run cannot see, or by a season monitored in
         // part, takes the Profile alone.
@@ -712,7 +712,7 @@ mod tests {
         total
     }
 
-    /// An import never brings a removed Title back, so it has no kept files to adopt (#1257):
+    /// An import never brings a removed Title back, so it has no kept files to adopt:
     /// asking for it again is a person's call.
     #[tokio::test]
     async fn an_import_leaves_a_removed_title_removed() {
@@ -1198,7 +1198,7 @@ mod tests {
         .await;
     }
 
-    /// #1569's neighbor: a double episode Sonarr names for E01 only is not given back to E02
+    /// The neighboring case: a double episode Sonarr names for E01 only is not given back to E02
     /// by the next scan.
     #[tokio::test]
     async fn a_rescan_keeps_sonarrs_word_on_a_double_episode() {
@@ -1433,7 +1433,7 @@ mod tests {
 
     /// A scan put an anime file on a seasonless Part by its bare number; Sonarr names it
     /// S01E02. The seasonless Part, a scan's guess left with nothing, goes: no stray episode
-    /// stays after the match (#1496).
+    /// stays after the match.
     #[tokio::test]
     async fn a_move_leaves_no_empty_seasonless_part() {
         with_store(|connection| {
@@ -1475,8 +1475,8 @@ mod tests {
     }
 
     /// A seasonless Part holds two files of the same bare number; Sonarr names one. The
-    /// Part still holds the other, so it stays, `available`. A scan records only the first
-    /// (#1480), so the second is a record from before that.
+    /// Part still holds the other, so it stays, `available`. A scan records only the first,
+    /// so the second is a record from before that.
     #[tokio::test]
     async fn a_seasonless_part_that_still_holds_a_file_stays() {
         with_store(|connection| {
@@ -1650,7 +1650,7 @@ mod tests {
         item
     }
 
-    /// #2367: no new episode will come, so nothing is asked and nothing is made.
+    /// No new episode will come, so nothing is asked and nothing is made.
     #[tokio::test]
     async fn an_ended_show_asking_only_new_episodes_with_no_file_is_skipped() {
         with_store(|connection| {
@@ -2104,7 +2104,7 @@ mod tests {
         .await;
     }
 
-    /// #1802: an unmonitored held film the import set Locked; the person turns it
+    /// An unmonitored held film the import set Locked; the person turns it
     /// off, and the next import leaves it off.
     #[tokio::test]
     async fn a_persons_off_stands_for_an_unmonitored_held_film() {

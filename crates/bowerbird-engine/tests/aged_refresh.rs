@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 6.15 (#2140, #2644): a filled Title's stored metadata is looked up again from
+//! BEHAVIORS.md 6.15: a filled Title's stored metadata is looked up again from
 //! five months old, or at once with a Run now, spread so a library never bursts, and one
 //! Warning names those past six months.
 #![allow(
@@ -221,7 +221,7 @@ async fn tagged(world: &World, id: &TitleId, tags: serde_json::Value) {
 
 /// A film four months and 29 days old is left alone; a day later, before six months, it is
 /// looked up once, and no Warning shows. It takes the source's name, rating and genre, which
-/// it was stored without (#2644). A studio Tag an older build gave goes; a Tag a person added
+/// it was stored without. A studio Tag an older build gave goes; a Tag a person added
 /// stays, and one a person removed stays removed.
 #[tokio::test(start_paused = true)]
 async fn a_title_is_refreshed_at_five_months_and_takes_what_the_source_says() {
@@ -256,7 +256,7 @@ async fn a_title_is_refreshed_at_five_months_and_takes_what_the_source_says() {
 }
 
 /// A library due at once is looked up one film at a time, 30 days over its films apart, each
-/// once: 30 films a year old at a first start, and 20 five months old (#2644). One Warning
+/// once: 30 films a year old at a first start, and 20 five months old. One Warning
 /// names every film past six months at once, and closes with the last.
 #[tokio::test(start_paused = true)]
 async fn an_old_library_is_refreshed_one_at_a_time_and_never_bursts() {
@@ -334,7 +334,7 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     assert_eq!(expired(&library).await, [vec![ids[0].clone()]]);
 }
 
-/// #2170: a show whose source lists no episodes holds one a scan numbered. Its weekly
+/// A show whose source lists no episodes holds one a scan numbered. Its weekly
 /// refresh takes that answer, so it no longer reads Expired.
 #[tokio::test(start_paused = true)]
 async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
@@ -387,8 +387,8 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
 }
 
 /// Run now on `title_refresh` looks up every held film, one per start spacing (the default
-/// minute), and once each (#2644). A restart and an on-time run in the middle drop nothing
-/// (#2654). Then the Run now is over and age applies.
+/// minute), and once each. A restart and an on-time run in the middle drop nothing.
+/// Then the Run now is over and age applies.
 #[tokio::test(start_paused = true)]
 async fn run_now_looks_up_every_held_title_once_one_a_minute_across_a_restart() {
     let start = now();

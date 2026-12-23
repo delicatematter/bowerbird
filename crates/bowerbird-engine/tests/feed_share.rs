@@ -1,5 +1,5 @@
 //! Searches leave a Tracker's Feed the calls the day's polls still need, and a clean restart
-//! keeps the day's count (#3151). Real Adapter Indexers and the real Rate limit against a
+//! keeps the day's count. Real Adapter Indexers and the real Rate limit against a
 //! stand-in site, its clock an hour before the quota's reset.
 #![allow(
     clippy::unwrap_used,

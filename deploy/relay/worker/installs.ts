@@ -1,4 +1,4 @@
-// #2567: the hosted relay counts active installs per UTC day and version without storing ids. Each
+// The hosted relay counts active installs per UTC day and version without storing ids. Each
 // version has a sketch in memory; the Durable Object's SQLite holds one row per day, read in
 // Cloudflare's Data Studio (crates/bowerbird-relay/README.md).
 import { Sketch } from "./sketch.ts";

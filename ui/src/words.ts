@@ -151,7 +151,7 @@ export const CHECKING_LABEL = "Checking…";
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
-/** A Library scan that ended: its Activity row and its notice (#2463). */
+/** A Library scan that ended: its Activity row and its notice. */
 export const SCANNED_LABEL = "Scanned";
 
 /** Run Doctor's end, before how many findings the Library holds. */
@@ -167,7 +167,7 @@ export const everyOther = (kind: string) => `Every other ${kind}`;
 /** A Media path with no rule that is no default: it takes nothing new until it is dragged into a Kind's column. */
 export const UNSORTED_LABEL = "Media placement not configured";
 
-/** The Media path editor's Probe of its folder's filesystem (#2946), each result one word. */
+/** The Media path editor's Probe of its folder's filesystem, each result one word. */
 export const PROBE_LABEL = {
   probe: "Probe",
   running: "Probing",
@@ -176,11 +176,11 @@ export const PROBE_LABEL = {
   failed: "Failed",
 } as const;
 
-/** Explain on Settings > Storage (#2946): its button, open and shut, and its columns. */
+/** Explain on Settings > Storage: its button, open and shut, and its columns. */
 export const EXPLAIN_LABEL = "Explain";
 export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Media path" } as const;
 
-/** Every confirm's safe choice (#1870). */
+/** Every confirm's safe choice. */
 export const KEEP_LABEL = "Keep";
 
 /** What a delete's button reads while it runs, by its word at rest. */
@@ -196,7 +196,7 @@ export const RUNNING_LABEL = "Running";
 /** A Schedule's last run that failed: its state word, before what it said. */
 export const RUN_FAILED_LABEL = "Failed";
 
-/** What started a Schedule's run other than its time or a person (#2216). */
+/** What started a Schedule's run other than its time or a person. */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
   watch_sync_on: "Sync on",
@@ -204,7 +204,7 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   lets_encrypt_on: "Let's Encrypt on",
 };
 
-/** Settings > Advanced > Matching's first rows: the checks with no setting (#2917), each under the name its refusal is stored by, with its hint's id. */
+/** Settings > Advanced > Matching's first rows: the checks with no setting, each under the name its refusal is stored by, with its hint's id. */
 export const ALWAYS_MATCHED = [
   { name: "matching.title_match", tip: "matching.primary" },
   { name: "matching.reject_extras", tip: "matching.extras" },
@@ -268,7 +268,7 @@ export const dotJoined = (pieces: (string | false | null | undefined)[]) => piec
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Removing a Title asks this wherever it is offered, from `title_remove`'s plan (#1870). With no plan, no files sentence. */
+/** Removing a Title asks this wherever it is offered, from `title_remove`'s plan. With no plan, no files sentence. */
 export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
   const one = plan.files === 1;
   const its = one ? "its file" : `its ${plan.files} files`;
@@ -461,7 +461,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
   choosing: "Choosing",
   taken: "Taken",
-  // Never shown: a page shows only a Shadow choice's time (#3079).
+  // Never shown: a page shows only a Shadow choice's time.
   shadowed: "Shadowed",
   none_fit: JOB_OUTCOME_LABEL.none_fit,
   nothing_found_yet: "Nothing found yet",
@@ -490,7 +490,7 @@ const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = 
 
 /**
  * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
- * the base `unit` names, the Parts out: never one not out yet, on any page (#2865).
+ * the base `unit` names, the Parts out: never one not out yet, on any page.
  * `said`, the word of a State beside it, is left out: each state is said once.
  */
 export function countsWords(
@@ -503,7 +503,7 @@ export function countsWords(
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
 
-/** A Want's Parts out: its Scope's, less those not out yet, which show only as frames (#2865). */
+/** A Want's Parts out: its Scope's, less those not out yet, which show only as frames. */
 export function outOf(progress: Pick<WantProgress, "parts" | "unreleased">): number {
   return progress.parts - progress.unreleased;
 }
@@ -541,7 +541,7 @@ export function wantLine(
   return { words, refused: state === "missing" ? want.refusals : 0 };
 }
 
-/** Whether `wantLine` names the out date: never for a canceled Want or one not matched (#1907). */
+/** Whether `wantLine` names the out date: never for a canceled Want or one not matched. */
 export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
   return want.matched && want.state !== "canceled" && !!want.out_date;
 }
@@ -666,7 +666,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   score: "Score",
 };
 
-/** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
+/** A comparison's columns: the held file against a Release, or against a downloaded video. */
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
 
 /** Why a Release betters the held file or not, in Pick Release; History and Compare keep the constant. */
@@ -705,7 +705,7 @@ export const RECOGNIZED_BY: Record<RecognizedBy, string> = { size: "Inferred · 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";
 
-/** A refusal's comparison rows, in the order its table shows them (#2923). */
+/** A refusal's comparison rows, in the order its table shows them. */
 export const FILE_FACTS: FileFact[] = ["running", "audio", "resolution", "size"];
 
 export const FILE_FACT_LABEL: Record<FileFact, string> = {
@@ -730,7 +730,7 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
   }
 }
 
-/** A stored Level name as the page writes it: older builds stored `level 2, 1080p` (#3108). */
+/** A stored Level name as the page writes it: older builds stored `level 2, 1080p`. */
 export const levelName = (stored: string) => stored.replace(/^level\b/, "Level");
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it, a size spaced: "Level 1, 2160p", "HDR10", "6.1 GB/h". */
@@ -918,7 +918,7 @@ export function spanLabel(span: Span): string {
  * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, `no_audio · no audio track`. The two
  * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
  */
-/** Organize's duplicate and the Import tab's extra video: one case, one wording (#3078). */
+/** Organize's duplicate and the Import tab's extra video: one case, one wording. */
 export const DUPLICATE_FILE = "Found duplicate file";
 
 export function findingWords(finding: Finding): string {
@@ -972,7 +972,7 @@ function languageName(tag: string, names = LANGUAGE_NAMES): string {
   }
 }
 
-/** Words of a name that state a kind the track's served flags already draw: shared with the file reader (#2633). */
+/** Words of a name that state a kind the track's served flags already draw: shared with the file reader. */
 export const KIND_WORDS: Record<"hearing_impaired" | "commentary" | "forced", string[]> = Object.fromEntries(
   Object.entries(KIND_PHRASES).map(([kind, phrases]) => [kind, phrases.flat()]),
 ) as Record<"hearing_impaired" | "commentary" | "forced", string[]>;
@@ -1118,7 +1118,7 @@ export function daysAhead(date: string, now: number): string | undefined {
   return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
-/** A held file's HDR: its HDR, SDR once its headers show none, absent while not known (#2391). */
+/** A held file's HDR: its HDR, SDR once its headers show none, absent while not known. */
 export const heldHdrLabel = (file: TitleFile) => hdrLabel(file.quality.hdr) ?? (file.hdr_unread ? undefined : SDR_WORD);
 
 /** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3 Mb/s". */
@@ -1377,7 +1377,7 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
   return words.join(", ");
 }
 
-/** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519), and a Settings Media path's probe. */
+/** A typed folder's state on onboarding's Media paths step, from `media_path_check`, and a Settings Media path's probe. */
 export const FOLDER_STATE_LABEL = {
   unpicked: "Not picked",
   checking: "Checking",
@@ -1440,7 +1440,7 @@ const CHOICE_NAMES: Record<string, string> = {
 
 /**
  * A settings group's name or a choice's value in words: `tvdb` reads "TheTVDB".
- * A name `field` serves wins; a Language reads the same without one, as on an Adapter's page (#2078).
+ * A name `field` serves wins; a Language reads the same without one, as on an Adapter's page.
  */
 export function choiceWords(value: string, field?: Pick<Field, "choices" | "choice_names"> & Partial<Pick<Field, "key">>): string {
   const served = field?.choice_names?.[field.choices.indexOf(value)];
@@ -1459,7 +1459,7 @@ export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf
 
 /**
  * A Config kind's one name on a page. Its plural is the name and "s", so a list's heading and its Add never name
- * the thing two ways (#1824); the Library is one item.
+ * the thing two ways; the Library is one item.
  */
 const CONFIG_KIND_WORDS: Record<string, string> = {
   tracker: "Tracker",
@@ -1520,7 +1520,7 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 /** What an empty field that must be filled says, on every form. */
 export const REQUIRED = "Required";
 
-/** The one mark beside a Field's key (#2008). An environment or flag Origin pins its key, so it reads Pinned. */
+/** The one mark beside a Field's key. An environment or flag Origin pins its key, so it reads Pinned. */
 export type FieldMark = "File" | "Pinned";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
@@ -1619,7 +1619,7 @@ function levelEnds(level?: LevelSummary): [number | null, number | null] {
 /**
  * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: as
  * `sizeLabel` rounds, or to as many places as the ends have, rounded away from an end it misses,
- * so 2.234 GB/h beside "to 2.23 GB/h" reads "2.24 GB/h" (#844).
+ * so 2.234 GB/h beside "to 2.23 GB/h" reads "2.24 GB/h".
  */
 export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
   const bytes = Math.round(bytesPerHour);
@@ -1753,7 +1753,7 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
  * Invalid when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
  * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Working says a
- * call worked, so a Tracker never answered is not Working (#2208, #2237).
+ * call worked, so a Tracker never answered is not Working.
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean, ignored = false): TrackerState {
   if (!listed) return ignored ? "ignored" : "unset";
@@ -1954,10 +1954,10 @@ export function jobWord(
   return STATES[job.state];
 }
 
-/** A Job holding a Shadow choice; a Title's page leaves such a Job out (#3079). */
+/** A Job holding a Shadow choice; a Title's page leaves such a Job out. */
 export const SHADOWED_LABEL = "Shadowed";
 
-/** A Job whose Parts another Job took: its row's word and its Job story's for that step (#1908). */
+/** A Job whose Parts another Job took: its row's word and its Job story's for that step. */
 const TAKEN_OVER_LABEL = "Taken over";
 
 /** "by Ada's pick": what took a Taken over Job's Parts, when a person picked it; "" otherwise. */
@@ -1990,7 +1990,7 @@ export function triesLabel(job: Pick<JobSummary, "state" | "refusals">): string 
   return job.state === "succeeded" && refused > 0 ? `try ${refused + 1}` : "";
 }
 
-/** A move that ended with the Title in its new Media path: its Event, or a Move to Job stored before #2685. */
+/** A move that ended with the Title in its new Media path: its Event, or a Move to Job stored by an older build. */
 export const MOVED_LABEL = "Moved";
 
 /** Why Move to refuses, one word each; the served reason follows it. */
@@ -2040,7 +2040,7 @@ export function titleState(
 ): Said {
   const { parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads, on === "library");
-  // A matched show may list no Part yet (#1777).
+  // A matched show may list no Part yet.
   if (out === 0 && unreleased === 0 && summary.want_state == null) return STATES.skipped;
   // Client down comes before any Download's word, as in the Want's order.
   if (downloading && summary.want_state !== "client_down") {
@@ -2102,7 +2102,7 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   ready: WORKING,
 };
 
-/** A Test or Check button while it waits for its answer (#2192). */
+/** A Test or Check button while it waits for its answer. */
 export const ASKING_LABEL = { Test: "Testing", Check: "Checking" } as const;
 
 /** A Compare test of a stored Sonarr or Radarr. */
@@ -2133,7 +2133,7 @@ export function errorWords(error: OperationError): string {
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
 /**
- * A Download's down speed and seeders as every page shows them (#2228): speed while it reads Downloading, seeders
+ * A Download's down speed and seeders as every page shows them: speed while it reads Downloading, seeders
  * while the client still fetches it, stuck included. Null where not shown or not reported.
  */
 export function downloadFigures(

@@ -39,7 +39,7 @@ pub const TABLES: Tables = Tables {
     at_open: Some(at_open),
 };
 
-/// A build before #1344 stored the state `cancelled`. Why: [store.md](../../../docs/architecture/store.md).
+/// An older build stored the state `cancelled`. Why: [store.md](../../../docs/architecture/store.md).
 fn at_open(connection: &Connection) -> Result<(), StoreError> {
     let jobs = connection.execute(
         "UPDATE job SET body = json_set(body, '$.state', 'canceled')
@@ -62,7 +62,7 @@ text_enum! {
         Fetch = "fetch",
         Process = "process",
         Place = "place",
-        /// A Move to Job stored before #2685, when a move was a Job; no code makes one now.
+        /// A Move to Job stored by an older build, when a move was a Job; no code makes one now.
         Move = "move",
     }
 }
@@ -155,7 +155,7 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed_only: bool,
     /// Releases a Feed brought while it was [`JobRow::unsearched`], or [`ask`] moved from
-    /// `offered`: judged with what it finds, then forgotten (#1489).
+    /// `offered`: judged with what it finds, then forgotten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
     /// A person picked its Release (Pick Release, [`start_picked`]): nothing replaces it, and a
@@ -170,7 +170,7 @@ pub(crate) struct JobRecord {
     /// client; cleared once Bowerbird removes it or the client no longer has it.
     pub seeding_since: Option<String>,
     /// Files were placed from `client_download_id`. Unlike `seeding_since` it outlives the
-    /// Download, so another Title's Job never places the same torrent (#1553).
+    /// Download, so another Title's Job never places the same torrent.
     #[serde(default)]
     pub placed: bool,
     pub searches: u32,
@@ -180,17 +180,17 @@ pub(crate) struct JobRecord {
     /// The media files its placements replaced: what an upgrade took the place of.
     pub replaced: Vec<MediaFileId>,
     /// `replaced` as each file was before: a placement under the old file's name rewrites
-    /// its row (#893). Empty in a record from before, whose History reads `replaced`'s rows.
+    /// its row. Empty in a record from before, whose History reads `replaced`'s rows.
     #[serde(default)]
     pub replaced_files: Vec<ReplacedFile>,
     /// Downloads it let go of complete but unplaced, each left in the client until its
-    /// Tracker's rule removes it (#990, #1228). Empty in a record from before: those were
+    /// Tracker's rule removes it. Empty in a record from before: those were
     /// removed at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
     /// While it downloads or places: other Releases its Profile accepted for its Parts, from
     /// its own Decide and the Feeds since. A ruled-out Download looks here before it searches.
-    /// Kept past a placing end until judged against what it placed (#1469).
+    /// Kept past a placing end until judged against what it placed.
     #[serde(default)]
     pub alternatives: Vec<Release>,
     /// Those of `alternatives` offered since it chose and not yet judged against its Release.
@@ -206,11 +206,11 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel: Option<DownloadCancel>,
     /// The Download another Title's Job runs with, which this one waits on at Fetch: kept
-    /// so a restart asks no Tracker for the link again (#1687).
+    /// so a restart asks no Tracker for the link again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_off: Option<ClientDownloadId>,
     /// The Download whose file list Fetch read from its torrent file: its completion does
-    /// not read it again (#1749).
+    /// not read it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<ClientDownloadId>,
     /// The name inside the torrent file Fetch read.
@@ -223,7 +223,7 @@ pub(crate) struct JobRecord {
 }
 
 /// A Profile changed under a running Download. Without one it runs to its end: only a change
-/// that asked judges it, never a start (#1998).
+/// that asked judges it, never a start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProfileCheck {
@@ -385,7 +385,7 @@ pub(crate) struct SeedingOut {
     pub client_download_id: ClientDownloadId,
     /// Its Release's: whose rule it follows, and the upload figures by Indexer.
     pub indexer_id: IndexerId,
-    /// Its Release's, which names it on Downloads; absent on one stored before #2443.
+    /// Its Release's, which names it on Downloads; absent on one stored by an older build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
     /// Unix seconds: when its Job let go of it.
@@ -515,9 +515,9 @@ pub enum StepDetail {
         /// Against each held file it would replace, Parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
-        // The rest of what its Tracker said, so the Tuner ranks the search again (#2658).
+        // The rest of what its Tracker said, so the Tuner ranks the search again.
         /// Its Tracker's own torrent id is part of it, so its name alone does not give it;
-        /// absent on a step stored before #3199.
+        /// absent on a step stored by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release_id: Option<ReleaseId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -558,9 +558,9 @@ pub enum StepDetail {
         /// Its Level takes the largest in range (`Level::takes_largest`: no target): say so, not closeness to a target.
         #[serde(default)]
         largest: bool,
-        // A retired one is a word an older build ranked by (#2682).
+        // A retired one is a word an older build ranked by.
         decided_by: Word<DecidedBy>,
-        /// Absent on a step stored before #2657.
+        /// Absent on a step stored by an older build.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         score: Option<Score>,
         /// The next best's; absent when it was the only one.
@@ -582,13 +582,13 @@ pub enum StepDetail {
     },
     /// Decide took nothing: why, by cause, and the best that missed.
     Missed { missed: Missed },
-    /// Written before #1055, when a Part gave up after too many Refusals in a row: the
+    /// Written by an older build, when a Part gave up after too many Refusals in a row: the
     /// Releases, newest first.
     NeedsHelp { release_names: Vec<String> },
     /// On the refuse step of a person's cancel: the Caller who canceled.
     Canceled { by: String },
     /// On the refuse step of a video refused after download for a cause one of its facts
-    /// decides: it against the held file (#2923).
+    /// decides: it against the held file.
     FileCompared { compared: FileComparison },
     /// On a `step aside` step: the Job that took the Part, and the Caller who picked its
     /// Release when a person did.
@@ -811,7 +811,7 @@ pub(crate) struct Transition {
     /// The name inside that torrent file.
     pub torrent_name: Option<String>,
     /// The Job waits at Search for its Title's seasons not yet searched, then judges these
-    /// Releases it found instead of searching again (#3044).
+    /// Releases it found instead of searching again.
     pub waits_with: Option<Vec<Release>>,
     /// The search its Trackers' limits held back, queued as a Task in the same write.
     pub owed: Option<Owed>,
@@ -852,7 +852,7 @@ pub(crate) const ALTERNATIVES_KEPT: usize = 20;
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
 pub(crate) const GUARD_STEP: &str = "guard";
 
-/// The Step of a Job that waits for its Title's other seasons' searches (#3044).
+/// The Step of a Job that waits for its Title's other seasons' searches.
 pub(crate) const WAIT_FOR_SEASONS_STEP: &str = "wait for seasons";
 
 /// The Step that refuses the Job's Release (a Refusal).
@@ -1188,7 +1188,7 @@ pub(crate) fn holders(
     Ok(holders)
 }
 
-/// Whether another running Job of `title_id` has not run its search yet (#3044).
+/// Whether another running Job of `title_id` has not run its search yet.
 pub(crate) fn unsearched_beside(
     connection: &Connection,
     title_id: &TitleId,
@@ -1305,7 +1305,7 @@ pub(crate) fn apply(
         }
         record.client_download_id = Some(id.clone());
         // Only Fetch's add states the id; a later re-statement without `listed` would
-        // clear it and read a torrent's list again at completion (#1749).
+        // clear it and read a torrent's list again at completion.
         record.listed = transition.listed.then(|| id.clone());
         if grabbed {
             record.torrent_name.clone_from(&transition.torrent_name);
@@ -1363,7 +1363,7 @@ pub(crate) fn apply(
         )?;
     }
     // Taken on every new Release at Fetch, Decide included, so a file adopted before the first
-    // Shadow round counts as new (#1315).
+    // Shadow round counts as new.
     if transition.shadowed {
         if record.shadowed_at.is_none() && record.shadowed_over.is_none() {
             record.shadowed_over = Some(live_files(transaction, &job.part_ids)?);
@@ -1393,7 +1393,7 @@ pub(crate) fn apply(
                 };
                 let fed = take_from(transaction, &other, part_id, by, now)?;
                 // A Feed shows a Release once: the taker judges what the other had yet to.
-                // Unjudged, so kept past `ALTERNATIVES_KEPT` until the next ranking (#1724).
+                // Unjudged, so kept past `ALTERNATIVES_KEPT` until the next ranking.
                 let chosen = transition.release.as_ref().map(|release| &release.id);
                 let fed = fed
                     .into_iter()
@@ -1604,7 +1604,7 @@ pub(crate) fn apply(
     })
 }
 
-/// A `step aside` step's reason: what took `label`, never by its Job id (#1908).
+/// A `step aside` step's reason: what took `label`, never by its Job id.
 fn taken_over_reason(picked: bool, label: &str) -> String {
     if picked {
         format!("a pick takes {label}")
@@ -1624,7 +1624,7 @@ struct Taker<'a> {
 /// Takes `part_id` from `other`, a Job that has not chosen, for `by`; `other` ends `canceled`
 /// once it holds no Part. A Job that has chosen keeps its
 /// Parts: Decide leaves them out, so a claim on one was judged on a stale read. Answers the
-/// Feed's Releases `other` had yet to judge, which may be for the Part taken (#1669).
+/// Feed's Releases `other` had yet to judge, which may be for the Part taken.
 fn take_from(
     transaction: &Connection,
     other: &JobId,
@@ -1695,7 +1695,7 @@ pub(crate) fn replaced_file(file: &media_file::MediaFile) -> ReplacedFile {
 }
 
 /// Adds `file` unless it is already there: a multi-episode file is one row per Part. The
-/// same relative path in two Media paths is two files (#914).
+/// same relative path in two Media paths is two files.
 pub(crate) fn add_replaced(replaced: &mut Vec<ReplacedFile>, file: ReplacedFile) {
     if !replaced
         .iter()
@@ -1746,7 +1746,7 @@ pub fn rename_profile(
 }
 
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
-/// id or the Job's `choose_at` changed since (#397). Read in the writing transaction. An
+/// id or the Job's `choose_at` changed since. Read in the writing transaction. An
 /// edit to the same Profile's contents is not seen.
 pub(crate) fn judged_stale(
     transaction: &Connection,
@@ -2094,7 +2094,7 @@ impl DownloadHolder {
     }
 
     /// Placed it as its Title, or may yet. Seeding out never counts: nothing was placed from
-    /// it (#1528). Any Title: the caller leaves out its own.
+    /// it. Any Title: the caller leaves out its own.
     pub(crate) fn placed_as(&self) -> Option<OtherTitleHolds> {
         match (self.hold, self.state) {
             (Hold::SeedingOut(_), _) => None,
@@ -2106,8 +2106,8 @@ impl DownloadHolder {
 
 /// Every Job's hold on the Download: running with it, succeeded with it, placed from it,
 /// or each entry seeding it out. A torrent client keeps one Download per info hash, so
-/// Jobs that took the same torrent from different Indexers share it (#1044), each under
-/// its own Tracker's rule (#1541). A placed hold counts until retention prunes its record.
+/// Jobs that took the same torrent from different Indexers share it, each under
+/// its own Tracker's rule. A placed hold counts until retention prunes its record.
 pub(crate) fn download_holders(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
@@ -2350,7 +2350,7 @@ pub(crate) fn list(
 pub struct JobRefusal {
     pub release_name: String,
     pub reason: String,
-    /// No Refusal of this Job names the Release now, so Decide may take it again (#1867).
+    /// No Refusal of this Job names the Release now, so Decide may take it again.
     pub forgotten: bool,
 }
 
@@ -2396,7 +2396,7 @@ pub(crate) fn placed_after(
 }
 
 /// Whether a Job of the Title started after `id` replaced a file of the Part. A replaced row
-/// that is gone counts for each Part that Job placed: see docs/architecture/library.md (#1403).
+/// that is gone counts for each Part that Job placed: see docs/architecture/library.md.
 pub(crate) fn replaced_after(
     connection: &Connection,
     title_id: &TitleId,
@@ -2459,7 +2459,7 @@ pub(crate) const SEASON_LABEL: &str = "Sxx";
 /// The reason a one-episode Job did not ask a Tracker for the season.
 pub(crate) const SEASON_ASKED: &str = "season asked lately";
 
-/// The Trackers that answered a search for the Title's `season` after `since` (#2787):
+/// The Trackers that answered a search for the Title's `season` after `since`:
 /// a Job's first search when it held more than one Part of it, or a one-episode Job's `Sxx`
 /// search. A season Job whose Release held one Part reads as an episode search. Its time is
 /// the Job's last change, as pacing reads a search ([`crate::pacing::Searched::of`]).
@@ -2825,8 +2825,7 @@ impl JobRow {
 /// `from_feed` while [`JobRow::unsearched`], or to its `alternatives` while
 /// [`JobRow::chosen`]; answers whether it still was one. A worker that read them before
 /// this sees them moved ([`offered_moved`]) and judges again. `alternatives` stay best first
-/// by `ranks`, unranked last; past [`ALTERNATIVES_KEPT`] the worst go, whichever came first
-/// (#1668).
+/// by `ranks`, unranked last; past [`ALTERNATIVES_KEPT`] the worst go, whichever came first.
 pub(crate) fn offer(
     connection: &Connection,
     job_id: &JobId,
@@ -2976,7 +2975,7 @@ pub(crate) fn forget_cancel(connection: &Connection, job_id: &JobId) -> Result<(
 /// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:
 /// what the Feed offered moves to `from_feed`, so it searches now and chooses at once among
 /// what it finds, the Feed's Releases and what it collected. A Tracker's search often does
-/// not list a new Release yet, and a Feed shows it once (#1669). Answers whether it was such
+/// not list a new Release yet, and a Feed shows it once. Answers whether it was such
 /// a Job.
 pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
@@ -3006,7 +3005,7 @@ pub(crate) fn ask_every(connection: &Connection, title_id: &TitleId) -> Result<(
 }
 
 /// Forgets the Title's picks for an ask for the best again, but a running pick's: its Job
-/// marks its Parts picked again when it places, so the mark stays while it runs (#1904).
+/// marks its Parts picked again when it places, so the mark stays while it runs.
 pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     let mut kept = HashSet::new();
     for row in running(connection)? {
@@ -3093,7 +3092,7 @@ mod tests {
         assert_eq!(serde_json::to_value(detail).unwrap()["name"], "collecting");
     }
 
-    /// #1668: a downloading Job's full list of alternatives keeps the best by rank. A better
+    /// A downloading Job's full list of alternatives keeps the best by rank. A better
     /// newcomer replaces the worst kept; a worse one is not kept; one no longer ranked goes
     /// first.
     #[tokio::test]
@@ -3291,7 +3290,7 @@ mod tests {
         assert_eq!(file.info_url, None);
     }
 
-    /// A cancel reads back as stored, and a record without one has none (#1517).
+    /// A cancel reads back as stored, and a record without one has none.
     #[tokio::test]
     async fn a_download_cancel_reads_back_and_an_older_record_has_none() {
         let dir = tempfile::tempdir().unwrap();
@@ -3319,7 +3318,7 @@ mod tests {
         assert_eq!(asked.cancel, Some(cancel));
     }
 
-    /// A Job recorded before #893 has no `replaced_files` and still reads.
+    /// A Job recorded by an older build has no `replaced_files` and still reads.
     #[tokio::test]
     async fn an_older_job_record_reads() {
         let dir = tempfile::tempdir().unwrap();
@@ -3339,7 +3338,7 @@ mod tests {
     }
 
     /// A Failed Job stored before `placed`, seeding a Download it placed from, still holds it
-    /// for its Title once it stops seeding (#1553).
+    /// for its Title once it stops seeding.
     #[tokio::test]
     async fn an_older_seeding_job_holds_its_download_after_seeding() {
         let dir = tempfile::tempdir().unwrap();
@@ -3368,7 +3367,7 @@ mod tests {
     }
 
     /// A Shadow choice's `shadowed_at` and `shadowed_over` read back; a record written before
-    /// Shadow has neither (#1292). One decided over no file says so (#1315).
+    /// Shadow has neither. One decided over no file says so.
     #[tokio::test]
     async fn a_shadow_choice_reads_back_and_an_older_record_has_none() {
         let dir = tempfile::tempdir().unwrap();
@@ -3446,8 +3445,8 @@ mod tests {
         assert_eq!(waiting.put_off, Some(ClientDownloadId::new("hash-1")));
     }
 
-    /// What a Job seeds out is read back after a restart in the shape it is stored (#990),
-    /// a `seed_rule` from before #1228 on it and its Release ignored, and gone once written.
+    /// What a Job seeds out is read back after a restart in the shape it is stored,
+    /// a `seed_rule` from an older build on it and its Release ignored, and gone once written.
     #[tokio::test]
     async fn a_download_seeding_out_reads_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -3493,7 +3492,7 @@ mod tests {
         assert!(!left);
     }
 
-    /// #1541: a Job seeds out one Download twice, refused under two Trackers' rules. Each
+    /// A Job seeds out one Download twice, refused under two Trackers' rules. Each
     /// entry is its own hold, and letting go of one leaves the other.
     #[tokio::test]
     async fn each_entry_a_job_seeds_out_holds_the_download_on_its_own() {

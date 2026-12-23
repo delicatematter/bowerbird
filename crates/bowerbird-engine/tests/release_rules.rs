@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 4.1, 4.2 and 4.3 (#996): what a search's Job keeps of its choice, and the
+//! BEHAVIORS.md 4.1, 4.2 and 4.3: what a search's Job keeps of its choice, and the
 //! facts Decide is given: the film's own language and the other Titles of its name. The rules
 //! themselves are tested in `src/decide/choice.rs`.
 #![allow(
@@ -56,7 +56,7 @@ fn rule(steps: &[Value], name: &str, rule: &str) -> (String, String) {
     (text("verdict"), text("reason"))
 }
 
-/// #2755: the `release_chosen` event carries the Chosen step's constant and count, so a page
+/// The `release_chosen` event carries the Chosen step's constant and count, so a page
 /// reads them without the Job.
 #[tokio::test]
 async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
@@ -89,7 +89,7 @@ async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
     }
 }
 
-/// #2814: a judged Release keeps the Tracker category it was listed under, beside its
+/// A judged Release keeps the Tracker category it was listed under, beside its
 /// languages verdict; one listed under none, and a step stored before categories were kept,
 /// read with none.
 #[tokio::test]
@@ -175,9 +175,9 @@ async fn in_own_language(rig: &Rig, code: &str) -> TitleId {
     matched.await.unwrap().title.id
 }
 
-/// A film's own language is the metadata source's original language, kept as a Tag (#1449):
+/// A film's own language is the metadata source's original language, kept as a Tag:
 /// a Release in it is the original, and a Category saying only "not English" is a dub of an
-/// English film alone (4.50, #1795).
+/// English film alone (4.50).
 #[tokio::test]
 async fn a_release_in_the_films_own_language_is_the_original() {
     let korean = "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP";
@@ -204,8 +204,8 @@ async fn a_release_in_the_films_own_language_is_the_original() {
     }
 }
 
-/// #1459: with a same-named film known, a Release naming no year could be either film, and
-/// a search takes it for neither, whatever its Level (#2021). A year in the name, or an id
+/// With a same-named film known, a Release naming no year could be either film, and
+/// a search takes it for neither, whatever its Level. A year in the name, or an id
 /// the Tracker gives, settles it.
 #[tokio::test]
 async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
@@ -276,7 +276,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     }
 }
 
-/// #2460: a Job that ruled out every Release it saw serves one judged step per Release, each
+/// A Job that ruled out every Release it saw serves one judged step per Release, each
 /// with its reason, so a page lists each once.
 #[tokio::test]
 async fn a_job_that_ruled_out_three_releases_serves_each_once() {

@@ -178,7 +178,7 @@ impl FeedPaces for StoredFeedPaces {
 
 impl Engine {
     /// Polls every Feed at `now`, Unix seconds: the `new_releases` Schedule's run. Errors are
-    /// logged; the next run retries. Every Feed's new Releases are judged together (#726).
+    /// logged; the next run retries. Every Feed's new Releases are judged together.
     pub async fn follow(&self, now: i64) -> Polls {
         let indexers = (self.inner.plugins.indexers)();
         let mut polls = Polls::default();
@@ -528,7 +528,7 @@ impl Engine {
     }
 
     /// Refreshes each show a Release names a season or episode of that its Title lacks and
-    /// its Want would take, so the Release is judged against the fresh list (#1770). What the
+    /// its Want would take, so the Release is judged against the fresh list. What the
     /// source still lacks is kept as a `not_listed` Feed reject before Decide keeps its own,
     /// which would carry no flag.
     async fn refresh_not_listed(&self, releases: &[Release], now: i64) -> Result<(), StoreError> {
@@ -628,11 +628,11 @@ impl Engine {
 
     /// Hands the Releases the Target's Profile accepts to its Job, which collects them,
     /// keeps them as alternatives while downloading or, not yet judged, judges them with
-    /// what it was offered (#847) or, yet to search, with what it finds (#1489); without one,
+    /// what it was offered or, yet to search, with what it finds; without one,
     /// starts the Jobs [`decide::jobs`] splits them into. Answers those that went to a Job.
     /// The Job is written only while its Title's Profile, its `choose_at` and its state are
     /// as read: otherwise they are judged again on a fresh read, so a Profile change that
-    /// committed meanwhile governs (#674).
+    /// committed meanwhile governs.
     async fn offer(
         &self,
         mut target: Target,
@@ -876,7 +876,7 @@ impl Engine {
 
     /// Every Title with missing Parts or held files a Release may replace, and every choosing
     /// Job, whose Parts the others leave out. A Feed costs no Tracker call, so it judges every
-    /// held file, wanting better or not (#2756).
+    /// held file, wanting better or not.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         self.inner

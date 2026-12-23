@@ -23,7 +23,7 @@ export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
   });
 
 /**
- * Onboarding's Media paths step: one folder for each kind's default, later ones able to share the first's (#2519).
+ * Onboarding's Media paths step: one folder for each kind's default, later ones able to share the first's.
  * `kinds` is the list of kinds, so a third adds a slot and nothing else.
  */
 export function MediaPathsStep({ arr, onArr, onNext, kinds = RULE_KINDS }: { arr: Arr; onArr: Dispatch<SetStateAction<Arr>>; onNext: () => void; kinds?: readonly string[] }) {

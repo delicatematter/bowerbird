@@ -13,7 +13,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 
 ### A Profile is Levels, nothing else
 **Chose:** a Profile lists Levels, best first, plus `tolerance`. A Level is a resolution with a size range and a target in GB per hour of running time. Title match, seeders, dubs, hardcoded subtitles and Refusals are a fixed chain outside the Profile.
-**Over:** Tiers of scripted conditions over `quality` with a Cutoff (until #335); score tables, quality bounds, a quality ladder and size rules in every Profile (#168).
+**Over:** Tiers of scripted conditions over `quality` with a Cutoff, as it once was; score tables, quality bounds, a quality ladder and size rules in every Profile.
 **Because:** a person reads a Profile and predicts what it fetches and what replaces what (BEHAVIORS.md 2.2 to 2.6). Hidden scores could not be predicted. A ladder made every small step an upgrade. A Level reads at a glance where a Tier's expression had to be run.
 **Revisit if:** people need a choice per Profile that is not about quality, such as a kept language.
 
@@ -24,7 +24,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** a Rule slow enough to delay a long Release list joins the chain.
 
 ### The title Rules read first
-**Chose:** Decide reads `title_match` and `reject_extras` before anything else. Another Title's Release reads Other Title, whatever its episodes, Refusals or size, and is never a Want's closest. `same_named` and `reject_disc` read after the Parts and Refusals and before the Levels (#2021).
+**Chose:** Decide reads `title_match` and `reject_extras` before anything else. Another Title's Release reads Other Title, whatever its episodes, Refusals or size, and is never a Want's closest. `same_named` and `reject_disc` read after the Parts and Refusals and before the Levels.
 **Over:** reading the Levels first, so a wrong show of no Level read Outside the Profile and could be the closest; reading `same_named` first too.
 **Because:** a Release of another Title says nothing about this one, so its quality is no near miss. A pick overrules `same_named`, so reading it before a Refusal would make a refused Release pickable.
 **Revisit if:** a pick may ever overrule `title_match`.
@@ -44,7 +44,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 
 ### An id outranks the name
 **Chose:** `title_match` compares the Release's External ids with the Title's first.
-- One shared id is enough, even when another differs (#2902).
+- One shared id is enough, even when another differs.
 - When the ids both carry only differ, the Release is refused.
 - With no id on both, the name must equal the Title's or a counted alias, and the year must be one the Title has.
 
@@ -55,11 +55,11 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### An agreeing id still reads the name
 **Chose:** a Release with an agreeing id is refused when its name is none of the Title's, read loosely (`names_the_title`, `matching.refuse_unrelated_name`). It passes when it has the same words in any order as a whole name, or as one part split at a colon or dash, or when it holds a whole name.
 **Over:** a fuzzy score; refusing only a name of another known Title.
-**Because:** Trackers have tagged one film with another's id (#2916). A fuzzy score has no line a person can read. Another known Title cannot stop a film the library never asked for.
+**Because:** Trackers have tagged one film with another's id. A fuzzy score has no line a person can read. Another known Title cannot stop a film the library never asked for.
 **Revisit if:** Trackers' own-language names are refused beside an agreeing id. In a check over many Releases with an agreeing id, none was.
 
 ### Alternative names count by language
-**Chose:** a source's alternative titles and translations are stored in every language, each with its language (`Title::language_names`; TMDB's alternative titles by their country's languages). `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (`matching.skip_names_in_other_languages`, #2916). A film named by an alias alone, with no id, must also name its year.
+**Chose:** a source's alternative titles and translations are stored in every language, each with its language (`Title::language_names`; TMDB's alternative titles by their country's languages). `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (`matching.skip_names_in_other_languages`). A film named by an alias alone, with no id, must also name its year.
 **Over:** keeping only the listed languages at fetch.
 **Because:** the relay gives every install the same answer, so the filter can only run at match. One wrong alias at a source would otherwise let another film through. A name with no language, and every name of a Title whose own language is unknown, still count, so a source with no tags loses nothing.
 
@@ -74,18 +74,18 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 - An id the Tracker gives settles which Title a Release is, then the year or country in its name.
 - A Release that still fits another known Title of the same Kind is refused for each by `same_named`: "fits 2 films of this name".
 - Removed Titles do not count. A Title with no year contests only a Release that names none, or an unmatched ask would block every Release of its same-named Titles.
-- A pick overrules `same_named`, never `title_match`: it names the Title (#1564). A pick of a Release another Title's running Job has chosen is refused at once (`job::other_title_running`).
+- A pick overrules `same_named`, never `title_match`: it names the Title. A pick of a Release another Title's running Job has chosen is refused at once (`job::other_title_running`).
 - At Fetch, a Job refuses a Download another Title's Job placed from (`other_title`). While that Job still runs with it, this one waits.
 
-**Over:** taking it for each Want, which placed one video as both films (#1459); settling it by running time at Verify, or by publish date.
+**Over:** taking it for each Want, which placed one video as both films; settling it by running time at Verify, or by publish date.
 **Because:** a wrong film placed unseen is the worst choosing fault, and both Wants then read done. Running time cannot settle it: Verify refuses only a file under half the listed time, and a remake often runs as long as the original. Publish date cannot either: a Title keeps only a year, and a Feed's Releases are all new.
 **Revisit if:** Trackers often strip the year of films that share a name, so they are never taken.
 
 ### One Download is never placed as two Titles
 **Chose:** the check at Fetch above is a second line, since two Releases naming different years can carry one torrent, and the client answers both adds with one Download.
-- A running holder only puts this Job off. A Refusal is for good, and that Job may yet refuse the Download as the wrong film (#1528).
-- The wait ends: the waiting Job judges the Download as its holder would (5.2), and the holder keeps it (#1679).
-- A Job that placed from the Download stores `placed`, which outlasts its seeding. A torrent client answers a later add of the same torrent with the same id (#1553).
+- A running holder only puts this Job off. A Refusal is for good, and that Job may yet refuse the Download as the wrong film.
+- The wait ends: the waiting Job judges the Download as its holder would (5.2), and the holder keeps it.
+- A Job that placed from the Download stores `placed`, which outlasts its seeding. A torrent client answers a later add of the same torrent with the same id.
 - A Failed state does not count by itself: a Job that placed nothing let go of the Download.
 
 **Over:** checking only the names.
@@ -94,27 +94,27 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### A pack of extras holds no episode
 **Chose:** the show parser sets `extras` when a name numbers no episode and the words after its season start with an extras word (`EXTRAS`, `Bonus`, `Featurettes`, `Special Features`, `Behind the Scenes`, `Making Of`, `Deleted Scenes`). Such a Release is no season pack, and `reject_extras` refuses it.
 **Over:** the word anywhere in the name; leaving it to a Level's size floor.
-**Because:** `S08.EXTRAS` read as all of season 8, and a Profile with no floor took it (#2358). `S01-S05 + Extras` and `S01 incl Extras` hold the episodes too. A show's own name may hold the word, and an episode may be named `Bonus`.
+**Because:** `S08.EXTRAS` read as all of season 8, and a Profile with no floor took it. `S01-S05 + Extras` and `S01 incl Extras` hold the episodes too. A show's own name may hold the word, and an episode may be named `Bonus`.
 **Revisit if:** recorded names show another extras word after a season.
 
 ## Language
 
 ### A Release holds every language its name states, and one list says which are taken
-**Chose:** the Rule `languages` takes a Release that holds a language on `engine.languages` (default `original`). It counts as the listed one with the most points, else as its first (#2049). Its points are a row of its score (#3135). How a name is read:
+**Chose:** the Rule `languages` takes a Release that holds a language on `engine.languages` (default `original`). It counts as the listed one with the most points, else as its first. Its points are a row of its score. How a name is read:
 
 | The name | Reads as |
 |---|---|
-| states no language | its Category's language when the Adapter gives one (#1781, [indexers.md](indexers.md)), else `original` |
+| states no language | its Category's language when the Adapter gives one ([indexers.md](indexers.md)), else `original` |
 | states the Title's own language Tag | `original` |
 | states `ENGLISH`, and the Title has no language Tag | English, not `original`: such a Title has no own language |
-| bare `MULTi` or `DUAL` | `original` (#2135); beside a named language it adds nothing |
+| bare `MULTi` or `DUAL` | `original`; beside a named language it adds nothing |
 | German `ML`, as in `GERMAN.ML` | German and English |
-| a regional variant, `PT-BR` for a `portuguese` film | its language (#1449) |
+| a regional variant, `PT-BR` for a `portuguese` film | its language |
 
-- A Category's `not_english` is `original` unless the Title's own languages are all English (#1795).
-- In a show's name, the languages start at its first quality, source or codec word, together with the run of language and tag words just before it. The episode's own title before them states nothing (#1662). A title that ends in a language word reads as that language, since German scene names put `GERMAN.DL` in that same place.
+- A Category's `not_english` is `original` unless the Title's own languages are all English.
+- In a show's name, the languages start at its first quality, source or codec word, together with the run of language and tag words just before it. The episode's own title before them states nothing. A title that ends in a language word reads as that language, since German scene names put `GERMAN.DL` in that same place.
 
-**Over:** guessing a second track, so `MULTi.VFF` or a lone HD `HUN` carried the original too (#1137, #1374); a dual-audio setting; a list per Profile; the first stated language alone, which turned down `HUN.ENG` for an English film (#1516).
+**Over:** guessing a second track, so `MULTi.VFF` or a lone HD `HUN` carried the original too; a dual-audio setting; a list per Profile; the first stated language alone, which turned down `HUN.ENG` for an English film.
 **Because:** a name that states only a dub language rarely holds the original too. A name that states two languages settles both. A `MULTi` beside one settles nothing more, except the German `ML` convention, which Radarr reads the same way. A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
@@ -127,7 +127,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### A language beside a subtitle word is not the audio
 **Chose:** a language word next to `sub`, `subs`, `subbed` or `subtitles` names no audio (`ENG.SUB`, `SUBS.ENG`). The word before `Multi-Sub` or `Dual.Sub` is still the audio. A dub word (`HUNDUB`, `2xUkr`) stays audio beside one. `Subbed` alone stays hardcoded subtitles.
 **Over:** reading `Ger Ita Multi Subs` as subtitle languages; reading `ESP.Subbed` as a soft subtitle.
-**Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules and Radarr read `SUBBED` as burned in (#1663).
+**Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules and Radarr read `SUBBED` as burned in.
 **Revisit if:** recorded names show a list of languages before `Multi Subs` is common.
 
 ## Formats
@@ -135,13 +135,13 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ### No Profile takes 3D
 **Chose:** the parser reads 3D (full, side-by-side, over-under) onto `Quality::three_d`, and `reject_3d` refuses it under every Profile. A pick still takes it. It is read only after the title. A bare `SBS` or `OU` counts only in capitals and only for a film.
 **Over:** a Profile or Level setting to take 3D; reading 3D only as a disc modifier.
-**Because:** a 3D Release read as plain was ranked Best for a person who never asked for 3D (#1896). Release names write the tag in capitals: `Fou` is a title word, `Piranha 3D` a title, and `SBS` a TV network.
+**Because:** a 3D Release read as plain was ranked Best for a person who never asked for 3D. Release names write the tag in capitals: `Fou` is a title word, `Piranha 3D` a title, and `SBS` a TV network.
 **Revisit if:** people ask for a Profile that takes 3D.
 
 ### A disc image is refused at Decide while placement would refuse it
 **Chose:** `reject_disc` refuses a name read as `Modifier::Disc` while `storage.allow_unchecked_files` is off. It runs before the Level, so a disc of unknown resolution says why. A pick may not overrule it.
 **Over:** refusing only at placement; a second setting for Decide.
-**Because:** a 2160p disc scored near the top, was downloaded, and was then refused (#2887). Two switches could disagree. The Rule reads the name and placement reads the files, so a disc whose name hides it (a BD25 name with x264 in it) is still downloaded and refused at placement.
+**Because:** a 2160p disc scored near the top, was downloaded, and was then refused. Two switches could disagree. The Rule reads the name and placement reads the files, so a disc whose name hides it (a BD25 name with x264 in it) is still downloaded and refused at placement.
 **Revisit if:** placement learns to read a disc image.
 
 ## Levels and sizes
@@ -153,7 +153,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 
 ### A placed file is measured as its Release was
 **Chose:** a media file a Job placed is measured by its share of the size its Release was judged at (`judged_bytes`), an adopted file by its own bytes. An unread video is placed only if its own bytes meet a Level: its share would only repeat Decide's check.
-**Over:** the file's own bytes. A file whose torrent also held a sample then met no Level and was never replaced (#873), or was off target and downloaded again.
+**Over:** the file's own bytes. A file whose torrent also held a sample then met no Level and was never replaced, or was off target and downloaded again.
 **Because:** the Release and its file then meet the same Level, and a Profile change judges both alike.
 **Revisit if:** Releases are judged on their files' sizes before the download, which a Listing seldom gives.
 
@@ -192,9 +192,9 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** the sizes of Releases taken drift from these.
 
 ### `any` takes the largest and does not search again
-**Chose:** `any` is one Level with no target, so the largest on offer wins (#1005). A held file is not searched for again, unless it is a cam. A larger copy scores no more, so size never replaces it. Only a copy that scores the upgrade threshold more on another row, such as one that is no upscale, replaces it.
+**Chose:** `any` is one Level with no target, so the largest on offer wins. A held file is not searched for again, unless it is a cam. A larger copy scores no more, so size never replaces it. Only a copy that scores the upgrade threshold more on another row, such as one that is no upscale, replaces it.
 **Over:** a Level per resolution, which replaces a file once a higher one appears.
-**Because:** a film added by name alone should get the best on offer (#311), and a person who asked for "any" did not ask for upgrades. A Release of unknown size is refused, as under any Level with a range.
+**Because:** a film added by name alone should get the best on offer, and a person who asked for "any" did not ask for upgrades. A Release of unknown size is refused, as under any Level with a range.
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.
 
 ### Setup saves the shipped Profiles once; then each is a Profile like any other
@@ -231,21 +231,21 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 ## Explaining a verdict
 
 ### A Check judges a stated language only for a Title
-**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Given `title_id`, it reads the stored Title, so a language is judged as Pick Release judges it. Without `title_id` or `own_languages`, a stated language is not judged, nor a plain name when `engine.languages` lacks `original`; `language_judged` says so. The Profile page's Check has a Title field. Left empty, it reads "language not checked", never Taken (#2015, #2439).
+**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Given `title_id`, it reads the stored Title, so a language is judged as Pick Release judges it. Without `title_id` or `own_languages`, a stated language is not judged, nor a plain name when `engine.languages` lacks `original`; `language_judged` says so. The Profile page's Check has a Title field. Left empty, it reads "language not checked", never Taken.
 **Over:** judging against a Title with no language Tag, which turns down an English film's `ENG` Release; assuming an original language, which the Check would then state as if known.
 **Because:** a stated language is taken or not by whether it is the film's own, which only the film says.
 **Revisit if:** a Title's page sends its Releases to the Check.
 
 ### `release_explain` given a Title serves Decide's own judging
-**Chose:** with `title_id`, the engine runs Decide's `judge` on each Release as a pick of its name would (`bowerbird_engine::decide_of`). Its size per Part, its measure over the stored running time and its comparison come from that; `release_explain` ranks and words the rest. `on_disk_name`, `on_disk`, `running` and a Release's `part_count` are refused beside `title_id`. A Release's own `published_at` reaches the reading of its name. No Tracker is named on its side (#2541, #2544).
+**Chose:** with `title_id`, the engine runs Decide's `judge` on each Release as a pick of its name would (`bowerbird_engine::decide_of`). Its size per Part, its measure over the stored running time and its comparison come from that; `release_explain` ranks and words the rest. `on_disk_name`, `on_disk`, `running` and a Release's `part_count` are refused beside `title_id`. A Release's own `published_at` reaches the reading of its name. No Tracker is named on its side.
 **Over:** comparing held files in `release_explain`, which needed a second copy of Decide's refusals, running time and held Tracker, and drifted each time Decide changed.
-**Because:** one rule has one place. Judging as a pick by name keeps it equal to `release_list` and Pick Release. The Job's step agrees whenever its Job holds the Parts the name gives (#2571 for a season pack of another order).
+**Because:** one rule has one place. Judging as a pick by name keeps it equal to `release_list` and Pick Release. The Job's step agrees whenever its Job holds the Parts the name gives, which a season pack of another order may not.
 **Revisit if:** `release_explain` needs a Tracker for the Release, or a Job's own Parts.
 
 ### A why is a Comparison, its line the refused step's reason
-**Chose:** `Upgrade` returns a `Comparison`: a `ComparisonReason` constant and both sides' facts. A refused Release's step reason is its line; an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`. A step stored before #2488 serves none.
+**Chose:** `Upgrade` returns a `Comparison`: a `ComparisonReason` constant and both sides' facts. A refused Release's step reason is its line; an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`. A step stored by an older build serves none.
 **Over:** keeping the sentence beside the data; rewriting stored steps.
-**Because:** there is one wording only (#2488), and stored steps are never rewritten. Compare reads a week back, so an old step's sentence ages out. Its text still reads in `job_get`.
+**Because:** there is one wording only, and stored steps are never rewritten. Compare reads a week back, so an old step's sentence ages out. Its text still reads in `job_get`.
 **Revisit if:** a reader needs an old step's comparison.
 
 ### Episodes read as one comparison over a held size range

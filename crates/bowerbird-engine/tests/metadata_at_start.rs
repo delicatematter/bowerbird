@@ -1,5 +1,5 @@
 //! A Metadata source that does not answer right after a start is tried again before it is a
-//! `metadata_unavailable` Warning (#1739).
+//! `metadata_unavailable` Warning.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use crate::common;

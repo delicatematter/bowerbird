@@ -16,11 +16,11 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### The Library is what is held
 **Chose:** `title_list` returns only Held Titles, those with a live media file, unless `held` says otherwise. A Title's page opens held or not.
 **Over:** every Title with an `available` count beside it; a default of both.
-**Because:** something asked for with nothing on disk is not in the Library (#340). An agent that asks for the Library gets it without knowing a flag. The test is a live file, so a gone file does not count.
+**Because:** something asked for with nothing on disk is not in the Library. An agent that asks for the Library gets it without knowing a flag. The test is a live file, so a gone file does not count.
 **Revisit if:** a page needs held and not held Titles in one sorted list.
 
 ### The Library reads every held Title once
-**Chose:** the page reads 60 Titles by Recently added and draws them, then the rest at 500 a request. It draws 60 more cards as its end nears, each with `content-visibility: auto` (#2794).
+**Chose:** the page reads 60 Titles by Recently added and draws them, then the rest at 500 a request. It draws 60 more cards as its end nears, each with `content-visibility: auto`.
 **Over:** a request per filter or sort; waiting for every Title before the first card; a virtual grid.
 **Because:** a filter that waits on the server feels slow, and Organize needs the whole list anyway. After the first load every change is in the page. Most of the load is the server building each row.
 **Revisit if:** a library of tens of thousands of Titles makes the whole read or its memory slow.
@@ -32,30 +32,30 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** people want "any of these Tags", or a filter per season.
 
 ### Tabs are the Media paths
-**Chose:** Everything, then one tab per Media path in Config's order, each with its count under the other filters, 0 included (#957). The server says which Media path a Title is under (`media_path_choice::choose`): where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything (#1125).
-**Over:** a tab per Tag (#787); placing Titles again in SQL; hiding an empty tab.
-**Because:** Media paths are the places the person named, in their order (#952). A rule may name several Tags, so no one Tag stands for a Media path. SQL would be a second copy of `choose`, with nothing to keep the two in step.
+**Chose:** Everything, then one tab per Media path in Config's order, each with its count under the other filters, 0 included. The server says which Media path a Title is under (`media_path_choice::choose`): where its files are, else its pick, else the first rule it matches. A Title under none is only in Everything.
+**Over:** a tab per Tag; placing Titles again in SQL; hiding an empty tab.
+**Because:** Media paths are the places the person named, in their order. A rule may name several Tags, so no one Tag stands for a Media path. SQL would be a second copy of `choose`, with nothing to keep the two in step.
 **Revisit if:** the tabs no longer fit in a row.
 
 ### Filters sit behind one button
 **Chose:** the toolbar shows the name box and the sort. The other filters open in a second row, behind Filters, at every width (`ui/src/paged-list.tsx`). The tabs and the active filters' chips stay in view.
 **Over:** every filter in the toolbar; a drawer.
-**Because:** on a phone the filters filled the first screen, with no poster in view (#2011).
+**Because:** on a phone the filters filled the first screen, with no poster in view.
 
 ### The scan lives in the Library
-**Chose:** Scan is in the Library's head. What waits for a person is the Import tab. Neither has a Settings page (#967).
+**Chose:** Scan is in the Library's head. What waits for a person is the Import tab. Neither has a Settings page.
 **Over:** Settings > On disk; a scan on a Media path's row in Storage.
 **Because:** a scan changes what the Library holds, so it belongs on that page.
 
 ### A removed Title's kept file links to its page
-**Chose:** on the Import tab, the reason of a `removed` row links to the Title it was kept from, whose page offers Add (BEHAVIORS.md 1.7, #2444).
+**Chose:** on the Import tab, the reason of a `removed` row links to the Title it was kept from, whose page offers Add (BEHAVIORS.md 1.7).
 **Over:** an Add dialog in the row.
 **Because:** `library_adopt` refuses a removed Title, so the row's own actions cannot take the file back. The Title's page already offers Add and counts the kept files.
 **Revisit if:** people miss the link.
 
 ### Organize is a mode of the Library, with its marks in the page
-**Chose:** Organize, beside Scan, draws the Library's rows as a table (`/?organize`, #2758). The Library's filters, search and sort choose its rows, and only the rows in view are drawn (#2695). Marks stay in the page until Apply sends them as one `task_add`. Going back drops them, and leaving with marks asks first. What acts on rows stands in the names band, over Kind and Title, and Apply over Remove (`useBand`), so it is next to the rows.
-**Over:** a page of its own with its own filters; marks kept in the browser or on the server (#2660); a denser row than other lists.
+**Chose:** Organize, beside Scan, draws the Library's rows as a table (`/?organize`). The Library's filters, search and sort choose its rows, and only the rows in view are drawn. Marks stay in the page until Apply sends them as one `task_add`. Going back drops them, and leaving with marks asks first. What acts on rows stands in the names band, over Kind and Title, and Apply over Remove (`useBand`), so it is next to the rows.
+**Over:** a page of its own with its own filters; marks kept in the browser or on the server; a denser row than other lists.
 **Because:** one set of filters serves both views. A mark is worth keeping only until it is applied. The same rows as every other list mean fewer on a screen, and no page that looks foreign.
 **Revisit if:** too few rows on a screen slows real use.
 
@@ -63,14 +63,14 @@ A Title has one page, and every list links to it. The lists differ only in what 
 
 ### One Title, one card
 **Chose:** `TitleCard` draws a Title on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. Only `TitleCard` and a Title's own page draw a full-size `Poster`.
-**Over:** a card of Wants' own (#1913); progress from `job_list`.
-**Because:** one film read differently on two pages (#1943), and `job_list` leaves out a Download queued in the client (#1955). The cost: `want_list` serves the Title twice.
+**Over:** a card of Wants' own; progress from `job_list`.
+**Because:** one film read differently on two pages, and `job_list` leaves out a Download queued in the client. The cost: `want_list` serves the Title twice.
 **Revisit if:** a Want's facts outgrow the card's width.
 
 ### A card's lines sit level across a row
 **Chose:** a card's name keeps room for two lines and is cut after the second, with the full name as its `title`. The state line follows the year, and the bar is last.
 **Over:** the state line at the card's foot.
-**Because:** a bar or a longer name moved a card's lines away from its neighbors' (#2010).
+**Because:** a bar or a longer name moved a card's lines away from its neighbors'.
 **Revisit if:** the cut often hides what tells two Titles apart.
 
 ### A show counts held episodes of those that are out
@@ -79,8 +79,8 @@ A Title has one page, and every list links to it. The lists differ only in what 
 - An episode is out the day after it airs (BEHAVIORS.md 6.1), wanted or not.
 - A special counts once it is held, or wanted and out.
 - A season with none out counts every Part it has.
-- A Wants card counts only its Want's Scope (#2212), and only what is out. Later episodes show as upcoming frames (#2865).
-- What a Shadow choice holds counts as missing (#3079).
+- A Wants card counts only its Want's Scope, and only what is out. Later episodes show as upcoming frames.
+- What a Shadow choice holds counts as missing.
 
 **Over:** wanted episodes only; every Part the show has.
 **Because:** the Library is what is held, so the base is what could be held now. An episode that has not aired is not missing. Specials are outside a show by default (BEHAVIORS.md 1.3), so one nobody asked for is no gap. The Complete filter counts in Rust for the reason in [wants.md](wants.md#the-complete-filter-counts-in-rust).
@@ -89,7 +89,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### A card's count reads one way, and its size gives way
 **Chose:** every show card reads "7 of 120". `HeldOf` measures the line and drops the size first. With no room for the count either, the bar alone shows it.
 **Over:** the longest form that fits; a second line; an ellipsis.
-**Because:** a number must never be cut (#566), and "7/1017" beside "14 of 18" read as two kinds of count (#890).
+**Because:** a number must never be cut, and "7/1017" beside "14 of 18" read as two kinds of count.
 **Revisit if:** measuring hundreds of cards slows the page.
 
 ### A Want's one state word comes from the server
@@ -108,7 +108,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### The search bar answers at every key, and from the source after a pause
 **Chose:** `title_search` with `local: true` at every key, never waiting on the network. The Metadata source is asked 500 ms after the last key, from two letters on, and a newer key cancels it. Both answers make one list: the source's fills a row it shares in place, and adds the rest below. A shared row has the same TMDB or TheTVDB id, else the same Kind, name and year.
 **Over:** `title_list` by name in a group of its own; a new operation for the local answer.
-**Because:** nothing moves under the pointer. One operation gives one shape for both answers, so an agent asks the same way. Ranking is on the server, with the names (#346).
+**Because:** nothing moves under the pointer. One operation gives one shape for both answers, so an agent asks the same way. Ranking is on the server, with the names.
 **Revisit if:** the local answer needs more than 8 rows.
 
 ### One search covers films and shows
@@ -122,8 +122,8 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** one click added Wants under the wrong Profile.
 
 ### The add dialog starts on the user's New Want Profile
-**Chose:** the dialog has the Profile, a show's seasons, and the Media path when there are several. The Profile is the Title's own when it has one, else the user's New Want Profile, from `profile_list`. On a Title that holds files, a different pick reads Sets Profile (#1906). A pick is for that Title only. Nothing offers new episodes of an ended show, but a saved `future` stays, so a show that returns still takes them.
-**Over:** the last pick becoming the default (#1880); the New Want Profile for every Title.
+**Chose:** the dialog has the Profile, a show's seasons, and the Media path when there are several. The Profile is the Title's own when it has one, else the user's New Want Profile, from `profile_list`. On a Title that holds files, a different pick reads Sets Profile. A pick is for that Title only. Nothing offers new episodes of an ended show, but a saved `future` stays, so a show that returns still takes them.
+**Over:** the last pick becoming the default; the New Want Profile for every Title.
 **Because:** a pick made for one Title should not decide the next. `want_add` replaces a Title's Profile, so starting on another would change a whole show to add one season.
 **Revisit if:** people want a Profile per Kind remembered.
 
@@ -134,7 +134,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Revisit if:** the choice reads something only a stored Title has.
 
 ### A new Want's Scope is previewed in the browser
-**Chose:** `title_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want previews with `want_rescope`'s plan. It reads No change only when the plan's `change` is null, since New episodes moves no Part (#2428).
+**Chose:** `title_lookup` serves the show's episodes without storing them, and the page counts which are in the Scope. A shared case file tests the page and the server alike (`crates/bowerbird-core/src/scope-includes.cases.json`). A change to an existing Want previews with `want_rescope`'s plan. It reads No change only when the plan's `change` is null, since New episodes moves no Part.
 **Over:** a `plan` on `want_add`; adding the Want paused, then changing it.
 **Because:** a plan on `want_add` would have to match first. A paused Want stays behind when the tab is closed. Counting seasons over known episodes is a few lines.
 **Revisit if:** a Scope depends on more than which seasons are chosen.
@@ -148,14 +148,14 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### A film's Profile reads in GB for its running time
 **Chose:** where a film's running time is known, its Profile's Levels show sizes in GB. The page scales `profile_list`'s `two_hours` sizes to it. A show keeps GB/h, since its episodes differ in length.
 **Over:** the server serving sizes for each running time.
-**Because:** people think in file sizes (#785), and scaling is one multiplication.
+**Because:** people think in file sizes, and scaling is one multiplication.
 **Revisit if:** a Level's size stops growing evenly with the running time.
 
 ## A Title's page
 
 ### A Title has one page, by its own id
 **Chose:** `/titles/<title id>` is the only page of a film or show. The Library, Wants and search all link there. `/wants/<id>` only redirects, and keeps its query.
-**Over:** a page per Want (#2005).
+**Over:** a page per Want.
 **Because:** two pages of one film each showed half of it. The Library and Wants are two lists of the same thing.
 **Revisit if:** one Title can have two Wants.
 
@@ -185,7 +185,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Move to opens with no Media path chosen
 **Chose:** Move to… starts on none, and its button is off until a pick. The pick goes into the draft. When a Title's Tags match another Media path's rule, the page offers that move beside the path (`suggested_media_path_id`), and a click drafts it. `title_move` with no Media path still plans for the rules' pick.
 **Over:** opening on the rules' pick; moving by itself after a Tag changes.
-**Because:** the page chose a place nobody picked (#2194). An agent reads the plan it asked for, so a default there costs nothing.
+**Because:** the page chose a place nobody picked. An agent reads the plan it asked for, so a default there costs nothing.
 **Revisit if:** people almost always pick what the rules say.
 
 ### Removing states what it does from a plan
@@ -197,7 +197,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Change match marks a film of another length
 **Chose:** each film found shows its listed running time beside the held file's, its pieces added up. It says so when the two differ by more than a tenth of the file's (`lengthAgainst`, `ui/src/rematch.ts`). A pick goes into the draft.
 **Over:** a fixed number of minutes; a question before a film far off; the three quarters of `bowerbird_library::runs_whole`, which asks if one disc of several is whole.
-**Because:** PAL speed-up makes a film 4% shorter and credits differ by a few minutes, while another cut or film differs by far more (#2226). A wrong pick is undone by another (BEHAVIORS.md 8.14).
+**Because:** PAL speed-up makes a film 4% shorter and credits differ by a few minutes, while another cut or film differs by far more. A wrong pick is undone by another (BEHAVIORS.md 8.14).
 **Revisit if:** the right film is often marked.
 
 ### Pick Release is the Tuner's table in a dialog
@@ -209,7 +209,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 - The held file is the row of the Release it came from, else a row of its own (`held_file`).
 - Choose puts the pick in the draft. On a Warning, which has no draft, it takes it at once.
 
-**Over:** a panel under the season (#1885); groups for best, fitting and ruled out (#2019); the browser scoring the held file.
+**Over:** a panel under the season; groups for best, fitting and ruled out; the browser scoring the held file.
 **Because:** a person learns one table for both places. With every comparison open the page was too long to read.
 **Revisit if:** the highest score is often a ruled-out Release.
 
@@ -219,7 +219,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 **Because:** the ranking's score could show a Release ahead of the held file for points that did not decide.
 
 ### Adding can pick the Release too
-**Chose:** the add dialog keeps its own Pick Release, and its Add sends the Want with the pick. The list scrolls into view as it is drawn (#2430), and the dialog widens to 80rem (#2447).
+**Chose:** the add dialog keeps its own Pick Release, and its Add sends the Want with the pick. The list scrolls into view as it is drawn, and the dialog widens to 80rem.
 **Over:** adding first, then picking on the Title's page.
 **Because:** adding starts a search, which could take another Release first.
 
@@ -228,7 +228,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### A Download is named by its Release
 **Chose:** every page names a Download as its Tracker listed the Release. The client's own name is behind the row's `?` when it differs. A Download no Job holds has only the client's name.
 **Over:** the client's name everywhere.
-**Because:** one season pack had two names on two pages, so a person could not match them (#2443).
+**Because:** one season pack had two names on two pages, so a person could not match them.
 
 ### Activity folds runs of Title Events and hides none
 **Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_canceled` in a row by one Caller read as one line: "Updated 17 Titles". It has the newest one's time and opens to each.
@@ -239,5 +239,5 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Activity's Feeds lists only Trackers with a Feed
 **Chose:** a Tracker with `check_new_releases: false` is left out.
 **Over:** listing it with "No Feed".
-**Because:** its row would never change (#829). The Trackers page shows if it fails.
+**Because:** its row would never change. The Trackers page shows if it fails.
 **Revisit if:** people look for a Tracker on Activity and cannot find it.

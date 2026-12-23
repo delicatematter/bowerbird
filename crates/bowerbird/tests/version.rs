@@ -1,4 +1,4 @@
-//! #2577: the version is baked in by the compiler; the environment a binary runs in has no say.
+//! The version is baked in by the compiler; the environment a binary runs in has no say.
 #![allow(
     clippy::disallowed_methods,
     reason = "tests set up and read their own files"
