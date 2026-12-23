@@ -1698,7 +1698,7 @@ fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
     stderr
 }
 
-/// Salt Meridian's Job, whose steps hold retired words, in f35596956's shape.
+/// Salt Meridian's Job, whose steps hold retired words, in 3f9ee31e's shape.
 const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 
 /// Decisions stored before the points ranking read, their retired words served raw,

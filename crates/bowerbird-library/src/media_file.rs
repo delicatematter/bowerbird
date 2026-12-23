@@ -2656,7 +2656,7 @@ mod tests {
 
     use super::*;
 
-    /// A row stored before `not_found` existed still reads: the store is frozen at 4ae39ba5.
+    /// A row stored before `not_found` existed still reads: the store is frozen at 9e687df6.
     #[test]
     fn a_media_file_stored_without_not_found_decodes() {
         let body = r#"{"id":"media_file_0VdiXxKILCbPcajs4","part_id":"part_0VdiXxKH7oSf2u4qy",

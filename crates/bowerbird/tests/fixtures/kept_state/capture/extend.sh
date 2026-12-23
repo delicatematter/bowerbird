@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adds rows of a kind made after 4ae39ba5, written by the build that adds it (README):
+# Adds rows of a kind made after 9e687df6, written by the build that adds it (README):
 #   sh extend.sh <bowerbird binary> <kind> <operation> '<input JSON>' [<operation> '<input JSON>' ...]
 # <kind> is an Event's name or a new table. Only that kind's new rows are kept: starting a
 # build also runs Schedules and may rewrite older rows, which stay as the older build wrote them.
@@ -21,7 +21,10 @@ BOWERBIRD_SERVE__LISTEN="${url#http://}" "$bin" --state-folder "$base/state" --s
   --cache-folder "$base/cache" --key-folder "$base/key" 2> "$base/serve.log" &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
-until curl -s -o /dev/null "$url/metrics"; do sleep 0.2; done
+until curl -s -o /dev/null "$url/metrics"; do
+  kill -0 "$pid" 2>/dev/null || { tail -n 1 "$base/serve.log" >&2; exit 1; }
+  sleep 0.2
+done
 session=$(curl -sf "$url/auth/sign-in" -H 'content-type: application/json' \
   -d '{"email":"kept-state@example.com","password":"kept across builds"}' | jq -r .session)
 while [ $# -gt 0 ]; do
@@ -34,7 +37,7 @@ kill "$pid"
 wait "$pid" || true
 
 if grep -q "^CREATE TABLE $kind " "$here/store.sql"; then
-  echo "$kind is a table 4ae39ba5 has: its rows are that build's" >&2
+  echo "$kind is a table 9e687df6 has: its rows are that build's" >&2
   exit 1
 elif [ "$(sqlite3 "$db" "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$kind'")" = 1 ]; then
   rows=$(sqlite3 "$db" ".schema $kind" ".mode insert $kind" "SELECT * FROM $kind")

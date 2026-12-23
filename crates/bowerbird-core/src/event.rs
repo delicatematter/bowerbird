@@ -754,7 +754,7 @@ mod tests {
     }
 
     /// A `library_scanned` stored by an older build has no `replaced`: the store is frozen at
-    /// 4ae39ba5.
+    /// 9e687df6.
     #[test]
     fn an_older_library_scanned_decodes() {
         let stored = serde_json::json!({

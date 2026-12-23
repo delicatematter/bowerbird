@@ -319,7 +319,7 @@ These hold for every Adapter. The numbers are in the contract's `limits`.
 |---|---|
 | Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. A Secret is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The Adapter sees markers only, but for a user name the site's answer holds. `response.url` is the address as the Script wrote it. A Tracker names only Secrets under `tracker.<its id>.`. |
-| Headers | A request sets no `host`, `content-length`, `transfer-encoding` or `connection`: Bowerbird does. |
+| Headers | A request sets no `host`, `content-length`, `transfer-encoding` or `connection`: Bowerbird does. A link fetch carries the sign-in's cookie, or else the `Cookie` header of `feed_request`. If the link has no marker, it also carries the headers of `feed_request` that have one. A redirect to another host gets none of them. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `pages_per_search`. A live `indexer_test` of an unsaved Tracker reads one. |
