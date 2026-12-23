@@ -44,8 +44,8 @@ The poller fills the store: their history, and one search for some of their grab
 | `downloadFailed` | `failed` |
 | a file deleted for `Upgrade` | `deleted` |
 
-Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, info URL and download id. A grab also keeps its `releaseSource` and custom format score. A link is kept with its secret parameters redacted, and left out when another part of it looks like a key. Their `downloadUrl` is not kept, because nothing reads it. Renames, ignored downloads, folder imports and other deletes are left out.
-**Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. What found the grab, and its score, is all their history says about why (#1778). A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
+Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, info URL and download id. A grab also keeps its `releaseSource` and custom format score. A link is kept only as its hash, taken without its secret parameters and user-info. Their `downloadUrl` is not kept, because nothing reads it. Renames, ignored downloads, folder imports and other deletes are left out.
+**Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. What found the grab, and its score, is all their history says about why (#1778). A Prowlarr or tracker link carries a key or passkey, which the store must not hold. A hash is enough, because the one use of a link is whether it equals our info URL ([below](#refused-and-ruled-out-come-from-what-is-stored)). A row stored before this holds its link, hashed as it is read.
 
 ### A failed read is a Warning
 **Chose:** a read that fails raises `history_unreadable` for that source, its cause in the message. An answer whose records all fail to decode counts as failed. The next read that works closes it.

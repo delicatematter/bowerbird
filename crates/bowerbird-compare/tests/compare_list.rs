@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use bowerbird_compare::import::ImportSource;
-use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
+use bowerbird_compare::{
+    CompareRecord, CompareSettings, ComparedPart, Connection, LinkHash, RecordKind,
+};
 use bowerbird_core::id::{
     EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId,
 };
@@ -239,7 +241,7 @@ impl World {
             bytes: self.bytes,
             part,
             indexer: Some(self.indexer.into()),
-            guid: guid.map(str::to_owned),
+            guid: guid.map(LinkHash::of),
             info_url: None,
             download_id: self.download_id.map(str::to_owned),
             grabbed_from: None,

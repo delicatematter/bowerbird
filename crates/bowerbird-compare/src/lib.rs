@@ -16,7 +16,7 @@ pub use compare_list::{
     CompareDiff, CompareFirst, CompareListInput, CompareListOutput, CompareOutcome, CompareRead,
     CompareReads, CompareRow, CompareSide, CompareVerdict, RuledOutBy, TheirCell, TheirLine,
 };
-pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind, list};
+pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, LinkHash, RecordKind, list};
 pub use compare_search::{CompareSearch, searches};
 pub use compare_settings::{CompareSettings, Connection};
 pub use operations::{CompareTestOutput, register};

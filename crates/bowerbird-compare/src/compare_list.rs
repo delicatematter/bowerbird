@@ -27,7 +27,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compare_record;
+use crate::compare_record::{self, LinkHash};
 use crate::compare_search::{self, CompareSearch};
 use crate::their_nothing::{self, TheirNothing};
 use crate::{CompareRecord, CompareSettings, ComparedPart, GrabbedFrom, POLL_EVERY, RecordKind};
@@ -312,7 +312,7 @@ pub struct TheirLine {
     pub seen: Option<bool>,
     /// The site's links (`guid`, info URL) a Feed reject is matched by.
     #[serde(skip)]
-    links: Vec<String>,
+    links: Vec<LinkHash>,
     /// Joins a grab to the files it imported.
     #[serde(skip)]
     download_id: Option<String>,
@@ -1807,10 +1807,12 @@ fn verdict(
 fn feed_match<'a>(
     rejects: &'a [FeedReject],
     name: &str,
-    links: &[String],
+    links: &[LinkHash],
 ) -> Option<&'a FeedReject> {
-    let linked =
-        |reject: &&FeedReject| (reject.info_url.as_ref()).is_some_and(|url| links.contains(url));
+    let linked = |reject: &&FeedReject| {
+        !links.is_empty()
+            && (reject.info_url.as_ref()).is_some_and(|url| links.contains(&LinkHash::of(url)))
+    };
     (rejects.iter().find(linked)).or_else(|| {
         rejects
             .iter()

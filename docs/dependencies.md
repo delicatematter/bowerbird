@@ -58,7 +58,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 | `serde_json` | JSON on the wire and in the store | Everything on the wire uses it | dtolnay and the serde team. 4 |
 | `serde_path_to_error` | Names the bad field in what was sent | serde's own errors do not say where | One maintainer (dtolnay). 2 |
 | `sha1` | v1 torrent info hashes | Never write our own hashes. A crate made for it is clearer than going through the TLS library | RustCrypto team. 10 |
-| `sha2` | v2 info hashes, PKCE, release ids, cache file names | As `sha1` | RustCrypto team. 10 |
+| `sha2` | v2 info hashes, PKCE, release ids, cache file names, the links Compare matches by | As `sha1` | RustCrypto team. 10 |
 | `tempfile` | Tests only: scratch folders | Each test would have to clean up after a failure | One maintainer. 11 |
 | `thiserror` | Error enums in the libraries | The same `Display` and `From` code for every error | One maintainer (dtolnay). 5. Runs code at build time |
 | `tokio` | The async runtime | The server, timers and signals run on it | Tokio team. 12 |

@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::import::ImportSource;
 use bowerbird_core::date;
 use bowerbird_core::store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 /// What a Sonarr or Radarr did, from one record of its history: the least the comparison
 /// needs.
@@ -23,10 +25,9 @@ pub struct CompareRecord {
     pub part: ComparedPart,
     /// Their indexer's name, as they call it.
     pub indexer: Option<String>,
-    /// The site's own id or link, for matching a Release Bowerbird stored; secret
-    /// parameters redacted, and none where another part looks like a key.
-    pub guid: Option<String>,
-    pub info_url: Option<String>,
+    /// The site's own id or link, for matching a Release Bowerbird stored.
+    pub guid: Option<LinkHash>,
+    pub info_url: Option<LinkHash>,
     /// Their download client's id for the download.
     pub download_id: Option<String>,
     /// What found a grab's Release.
@@ -35,6 +36,50 @@ pub struct CompareRecord {
     /// The custom format score their history gives a grab or an import.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<i64>,
+}
+
+/// A link of theirs, only to tell whether it equals one of ours: a key can sit anywhere in a
+/// link, so the link itself is never stored. A row an older build stored holds the link, which
+/// becomes its hash as it is read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String")]
+pub struct LinkHash(String);
+
+impl LinkHash {
+    const PREFIX: &str = "sha256:";
+
+    /// Its secret parameters' values and user-info are left out of the hash: a short one could
+    /// be guessed from it.
+    pub fn of(link: &str) -> Self {
+        let link = bowerbird_http::redact_names(&without_user_info(link));
+        let mut hash = Self::PREFIX.to_owned();
+        for byte in Sha256::digest(link.as_bytes()) {
+            let _ = write!(hash, "{byte:02x}");
+        }
+        Self(hash)
+    }
+}
+
+impl From<String> for LinkHash {
+    fn from(stored: String) -> Self {
+        if stored.starts_with(Self::PREFIX) {
+            Self(stored)
+        } else {
+            Self::of(&stored)
+        }
+    }
+}
+
+fn without_user_info(link: &str) -> String {
+    let Some((scheme, rest)) = link.split_once("://") else {
+        return link.to_owned();
+    };
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(host_end);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}://{host}{path}")
 }
 
 bowerbird_core::text_enum! {
@@ -172,12 +217,7 @@ impl TheirRecord {
             },
             _ => return None,
         };
-        // A key can sit in a link's path, where no name gives it away.
-        let link = |key: &str| {
-            data(key)
-                .map(|link| bowerbird_http::redact_names(&link))
-                .filter(|link| bowerbird_http::key_runs(link, &[]).is_empty())
-        };
+        let link = |key: &str| data(key).map(|link| LinkHash::of(&link));
         Some(CompareRecord {
             kind,
             at: self.at()?,
@@ -311,31 +351,62 @@ pub fn list(
 mod tests {
     use super::*;
 
+    fn grabbed(guid: &str) -> CompareRecord {
+        let record: TheirRecord = serde_json::from_value(serde_json::json!({
+            "id": 1, "date": "2026-12-10T08:00:00Z", "eventType": "grabbed",
+            "sourceTitle": "Paper.Lanterns.2025", "movie": {"tmdbId": 910101},
+            "data": {"guid": guid, "nzbInfoUrl": guid, "downloadUrl": guid},
+        }))
+        .unwrap();
+        record.kept().unwrap()
+    }
+
+    /// Whatever its length and wherever it sits, no key of a link is stored, nor the link.
     #[test]
-    fn a_link_that_looks_to_hold_a_key_is_not_kept() {
-        let kept = |guid: &str| {
-            let record: TheirRecord = serde_json::from_value(serde_json::json!({
-                "id": 1, "date": "2026-12-10T08:00:00Z", "eventType": "grabbed",
-                "sourceTitle": "Paper.Lanterns.2025", "movie": {"tmdbId": 910101},
-                "data": {"guid": guid, "downloadUrl": "https://t.example/dl/made0up1made0up1"},
-            }))
-            .unwrap();
-            let record = record.kept().unwrap();
-            assert!(!serde_json::to_string(&record).unwrap().contains("made0up1"));
-            record.guid
-        };
+    fn a_link_is_stored_as_its_hash_alone() {
+        for link in [
+            "https://t.example/dl/k3y/5001",
+            "https://t.example/download/5001.made0up1made0up1",
+            "https://t.example/details?id=5001&passkey=k3y",
+            "https://t.example/details?id=5001&u=k3y",
+            "https://me:k3y@t.example/details?id=5001",
+            "k3y",
+        ] {
+            let record = grabbed(link);
+            let stored = serde_json::to_string(&record).unwrap();
+            for part in ["k3y", "made0up1", "t.example", "5001"] {
+                assert!(!stored.contains(part), "{link}: {stored}");
+            }
+            assert_eq!(record.guid, Some(LinkHash::of(link)));
+            assert_eq!(record.info_url, record.guid);
+            let read: CompareRecord = serde_json::from_str(&stored).unwrap();
+            assert_eq!(read, record, "{link}");
+        }
+    }
+
+    #[test]
+    fn a_links_secret_does_not_change_its_hash() {
+        let hash = |link: &str| LinkHash::of(link);
+        let plain = hash("https://t.example/details?id=5001");
+        assert_eq!(hash("https://me:k3y@t.example/details?id=5001"), plain);
+        assert_ne!(hash("https://t.example/details?id=5002"), plain);
         assert_eq!(
-            kept("https://t.example/download/5001.made0up1made0up1"),
-            None
+            hash("https://t.example/details?id=5001&passkey=k3y"),
+            hash("https://t.example/details?id=5001&passkey=other")
         );
-        assert_eq!(
-            kept("https://t.example/details?id=5001&key=made0up1made0up1"),
-            None
-        );
-        let plain = "https://t.example/torrents/paper-lanterns-2025-2160p.5001";
-        assert_eq!(kept(plain).as_deref(), Some(plain));
-        // An info hash is the Release's own.
-        let hash = "0a1b2c3d".repeat(5);
-        assert_eq!(kept(&hash), Some(hash));
+        // An `@` after the host is no user-info.
+        assert_ne!(hash("https://t.example/a@b"), hash("https://b"));
+    }
+
+    /// A row stored before links were hashed reads as the same record stored now.
+    #[test]
+    fn a_row_holding_a_link_still_reads() {
+        let link = "https://t.example/details?id=5001";
+        let mut old = serde_json::to_value(grabbed(link)).unwrap();
+        old["guid"] = link.into();
+        old["info_url"] = link.into();
+        old["download_url"] = link.into();
+        let read: CompareRecord = serde_json::from_value(old).unwrap();
+        assert_eq!(read, grabbed(link));
     }
 }

@@ -5,7 +5,7 @@
 use crate::common;
 
 use bowerbird_compare::import::ImportSource;
-use bowerbird_compare::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind};
+use bowerbird_compare::{CompareRecord, ComparedPart, GrabbedFrom, LinkHash, RecordKind};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ExternalIds, Kind, Nudge, WantState, date};
@@ -72,8 +72,10 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
             bytes: Some(1_500_000_000),
             part: episode(1),
             indexer: Some("Example Tracker (Prowlarr)".into()),
-            guid: Some("https://tracker.example/torrents.php?id=5001&torrentid=60001".into()),
-            info_url: Some("https://tracker.example/torrents.php?id=5001".into()),
+            guid: Some(LinkHash::of(
+                "https://tracker.example/torrents.php?id=5001&torrentid=60001",
+            )),
+            info_url: Some(LinkHash::of("https://tracker.example/torrents.php?id=5001",)),
             download_id: Some("DOWNLOAD000000000000000000000000000000A1".into()),
             grabbed_from: Some(GrabbedFrom::Feed),
             score: Some(35),
