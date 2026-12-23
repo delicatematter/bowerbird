@@ -4,16 +4,21 @@ How Bowerbird gets and renews its own HTTPS certificate, for an install with a p
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/lets-encrypt-dark.svg">
-  <img src="../diagrams/lets-encrypt-light.svg" alt="The certificate Schedule asks when no certificate is served or a third of its life is left, unless a failure's back-off still runs. Let's Encrypt checks the name on port 443. Success stores the certificate; failure stores a longer back-off. On the same port, the first byte tells plain HTTP from TLS, and a TLS hello for the check gets the challenge certificate.">
+  <img src="../diagrams/lets-encrypt-light.svg" alt="The certificate Schedule asks when no certificate is served or a third of its life is left, unless a failure's back-off still runs. Let's Encrypt checks the name on port 443. Success stores the certificate; failure stores a longer back-off. On the same port, the first byte tells plain HTTP from TLS, and a TLS hello for the check gets the challenge certificate. Plain HTTP is redirected to HTTPS once there is a certificate.">
 </picture>
 
 It is on while `server.lets_encrypt_email` is set. `server.public_url` must then be `https://` with a DNS name. Port 443 of that name must reach `server.listen`.
 
 ### The check is answered on Bowerbird's own port
-**Chose:** TLS-ALPN-01, answered on `server.listen`. The listener reads each connection's first byte. A TLS hello is served TLS, and anything else plain HTTP. A hello that offers `acme-tls/1` gets the challenge certificate and is then closed.
+**Chose:** TLS-ALPN-01, answered on `server.listen`. The listener reads each connection's first byte. A TLS hello is served TLS, and anything else is plain HTTP. A hello that offers `acme-tls/1` gets the challenge certificate and is then closed.
 **Over:** HTTP-01, which also needs port 80; DNS-01, which needs a DNS provider's API and its credentials.
-**Because:** it takes one port, one listener and no provider. Plain HTTP keeps working on the same port, so turning it on locks nobody out.
+**Because:** it takes one port, one listener and no provider.
 **Revisit if:** someone cannot forward 443 to `server.listen`, or wants a wildcard name. Both need DNS-01.
+
+### Plain HTTP is only redirected, once there is a certificate
+**Chose:** while a certificate for the DNS name is served, every plain HTTP request gets a 307 to the same path at `server.public_url`. Until then plain HTTP is served.
+**Over:** serving both (the first build); a 308; the redirect from the moment the switch is on.
+**Because:** a password or Token sent over plain HTTP can be read on the way. Browsers keep a 308, which would shut people out after the switch goes off. Before the first certificate HTTPS answers nobody, so a redirect would hide why it failed. The check needs no plain HTTP.
 
 ### A failure waits longer each time, across restarts
 **Chose:** the last failure is a row, `lets_encrypt_failure`, until a request succeeds. The next timed run waits 1 hour, doubling up to 24. Only a person's Run now skips the wait.

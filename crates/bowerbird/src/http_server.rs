@@ -24,10 +24,11 @@ pub(crate) const REQUEST_WAIT: Duration = Duration::from_secs(75);
 pub(crate) const STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// Serves `router` until `stop` resolves, then returns once the answers in flight are sent, or
-/// after `stop_wait`.
-pub(crate) async fn serve(
-    mut listener: impl Listener,
+/// after `stop_wait`. `door` gives each connection its router.
+pub(crate) async fn serve<L: Listener>(
+    mut listener: L,
     router: Router,
+    door: impl Fn(&L::Io, Router) -> Router,
     wait: Duration,
     stop_wait: Duration,
     stop: impl Future<Output = ()>,
@@ -44,7 +45,7 @@ pub(crate) async fn serve(
         };
         let mut builder = http1::Builder::new();
         builder.timer(TokioTimer::new()).header_read_timeout(wait);
-        let service = TowerToHyperService::new(router.clone());
+        let service = TowerToHyperService::new(door(&stream, router.clone()));
         let connection = graceful.watch(builder.serve_connection(TokioIo::new(stream), service));
         tokio::spawn(async move {
             if let Err(error) = connection.await {
@@ -109,7 +110,14 @@ mod tests {
         let stops = async move {
             let _ = stopped.await;
         };
-        let served = tokio::spawn(serve(listener, router, WAIT, stop_wait, stops));
+        let served = tokio::spawn(serve(
+            listener,
+            router,
+            |_, router| router,
+            WAIT,
+            stop_wait,
+            stops,
+        ));
         (address, stop, served)
     }
 

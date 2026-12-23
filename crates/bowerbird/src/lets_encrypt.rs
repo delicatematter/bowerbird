@@ -119,6 +119,15 @@ impl Certificates {
         (served.as_ref()).and_then(|s| (s.name == name).then_some(s.validity))
     }
 
+    /// `https://` and the DNS name, once its certificate is served: before that, HTTPS would answer
+    /// nobody.
+    pub(crate) fn https_origin(&self) -> Option<String> {
+        let settings = self.settings.get();
+        self.served_for(&settings.lets_encrypt_name()?)?;
+        let url = url::Url::parse(settings.public_url.as_deref()?).ok()?;
+        Some(url.origin().ascii_serialization())
+    }
+
     fn serve(&self, served: Served) {
         if let Ok(mut slot) = self.served.write() {
             *slot = Some(served);

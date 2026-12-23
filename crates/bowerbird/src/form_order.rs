@@ -76,3 +76,39 @@ async fn every_form_orders_its_keys() {
          person fills them in: {missing:#?}"
     );
 }
+
+/// Switches that stand below a section's first row: each turns one behavior on or off and has no
+/// settings of its own, so it is no feature with a section (rule 21).
+const LONE_SWITCHES: [&str; 3] = [
+    "matching.",
+    "server.metrics",
+    "storage.allow_unchecked_files",
+];
+
+/// Each on/off setting under `fields` that is not its section's first, by key.
+fn switches_below(fields: &Value, out: &mut Vec<String>) {
+    for (row, field) in fields.as_array().into_iter().flatten().enumerate() {
+        if row > 0 && field["shape"] == "switch" {
+            out.extend(field["key"].as_str().map(str::to_owned));
+        }
+        switches_below(&field["fields"], out);
+    }
+}
+
+/// docs/design-language.md, rule 21. `design-check` holds the sections a page builds by hand.
+#[tokio::test]
+async fn a_features_switch_is_its_sections_first_setting() {
+    let (_dir, app) = crate::test_app();
+    let settings = answer(&app, "settings_get").await;
+    let mut below = Vec::new();
+    switches_below(&settings["fields"], &mut below);
+    let lone = |key: &String| LONE_SWITCHES.iter().any(|lone| key.starts_with(lone));
+    for listed in LONE_SWITCHES {
+        assert!(below.iter().any(|key| key.starts_with(listed)), "{listed}");
+    }
+    below.retain(|key| key.ends_with(".enabled") || !lone(key));
+    assert!(
+        below.is_empty(),
+        "put a feature's switch first in its x-order, as <feature>.enabled: {below:?}"
+    );
+}

@@ -1,13 +1,13 @@
-//! One `unknown_key` Warning per Secret field a start left out, by key alone: one the environment
-//! sets (#2700), or one in `settings.yaml` holding no Secret's name, most likely a value typed in
-//! (invariant 6). Any other name Bowerbird does not know refuses the start.
+//! One `unknown_key` Warning per Secret field the environment sets (#2700), by key alone. A value
+//! typed into `settings.yaml` by hand is left out without a word: nobody edits that file. Any
+//! other name Bowerbird does not know refuses the start.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
-use bowerbird_settings::{SETTINGS_FILE, SavedSettings};
+use bowerbird_settings::SavedSettings;
 
 #[derive(Clone)]
 pub(crate) struct SecretsLeftOut {
@@ -21,10 +21,9 @@ impl SecretsLeftOut {
     /// for a file's key included.
     async fn check(&self) -> anyhow::Result<()> {
         let running = self.saved.running();
-        let environment =
-            (running.secrets_in_environment.keys()).map(|key| format!("environment: {key}"));
-        let file = (running.not_secret_names.keys()).map(|key| format!("{SETTINGS_FILE}: {key}"));
-        let found: BTreeSet<String> = environment.chain(file).collect();
+        let found: BTreeSet<String> = (running.secrets_in_environment.keys())
+            .map(|key| format!("environment: {key}"))
+            .collect();
         let logged = (self.store)
             .call(move |connection| {
                 let transaction = connection.transaction()?;

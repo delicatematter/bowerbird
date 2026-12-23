@@ -1,6 +1,7 @@
 //! `server.listen`'s connections. With Let's Encrypt on, one that opens with a TLS hello is
-//! TLS and any other plain HTTP, so one port serves both and answers TLS-ALPN-01. Off, every
-//! connection goes straight to HTTP.
+//! TLS and any other plain HTTP, so one port takes both and answers TLS-ALPN-01. Once a
+//! certificate is served, plain HTTP gets only a redirect ([`door`]). Off, every connection goes
+//! straight to HTTP.
 
 use std::io;
 use std::net::SocketAddr;
@@ -9,6 +10,10 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse as _, Redirect, Response};
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
@@ -79,6 +84,32 @@ impl axum::serve::Listener for Listener {
     fn local_addr(&self) -> io::Result<SocketAddr> {
         self.tcp.local_addr()
     }
+}
+
+/// Each connection's router: a plain one's sends every request to HTTPS while a certificate is
+/// served, asked per request, so a connection kept open from before is not let through.
+pub(crate) fn door(certificates: Arc<Certificates>) -> impl Fn(&Connection, Router) -> Router {
+    move |connection, router| match connection {
+        Connection::Tls(_) => router,
+        Connection::Plain(_) => router.layer(middleware::from_fn_with_state(
+            Arc::clone(&certificates),
+            to_https,
+        )),
+    }
+}
+
+/// Temporary: a browser keeps a permanent redirect, which would shut it out once Let's Encrypt
+/// is off. To the DNS name, not the request's Host, since the certificate is only for that name.
+async fn to_https(
+    State(certificates): State<Arc<Certificates>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(origin) = certificates.https_origin() else {
+        return next.run(request).await;
+    };
+    let path = (request.uri().path_and_query()).map_or("/", |path| path.as_str());
+    Redirect::temporary(&format!("{origin}{path}")).into_response()
 }
 
 /// As axum's own listener: a connection's own error is skipped, any other (such as too many

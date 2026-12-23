@@ -11,7 +11,7 @@ import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
-import { ConfigItems, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, LetsEncrypt, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { Warnings } from "./Warnings";
@@ -171,6 +171,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         <Subpage page={page} head={<PageHead title="Advanced" />}>
           <Build />
           <Server />
+          <LetsEncrypt />
           <Matching />
           <Secrets />
         </Subpage>

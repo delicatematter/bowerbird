@@ -55,11 +55,11 @@ A page never works out new data from a message. It checks if the message names s
 **Over:** a list of allowed image hosts.
 **Because:** the Session is in local storage, so another host's script could take it. Images must stay open, since each Metadata source has its own image host. Without the referrer policy, a poster's request would tell that host the instance's address.
 
-### TMDB's notice is in words, without their logo
-**Chose:** a plain notice ("uses the TMDB API but is not endorsed or certified by TMDB"), on the Metadata subpage and under the search panel's results. TheTVDB gets a credit in the same places when shows come from it, directly or through the relay. On the subpage the credits are the last lines. No logo is shown or fetched.
-**Over:** their logo file in the repository; a mark drawn after it.
-**Because:** their terms ask for the logo too, but allow only their own files, unaltered. A redrawn mark is an alteration, and a copied file brings its own terms into the repository. The words are clearly asked for and clearly allowed (#330).
-**Revisit if:** the logo's terms are confirmed to allow shipping the file in the binary.
+### Each Metadata source's credit stands beside its own logo
+**Chose:** the notice TMDB's terms word, on the Metadata subpage and under the search panel's results. TheTVDB gets a credit in the same places when shows come from it, directly or through the relay. On the subpage the credits are the last lines, each beside its source's logo. The files (`ui/public/tmdb-logo.svg`, `ui/public/tvdb-logo.png`) are the sources' own, unaltered, and ship in the binary.
+**Over:** words alone; a mark drawn after theirs; fetching the logo from their site.
+**Because:** [TMDB's terms](https://www.themoviedb.org/api-terms-of-use) ask for the logo, less prominent than ours, and its [logo page](https://www.themoviedb.org/about/logos-attribution) offers the files for use in an application. TheTVDB asks for a credit with a link, and its [API page](https://thetvdb.com/api-information) offers the logo for it. A fetched logo would tell their site this install's address.
+**Revisit if:** a source changes its logo or its terms.
 
 ## Reading and the Live stream
 

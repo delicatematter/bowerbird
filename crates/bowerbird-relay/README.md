@@ -218,7 +218,7 @@ Bowerbird also sends a random install id with each call. A relay on one server i
 
 The terms are each source's own. Read them before you run a relay for others.
 
-- **[TMDB](https://www.themoviedb.org/api-terms-of-use):** content may be cached for at most 6 months. The relay holds to that as a constant and deletes older entries. Clients must show: "This product uses the TMDB API but is not endorsed or certified by TMDB."
+- **[TMDB](https://www.themoviedb.org/api-terms-of-use):** content may be cached for at most 6 months. The relay holds to that as a constant and deletes older entries. Clients must show: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
 - **[TheTVDB](https://thetvdb.com/tos):** clients must show attribution with a direct link to thetvdb.com. A relay that serves others needs a project license.
 
 Clients read these texts from `/about`, and Bowerbird shows them.

@@ -75,7 +75,9 @@ pub async fn serve(
         .with_context(|| format!("binding {listen}"))?;
     // The bound address, so `server.listen` with port 0 says which port it got.
     let listen = tcp.local_addr().unwrap_or(listen);
-    let listener = crate::https::Listener::new(tcp, workers.lets_encrypt.certificates())?;
+    let certificates = workers.lets_encrypt.certificates();
+    let door = crate::https::door(Arc::clone(&certificates));
+    let listener = crate::https::Listener::new(tcp, certificates)?;
     outlets.start_sinks().await?;
     workers.start().await;
     tracing::info!(%listen, "serving");
@@ -93,7 +95,7 @@ pub async fn serve(
         }
     };
     let (request, stopping) = (http_server::REQUEST_WAIT, http_server::STOP_WAIT);
-    http_server::serve(listener, router, request, stopping, stop).await;
+    http_server::serve(listener, router, door, request, stopping, stop).await;
     drop(holder);
     indexers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {

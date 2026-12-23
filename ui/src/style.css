@@ -4944,6 +4944,19 @@ table.account-list {
   border-top: 1px solid var(--line-faint);
 }
 
+/* A source's logo at one width, so the credits start at one x. */
+.credit {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.credit img {
+  max-width: 100%;
+  max-height: 2.5rem;
+}
+
 .attribution-notice {
   display: block;
 }

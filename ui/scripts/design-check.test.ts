@@ -477,6 +477,34 @@ test("design-check: rule 6, on or off is a tick in a table row and a switch ever
   assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
 });
 
+/**
+ * Rule 21: in a `SettingsGroup`, what turns something on or off is in the first row. A `FeatureSwitch` stands nowhere
+ * else, and neither do a row with a `check` nor a bare `Checkbox`. A switch setting that is not first is
+ * `form_order.rs`'s, which reads the real settings.
+ */
+function featureFaults({ file, elements }: Source): string[] {
+  const within = (outer: Node, node: Node) => outer.start <= node.start && (node.end as number) <= (outer.end as number);
+  const turns = elements.filter(({ name, attributes }) => name === "FeatureSwitch" || name === "Checkbox" || (name === "FieldEditor" && attributes.has("check")));
+  const groups = elements
+    .filter(({ name }) => name === "SettingsGroup")
+    .map(({ children }) => children.filter((child) => !(child.type === "JSXText" && (child.value as string).trim() === "")));
+  return turns.flatMap(({ name, node, line }) => {
+    const rows = groups.find((children) => children.some((child) => within(child, node)));
+    return (rows ? within(rows[0], node) : name !== "FeatureSwitch") ? [] : [`${file}:${line}: rule 21: a feature's switch is the first row of its own SettingsGroup`];
+  });
+}
+
+test("design-check: rule 21, a feature's switch is the first row of its section", () => {
+  const of = (rows: string) => featureFaults(sourceOf("x.tsx", `const x = <SettingsGroup title="A">${rows}</SettingsGroup>;`)).length;
+  assert.equal(of("<FeatureSwitch /> {on && <FieldEditor />}"), 0);
+  assert.equal(of("{account}<FeatureSwitch />"), 1);
+  assert.equal(of("<FieldEditor /><FieldEditor check={{ on }} />"), 1);
+  assert.equal(of('<PlainRow /><div><Checkbox type="switch" /></div>'), 1);
+  assert.equal(featureFaults(sourceOf("x.tsx", "const x = <div><FeatureSwitch /></div>;")).length, 1, "outside a section");
+  const found = SOURCES.filter(({ file }) => !file.startsWith("src/library/")).flatMap(featureFaults);
+  assert.equal(found.length, 0, `\n${found.join("\n")}\n`);
+});
+
 const SOURCE_CHECKS = ["setup", "color", "drawn", "button", "word", "save", "fold", "heading", "enter", "input", "unit"];
 
 test("design-check: rules 1 to 62 a component's source shows", () => {

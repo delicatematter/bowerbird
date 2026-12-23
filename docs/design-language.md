@@ -72,7 +72,7 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
   Checked.
 - **56. A Settings page is its title, then sections.** Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading.
   Code: `ListHead`, and `SettingsGroup` which draws it (`page-head.tsx`): one size, one gap above and below, with or without an `Add`.
-- **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as a Username and its Password.
+- **2. Every setting sits in a group:** its h2 above, its rows in one panel, as Connections draws it. Related settings share a group, such as `qbittorrent.username` and `qbittorrent.password`.
   Code: `SettingsGroup` (`page-head.tsx`); `ListHead` for a list.
 - **3. No section collapses,** not even one that holds a single setting.
   Checked.
@@ -80,8 +80,8 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
   Code: `settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
 - **61. A settings group is laid out by itself.** Its values start beside its own longest key, never at an x shared with the page. Two rows share a line where the group's widest control leaves room, and one below that.
   Code: `SettingsGroup` (`page-head.tsx`) measures the key; `.settings-form` (`style.css`) sets the columns.
-- **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own,** with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off.
-  Code: `SignInMethods` (`pages/SettingsBlocks.tsx`) draws OIDC this way. Password sign-in is a switch inside Account that hides its own fields while off. Let's Encrypt is a switch on its email's row, inside Server.
+- **21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own,** with its on/off switch first, keyed `<feature>.enabled`. It has no Remove button. Its other fields are not shown while it is off.
+  Code: `FeatureSwitch` in `SignInMethods`, and `LetsEncrypt` (`pages/SettingsBlocks.tsx`), whose switch is on its email's row: it has no `enabled` key. Checked, together with `form_order.rs`, which lists the switches that are no feature: one behavior, with no settings of its own.
 - **14. A control that depends on a feature is drawn disabled** and follows the feature.
   Code: `Checkbox` with `disabled`, its `?` saying why.
 - **5. A setting row is its full key, its control and at most one `?`.** The key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App. One exception: Matching's always-on checks are named as keys, like the checks beside them that can be turned off.

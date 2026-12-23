@@ -965,13 +965,10 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
     serde_json::to_value(run).expect("a run serializes")
 }
 
-/// Each settings key a start left out, by key alone: a Secret field's may hold a value.
+/// Each Secret the environment tried to set, by key alone: it may hold a value.
 fn warn_left_out(settings: &bowerbird_settings::Effective) {
     for (key, origin) in &settings.secrets_in_environment {
         tracing::warn!(key, %origin, "the environment sets no Secret; left out");
-    }
-    for (key, origin) in &settings.not_secret_names {
-        tracing::warn!(key, %origin, "not a Secret's name; left out");
     }
 }
 

@@ -66,9 +66,15 @@ async fn started(on: bool) -> Started {
 }
 
 fn serve(tcp: TcpListener, lets_encrypt: &LetsEncrypt) {
-    let listener = crate::https::Listener::new(tcp, lets_encrypt.certificates()).unwrap();
+    let certificates = lets_encrypt.certificates();
+    let door = crate::https::door(Arc::clone(&certificates));
+    let listener = crate::https::Listener::new(tcp, certificates).unwrap();
     let router = Router::new().route("/", get(|| async { "hello" }));
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    let wait = crate::http_server::REQUEST_WAIT;
+    let never = std::future::pending();
+    tokio::spawn(crate::http_server::serve(
+        listener, router, door, wait, wait, never,
+    ));
 }
 
 /// A client clock inside both the first certificate and the renewed one, never the wall clock.
@@ -112,6 +118,14 @@ async fn fetch_plain(address: SocketAddr) -> String {
     exchange(&mut TcpStream::connect(address).await.unwrap()).await
 }
 
+/// `request` as sent on `stream`, and the head and body answered, the connection left open.
+async fn ask(stream: &mut TcpStream, request: &str) -> String {
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = vec![0; 4096];
+    let read = stream.read(&mut answer).await.unwrap();
+    String::from_utf8_lossy(&answer[..read]).to_lowercase()
+}
+
 async fn exchange(
     stream: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
 ) -> String {
@@ -138,8 +152,11 @@ async fn lets_encrypt_gets_a_certificate_and_serves_https_with_it() {
     );
     assert!(
         fetch_plain(s.address).await.ends_with("hello"),
-        "plain HTTP as before"
+        "plain HTTP until there is a certificate"
     );
+    let mut kept_open = TcpStream::connect(s.address).await.unwrap();
+    let get = "GET / HTTP/1.1\r\nHost: 192.0.2.1:7979\r\n\r\n";
+    assert!(ask(&mut kept_open, get).await.contains("200 ok"));
 
     let outcome = s.lets_encrypt.run(START, false).await.unwrap();
 
@@ -151,10 +168,15 @@ async fn lets_encrypt_gets_a_certificate_and_serves_https_with_it() {
     let (validity, answer) = fetch_tls(s.address, &root).await.unwrap();
     assert_eq!(validity.not_after, START + LIFETIME);
     assert!(answer.ends_with("hello"), "{answer}");
-    assert!(
-        fetch_plain(s.address).await.ends_with("hello"),
-        "and plain HTTP still"
-    );
+    // Then plain HTTP answers only a redirect, to the DNS name whatever the Host.
+    let post = "POST /api/x?y=1 HTTP/1.1\r\nHost: 192.0.2.1:7979\r\nContent-Length: 0\r\n\r\n";
+    let mut new = TcpStream::connect(s.address).await.unwrap();
+    for (case, stream) in [("kept open", &mut kept_open), ("new", &mut new)] {
+        let answer = ask(stream, post).await;
+        assert!(answer.starts_with("http/1.1 307"), "{case}: {answer}");
+        let to = format!("location: https://{NAME}/api/x?y=1\r\n");
+        assert!(answer.contains(&to), "{case}: {answer}");
+    }
     assert!(is_set(&s.secrets, super::ACCOUNT) && is_set(&s.secrets, super::CERTIFICATE));
 }
 

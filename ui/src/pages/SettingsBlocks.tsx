@@ -208,7 +208,7 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
 const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (oidc as { enabled?: unknown }).enabled !== false;
 
 /**
- * Sign-in's Password and OIDC sections (#2944). A switch the server would refuse from this Session is drawn disabled, its
+ * Your Account, then Password sign-in and OIDC, a section each (#2944). A switch the server would refuse from this Session is drawn disabled, its
  * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
  * Session, and on only with the DNS name (#2694). Off, OIDC keeps its fields for turning on again.
  */
@@ -247,9 +247,9 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
   };
   return (
     <>
-      <SettingsGroup title="Account">
-        {account}
-        <Locked field={passwordField} access={access} lock={passwordLock} />
+      <SettingsGroup title="Account">{account}</SettingsGroup>
+      <SettingsGroup title="Password sign-in">
+        <FeatureSwitch field={passwordField} access={access} lock={passwordLock} />
         {password(passwordOn)}
         {passwordOn &&
           PASSWORD_LIMITS.map((key) => {
@@ -264,7 +264,7 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
           </>
         }
       >
-        <Locked field={oidcField} access={oidcAccess} lock={oidcLock} />
+        <FeatureSwitch field={oidcField} access={oidcAccess} lock={oidcLock} />
         {on &&
           group.fields
             .filter((field) => field.key !== OIDC_ENABLED)
@@ -274,6 +274,9 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
     </>
   );
 }
+
+/** A feature's `<feature>.enabled`: its section's first row (rule 21). */
+const FeatureSwitch = (props: Parameters<typeof Locked>[0]) => <Locked {...props} />;
 
 /** A Field drawn disabled while `lock` says why, in its `?`. */
 function Locked({ field, access, lock }: { field: Field; access: Access; lock?: ReactNode }) {
@@ -292,7 +295,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   );
 }
 
-/** Advanced's Server: `server.public_url`, then `server.lets_encrypt_email` that needs it, then the rest of `server`. */
+/** Advanced's Server: `server` but for `server.lets_encrypt_email`, which has a section of its own. */
 export function Server() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -304,9 +307,7 @@ export function Server() {
   return (
     <SettingsGroup title="Server" data-section="server">
       {section.fields.map((field) =>
-        field.key === LETS_ENCRYPT ? (
-          <LetsEncrypt key={field.key} />
-        ) : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
+        field.key === LETS_ENCRYPT ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
           <LeaveShadow key={field.key} />
         ) : (
           <FieldEditor key={field.key} field={field} access={access} />
@@ -361,8 +362,11 @@ const LETS_ENCRYPT = "server.lets_encrypt_email";
 const certificateChanged = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name === "settings_saved" || change.event.name === "schedule_ran");
 
-/** `server.lets_encrypt_email`, the account email, behind a switch that needs the DNS name; then its state, expiry and failure. */
-function LetsEncrypt() {
+/**
+ * Advanced's Let's Encrypt: `server.lets_encrypt_email`, the account email, behind the feature's switch, which needs
+ * the DNS name; while on, the certificate's state, expiry and failure.
+ */
+export function LetsEncrypt() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
   const draft = useDraft();
@@ -379,7 +383,7 @@ function LetsEncrypt() {
   const locked = !on && !named;
   const { state, expires_at, reason } = info.value.certificate;
   return (
-    <>
+    <SettingsGroup title="Let's Encrypt">
       <FieldEditor
         field={field}
         access={access}
@@ -393,12 +397,14 @@ function LetsEncrypt() {
           },
         }}
       />
-      <PlainRow name="Certificate" data-key="certificate">
-        <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
-        {expires_at && <When at={expires_at} />}
-      </PlainRow>
-      {reason && <PlainRow name="Reason">{reason}</PlainRow>}
-    </>
+      {on && (
+        <PlainRow name="Certificate" data-key="certificate">
+          <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
+          {expires_at && <When at={expires_at} />}
+        </PlainRow>
+      )}
+      {on && reason && <PlainRow name="Reason">{reason}</PlainRow>}
+    </SettingsGroup>
   );
 }
 
