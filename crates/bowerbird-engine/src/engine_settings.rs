@@ -28,8 +28,8 @@ pub struct EngineSettings {
     /// matches of new Wants, so many Wants never burst at the Indexers or the metadata source.
     #[serde(skip)]
     pub start_spacing_seconds: u64,
-    /// Constant: metadata source calls spent matching adopted Titles, apart from Wants;
-    /// capped at each round to the source's Rate limit.
+    /// Constant: metadata source calls spent matching adopted Titles, and Wants whose Title
+    /// came with an id; capped at each round to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls: Frequency,
     /// Audio languages to take, each with its points.

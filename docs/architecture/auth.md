@@ -63,7 +63,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** setup asks for as little as it can.
 
 ### Onboarding comes after setup and needs a sign-in
-**Chose:** a signed-in person whose Library has no Media path is sent from the home page to `/start`. Its steps are Media paths, Profiles, a Tracker, an import from Radarr and Sonarr, the download client, the first scan and an agent. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. `onboarding_skip` ends the redirect for good. It is refused while the Library has no Media path (#2024).
+**Chose:** a signed-in person is sent from the home page to `/start` until setup is ended. Its steps are Radarr and Sonarr, Profiles, Media paths, the import of what is on disk, what is missing, the download client, a Tracker and an agent. Each step uses the same fields as its Settings page and calls the same operations, so an agent can do all of it too. `onboarding_skip` ends the redirect for good. It is refused while the Library has no Media path (#2024).
 **Over:** asking for media paths on the setup page, before any sign-in.
 **Because:** adding a Media path writes Config, which only a signed-in caller may do. `ANONYMOUS_PATHS` did not grow. A person types a path; a folder picker would show the server's disk to the browser.
 **Revisit if:** people often mistype paths. An operation that lists folders under an allowed prefix would do.

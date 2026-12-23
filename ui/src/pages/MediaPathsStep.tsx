@@ -1,6 +1,7 @@
 import { FormHold, SubmitButton } from "../form-hold";
-import { useState, type CSSProperties } from "react";
-import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
+import { useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { call, type OperationError } from "../api";
+import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { FieldError, RequiredMark } from "../fields";
 import { Help } from "../help";
@@ -8,13 +9,14 @@ import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { atFields, saveSettings } from "../settings-save";
 import { Checkbox } from "../checkbox";
+import { arrInput, type Arr, type SavedPath } from "../setup-arr";
+import { FilledPaths } from "./FilledPaths";
+import { ScansStep } from "./ScansStep";
 import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
 import type { SaveFieldError } from "../types";
 import { capitalized, listWords, typedName } from "../words";
 
-type Entry = { id: string; path: string };
-
-const entriesOf = (item: Record<string, unknown>): Entry[] =>
+export const entriesOf = (item: Record<string, unknown>): SavedPath[] =>
   (Array.isArray(item.media_paths) ? item.media_paths : []).flatMap((entry: unknown) => {
     const { id, path } = (entry ?? {}) as Record<string, unknown>;
     return typeof id === "string" && typeof path === "string" ? [{ id, path }] : [];
@@ -24,15 +26,37 @@ const entriesOf = (item: Record<string, unknown>): Entry[] =>
  * Onboarding's Media paths step: one folder for each kind's default, later ones able to share the first's (#2519).
  * `kinds` is the list of kinds, so a third adds a slot and nothing else.
  */
-export function MediaPathsStep({ onNext, kinds = RULE_KINDS }: { onNext: () => void; kinds?: readonly string[] }) {
+export function MediaPathsStep({ arr, onArr, onNext, kinds = RULE_KINDS }: { arr: Arr; onArr: Dispatch<SetStateAction<Arr>>; onNext: () => void; kinds?: readonly string[] }) {
   const library = useLibraryConfig();
+  const choices = useChoices();
+  // The names just saved: their scans are awaited here.
+  const [scanned, setScanned] = useState<string[]>();
+  const [error, setError] = useState<OperationError>();
   if (library.status === "failed") return <ErrorBox error={library.error} />;
-  if (library.status !== "ready") return <Loading />;
+  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
+  if (library.status !== "ready" || choices.status !== "ready") return <Loading />;
   const file = library.value.kinds[0]?.items.find((entry) => entry.id === "library");
-  return <Slots saved={file?.item} kinds={kinds} onNext={onNext} />;
+  const bringIn = async (from: Arr) => {
+    setError(undefined);
+    await call("import_run", arrInput(from, choices.value.new_want_profile_id)).catch((failed: unknown) => setError(toOperationError(failed)));
+  };
+  if (scanned) return <ScansStep names={scanned} error={error} onImport={arr.found && (() => bringIn(arr))} onNext={onNext} onBack={() => setScanned(undefined)} />;
+  if (!arr.found) return <Slots saved={file?.item} kinds={kinds} onSaved={setScanned} />;
+  return (
+    <FilledPaths
+      arr={arr}
+      saved={file?.item}
+      onSaved={async (names, folders) => {
+        const confirmed = { ...arr, folders };
+        onArr(confirmed);
+        await bringIn(confirmed);
+        setScanned(names);
+      }}
+    />
+  );
 }
 
-function Slots({ saved, kinds, onNext }: { saved: unknown; kinds: readonly string[]; onNext: () => void }) {
+function Slots({ saved, kinds, onSaved }: { saved: unknown; kinds: readonly string[]; onSaved: (names: string[]) => void }) {
   const item = (saved ?? {}) as Record<string, unknown>;
   const entries = entriesOf(item);
   const savedPath = (kind: string) => entries.find((entry) => entry.id === item[defaultKey(kind)])?.path ?? "";
@@ -51,14 +75,15 @@ function Slots({ saved, kinds, onNext }: { saved: unknown; kinds: readonly strin
   const allReady = kinds.every((kind, at) => ready(kind, folders[at] ?? ""));
   const unchanged = kinds.every((kind, at) => folders[at] === savedPath(kind));
   const next = () => {
-    if (unchanged) return onNext();
+    const all = [...new Set([...entries.map((entry) => entry.id), ...folders.map(nameOf)])];
+    if (unchanged) return onSaved(all);
     const added = [...new Set(folders)].filter((folder) => !entries.some((entry) => entry.path === folder)).map((folder) => ({ id: nameOf(folder), path: folder }));
     const defaults = Object.fromEntries(kinds.map((kind, at) => [defaultKey(kind), nameOf(folders[at] ?? "")]));
     const saving = { ...item, media_paths: [...(Array.isArray(item.media_paths) ? item.media_paths : []), ...added], ...defaults };
     setRefused([]);
     void save.run(
       () => saveSettings({ config: [{ kind: "library", id: "library", item: saving, was: saved }] }).catch(atFields(setRefused)),
-      onNext,
+      () => onSaved(all),
     );
   };
   const under = (folder: string) => {
@@ -139,7 +164,7 @@ function Slots({ saved, kinds, onNext }: { saved: unknown; kinds: readonly strin
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <SubmitButton disabled={!allReady || save.pending} onClick={next}>
-            Next
+            Save and scan
           </SubmitButton>
           {!allReady && <span className="muted">Pick a folder {listWords(plural.map((kind) => `for ${kind}`))}</span>}
         </p>

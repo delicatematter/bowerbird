@@ -93,11 +93,11 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** a source that fails with a 5xx is rarely back a second later, and asking again adds load.
 **Revisit if:** TMDB's 5xx turn out to be single failures that a retry would fix.
 
-### Adopted Titles have their own budget, counted in requests
-**Chose:** matching Titles a scan adopted spends a budget of its own: 100 requests a minute, 10 at once, and never more than the lowest Rate limit of the chosen sources. It counts the requests each match really sent (`MetadataSource::requests_sent`). Its own worker loop runs every second. Wants and show refreshes keep the slower pacer, one a minute, and go first.
+### Adopted Titles and Wants with an id have their own budget, counted in requests
+**Chose:** matching Titles a scan adopted, and Wants whose Title came with an id, spends a budget of its own: 100 requests a minute, 10 at once, and never more than the lowest Rate limit of the chosen sources. It counts the requests each match really sent (`MetadataSource::requests_sent`). Its own worker loop runs every second, Wants first. Wants known by name alone and show refreshes keep the slower pacer, one a minute.
 **Over:** sharing the match pacer, which takes hours for a library of hundreds; one budget per Title; an estimate of TMDB's request count, which charges other sources for calls they never make.
-**Because:** a TMDB show costs one request plus one per 20 seasons, and a cached answer costs nothing. TMDB's own limit is 120 a minute, so a sixth stays free and a Want never waits behind a library. Requests others send during a match count too, which errs on the safe side.
-**Revisit if:** Wants wait on their match during a first import.
+**Because:** an import brings a whole library as Wants, and what is missing of it is known only once each is matched: one a minute takes hours. A TMDB show costs one request plus one per 20 seasons, and a cached answer costs nothing. TMDB's own limit is 120 a minute, so a sixth stays free and a Want by name never waits behind a library. Requests others send during a match count too, which errs on the safe side.
+**Revisit if:** Wants by name wait on their match during a first import.
 
 ### Saved settings apply at the next call
 **Chose:** every source is built at start, and the settings are read at each call. A call in flight finishes on its source. A changed `tmdb.rate_limit` changes the limit in place: calls already made still count, today's quota included, and a waiting call keeps its turn.

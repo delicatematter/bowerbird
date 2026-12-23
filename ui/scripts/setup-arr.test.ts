@@ -1,0 +1,78 @@
+// pnpm check
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { NO_ARR, arrInput, folderNames, folderRows, foldersConfirmed, libraryWith, missingHere, muchMore, scanEnded, usualFolder, type Arr } from "../src/setup-arr.ts";
+
+const folder = (path: string, titles: number, media_path_id: string | null = null) => ({ path, titles, media_path_id });
+const source = (root_folders: ReturnType<typeof folder>[]) => ({ titles: 0, files: 0, wanted: 0, locked: 0, outside: 0, absent: 0, root_folders, profiles: [{ name: "4K", titles: 3, profile_id: "2160p-compressed" }] });
+const arr: Arr = {
+  ...NO_ARR,
+  given: { radarr: { url: "http://radarr:7878", api_key: "k" }, sonarr: { url: " ", api_key: "" } },
+  found: { radarr: source([folder("/data/docs/", 4), folder("/data/movies", 90)]), sonarr: source([folder("/data/tv", 20)]) },
+};
+
+test("an import confirms every Profile shown, and names only the sources given", () => {
+  assert.deepEqual(arrInput({ ...arr, folders: { radarr: { "/data/movies": "movies" }, sonarr: {} } }, "any"), {
+    radarr_url: "http://radarr:7878",
+    radarr_api_key: "k",
+    radarr_root_folders: { "/data/movies": "movies" },
+    radarr_profiles: { "4K": "2160p-compressed" },
+    profile_id: "any",
+  });
+  const changed = arrInput({ ...arr, profiles: { radarr: { "4K": "any" }, sonarr: {} } }, "any");
+  assert.deepEqual(changed.radarr_profiles, { "4K": "any" });
+});
+
+test("each root folder starts at its own path, or at the Media path it goes to", () => {
+  const saved = [{ id: "films", path: "/media/films" }, { id: "kids", path: "/media/kids" }];
+  assert.deepEqual(
+    folderRows(arr, []).map((row) => row.folder),
+    ["/data/docs", "/data/movies", "/data/tv"],
+  );
+  const again = folderRows({ ...arr, folders: { radarr: { "/data/movies": "films" }, sonarr: {} } }, saved);
+  assert.deepEqual(
+    again.map((row) => [row.from?.path, row.folder]),
+    [["/data/docs/", "/data/docs"], ["/data/movies", "/media/films"], ["/data/tv", "/data/tv"], [undefined, "/media/kids"]],
+  );
+});
+
+test("no two folders share a name, and a saved one keeps its own", () => {
+  const names = folderNames(["/a/Movies", "/b/movies", "/c/b/movies", "/media/tv", ""], [{ id: "shows", path: "/media/tv" }]);
+  assert.deepEqual([...names], [["/media/tv", "shows"], ["/a/Movies", "movies"], ["/b/movies", "b-movies"], ["/c/b/movies", "b-movies-2"]]);
+});
+
+test("a kind goes by default where most of its Titles are", () => {
+  const rows = folderRows(arr, []);
+  assert.equal(usualFolder("film", rows, {}, []), "/data/movies");
+  assert.equal(usualFolder("show", rows, {}, []), "/data/tv");
+  assert.equal(usualFolder("show", rows.slice(0, 2), {}, []), "/data/docs", "no show folder: the first");
+  assert.equal(usualFolder("show", rows, { default_for_shows: "kids" }, [{ id: "kids", path: "/media/kids" }]), "/media/kids", "a saved one stays");
+});
+
+test("a folder two rows name is one Media path, and what the Library has stays", () => {
+  const rows = folderRows(arr, []).map((row) => ({ ...row, folder: row.from?.source === "radarr" ? "/media/films" : row.folder }));
+  const folders = rows.map((row) => row.folder);
+  const names = folderNames(folders, []);
+  const kids = { id: "kids", path: "/media/kids", placement: [{ tags: ["kids"] }] };
+  assert.deepEqual(libraryWith({ media_paths: [kids], keep: 1 }, folders, names, { film: "/media/films", show: "/data/tv" }), {
+    keep: 1,
+    media_paths: [kids, { id: "films", path: "/media/films" }, { id: "tv", path: "/data/tv" }],
+    default_for_films: "films",
+    default_for_shows: "tv",
+  });
+  assert.deepEqual(foldersConfirmed(rows, names), { radarr: { "/data/docs/": "films", "/data/movies": "films" }, sonarr: { "/data/tv": "tv" } });
+});
+
+test("what is missing is summed over the Media paths, and a large difference stands out", () => {
+  const row = (theirs: number, found: number, missing: number, missing_there: number) => ({ media_path_id: null, theirs, found, missing, missing_there, only_here: [], only_here_titles: 0 });
+  assert.deepEqual(missingHere({ media_paths: [row(6, 0, 0, 0), row(5, 4, 3, 2)], not_matched: 2, read: true }), { missing: 3, there: 2, notFound: 7 });
+  assert.deepEqual([[12, 2], [13, 2], [1100, 1000], [1101, 1000]].map(([here, there]) => muchMore(here ?? 0, there ?? 0)), [false, true, false, true]);
+});
+
+test("a Media path saved a moment ago is not scanned yet", () => {
+  const last_scan = { at: "2026-12-23T10:00:00Z", adopted: 0, known: 0, unmatched: 0, gone: 0 };
+  assert.equal(scanEnded({ scanning: false }), false);
+  assert.equal(scanEnded({ scanning: true, last_scan }), false);
+  assert.equal(scanEnded({ scanning: false, last_scan }), true);
+  assert.equal(scanEnded({ scanning: false, refused: { cause: "missing", at: "2026-12-23T10:00:00Z" } }), true);
+});

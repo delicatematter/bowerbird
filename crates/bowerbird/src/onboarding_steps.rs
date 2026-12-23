@@ -151,7 +151,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
     }
 }
 
-/// The Library scan runs when onboarding's First scan step timed it. No worker runs here, so the
+/// The Library scan runs as often as its Schedule says. No worker runs here, so the
 /// save itself scans nothing.
 #[tokio::test]
 async fn the_library_is_scanned_when_onboarding_timed_it() {
@@ -181,6 +181,37 @@ async fn the_library_is_scanned_when_onboarding_timed_it() {
     app.schedules.run_due_at(now + 7_200 + 60).await.unwrap();
     app.engine.run_tasks().await;
     assert_eq!(found(registry).await.len(), 1);
+}
+
+/// Setup asks until a person ends it: a saved Media path is not its end, and what waits for
+/// import is a Warning only from then on. An install that already had one is never asked.
+#[tokio::test]
+async fn onboarding_goes_on_past_the_media_paths_until_it_is_ended() {
+    for began in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        let registry = &app.registry;
+        let media = dir.path().join("media");
+        touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
+        if began {
+            app.engine.begin_onboarding().await;
+        }
+        save_media_paths(registry, &[("media", &media)]).await;
+        app.engine.begin_onboarding().await;
+        call(registry, "library_scan", json!({})).await;
+        app.engine.run_tasks().await;
+        let unfinished =
+            || async { call(registry, "onboarding_get", json!({})).await["unfinished"].clone() };
+        let waits = || async {
+            let open = warnings(registry).await;
+            open.iter().any(|(kind, _)| kind == "not_imported")
+        };
+        assert_eq!(unfinished().await, began);
+        assert_eq!(waits().await, !began);
+        call(registry, "onboarding_skip", json!({})).await;
+        assert_eq!(unfinished().await, false);
+        assert!(waits().await, "began: {began}");
+    }
 }
 
 /// #2024: with no Media path a skip is refused and onboarding stays unfinished; with

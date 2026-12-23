@@ -12,7 +12,7 @@ use bowerbird_core::{
     CallContext, Caller, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Profile, Registry, RegistryError,
 };
-use bowerbird_library::onboarding;
+use bowerbird_library::{onboarding, warn_not_imported};
 use bowerbird_profiles::{Asked, LevelSummary, asked_at_setup};
 use bowerbird_settings::config::{Change, Config, ConfigError, Item};
 use schemars::JsonSchema;
@@ -60,7 +60,7 @@ pub struct OnboardingState {
     /// Tracker items in Config that load, on or off.
     pub trackers: u32,
     pub skipped: bool,
-    /// No Media path and not skipped: the onboarding page asks for media paths next.
+    /// Not ended with onboarding_skip: the home page opens onboarding.
     pub unfinished: bool,
     /// Why no Title can be looked up yet, such as a missing key; none when one can.
     pub metadata: Option<String>,
@@ -94,7 +94,7 @@ impl Onboarding {
                 )?;
                 Ok((
                     onboarding::skipped(c)?,
-                    onboarding::unfinished(c, media_paths)?,
+                    onboarding::unfinished(c, media_paths)? || onboarding::asking(c)?,
                     answered,
                 ))
             })
@@ -240,12 +240,13 @@ pub struct OnboardingGet(Onboarding);
 
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
-    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the Library has no \
-        Media path and nobody skipped it. Its steps: Media paths (the library Config item's \
-        media_paths, with settings_save); Profiles (new_want_profile_set, onboarding_profiles); Import \
-        (import_check, import_run); Download client (qbittorrent.url, .username and .password, \
-        with settings_save; download_list's `client` tests it); First scan (schedule_set or \
-        schedule_run on library_scan; import_get's `compared` then says what is missing); \
+    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: nobody ended it with \
+        onboarding_skip. Its steps: Radarr and Sonarr (import_check); Profiles \
+        (new_want_profile_set, onboarding_profiles); Media paths (the library Config item's \
+        media_paths, with settings_save, which scans each, then import_run); Import \
+        (library_unmatched, then library_adopt or library_ignore for each); Missing \
+        (import_get's `compared`); Download client (qbittorrent.url, .username and .password, \
+        with settings_save; download_list's `client` tests it); \
         Tracker (a tracker Config item and its access Secrets, with settings_save), which \
         starts a search for everything missing; Agent \
         (token_list). `metadata` says why no Title can be looked up yet, such as an empty \
@@ -271,8 +272,8 @@ pub struct OnboardingSkip(Onboarding);
 
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
-    const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get stops calling it \
-        unfinished. Refused while the Library has no Media path. Skipped already, `change` is \
+    const DESCRIPTION: &'static str = "End Onboarding, every step done or not: \
+        onboarding_get stops calling it unfinished. Refused while the Library has no Media path. Ended already, `change` is \
         null.";
     type Input = NoInput;
     type Output = OnboardingSkipOutput;
@@ -304,8 +305,13 @@ impl Operation for OnboardingSkip {
                     return Ok(false);
                 }
                 let logged = event_log::append(&transaction, &Event::OnboardingSkipped { by })?;
+                // What waits for import is a Warning from here on.
+                let mut logged = vec![logged];
+                logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
-                bus.publish(logged);
+                for event in logged {
+                    bus.publish(event);
+                }
                 Ok::<_, StoreError>(true)
             })
             .await?;

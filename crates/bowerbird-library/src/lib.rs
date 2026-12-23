@@ -58,6 +58,7 @@ pub use own_folders::{
 pub use scan_refusal::{GoneCounts, ScanRefusal, ScanRefusalCause, absent_by_refusal};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
+    warn_not_imported,
 };
 
 use std::path::{Path, PathBuf};

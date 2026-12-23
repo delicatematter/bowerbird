@@ -160,7 +160,7 @@ A Title has at most one Want, kept for the Title's whole life: never deleted, ne
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Match | `bowerbird_metadata::find`, `find_for_adopted`, `want::match_adopted`, `want::rematch` | `want_match`, `want_matched`, `title_refresh` | A Metadata source filling in a Title and adding its Parts, or a person moving a Title to another entry. Not the Matcher. |
-| Call budget | `CallBudget`, `EngineSettings::adopted_calls` | | How often the worker may ask the source while matching adopted Titles, as a Frequency. |
+| Call budget | `CallBudget`, `EngineSettings::adopted_calls` | | How often the worker may ask the source while matching adopted Titles and Wants that came with an id, as a Frequency. |
 | Lookup | `MetadataSource::lookup` | `title_lookup` | Fetching one Title with its Parts from the source by id, storing nothing. |
 | Slug | `MetadataSource::tvdb_id_by_slug` | | TheTVDB's name for a show in its site links (`thetvdb.com/series/<slug>`). One call turns it into an id, and no Title stores it. |
 | Known | `Known`, `want::KnownTitle` | `known` | A search candidate that is already a Title. |
@@ -701,7 +701,7 @@ In Shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `6/m`, `1000/d`, `1/2h`: every setting that is a count per time. Not a Rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
 | Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `first_tracker`, `watch_sync_on`, `watch_sync_off`, `lets_encrypt_on` | What started a Schedule run that neither its time nor a Caller started. Pages say Tracker, Sync on, Sync off, Let's Encrypt on. |
-| Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished`, `stepMark`, `STEP_MARK_WORDS` | `onboarding_get`, `onboarding_profiles`, `onboarding_skip`, `onboarding_skipped`, `unfinished`, `/start` | The steps after Setup: Media paths, Profiles, a Tracker, Import, the download client, the first scan, an agent. Only Media paths cannot be skipped. While it is unfinished, what it has not set up raises no Warning. |
+| Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished`, `stepMark`, `STEP_MARK_WORDS` | `onboarding_get`, `onboarding_profiles`, `onboarding_skip`, `onboarding_skipped`, `unfinished`, `/start` | The steps after Setup: Radarr and Sonarr, Profiles, Media paths, Import, Missing, the download client, a Tracker, an agent. It goes on until it is ended, and cannot be without a Media path. Until there is one, what it has not set up raises no Warning. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, after commit. |
 | Sink cursor | `SinkName` | `sink_cursor` | The last Event a Sink is done with. |

@@ -474,10 +474,12 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
  * An operation's refusal, its whole message as text: a `?` is for a place with no room (design language rule 30). Its `hint`
  * is for agents. `children`: lines of `.error-message`, where the refusal is not one OperationError.
  */
-export function ErrorBox(props: { error: OperationError } | { children: ReactNode }) {
+/** `error` with `children`: its words, then what can be done about it. */
+export function ErrorBox(props: { error: OperationError; children?: ReactNode } | { children: ReactNode }) {
   return (
     <div className="error-box" role="alert">
-      {"error" in props ? <p>{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
+      {"error" in props && <p>{withCode(capitalized(shownError(props.error.message)))}</p>}
+      {props.children}
     </div>
   );
 }

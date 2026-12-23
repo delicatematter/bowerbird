@@ -1452,6 +1452,7 @@ fn record_scan(
         row.stored = adoption.found.remove(&skipped.path);
         write_unmatched(&transaction, &row)?;
     }
+    unmatched::settle_held(&transaction, media_path_id)?;
     // Written above but not listed: see `unmatched::NOT_IGNORED`.
     let ignored = unmatched::ignored(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| !ignored.covers(&u.path));
@@ -6594,7 +6595,25 @@ mod tests {
 
         adopt(show, "no-such-profile").await.unwrap_err();
         assert_eq!(listed().await, [found(show, 2), found(other, 1)]);
+        let read = move |c: &mut Connection| {
+            let read = "SELECT body FROM library_unmatched WHERE path = ?1";
+            Ok(c.query_row(read, [show], |row| row.get::<_, String>(0))?)
+        };
+        let read_before = store.call(read).await.unwrap();
         adopt(&first, "1080p-compressed").await.unwrap();
+        assert_eq!(listed().await, [found(show, 1), found(other, 1)]);
+        // As a scan that read the folder before that adoption writes it after.
+        store
+            .call(move |c| {
+                let write = "UPDATE library_unmatched SET body = ?2 WHERE path = ?1";
+                c.execute(write, [show, &read_before])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(listed().await[0], found(show, 2));
+        let settle = |c: &mut Connection| unmatched::settle_held(c, &MediaPathId::new("media"));
+        store.call(settle).await.unwrap();
         assert_eq!(listed().await, [found(show, 1), found(other, 1)]);
         let imported = adopt(show, "1080p-compressed").await.unwrap();
         assert_eq!(imported.adopted.len(), 1);

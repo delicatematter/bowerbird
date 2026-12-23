@@ -5371,13 +5371,16 @@ table.account-list {
 }
 
 /* Radarr and Sonarr side by side. */
-.onboarding .import-step {
+.import-step {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--space-8);
 }
 
-.import-step > :not(fieldset) {
-  grid-column: 1 / -1;
+.import-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--space-6);
+  max-width: 54rem;
 }
 
 .import-step fieldset {
@@ -8099,6 +8102,26 @@ button.bin-button:active {
 }
 .match-dialog .toolbar {
   margin-bottom: 0;
+}
+.import-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+.import-defaults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: var(--space-7) 0;
+}
+.import-defaults select {
+  width: var(--text-box);
+}
+.paths-step > .import-add {
+  margin: var(--space-5) 0 0;
+}
+.paths-step > :is(section, .actions, .error-box) {
+  margin-top: var(--space-7);
 }
 .import-band > .organizer-count {
   min-width: 4ch;

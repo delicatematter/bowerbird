@@ -359,7 +359,7 @@ What `design-check` lets through, each with its reason.
 | `fold` | `src/action-list.tsx` | What an action will do: totals first, each opening to its lines |
 | `fold` | `src/comparison.tsx (3)` | A comparison, open until closed |
 | `fold` | `src/job-story.tsx (2)` | A long list of Release names inside an opened Job |
-| `fold` | `src/pages/Onboarding.tsx` | The paths an import left out, under their count |
+| `fold` | `src/pages/ArrStep.tsx` | The paths an import left out, under their count |
 | `fold` | `src/pages/TitleHistory.tsx` | A Title's old Jobs, as the agreed Title page has them |
 | `save` | `src/pages/Organizer.tsx` `src/preview-dialog.tsx` | The button opens or answers a dialog; the request is sent by a SaveButton |
 | `button` | `src/pages/SignIn.tsx` | Never held: a password manager's fill may reach the page only at the press |

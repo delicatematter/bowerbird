@@ -67,7 +67,7 @@ qBittorrent must already run beside it and see the same media folder. Then open 
 
 ## Setup
 
-- Start in Shadow mode if you already run Radarr and Sonarr. In the Import step, turn on Start in Shadow before you press Import.
+- Start in Shadow mode if you already run Radarr and Sonarr. In the first step, turn on Start in Shadow before you go on.
 - In Shadow, Bowerbird picks releases but acts on none of them. The Compare page shows where its picks differ from theirs.
 - When you are ready, press Go Active on the Compare page and stop Radarr and Sonarr. Avoid running both at the same time.
 

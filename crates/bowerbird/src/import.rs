@@ -304,8 +304,31 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     }
 }
 
-/// Setup's First scan step shows what is missing here beside what Radarr and Sonarr have files
-/// for (8.12): a file gone from its Media path, and files under none.
+/// The film's Part missing under a matched Want, as its match leaves one with no file.
+fn miss(
+    connection: &rusqlite::Connection,
+    tmdb_id: u64,
+) -> Result<(), bowerbird_core::store::StoreError> {
+    let title_id: bowerbird_core::id::TitleId = connection.query_row(
+        "SELECT id FROM title WHERE json_extract(body, '$.ids.tmdb_id') = ?1",
+        [i64::try_from(tmdb_id).unwrap()],
+        |row| row.get(0),
+    )?;
+    bowerbird_wants::want::film_part(connection, &title_id)?;
+    connection.execute(
+        "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE title_id = ?1",
+        [&title_id],
+    )?;
+    connection.execute(
+        "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')
+         WHERE title_id = ?1",
+        [&title_id],
+    )?;
+    Ok(())
+}
+
+/// Setup's Missing step shows what is missing here and which of it Radarr and Sonarr do not miss
+/// (8.12): a file gone from its Media path, and a film they do not hold.
 #[tokio::test]
 async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_and_missing() {
     let dir = tempfile::tempdir().unwrap();
@@ -328,7 +351,8 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
     bowerbird_core::confined::remove_file(&media, &gone).unwrap();
     app.engine.scan_library().await.unwrap();
     let before = call(registry, "import_get", json!({})).await;
-    assert_eq!(before["compared"], Value::Null, "nothing imported yet");
+    let nothing = json!({"media_paths": [], "not_matched": 0, "read": false});
+    assert_eq!(before["compared"], nothing, "nothing imported yet");
 
     let input = json!({
         "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
@@ -341,54 +365,73 @@ async fn after_an_import_each_media_path_says_what_they_have_and_what_is_found_a
         compared["not_matched"], 11,
         "no metadata source answers: {compared}"
     );
+    let counts = |compared: &Value| {
+        let rows = compared["media_paths"].as_array().unwrap().iter();
+        rows.map(|row| {
+            let keys = [
+                "media_path_id",
+                "theirs",
+                "found",
+                "missing",
+                "missing_there",
+            ];
+            Value::Array(keys.map(|key| row[key].clone()).to_vec())
+        })
+        .collect::<Vec<_>>()
+    };
     assert_eq!(
-        compared["media_paths"],
-        json!([
-            {"media_path_id": null, "theirs": 6, "found": 0, "missing": 0},
-            {"media_path_id": "movies", "theirs": 5, "found": 4, "missing": 0},
-            {"media_path_id": "tv", "theirs": 3, "found": 3, "missing": 0},
-        ]),
+        counts(compared),
+        [
+            json!([null, 6, 0, 0, 0]),
+            json!(["movies", 5, 4, 0, 0]),
+            json!(["tv", 3, 3, 0, 0]),
+        ],
         "the null row holds what lies under no Media path"
     );
 
-    // Metropolis (1927), as its match leaves it.
+    // As their match leaves them: Metropolis (1927), whose file is gone, Charade (1963), which
+    // Radarr misses too, and one Radarr does not hold.
     let matched = app.store.call(|connection| {
-        let title_id: bowerbird_core::id::TitleId = connection.query_row(
-            "SELECT id FROM title WHERE json_extract(body, '$.ids.tmdb_id') = 900002",
-            [],
-            |row| row.get(0),
-        )?;
-        bowerbird_wants::want::film_part(connection, &title_id)?;
-        connection.execute(
-            "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE title_id = ?1",
-            [&title_id],
-        )?;
-        connection.execute(
-            "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')
-             WHERE title_id = ?1",
-            [&title_id],
-        )?;
+        for tmdb_id in [900_002, 900_007] {
+            miss(connection, tmdb_id)?;
+        }
         Ok::<_, bowerbird_core::store::StoreError>(())
     });
     matched.await.unwrap();
+    call(
+        registry,
+        "want_add",
+        json!({"kind": "film", "name": "Own Film", "year": 2001, "ids": {"tmdb_id": 77}, "profile_id": "any"}),
+    )
+    .await;
+    (app.store.call(|connection| miss(connection, 77)))
+        .await
+        .unwrap();
     let state = call(registry, "import_get", json!({})).await;
     let compared = &state["compared"];
+    assert_eq!(compared["not_matched"], 9);
+    assert_eq!(counts(compared)[1], json!(["movies", 5, 4, 3, 1]));
+    let movies = &compared["media_paths"][1];
+    assert_eq!(movies["only_here_titles"], 2);
+    let only_here: Vec<_> = (movies["only_here"].as_array().unwrap().iter())
+        .map(|one| (&one["name"], &one["parts"], &one["cause"], &one["path"]))
+        .collect();
+    let (one, gone) = (json!(1), json!(gone));
     assert_eq!(
-        (&compared["not_matched"], &compared["media_paths"][1]),
-        (
-            &json!(10),
-            &json!({"media_path_id": "movies", "theirs": 5, "found": 4, "missing": 1})
-        ),
+        only_here,
+        [
+            (&json!("Metropolis"), &one, &json!("not_found"), &gone),
+            (&json!("Own Film"), &one, &json!("not_theirs"), &Value::Null),
+        ]
     );
     let listed = call(registry, "want_list", json!({"missing": true})).await;
     let wants: Vec<_> = (listed["items"].as_array().unwrap().iter())
         .map(|want| (&want["title"]["name"], &want["state"]))
         .collect();
-    assert_eq!(
-        wants,
-        [(&json!("Metropolis"), &json!("no_tracker"))],
-        "{listed}"
-    );
+    let films =
+        ["Metropolis", "Charade", "Own Film"].map(|name| (json!(name), json!("no_tracker")));
+    let films: Vec<_> = films.iter().map(|(name, state)| (name, state)).collect();
+    assert_eq!(wants, films, "{listed}");
 }
 
 /// A page shows each refusal as it comes, led by its field: in words, not a parser's or an

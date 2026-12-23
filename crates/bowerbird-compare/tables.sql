@@ -62,3 +62,21 @@ CREATE TABLE IF NOT EXISTS import_profile (
     profile_id TEXT NOT NULL,
     PRIMARY KEY (source, name)
 ) STRICT;
+
+-- The Media path a person confirmed at an Import for each of a source's root folders, by the
+-- folder's path there. The Imports Shadow runs take it.
+CREATE TABLE IF NOT EXISTS import_root_folder (
+    source TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    media_path_id TEXT NOT NULL,
+    PRIMARY KEY (source, folder)
+) STRICT;
+
+-- Every film or show a source held at its last whole read, by its TMDB or TVDB id, and the
+-- folder or file its files lie at there, if it has any.
+CREATE TABLE IF NOT EXISTS import_title (
+    source TEXT NOT NULL,
+    external_id INTEGER NOT NULL,
+    path TEXT,
+    PRIMARY KEY (source, external_id)
+) STRICT;

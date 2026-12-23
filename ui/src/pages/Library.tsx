@@ -28,7 +28,7 @@ import { TitlesToMatch, useNoMatch, useUnmatched } from "../unmatched";
 import { countOfWhole } from "../words";
 import { hasTag, tagSuggestions, tagsOf, tagsText } from "../placement-rules";
 import { ScanHead } from "../scan";
-import { IMPORT_STEP_PATH } from "../onboarding";
+import { ARR_STEP_PATH } from "../onboarding";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
 import type { Marks } from "../organizer";
@@ -39,7 +39,7 @@ const PAGE = 60;
 
 /** Back to setup's Import from Radarr and Sonarr, at any time. */
 const ImportLink = () => (
-  <Link className="button" to={IMPORT_STEP_PATH}>
+  <Link className="button" to={ARR_STEP_PATH}>
     Radarr and Sonarr
   </Link>
 );

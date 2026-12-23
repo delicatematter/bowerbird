@@ -1816,12 +1816,17 @@ export type LevelSummary = {
   two_hours: TwoHours;
 };
 
-/** What is here beside what Radarr and Sonarr hold a file for. */
+/** What is missing here, beside what Radarr and Sonarr hold. */
 export type LibraryCompared = {
   /** Those with anything to count. */
   media_paths: MediaPathCompared[];
   /** Open Wants not matched yet: `missing` counts theirs once they are. */
   not_matched: number;
+  /**
+   * Whether an Import read all a Radarr or a Sonarr holds. Until then nothing here is
+   * theirs.
+   */
+  read: boolean;
 };
 
 /** Relative to its Media path, with `/` between components. */
@@ -2672,6 +2677,12 @@ export type MediaPathCompared = {
   media_path_id: MediaPathId | null;
   /** Wanted with no file here: what a search for the missing takes. */
   missing: number;
+  /** Of `missing`, those missing in Radarr or Sonarr too. */
+  missing_there: number;
+  /** The first of them, most missing first. */
+  only_here: TitleOnlyHere[];
+  /** How many Titles the rest of `missing` is of. */
+  only_here_titles: number;
   /** Those Radarr or Sonarr has a file for. */
   theirs: number;
 };
@@ -2887,6 +2898,9 @@ export type Namesakes = {
  * shows beside its state.
  */
 export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
+
+/** Why a film or an episode is missing here and not in Radarr or Sonarr. */
+export type OnlyHere = "not_found" | "not_theirs";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
@@ -3988,7 +4002,9 @@ export type SourceFound = {
   /** Files under a Media path that may not be mounted: held, so not wanted. */
   absent: number;
   files: number;
-  /** Files under no Media path of the Library. */
+  /** Holding a file and not monitored: comes in Locked. */
+  locked: number;
+  /** Files under no Media path of the Library; zero while it has none. */
   outside: number;
   /** Its quality profiles in use, each with the Profile its items take. */
   profiles: ProfileMapped[];
@@ -4563,6 +4579,19 @@ export type TitleNotSearched = {
   reason: string;
   title: string;
   title_id: TitleId;
+};
+
+/** A Title with something missing here that is not missing in Radarr or Sonarr. */
+export type TitleOnlyHere = {
+  cause: OnlyHere;
+  kind: Kind;
+  name: string;
+  /** One for a film, else its episodes. */
+  parts: number;
+  /** The folder or file its files lie at, as Radarr or Sonarr sees it. */
+  path: string | null;
+  title_id: TitleId;
+  year: number | null;
 };
 
 /** One season as `title_get` serves it: its counts and bytes, and its Parts when asked. */
@@ -5396,8 +5425,8 @@ export type ImportCheckOutput = {
 
 export type ImportGetOutput = {
   /**
-   * `import_get` alone: each Media path's films and episodes, theirs beside what is here.
-   * Null while one runs, and until one read all a Radarr or Sonarr holds.
+   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * Null while one runs.
    */
   compared: LibraryCompared | null;
   /** So far while running; zero before the first run. */
@@ -5415,8 +5444,8 @@ export type ImportGetOutput = {
 
 export type ImportRunOutput = {
   /**
-   * `import_get` alone: each Media path's films and episodes, theirs beside what is here.
-   * Null while one runs, and until one read all a Radarr or Sonarr holds.
+   * `import_get` alone: what each Media path misses, beside what Radarr and Sonarr hold.
+   * Null while one runs.
    */
   compared: LibraryCompared | null;
   /** So far while running; zero before the first run. */
@@ -5643,7 +5672,7 @@ export type OnboardingGetOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** No Media path and not skipped: the onboarding page asks for media paths next. */
+  /** Not ended with onboarding_skip: the home page opens onboarding. */
   unfinished: boolean;
 };
 
@@ -5661,7 +5690,7 @@ export type OnboardingProfilesOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** No Media path and not skipped: the onboarding page asks for media paths next. */
+  /** Not ended with onboarding_skip: the home page opens onboarding. */
   unfinished: boolean;
 };
 
@@ -5679,7 +5708,7 @@ export type OnboardingSkipOutput = {
   skipped: boolean;
   /** Tracker items in Config that load, on or off. */
   trackers: number;
-  /** No Media path and not skipped: the onboarding page asks for media paths next. */
+  /** Not ended with onboarding_skip: the home page opens onboarding. */
   unfinished: boolean;
 };
 
@@ -6861,8 +6890,9 @@ export type ImportCheckInput = {
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path its films go to; one not
-   * named takes the Media path at its own path.
+   * A root folder, as Radarr sees it, to the Media path that is the same folder here;
+   * import_run keeps it for later Imports. One not named takes what was kept, else the Media
+   * path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://radarr:7878`. */
@@ -6890,8 +6920,9 @@ export type ImportRunInput = {
    */
   radarr_profiles?: Record<string, ProfileId>;
   /**
-   * A root folder, as Radarr sees it, to the Media path its films go to; one not
-   * named takes the Media path at its own path.
+   * A root folder, as Radarr sees it, to the Media path that is the same folder here;
+   * import_run keeps it for later Imports. One not named takes what was kept, else the Media
+   * path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://radarr:7878`. */
