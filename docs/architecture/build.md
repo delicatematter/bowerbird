@@ -94,7 +94,7 @@ Everything Bowerbird needs is inside one static binary: the web UI, SQLite, the 
 **Because:** jobs on `catflap-linux` have no Docker daemon, and the image is so small that a Dockerfile adds nothing. `local/Dockerfile` is for the local Compose build alone, because a laptop has Docker and no crane. It is never published.
 
 ### Third-party licenses ship with the binary
-**Chose:** `.github/third-party-notices.sh` writes `/THIRD-PARTY-NOTICES` into each published image, and `release.sh` puts it beside the released binary. It holds the license files of the linked crates, the UI's packages and Rust's standard library, read from the sources the build used.
+**Chose:** `.github/third-party-notices.sh` writes `/THIRD-PARTY-NOTICES` into each published image, and `release.sh` puts it beside the released binary. It holds the license files of the linked crates, the UI's packages and fonts, and Rust's standard library, read from the sources the build used.
 **Over:** `cargo-about`; a list in the repository; texts compiled into the binary.
 **Because:** most of these licenses ask that their text go with the binary. A list made with each image cannot go stale, and a short script needs no new tool.
 **Revisit if:** the relay or the local build is given to others. Neither has the file.

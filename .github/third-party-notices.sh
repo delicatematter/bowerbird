@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the license texts of everything linked into the bowerbird binary: its crates for
-# $CARGO_BUILD_TARGET, the UI's packages from ui/node_modules, and Rust's standard library.
+# $CARGO_BUILD_TARGET, the UI's packages from ui/node_modules and its fonts, and Rust's standard library.
 # Each text once, under the names of the packages that carry it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,6 +23,12 @@ cargo metadata --locked --format-version 1 --filter-platform "$CARGO_BUILD_TARGE
   .[][] | [.name, (.versions | join(", ")), .license, .homepage // "-", .paths[0]] | @tsv' >>"$work/packages"
 
 mkdir "$work/texts"
+# The fonts the UI embeds are in no package.
+for file in ui/src/fonts/*-LICENSE.txt; do
+  text=$work/texts/$(git hash-object "$file")
+  cp "$file" "$text"
+  echo "$(basename "$file" -LICENSE.txt) font (OFL-1.1)" >>"$text.names"
+done
 while IFS=$tab read -r name version license repository folder; do
   found=
   # Two levels down for C sources a crate carries, such as aws-lc.

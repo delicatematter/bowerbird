@@ -112,3 +112,8 @@ Settings > Tuner decides which release Bowerbird takes.
 - [Architecture notes](docs/architecture/README.md)
 - [Build and run from source](local/README.md)
 - [Working on Bowerbird](AGENTS.md)
+- [Report a bug or ask for a feature](CONTRIBUTING.md)
+
+## License
+
+[MIT](LICENSE)

@@ -128,7 +128,8 @@ publish() {
     --set-platform linux/amd64 \
     --entrypoint /bowerbird-relay,/config/relay.toml \
     --user 65534:65534 \
-    -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird >&2
+    -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird \
+    -l org.opencontainers.image.licenses=MIT >&2
 
   # Cloudflare: FROM scratch too, with its config; `hosted` turns the keys it is handed into files.
   layer "$work/cloudflare.tar" 0 bowerbird-relay etc config
@@ -138,7 +139,8 @@ publish() {
     --set-platform linux/amd64 \
     --entrypoint /bowerbird-relay,hosted,/config/relay.toml \
     --user 65534:65534 \
-    -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird >&2
+    -l org.opencontainers.image.source=https://github.com/delicatematter/bowerbird \
+    -l org.opencontainers.image.licenses=MIT >&2
   DIGEST=$(crane digest "$build:cloudflare")
 
   cloudflare_login
