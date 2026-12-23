@@ -406,14 +406,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   HDR is measured from the file's headers, as a scan reads it (8.1). A release that claimed HDR is not refused just because its file has none. With no file held, Bowerbird places it. With a file held, it must still be better without the HDR points. So a release taken only for its HDR is refused.
   - Tests: #2252: `a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_it_does_not_better`, `a_release_claiming_hdr_whose_file_has_none_is_judged_as_measured`, #2408: `under_prefer_hdr_an_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score` (`crates/bowerbird-engine/tests/choosing.rs`); `a_file_is_held_at_the_level_it_measured_not_the_one_claimed`; `a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_again`; `a_replacement_that_measures_no_better_than_the_file_held_is_refused`; `a_replacement_is_judged_over_the_running_time_of_the_file_held` (`crates/bowerbird-engine/tests/choosing.rs`); #2873: `a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest` (`crates/bowerbird-engine/tests/pack_against_held.rs`); `a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99`; `a_level_without_a_target_has_no_on_target_zone`; `a_file_outside_every_level_is_replaced_by_any_level`; `a_target_cleared_while_collecting_an_upgrade_takes_nothing`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched`; `a_canceled_wants_file_wants_no_better_and_is_never_upgraded`; `an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it`; `no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does`; `a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only` (`crates/bowerbird-engine/tests/better_copies.rs`)
   - Code: `CompiledProfile::upgrade`, `wants_better`; the Profile lives on the Title (`want_set`); `falls_short`, `refuse_no_better`, `held_file` (`bowerbird-engine/src/engine.rs`)
-- **2.7** A new install starts with five profiles. Setup saves them once. After that they are ordinary profiles: you can edit, rename or remove each one, and none comes back. Each has one level. The sizes are the smallest, target and largest, in GB an hour:
+- **2.7** A new install starts with five profiles. Setup saves them once. After that they are ordinary profiles: you can edit, rename or remove each one, and none comes back. The sizes of each one's own level are the smallest, target and largest, in GB an hour:
   - 2160p-lossless: 20, 40 and 70
   - 2160p-compressed: 3, 9 and 23
   - 1080p-lossless: 7, 20 and 30
   - 1080p-compressed: 0.8, 3.3 and 12
   - any: every resolution up to 200, with no target
 
-  A film that is out only below its level waits. Setup asks for each profile but `any` whether it should also take the resolution below, until the better one is out (8.12). You can also add a lower level yourself.
+  Each profile but `any` also takes the resolution below, until the better one is out. Setup asks about each one and can turn that off (8.12). An install set up when that was off by default keeps its profiles as they are. A profile added in the Tuner from one of these starts with its own level alone, and you can add a lower one yourself. A film that is out only below its profile's lowest level waits.
 
   Each user has a default profile, and a new request starts on it.
   - Until you choose a default, it is 2160p-compressed. If that profile is gone, it is 4k-web, and after that the first profile by name.
@@ -1819,7 +1819,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: every test in `crates/bowerbird-engine/tests/adopted.rs`; #2405: `a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan`, `a_recorded_miss_joins_the_film_held_without_a_file`, `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged`
 - **8.7** At setup, or whenever you ask, an import reads what a Radarr and a Sonarr hold. In Shadow, Bowerbird repeats the import on its own (8.15). An import never changes anything in Radarr or Sonarr. It does not keep the key you typed, except in Shadow.
 
-  Check reads the same and brings nothing in. It lists each quality profile in use and the profile its films or shows take here. The name decides that. A 4K name takes 2160p-compressed, or 2160p-lossless when it also says disc, Bluray or remux. A 1080p name that says one of those takes 1080p-lossless. Any other takes 1080p-compressed. You can change each one before Import, and later imports in Shadow keep your choice.
+  Check reads the same and brings nothing in. It lists each quality profile in use and the profile its films or shows take here. The name decides that. A 4K name takes 2160p-compressed, or 2160p-lossless when it also says disc, Bluray or remux. A 1080p name that says one of those takes 1080p-lossless. A name with no resolution takes 2160p-lossless when it says remux, and 2160p-compressed when it says only disc or Bluray. HD and SD count as a resolution. Any other takes 1080p-compressed. You can change each one before Import, and later imports in Shadow keep your choice.
 
   What comes in:
   - The same films and shows, with their files where they lie.
@@ -1845,17 +1845,20 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `import_item::want_scope`, `import_item::adopt` (`bowerbird_compare::import`), `want::widen_in`, `want::delete_seasonless_guess`; `MediaPaths::absent`, `Located::left_out`, `import_item` (`bowerbird_compare::import`); `Listed::profiles`, `SourceProfile::mapped`
 - **8.8** A film or show found on disk joins the library only when you import it. Until then it waits on the Import tab, and one warning says how many wait. The warning comes back when more are found.
 
-  The Import tab lists each film's file and each show's folder, with the match Bowerbird suggests and a profile. The profile starts on your default. A sure match starts ticked: the only one with that name and year, or the one an id in the folder's name gives. For any other match, tick the row or choose the film or show yourself. A show opens to its seasons on disk.
+  The Import tab lists each film's file and each show's folder, with the match Bowerbird suggests and a profile. The profile starts on your default. A sure match starts ticked: the only one with that name and year, or the one an id in the folder's name gives. For any other match, tick the row or choose the film or show yourself. A show opens to its seasons, where you choose which ones are wanted, and whether New episodes is on. Until the show is looked up, only the seasons on disk are listed, and their ticks cannot be changed. A show already requested keeps what it asks for.
 
   Import takes in every ticked row, and ignores the rest. You can import none. An ignored file or folder is listed again when it is renamed, or when you restore it (8.27). A row that fails stays, with the reason.
 
+  Once every match is suggested, the rows that wait for you come first: one without a sure match, and one whose import failed. A row you settle keeps its place.
+
   An import requests what it takes in, under the row's profile:
   - A film's request is done at once, unless its file is off target (3.3).
-  - A season with a file on disk is wanted whole, so its missing episodes are missing.
-  - A season with no file, the specials and new episodes are not wanted until you ask.
+  - A season with a file on disk starts ticked, the specials like any other season. It is wanted whole, so its missing episodes are missing.
+  - A season with no file is wanted only when you tick it.
+  - New episodes starts on. If you take out a season still airing, it turns off too (1.3).
 
   Neither a scan nor an import starts a search. A feed can bring what is missing, or a better file.
-  - Tests: `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`, `an_import_takes_its_files_off_the_list`, `one_warning_names_what_is_not_imported` (`crates/bowerbird-library/src/library_scan.rs`); `an_imported_film_is_never_searched_and_a_feed_upgrades_it`, `an_imported_show_wants_whole_each_season_it_has_a_file_of` (`crates/bowerbird-engine/tests/gone_files.rs`); `only_one_exact_result_fits_for_sure` (`crates/bowerbird-metadata/src/pick.rs`); "only a sure match starts ticked; an unsure one, several or none wait on a person" (`ui/scripts/import-rows.test.ts`)
+  - Tests: `a_scan_lists_what_no_title_has_and_takes_in_what_one_has`, `an_import_takes_its_files_off_the_list`, `one_warning_names_what_is_not_imported` (`crates/bowerbird-library/src/library_scan.rs`); `an_imported_film_is_never_searched_and_a_feed_upgrades_it`, `an_imported_show_wants_whole_each_season_it_has_a_file_of`, `an_imported_show_wants_the_seasons_a_person_chose` (`crates/bowerbird-engine/tests/gone_files.rs`); `only_one_exact_result_fits_for_sure` (`crates/bowerbird-metadata/src/pick.rs`); "only a sure match starts ticked; an unsure one, several or none wait on a person", "rows that wait on a person come first, each part in its order", "each season on disk starts wanted, the specials like any other, and one with no file does not", "a person's seasons and New episodes are what the import asks for" (`ui/scripts/import-rows.test.ts`)
   - Code: `unmatched::warn_not_imported`; `want::imported_scope`; `pick::fit`; `ImportScreen` (`ui/src/import-screen.tsx`)
 - **8.9** A film stored as several numbered files (cd1, cd2) counts as one copy only when it is clearly one film cut in pieces. An upgrade then replaces all of them.
 
@@ -1883,8 +1886,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `naming::placed_path` (`bowerbird-library/src/naming.rs`); `Engine::find_moved` (`bowerbird-engine/src/engine.rs`)
 - **8.12** After the first account is made, setup asks for what Bowerbird needs. It has eight steps, and any of them can be opened at any time:
   - Radarr and Sonarr: the address and key of either or both. Check shows what they hold, and which profile each of their quality profiles takes (8.7). Nothing comes in before a media path exists. Start in Shadow is here too.
-  - Profiles: the profile a film or show you add starts with, which you can change here. Then each starting profile (2.7) with its levels, and one switch that also allows the resolution below. The switches are off until you turn them on. Next writes the profiles and your pick.
-  - Media paths: after a Check, each folder Radarr and Sonarr use, filled in at its own path, for you to confirm or change. Without one, a folder for each kind's default; shows can use the films' folder. Save and scan waits until each folder is found (8.10). It saves the media paths and both defaults, starts their scans (8.2), and imports from Radarr and Sonarr. The step then shows each scan and the import, and Next waits until they end.
+  - Profiles: the profile a film or show you add starts with, which you can change here. Then each starting profile (2.7) with its levels, and one switch that also allows the resolution below. On a new install every switch starts on. Next writes the profiles and your pick.
+  - Media paths: after a Check, each folder Radarr and Sonarr use, filled in at its own path, for you to confirm or change. Without one, a folder for each kind's default; shows can use the films' folder. Save and scan waits until each folder is found (8.10). It saves the media paths and both defaults, starts their scans (8.2), and imports from Radarr and Sonarr. The step then shows each scan and the import. Next waits until the import ends and every media path's last scan succeeded. A refused or failed scan holds it. There, a media path can be scanned again or removed (8.13, 8.32), and Change paths adds another folder.
   - Import: what is on disk and is no film or show yet (8.8). With nothing to import, it goes on.
   - Missing: what a tracker you add next is searched for.
   - Download client: the address and sign-in from Settings > Downloads.
@@ -1893,7 +1896,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A tracker you add starts a search for everything missing (3.2), so the Missing step comes before it. For each media path, it shows how many films and episodes are missing here, how many of those Radarr and Sonarr miss too, and the difference. A difference over 10, and over a tenth of what they miss, is yellow. A media path opens to the films and shows only missing here, most missing first, each with the reason: Not on disk, or Imported from disk. Without an import, it shows only what is missing. It says how many requests are not looked up yet: what they miss is not in the number. It holds up nothing. Nothing outside setup makes this comparison.
 
-  Setup needs at least one media path. The Media paths step has no Skip, and setup cannot be skipped while there is none. The Profiles step has no Skip either, because Next with every switch off leaves the profiles as they are. Skip on any other step goes on, and its notice says what stays as it is, such as 0 Trackers. Skip or Done on the last step ends setup. Done with no media path is refused, with a link to the Media paths step.
+  Setup needs at least one media path. The Media paths step has no Skip, and setup cannot be skipped while there is none. The Profiles step has no Skip either, because Next with no switch changed leaves the profiles as they are. Skip on any other step goes on, and its notice says what stays as it is, such as 0 Trackers. Skip or Done on the last step ends setup. Done with no media path is refused, with a link to the Media paths step.
 
   On the Profiles step, a profile whose switch is on gets these levels below its own. A better one replaces a lower one once it is out.
   - 2160p-lossless: 2160p compressed, then 1080p lossless.
@@ -1907,7 +1910,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   A step reads Done once its setting is in place:
   - Profiles, once answered, or when no profile is left to ask about.
   - Radarr and Sonarr, once Check read them or an import finished without an error.
-  - Import, once every media path was scanned and nothing waits.
+  - Import, once every media path's last scan succeeded and nothing waits.
   - Missing, once you passed it.
   - Download client, once it answers. A client that does not answer shows its state instead, such as Not answering, and holds up nothing.
   - Agent, once a token exists.

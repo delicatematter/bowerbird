@@ -12,7 +12,7 @@ import { ARR_STEP_PATH, ONBOARDING_PATH, STEPS, awaitSaved, importDone, stepAt, 
 import { enterStays } from "../modal";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
-import { NO_ARR, scanEnded, type Arr } from "../setup-arr";
+import { NO_ARR, allScanned, type Arr } from "../setup-arr";
 import { ButtonPrimary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import { at } from "../tree";
@@ -167,8 +167,8 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     // Read by Check, it is brought in once the Media paths are saved.
     arr:
       from(imported, (run) => from(settings, ({ values }) => importDone(run, ARR_SOURCES.some(({ source }) => !!at(values, `compare.${source}.url`))))) || (arr.found ? true : undefined),
-    // Nothing waits once every scan ended: Done without a visit.
-    import: from(media, ({ media_paths }) => (media_paths.length > 0 && media_paths.every(scanEnded) ? from(waiting, ({ total }) => total === 0) : undefined)),
+    // Nothing waits once every scan succeeded: Done without a visit.
+    import: from(media, ({ media_paths }) => (allScanned(media_paths) ? from(waiting, ({ total }) => total === 0) : undefined)),
     // It asks for nothing, so seen is done.
     missing: furthest > STEPS.findIndex((one) => one.step === "missing") ? true : undefined,
     client: client === undefined ? undefined : client === "ready",

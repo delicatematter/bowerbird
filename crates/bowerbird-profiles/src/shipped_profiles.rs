@@ -24,7 +24,7 @@ const PROFILES: &[(&str, &str)] = &[
     ANY,
 ];
 
-/// The Levels setup adds under a Profile when a person allows the resolution below it.
+/// The Levels a Profile has under its own while the resolution below it is allowed.
 const LOWER: [(&str, &str); 4] = [
     (
         "2160p-lossless",
@@ -95,8 +95,8 @@ pub const RETIRED: [Retired; 2] = [
 /// older install's.
 pub const DEFAULTS: [&str; 2] = ["2160p-compressed", "4k-web"];
 
-/// Setup of a new install saves these once, each then a Profile like any other. After that
-/// only the Tuner's Add offers them.
+/// Each with its own Level alone, as the Tuner's Add offers them. Setup saves
+/// [`profiles_at_setup`].
 pub fn shipped_profiles() -> BTreeMap<ProfileId, Profile> {
     all_parsed(PROFILES)
 }
@@ -136,6 +136,18 @@ pub fn asked_at_setup() -> Vec<Asked> {
             Some(Asked { id, profile, lower })
         })
         .collect()
+}
+
+/// What setup of a new install saves, once, each then a Profile like any other: until a person
+/// answers, every one asked about takes the resolution below too.
+pub fn profiles_at_setup() -> BTreeMap<ProfileId, Profile> {
+    let mut profiles = shipped_profiles();
+    profiles.extend(
+        asked_at_setup()
+            .into_iter()
+            .map(|asked| (asked.id.clone(), asked.answered(true))),
+    );
+    profiles
 }
 
 fn all_parsed(profiles: &[(&str, &str)]) -> BTreeMap<ProfileId, Profile> {

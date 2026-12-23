@@ -276,8 +276,8 @@ async fn levels(registry: &Registry) -> Value {
     )
 }
 
-/// Setup writes the Profiles once, from its answers. Every answer
-/// is no until given, and a Profile a person edited is theirs.
+/// Setup writes the Profiles once, each with the resolution below allowed until answered, and a
+/// Profile a person edited is theirs.
 #[tokio::test]
 async fn setup_writes_the_profiles_from_its_answers() {
     let dir = tempfile::tempdir().unwrap();
@@ -288,14 +288,22 @@ async fn setup_writes_the_profiles_from_its_answers() {
         "2160p-compressed": ["2160p compressed"], "2160p-lossless": ["2160p lossless"],
         "any": ["any both"],
     });
-    assert_eq!(levels(registry).await, own, "one Level each");
+    let lower = json!({
+        "1080p-compressed": ["1080p compressed", "720p both"],
+        "1080p-lossless": ["1080p lossless", "1080p compressed", "720p both"],
+        "2160p-compressed": ["2160p compressed", "1080p both"],
+        "2160p-lossless": ["2160p lossless", "2160p compressed", "1080p lossless"],
+        "any": ["any both"],
+    });
+    assert_eq!(levels(registry).await, lower, "allowed until answered");
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["profiles_answered"], false, "{state}");
-
-    let answered = call(registry, "onboarding_profiles", json!({})).await;
-    assert_eq!(answered["change"], Value::Null, "all no");
-    assert_eq!(answered["profiles_answered"], true);
-    assert_eq!(levels(registry).await, own);
+    let allowed = |state: &Value| -> Vec<Value> {
+        (state["profiles"].as_array().unwrap().iter())
+            .map(|profile| profile["allow_lower"].clone())
+            .collect()
+    };
+    assert_eq!(allowed(&state), [true; 4], "{state}");
 
     let all = [
         "2160p-lossless",
@@ -305,17 +313,22 @@ async fn setup_writes_the_profiles_from_its_answers() {
     ];
     let yes = json!({ "allow_lower": all });
     let answered = call(registry, "onboarding_profiles", yes.clone()).await;
-    assert_eq!(answered["change"], json!(all));
-    let lower = json!({
-        "1080p-compressed": ["1080p compressed", "720p both"],
-        "1080p-lossless": ["1080p lossless", "1080p compressed", "720p both"],
-        "2160p-compressed": ["2160p compressed", "1080p both"],
-        "2160p-lossless": ["2160p lossless", "2160p compressed", "1080p lossless"],
-        "any": ["any both"],
-    });
+    assert_eq!(answered["change"], Value::Null, "as it was");
+    assert_eq!(answered["profiles_answered"], true);
     assert_eq!(levels(registry).await, lower);
-    let again = call(registry, "onboarding_profiles", yes.clone()).await;
-    assert_eq!(again["change"], Value::Null, "as it was");
+
+    let answered = call(registry, "onboarding_profiles", json!({})).await;
+    assert_eq!(answered["change"], json!(all), "all no");
+    assert_eq!(levels(registry).await, own);
+    // An install set up before the default changed has this on disk.
+    drop(app);
+    let app = crate::app_offline(dir.path());
+    let registry = &app.registry;
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(allowed(&state), [false; 4], "a start changes none: {state}");
+    let answered = call(registry, "onboarding_profiles", yes.clone()).await;
+    assert_eq!(answered["change"], json!(all));
+    assert_eq!(levels(registry).await, lower);
 
     let mine = json!({"config": [{"kind": "profile", "id": "1080p-compressed",
         "item": {"levels": [{"resolution": "sd"}]}}]});

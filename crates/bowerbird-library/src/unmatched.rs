@@ -1,7 +1,7 @@
 //! A person settling what a scan left alone: `library_adopt` says which film or show a
 //! file is, `library_ignore` says a path is not media.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
@@ -9,7 +9,7 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind,
-    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, TagOrigin, Title,
+    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, Scope, TagOrigin, Title,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
@@ -111,6 +111,13 @@ pub struct LibraryAdoptInput {
     /// The episode a file holds. Default: what its name says.
     #[serde(default)]
     pub episode: Option<PartNumber>,
+    /// Seasons of a show to want whole, 0 the specials. Default: each one with a file here. A
+    /// Title already asked for keeps its own.
+    #[serde(default)]
+    pub seasons: Option<BTreeSet<u32>>,
+    /// Whether seasons announced later are wanted. Default: true for a show.
+    #[serde(default)]
+    pub new_episodes: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -133,8 +140,8 @@ impl Operation for LibraryAdopt {
     const DESCRIPTION: &'static str = "Import a film or show a scan found, or say which one a \
         video file it could not match is: the files become that Title's, creating the Title if \
         the Library has none with these ids (or name and year). Pass the kind, name, year and ids \
-        of a title_search result. The Title is then wanted: a film, or each season of a show with \
-        a file here, whole. Never moves or renames a file, and searches for nothing.";
+        of a title_search result. The Title is then wanted: a film, or a show's \
+        `seasons` and `new_episodes`. Never moves or renames a file, and searches for nothing.";
     type Input = LibraryAdoptInput;
     type Output = LibraryAdoptOutput;
 
@@ -383,8 +390,8 @@ fn picked(
 }
 
 /// Gives an imported Title nobody decided on yet its Want under the picked Profile, and logs the
-/// import. A show is wanted by season, each one it has a file of whole; its specials and later
-/// seasons are not. What is missing waits for a Feed or a person, as after any import.
+/// import. A show is wanted by season, those `input` names or else each one it has a file of,
+/// whole. What is missing waits for a Feed or a person, as after any import.
 fn ask_for(
     connection: &Connection,
     input: &LibraryAdoptInput,
@@ -402,9 +409,17 @@ fn ask_for(
         },
     )?];
     let decided = title.profile_id.is_some() || title.locked;
-    let scope = want::imported_scope(connection, &title)?;
-    if decided || scope.is_empty() {
+    if decided {
         return Ok((title, logged));
+    }
+    let new_episodes = input.new_episodes.unwrap_or(true);
+    let scope = match &input.seasons {
+        Some(seasons) if title.kind.is_show() => Scope::seasons(seasons.clone(), new_episodes),
+        _ => want::imported_scope(connection, &title, new_episodes)?,
+    };
+    if scope.is_empty() {
+        want::set_profile_in(connection, title_id, &input.profile_id)?;
+        return Ok((want::title(connection, title_id)?, logged));
     }
     let new = NewWant {
         kind: title.kind,

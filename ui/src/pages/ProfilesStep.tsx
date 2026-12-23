@@ -57,8 +57,8 @@ function Lower({ asked, lower, onLower }: { asked: SetupProfile[]; lower: string
     <>
       <h2>What you accept</h2>
       <p>
-        Every film and show has a Profile, which says what to download for it. Each of these takes one resolution. Allow the one below it to have something to
-        watch sooner: Bowerbird replaces it once the better one is out.
+        Every film and show has a Profile, which says what to download for it. With the resolution below allowed, you have something to watch sooner: Bowerbird
+        replaces it once the better one is out.
       </p>
       <div className="kind-slots" style={{ "--kinds": 2 } as CSSProperties}>
         {asked.map((one) => {

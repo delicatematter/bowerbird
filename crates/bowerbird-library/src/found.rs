@@ -28,6 +28,10 @@ pub struct FoundOnDisk {
     pub resolutions: Vec<Resolution>,
     /// By season, 0 the specials. Episodes named by air date or Absolute number are not in it.
     pub seasons: BTreeMap<u32, SeasonOnDisk>,
+    /// The air dates episodes are named by.
+    pub aired: BTreeSet<String>,
+    /// The Absolute numbers episodes are named by.
+    pub absolute: BTreeSet<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -200,10 +204,20 @@ impl StoredFound {
     pub(crate) fn served(&self) -> FoundOnDisk {
         let mut by_season: BTreeMap<u32, (BTreeSet<PartNumber>, Vec<&StoredFile>)> =
             BTreeMap::new();
+        let mut aired = BTreeSet::new();
+        let mut absolute = BTreeSet::new();
         for file in &self.files {
             for part in &file.parts {
-                let FileNumbering::Numbered(at) = part else {
-                    continue;
+                let at = match part {
+                    FileNumbering::Numbered(at) => at,
+                    FileNumbering::Aired(day) => {
+                        aired.insert(day.clone());
+                        continue;
+                    }
+                    FileNumbering::Absolute(number) => {
+                        absolute.insert(*number);
+                        continue;
+                    }
                 };
                 let (episodes, files) = by_season.entry(at.season).or_default();
                 episodes.insert(*at);
@@ -231,6 +245,8 @@ impl StoredFound {
             bytes: self.files.iter().map(|file| file.bytes).sum(),
             resolutions: resolutions(self.files.iter()),
             seasons,
+            aired,
+            absolute,
         }
     }
 }

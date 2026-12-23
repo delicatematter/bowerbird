@@ -8,7 +8,7 @@ import { BinButton } from "../bin";
 import { useRefusal } from "../form-hold";
 import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
-import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, libraryWithout, movedPast, put, tagsOf, tagsText, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
@@ -956,8 +956,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       save({ ...item, media_paths: movedPast(entries, entry, past, by) });
       setMoving((last) => ({ id: entry.id as string, kind, by, n: (last?.n ?? 0) + 1 }));
     };
-    const remove = (id: string, defaults: Record<string, string>) =>
-      save({ ...item, ...defaults, media_paths: (media_paths ?? []).filter((other) => idOf(other) !== id) });
+    const remove = (id: string, defaults: Record<string, string>) => save(libraryWithout(item, id, defaults));
     const change = (kind: string, id: string) =>
       save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
     // The first place a Media path shows keeps its controls' plain names; a later one names its column (#1890).
@@ -1179,15 +1178,16 @@ type Removal = {
   id: string;
   /** Where this Remove is, beside its Media path's name: empty where the Media path first shows. */
   named: string;
-  others: Placed[];
+  others: { id: string }[];
   /** The Kinds whose Default it is: the confirm picks the next one of each. */
   defaultOf: string[];
   status?: MediaPathStatus;
-  onRemove: (defaults: Record<string, string>) => void;
+  /** As `Delete.onDelete`: a promise keeps the dialog open until it ends. */
+  onRemove: (defaults: Record<string, string>) => unknown;
 };
 
 /** The last Media path cannot go; a Default goes in one save with the Default picked in its place (BEHAVIORS 8.32). */
-function RemovePath(props: Removal) {
+export function RemovePath(props: Removal) {
   const { id, named, others, defaultOf, status } = props;
   const [picked, setPicked] = useState<Record<string, string>>({});
   const what = `Media path ${id}`;

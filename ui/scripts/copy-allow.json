@@ -301,7 +301,7 @@
   },
   {
     "file": "src/pages/ProfilesStep.tsx",
-    "text": "Every film and show has a Profile, which says what to download for it. Each of these takes one resolution. Allow the one below it to have something to watch sooner: Bowerbird replaces it once the better one is out.",
+    "text": "Every film and show has a Profile, which says what to download for it. With the resolution below allowed, you have something to watch sooner: Bowerbird replaces it once the better one is out.",
     "reason": "This setup step explains more than a page does (BEHAVIORS.md 8.12)."
   },
   {

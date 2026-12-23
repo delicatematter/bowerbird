@@ -941,7 +941,7 @@ pub fn match_title_in(
             seasonless: true, ..
         } = want.scope.selection
     {
-        want.scope = imported_scope(transaction, &title.title())?;
+        want.scope = imported_scope(transaction, &title.title(), want.scope.future)?;
         record.selection = want.scope.selection.clone();
     }
     // Moved Parts may have a person's `file_gone` answer to keep, and joined ones a file;
@@ -2665,16 +2665,19 @@ pub(crate) fn held_scope(
 }
 
 /// What importing a Title's files asks for: the film, or each season the show has a file of,
-/// whole. Its specials and later seasons are not in it. Episodes a scan named by air date or
-/// Absolute number have no season yet: [`WantRecord::imported`] says what the match does.
-pub fn imported_scope(connection: &Connection, title: &Title) -> Result<Scope, StoreError> {
+/// whole, specials like any other, and with `new_episodes` what is announced later. Episodes a
+/// scan named by air date or Absolute number have no season yet: [`WantRecord::imported`] says
+/// what the match does.
+pub fn imported_scope(
+    connection: &Connection,
+    title: &Title,
+    new_episodes: bool,
+) -> Result<Scope, StoreError> {
     let selection = if title.kind.is_show() {
         let mut held = parts(connection, &title.id)?;
         held.retain(|part| part.state == PartState::Available);
         Selection::Chosen {
-            seasons: (held.iter().filter_map(|part| part.season))
-                .filter(|season| *season > 0)
-                .collect(),
+            seasons: held.iter().filter_map(|part| part.season).collect(),
             seasonless: held.iter().any(|part| part.season.is_none()),
         }
     } else {
@@ -2682,7 +2685,7 @@ pub fn imported_scope(connection: &Connection, title: &Title) -> Result<Scope, S
     };
     Ok(Scope {
         selection,
-        future: false,
+        future: new_episodes && title.kind.is_show(),
         specials: false,
     })
 }

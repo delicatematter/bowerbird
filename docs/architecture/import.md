@@ -131,7 +131,11 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 | 4K: `2160`, `4K`, `UHD` or `Ultra HD` | `2160p-compressed` | `4k-web` |
 | 4K, and a disc: `Bluray`, `disc` or `remux` | `2160p-lossless` | `4k-web` |
 | `1080`, and a disc | `1080p-lossless` | `1080p-web` |
+| no resolution, and `remux` | `2160p-lossless` | `4k-web` |
+| no resolution, and `Bluray` or `disc` without `remux` | `2160p-compressed` | `4k-web` |
 | anything else | `1080p-compressed` | `1080p-web` |
+
+`HD` and `SD` count as a resolution.
 
 - **Kept:** an `import_run` keeps the Profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so Shadow's hourly run follows what was confirmed. A quality profile first seen by such a run takes its name's.
 - **Fallback:** `profile_id` is used for an item with no quality profile, or where the Profile was removed here.

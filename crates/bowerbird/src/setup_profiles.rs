@@ -8,7 +8,7 @@ use std::path::Path;
 use bowerbird_core::Profile;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_profiles::{RETIRED, older_profiles, shipped_profiles};
+use bowerbird_profiles::{RETIRED, older_profiles, profiles_at_setup};
 use bowerbird_settings::config::{
     ids_before_load, is_set_up, mark_set_up, rename_before_load, write_before_load,
 };
@@ -23,7 +23,7 @@ pub(crate) fn run(config_dir: &Path, store: &Store) -> anyhow::Result<()> {
     }
     let saved = ids_before_load::<Profile>(config_dir)?;
     let set = if saved.is_empty() && store.call_at_start(|connection| is_new(connection))? {
-        shipped_profiles()
+        profiles_at_setup()
     } else {
         older_profiles()
     };

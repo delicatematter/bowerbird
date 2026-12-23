@@ -204,7 +204,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 **Revisit if:** people ask for the shipped numbers back, or an improved one should reach installs already set up.
 
 ### Setup asks which Profiles take the resolution below
-**Chose:** the first start writes each Profile with its own Level. `onboarding_profiles` then adds the Levels in `profiles/lower/` to the ones allowed, or takes them off again, only while the Profile is as setup wrote it. In GB/h, min, target and max:
+**Chose:** the first start writes each Profile with its own Level and the Levels in `profiles/lower/` under it. `onboarding_profiles` then takes those off the ones not allowed, or adds them again, only while the Profile is as setup wrote it. In GB/h, min, target and max:
 
 | Profile | Gets |
 |---|---|
@@ -214,7 +214,7 @@ Three things judge a Release. The Rules are fixed and the same for every Profile
 | `1080p-compressed` | 720p: 0.6, 1.7 and 6 |
 
 **Over:** waiting for the answers before any Profile is written, which leaves an install nobody walks through setup with none; asking again after an edit.
-**Because:** under a 2160p Profile, a lossless 1080p copy is worth more than a compressed one, so the 1080p range of both kinds runs from the compressed min to the lossless max and aims at the lossless target. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h; 95% are under 4.1. The 720p max is near Radarr's default, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p Releases reach.
+**Because:** a new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p Profile, a lossless 1080p copy is worth more than a compressed one, so the 1080p range of both kinds runs from the compressed min to the lossless max and aims at the lossless target. The 720p min and target are the 5th percentile and the median of 5,190 real 720p Releases, 0.56 and 1.65 GB/h; 95% are under 4.1. The 720p max is near Radarr's default, 100 MB a minute or 6.3 GB/h (Sonarr's is 130, 8.2). Both prefer 95 MB a minute, 6 GB/h, at every resolution, which fewer than 5% of 720p Releases reach.
 **Revisit if:** people miss the choice at setup and edit Levels to get it.
 
 ### An older install is set up at its first start
