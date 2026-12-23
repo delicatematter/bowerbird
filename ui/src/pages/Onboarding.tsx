@@ -8,7 +8,7 @@ import { ADDRESS_PLACEHOLDER, START_IN_SHADOW, connectionsSave, type Given, type
 import { DraftProvider, FieldError, HelpMark, judged, SecretNamesUnder, useDraft } from "../fields";
 import { FormHold, SubmitButton, useHeld, useRefusal } from "../form-hold";
 import { Refusals } from "../form";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, furthestStep, stepMark, type Step } from "../onboarding";
 import { GoActive } from "../go-active";
 import { enterStays } from "../modal";
 import { inShadow } from "../nav";
@@ -77,6 +77,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
   const { query } = useLocation();
   const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
+  const furthest = furthestStep(at);
   const go = (next: Step) => navigate(stepPath(next));
   const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const shown = useClientState();
@@ -121,7 +122,7 @@ export function Onboarding({ mode }: { mode?: Mode }) {
       )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
-          const mark = stepMark(index, at, STEPS.map(({ step: one }) => done[one]), state.status === "ready" && state.value.skipped);
+          const mark = stepMark(index, at, furthest, STEPS.map(({ step: one }) => done[one]), state.status === "ready" && state.value.skipped);
           // A set client that does not answer reads its state word, not Skipped (#2497).
           const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
           const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];

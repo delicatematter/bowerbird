@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STEPS, countedWarnings, opensOnboarding, stepAt, stepMark } from "../src/onboarding.ts";
+import { STEPS, countedWarnings, opensOnboarding, stepAt, furthestStep, stepMark } from "../src/onboarding.ts";
 
 const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: false, unfinished, metadata: null, profiles: [], profiles_answered: false });
 
@@ -28,9 +28,15 @@ test("setup counts no Warning for a download client not set yet; every other pag
 });
 
 test("a passed step's mark is the same whichever other step is open", () => {
-  const marks = (done: boolean[], index: number) => new Set(done.map((_, at) => at).filter((at) => at !== index).map((at) => stepMark(index, at, done)));
-  assert.deepEqual(marks([true, false, true], 1), new Set(["skipped"]), "a later step is done");
+  const marks = (done: boolean[], index: number) => new Set(done.map((_, at) => at).filter((at) => at !== index).map((at) => stepMark(index, at, 2, done)));
+  assert.deepEqual(marks([true, false, true], 1), new Set(["skipped"]), "a later step was opened");
   assert.deepEqual(marks([true, false, true], 0), new Set(["done"]));
-  assert.equal(stepMark(1, 0, [true, false, false]), undefined, "not passed yet");
-  assert.equal(stepMark(1, 0, [true, false, false], true), "skipped", "onboarding was skipped");
+  assert.equal(stepMark(1, 0, 0, [true, false, true]), undefined, "a later step done by itself passes nothing");
+  assert.equal(stepMark(1, 0, 0, [true, false, false], true), "skipped", "onboarding was skipped");
+});
+
+test("the furthest step opened is kept while a person goes back", () => {
+  const held = new Map<string, string>();
+  const kept = { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) };
+  assert.deepEqual([0, 3, 1].map((at) => furthestStep(at, kept)), [0, 3, 3]);
 });

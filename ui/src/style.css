@@ -2011,6 +2011,7 @@ td .field-error {
 
 .toolbar-end {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-5);
   margin-left: auto;
 }
@@ -2520,6 +2521,11 @@ td .field-error {
   gap: var(--space-4) var(--space-7);
   min-width: 0;
   min-height: var(--control);
+}
+
+/* Holds the room of what a press may show (rule 34). */
+.held-room {
+  visibility: hidden;
 }
 
 /* Under the value it is about. */
@@ -5511,6 +5517,11 @@ table.account-list {
     padding-left: calc(116px + var(--space-7));
   }
 
+  /* The picked Profile's size wraps to its own line and takes the held room. */
+  .setting-line:has(.profile-pick-line > .type-small) > .held-room {
+    display: none;
+  }
+
   .pick-dialog .release-table :is(th, td):is(:nth-child(2), :nth-child(4), :nth-child(5)) {
     display: none;
   }
@@ -5520,8 +5531,17 @@ table.account-list {
     display: none;
   }
 
+  /* A season's note breaks only between words. */
+  .seasons :is(th, td) {
+    padding-inline: var(--space-3);
+  }
+
+  .season-open {
+    gap: var(--space-3);
+  }
+
   .seasons th:nth-child(1) {
-    width: 76px;
+    width: 60px;
   }
 
   .seasons th:nth-child(2) {
@@ -5529,7 +5549,7 @@ table.account-list {
   }
 
   .seasons :is(th, td):nth-child(4) {
-    width: 92px;
+    width: 72px;
     white-space: nowrap;
   }
 
@@ -5540,6 +5560,16 @@ table.account-list {
   .season > summary {
     display: flex;
     flex-wrap: wrap;
+  }
+
+  /* Under its label at the dialog's full width, so a Level breaks only between words. */
+  .facts > dd:has(> .profile-select > .profile-levels) {
+    grid-column: 1 / -1;
+  }
+
+  .facts .profile-levels :is(th, td) {
+    padding-inline: var(--space-4);
+    overflow-wrap: break-word;
   }
 
   .grid {
@@ -6510,6 +6540,7 @@ td.row-actions {
 
 .organizer-picks {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-5);
 }

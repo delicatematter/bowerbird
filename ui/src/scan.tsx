@@ -5,7 +5,7 @@ import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { say } from "./notice";
 import type { GoneCounts, LibraryScanOutput, MediaPathStatus, ScanRefusal } from "./types";
-import { RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
+import { DOCTOR_RAN_LABEL, NO_FINDINGS, RUNNING_LABEL, SCANNED_LABEL, WARNING_KIND_LABEL, countOf, errorWords, scanWords, sizeTextLabel, sizeLabel } from "./words";
 
 /** Why a scan changed nothing in a place: "4 of 6 files not found · limit 10% · nothing removed". */
 export function refusalWords(refused: ScanRefusal): string {
@@ -27,9 +27,10 @@ export function refusalWords(refused: ScanRefusal): string {
 
 /**
  * The notice once every Media path a scan started shows its end in `media_path_list`: Scanned with
- * what it found, or Scan refused naming each it refused. False while one has not ended.
+ * what it found, or Scan refused naming each it refused. False while one has not ended. `findings`: Run Doctor's scan,
+ * which says how many findings the Library holds now, none too.
  */
-export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[]): boolean {
+export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[], findings?: () => Promise<number>): boolean {
   const scanned = started.media_paths.map((id) => listed.find((media_path) => media_path.media_path_id === id));
   const since = (at: string | undefined) => !!at && at >= started.started_at;
   const ended = (media_path: MediaPathStatus | undefined) =>
@@ -44,8 +45,10 @@ export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus
   const refusedWords = refused.length > 0 ? `${WARNING_KIND_LABEL.scan_refused}: ${refused.join(", ")}` : undefined;
   const sum = (key: "adopted" | "known" | "unmatched" | "gone") => found.reduce((total, scan) => total + scan[key], 0);
   const name = started.media_paths.length === 1 ? started.media_paths[0] : undefined;
-  const answer = [scanWords({ adopted: sum("adopted"), known: sum("known"), unmatched: sum("unmatched"), gone: sum("gone") }), refusedWords];
-  say({ word: SCANNED_LABEL, name, answer: answer.filter(Boolean).join(" · ") });
+  const answer = (said: string) => [said, refusedWords].filter(Boolean).join(" · ");
+  const saySummed = () => say({ word: SCANNED_LABEL, name, answer: answer(scanWords({ adopted: sum("adopted"), known: sum("known"), unmatched: sum("unmatched"), gone: sum("gone") })) });
+  if (findings) findings().then((count) => say({ word: DOCTOR_RAN_LABEL, answer: answer(count === 0 ? NO_FINDINGS : countOf(count, "finding")) }), saySummed);
+  else saySummed();
   return true;
 }
 

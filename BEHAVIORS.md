@@ -284,6 +284,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - what is deleted, and the button then reads Save and delete
   - which downloads stop
   - which settings change, with the tags a new match brings
+  - what the page says each edit does, such as Looks for larger files once saved, or Searches 8 missing episodes on a season
 
   One refused change refuses the whole save. Preview names each refused change and why. A picked release cannot be saved together with a new match, because it was listed for the old one.
 
@@ -544,7 +545,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Every edit ranks each film and show again, once you stop typing for 0.4 seconds. An edit asks no tracker.
   - The ranking is the engine's own (`release_rank`), over the last search of each film or show. So a value you try ranks exactly as it will once saved. The page computes no score.
   - A film or show is marked when its pick differs from what the saved values pick. The same release name from another tracker counts as different.
-  - The count in the Tuner's head covers only films and shows that were searched before.
+  - The count in the Tuner's head covers only films and shows that were searched before. With none, no count shows.
   - While a level is refused (2.2), you cannot press Preview, and Fitting keeps its last scores.
 
   When it searches:
@@ -685,7 +686,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   You can switch a schedule off, or give it any length from one minute to 365 days (`15m`, `6h`, `1d`). You change both in its row, and Save keeps the change with no restart. A wrong length is refused when you leave its box or save. Zero or less reads At least 1m, and over a year reads At most 365d.
 
-  Two schedules have no switch, because each follows a setting. Their rows say On or Off, and only their length can be changed:
+  Two schedules cannot be switched here, because each follows a setting. Their tick shows whether they are on and takes no click. Only their length can be changed:
   - The certificate schedule is on exactly while Let's Encrypt is set up (9.42).
   - The watch sync schedule is on exactly while a Jellyfin or a Plex has Sync watch data on (8.44).
 
@@ -1864,7 +1865,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - First scan, once a media path was scanned.
   - Agent, once a token exists.
 
-  A step you passed without its setting reads Skipped, whichever step is open. You passed it when a later step is open or done. Once setup was skipped, every other step without its setting reads Skipped too.
+  A step you passed without its setting reads Skipped, whichever step is open. You passed it once you opened a later step. A later step that is done does not count, because saving a media path starts the first scan. Once setup was skipped, every other step without its setting reads Skipped too.
 
   Setup is unfinished until a media path exists or someone skipped it. Removing the last media path makes it unfinished again, unless setup was ever skipped. While it is unfinished, a missing download client, media path or tracker raises no warning and no hard error. Each appears when setup ends, and is never dated earlier. A settings file that does not load is a hard error all the same (7.9).
 
@@ -2103,6 +2104,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Moves gives the size, and names why a move is refused.
   - Removals says files stay on disk. When the removal deletes files, the group reads Deletions and gives the size. A removal that is refused or holds no bytes gives neither.
 
+  The button says Apply and delete when a removal deletes files, and Apply and remove when files stay.
+
   Confirming queues each change as a Task (8.39). Cancel keeps every mark. A refused change is not queued. Its row reads Refused with the reason, and keeps its mark.
 
   A row shows its Tasks while they wait or run, such as `Unlock queued`, or `Move 1 / 3` for several. It shows Failed after any fails. Once all are done it shows nothing, and the mark is gone.
@@ -2181,7 +2184,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   It then reads the clock at up to 40 evenly spaced places, 2 MiB each, and adds up the steady runs between the jumps. The bytes at a jump count at the pace of the steady runs. In the third case it keeps the longer of the two readings. So a file joined from two clips reads the two clips' sum, not about 26 hours.
   - Tests: `a_clock_that_restarts_reads_both_clips_added_up`, `a_restart_that_a_wrap_could_explain_reads_both_clips_added_up`, `a_clock_that_jumps_further_than_its_bytes_hold_reads_both_clips_added_up`, `a_straight_clock_makes_no_sample_read`, `a_clock_that_wraps_once_reads_straight`, `a_straight_clock_of_uneven_pace_reads_last_minus_first` (`crates/bowerbird-files/src/process/mpeg_ts.rs`)
   - Code: `mpeg_ts::read`, `Clocks::sampled` (`crates/bowerbird-files/src/process/mpeg_ts.rs`); `read_headers` (`crates/bowerbird-files/src/process/header_reader.rs`)
-- **8.48** Library Doctor finds wrong files in the library and lets you act on them. Run Doctor in the Organizer (8.40) queues a scan of every media path. The list then sorts Findings first, an order only the Organizer has.
+- **8.48** Library Doctor finds wrong files in the library and lets you act on them. Run Doctor in the Organizer (8.40) queues a scan of every media path. The list then sorts Findings first, an order only the Organizer has. When the scan ends, a notice says that Doctor ran and how many findings there are, or that there are none.
 
   A finding is one of five:
   - `short`: a film under half its listed running time (8.1).

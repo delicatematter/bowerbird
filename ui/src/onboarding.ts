@@ -29,13 +29,22 @@ export function stepAt(query: URLSearchParams): number {
 export type StepMark = "done" | "skipped";
 
 /**
- * Done once its setting holds, the open one too. Skipped when passed without it: a later step is open or done, or
- * onboarding was skipped. `done`: every step's, in order.
+ * Done once its setting holds, the open one too. Skipped when the person passed it without: a later step was opened
+ * (`furthest`), or onboarding was skipped. A later step that is done passes nothing: a saved Media path starts its scan.
  */
-export function stepMark(index: number, at: number, done: boolean[], skipped = false): StepMark | undefined {
+export function stepMark(index: number, at: number, furthest: number, done: boolean[], skipped = false): StepMark | undefined {
   if (done[index]) return "done";
   if (index === at) return undefined;
-  return index < at || skipped || done.slice(index + 1).includes(true) ? "skipped" : undefined;
+  return index < furthest || skipped ? "skipped" : undefined;
+}
+
+const FURTHEST = "bowerbird.onboarding_step";
+
+/** The furthest step opened in this browser tab, `at` counted; a reload or a look at another page keeps it. */
+export function furthestStep(at: number, kept: Pick<Storage, "getItem" | "setItem"> = sessionStorage): number {
+  const furthest = Math.max(at, Number(kept.getItem(FURTHEST)) || 0);
+  kept.setItem(FURTHEST, String(furthest));
+  return furthest;
 }
 
 /** Only the home page sends a person to onboarding, so every other page stays reachable. */

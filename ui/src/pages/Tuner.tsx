@@ -206,7 +206,7 @@ function Board({ live, fields, band, removeRefused, shipped }: BoardProps) {
   const head = (
     <PageHead
       title="Tuner"
-      summary={`${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
+      summary={known.length > 0 && `${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
           {/* The count stands before Preview, as every Settings page's stands before Save, and grows leftward (rule 34). */}

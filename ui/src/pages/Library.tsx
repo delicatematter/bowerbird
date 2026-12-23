@@ -9,6 +9,7 @@ import {
   KINDS,
   QUALITIES,
   FINDINGS_SORT,
+  liveFindings,
   SORTS,
   STATES,
   WATCHED_SORT,
@@ -76,6 +77,9 @@ async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): 
   if (again && rows.size !== page.total) return everyHeld(arrived, false);
   return { rows: [...rows.values()], mediaPaths: page.media_paths.map((tab) => tab.media_path_id) };
 }
+
+/** The findings of every held Title now: the rows on the page may be older than the scan that just ended. */
+const heldFindings = async () => (await everyHeld(() => undefined)).rows.reduce((sum, row) => sum + liveFindings(row).length, 0);
 
 const DECADES = Array.from({ length: 11 }, (_, n) => `${2020 - n * 10}s`);
 
@@ -245,7 +249,7 @@ export function Library() {
     );
   const shared: Shared = { listed, view, whole, summary, tabRow, bar, mediaPath: filters.mediaPath, setFilters };
   return filters.organize && !none ? (
-    <OrganizeLibrary {...shared} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
+    <OrganizeLibrary {...shared} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} findings={heldFindings} />
   ) : (
     <CardsLibrary {...shared} none={none} clear={chipped ? clear : undefined} address={address} noMatch={noMatch} />
   );
@@ -316,7 +320,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
 }
 
 /** Organize Library: the table, its marks and Apply; Back to Library drops the marks. */
-function OrganizeLibrary(props: Shared & { onDoctor: () => void }) {
+function OrganizeLibrary(props: Shared & { onDoctor: () => void; findings: () => Promise<number> }) {
   const { listed, view, whole } = props;
   // Here, not in the Organizer, so the leave guard sees them; leaving the view drops them.
   const marks = useState<Marks>({});
@@ -339,7 +343,7 @@ function OrganizeLibrary(props: Shared & { onDoctor: () => void }) {
       {listed.status === "failed" ? (
         <ErrorBox error={listed.error} />
       ) : whole && view ? (
-        <Organizer rows={whole} shown={view.shown} marks={marks} bar={props.bar} onDoctor={props.onDoctor} />
+        <Organizer rows={whole} shown={view.shown} marks={marks} bar={props.bar} onDoctor={props.onDoctor} findings={props.findings} />
       ) : (
         <Loading />
       )}

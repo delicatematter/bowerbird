@@ -152,6 +152,10 @@ export const SKIPPED_LABEL = "Skipped";
 /** A Library scan that ended: its Activity row and its notice (#2463). */
 export const SCANNED_LABEL = "Scanned";
 
+/** Run Doctor's end, before how many findings the Library holds. */
+export const DOCTOR_RAN_LABEL = "Doctor ran";
+export const NO_FINDINGS = "no findings";
+
 /** An onboarding step's mark in the step line. */
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
 
@@ -934,12 +938,15 @@ function channelsLabel(channels: number): string {
   return layouts[channels] ?? `${channels} ch`;
 }
 
-const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language", languageDisplay: "standard" });
 
-/** "English" for `en`, "Brazilian Portuguese" for `pt-BR`; the tag itself when it names no language. */
-function languageName(tag: string): string {
+/** "Brazilian Portuguese": how a track's own name may say its language. */
+const DIALECT_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
+
+/** "English" for `en`, "Portuguese (Brazil)" for `pt-BR`, as `choiceWords` names a Language; the tag itself when it names no language. */
+function languageName(tag: string, names = LANGUAGE_NAMES): string {
   try {
-    return LANGUAGE_NAMES.of(tag) ?? tag;
+    return names.of(tag) ?? tag;
   } catch {
     return tag;
   }
@@ -951,16 +958,16 @@ export const KIND_WORDS: Record<"hearing_impaired" | "commentary" | "forced", st
 ) as Record<"hearing_impaired" | "commentary" | "forced", string[]>;
 
 /**
- * A track's name beside its language and kinds, only where it says more: "Brazilian" beside Brazilian Portuguese,
+ * A track's name beside its language and kinds, only where it says more: "Brazilian" beside Portuguese (Brazil),
  * "SDH" on a hearing-impaired track and "English SDH" on an English one are left out.
  */
 function trackName(
-  language: string | undefined,
+  tag: string | null | undefined,
   name: string | null | undefined,
   kinds: Partial<Record<keyof typeof KIND_WORDS, boolean | null>> = {},
 ): string | undefined {
   if (!name) return undefined;
-  const said = new Set<string>(language?.toLowerCase().match(/\p{L}+/gu));
+  const said = new Set<string>(tag && `${languageName(tag)} ${languageName(tag, DIALECT_NAMES)}`.toLowerCase().match(/\p{L}+/gu));
   for (const kind of Object.keys(KIND_WORDS) as (keyof typeof KIND_WORDS)[]) {
     if (kinds[kind]) KIND_WORDS[kind].forEach((word) => said.add(word));
   }
@@ -972,7 +979,7 @@ function trackName(
 function audioLine(audio: AudioTrack): string {
   const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
   const language = audio.language ? languageName(audio.language) : undefined;
-  return dotJoined([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.commentary && "Commentary", audio.default && "Default", trackName(language, audio.name, audio)]);
+  return dotJoined([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.commentary && "Commentary", audio.default && "Default", trackName(audio.language, audio.name, audio)]);
 }
 
 /**
@@ -993,7 +1000,7 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
   for (const subtitle of tracks.subtitles ?? []) {
     const format = subtitle.format ? SUBTITLE_FORMAT_WORDS[subtitle.format] : "";
     const language = subtitle.language ? languageName(subtitle.language) : undefined;
-    const marks = [trackName(language, subtitle.name, subtitle), subtitle.hearing_impaired && "SDH", subtitle.commentary && "Commentary", subtitle.forced && "Forced"].filter(Boolean).join(", ");
+    const marks = [trackName(subtitle.language, subtitle.name, subtitle), subtitle.hearing_impaired && "SDH", subtitle.commentary && "Commentary", subtitle.forced && "Forced"].filter(Boolean).join(", ");
     const said = [language, marks && (language ? `(${marks})` : marks)].filter(Boolean).join(" ");
     const languages = byFormat.get(format) ?? new Set<string>();
     if (said) languages.add(said);
@@ -1402,15 +1409,17 @@ export const OIDC_WORD = "OIDC";
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
   oidc: "OIDC",
+  portuguese_br: "Portuguese (Brazil)",
   qbittorrent: DOWNLOAD_CLIENT_NAME,
   sd: "SD",
+  spanish_latino: "Spanish (Latin America)",
   xfs: "XFS",
   zfs: "ZFS",
 };
 
 /**
  * A settings group's name or a choice's value in words: `tvdb` reads "TheTVDB".
- * A name `field` serves wins: `portuguese_br` reads "Portuguese (Brazil)" as the server names it (#2078).
+ * A name `field` serves wins; a Language reads the same without one, as on an Adapter's page (#2078).
  */
 export function choiceWords(value: string, field?: Pick<Field, "choices" | "choice_names"> & Partial<Pick<Field, "key">>): string {
   const served = field?.choice_names?.[field.choices.indexOf(value)];

@@ -59,6 +59,8 @@ docker run -d --name bowerbird --user 0:0 --restart unless-stopped \
   ghcr.io/delicatematter/bowerbird:latest
 ```
 
+qBittorrent must already run beside it and see the same media folder. Then open `http://<machine>:7979`, create your account and walk through setup.
+
 ## Agents
 
 MCP is how an AI app uses other programs. Connect Bowerbird to Claude and you can ask it to find a film, add a tracker or explain why a film is still missing.

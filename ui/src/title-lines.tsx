@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { useCancelDownload } from "./cancel-download";
-import { ErrorBox, PathName, ReleaseName, WantLine, WantPill, When, useAction, useChoices } from "./common";
+import { ErrorBox, PathName, ReleaseName, WantLine, WantPill, When, useAction } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { ProfileSelect } from "./profile-select";
@@ -12,8 +12,7 @@ import { isWantable } from "./rematch";
 import { offersNewEpisodes } from "./scope";
 import { asks } from "./scope-adding";
 import { SettingLine } from "./setting-line";
-import { against } from "./size-scale";
-import { sizesFor } from "./size-slider";
+import { useFits } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
 import { draftedWords, needsProfile, newEpisodesOn, tagAdded, tagRemoved, type EditKey, type TitleEdits } from "./title-draft";
@@ -48,7 +47,7 @@ export function TitleLines(props: {
   const entry = (one: { name: string; year?: number | null }) => `${source}: ${withoutYear(one.name, one.year)}${one.year == null ? "" : `, ${one.year}`}`;
   return (
     <div className="setting-lines">
-      <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile}>
+      <SettingLine label="Profile" {...line("profile")} error={unprofiled ? REQUIRED : refused.profile} room={show && (title.profile_id === null || profileId === null)}>
         <ProfileSelect
           brief
           value={edits.profile ?? title.profile_id ?? ""}
@@ -222,10 +221,7 @@ function Looking({ got, edits, profileId, parts }: { got: TitleGetOutput; edits:
   const { title, want, want_state: state } = got;
   const detail = useWantDetail(want, state);
   const names = useNames();
-  const choices = useChoices();
-  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
-  const judged = profile && sizesFor(got, profile);
-  const fits = judged?.held && against(judged.sizes, judged.held.bytes);
+  const fits = useFits(got, profileId);
   const drafted = draftedWords(got, edits, fits);
   const words = releaseWords(got, parts, fits, Date.now(), detail && (detail.last_attempt?.outcome ?? null));
   const missing = !drafted && parts.some((part) => part.state === "missing");

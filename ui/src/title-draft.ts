@@ -1,7 +1,7 @@
 // What a Title's page has changed and not saved: every edit, what `title_save` is asked, and what Preview says Save does.
 import { asks } from "./scope-adding.ts";
 import type { SavePart, Title, TitleGetOutput, TitleMetadata, TitleMoveOutput, TitleSaveInput, TitleSaveOutput, TitleSeason } from "./types.ts";
-import { countOf, isShow, nameAndYear, seasonLabel } from "./words.ts";
+import { countOf, dotJoined, isShow, nameAndYear, seasonLabel } from "./words.ts";
 
 export type Picked = { name: string; sizeText: string };
 
@@ -239,7 +239,12 @@ const tagsSaid = (has: string[], no: string[]) => {
   return said.charAt(0).toUpperCase() + said.slice(1);
 };
 
-/** Each edited setting as it is and as Save leaves it; `saved` is the plan's Title, whose new match brings Tags of its own, `aim` is the size a Profile aims for here. */
+/** What the season's own line promises beyond its After: a picked Release stands under Downloads, and Not wanted is the After. */
+function seasonPromise(group: TitleSeason, edit: SeasonEdit): string | undefined {
+  return edit.release || (edit.wanted === false && !edit.delete && group.parts_available === 0) ? undefined : seasonNote(group, edit);
+}
+
+/** Each edited setting as it is and as Save leaves it, a season with what its line promises; `saved` is the plan's Title, whose new match brings Tags of its own, `aim` is the size a Profile aims for here. */
 export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags">, aim: (profileId: string) => string | undefined = () => undefined): SettingChange[] {
   const { title } = got;
   const rows: SettingChange[] = [];
@@ -259,7 +264,7 @@ export function settingsOf(got: Got, edits: TitleEdits, saved: Pick<Title, "tags
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
     if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;
     const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${have} of ${group.parts_out_all || group.parts_total}`;
-    row(seasonLabel(group.season), of(group.wanted, group.parts_available), of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available));
+    row(seasonLabel(group.season), of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit)]));
   }
   if (edits.newEpisodes !== undefined) row("New episodes", onOff(!edits.newEpisodes), onOff(edits.newEpisodes));
   if (edits.locked !== undefined) row("Locked", onOff(!edits.locked), onOff(edits.locked));

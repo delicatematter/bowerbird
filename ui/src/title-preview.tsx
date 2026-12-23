@@ -35,8 +35,8 @@ export function RefusedPreview({ refused, onClose }: { refused: [name: string, w
   );
 }
 
-export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The one file a film's move takes, under both folders. */ film?: string; /** The move goes to another disk. */ copies?: boolean; onSave: () => void; onCancel: () => void }) {
-  const { plan, settings, film, copies, onSave, onCancel } = props;
+export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: SettingChange[]; /** The Release line as the draft words it. */ looks?: string; /** The one file a film's move takes, under both folders. */ film?: string; /** The move goes to another disk. */ copies?: boolean; onSave: () => void; onCancel: () => void }) {
+  const { plan, settings, looks, film, copies, onSave, onCancel } = props;
   const { move, deleted, canceled, release_names: releases } = plan;
   const searches = searchLine(plan);
   const deletes = deleted.length > 0;
@@ -49,6 +49,7 @@ export function TitlePreviewDialog(props: { plan: PreviewedSave; settings: Setti
       </div>
       <div className="dialog-scroll">
         {searches && <Section name="Searches">{searches}</Section>}
+        {looks && <Section name="Release">{looks}</Section>}
         {releases.length > 0 && (
           <Section name="Downloads" figure={countOf(releases.length, "Release")}>
             {releases.map((name) => (

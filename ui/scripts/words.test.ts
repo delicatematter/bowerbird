@@ -697,7 +697,7 @@ test("#2565: one dense line per track, languages by name, unknown facts left out
   assert.deepEqual(lines, [
     { kind: "Video", line: "HEVC · 10-bit · 23.976 fps" },
     { kind: "Audio", line: "TrueHD 7.1 · Atmos · English · Default · Main" },
-    { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
+    { kind: "Audio", line: "AC-3 5.1 · Portuguese (Brazil)" },
     { kind: "Audio", line: "Cantonese" },
     { kind: "Subtitles", line: "PGS · Hungarian (Forced)" },
     { kind: "Subtitles", line: "" },
@@ -723,8 +723,8 @@ test("#2619: subtitles read one line per format, each language once, a name its 
     audio: [{ codec: "ac3", channels: 6, language: "pt-BR", name: "Brazilian" }],
   });
   assert.deepEqual(lines, [
-    { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
-    { kind: "Subtitles", line: "SRT · English (SDH), Brazilian Portuguese, Portuguese (Brazilian), French" },
+    { kind: "Audio", line: "AC-3 5.1 · Portuguese (Brazil)" },
+    { kind: "Subtitles", line: "SRT · English (SDH), Portuguese (Brazil), Portuguese (Brazilian), French" },
     { kind: "Subtitles", line: "PGS · English (Forced), German (man)" },
   ]);
 });

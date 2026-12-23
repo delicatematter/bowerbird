@@ -72,13 +72,13 @@ export const HINTS: Record<string, string> = {
   "schedules.ask_if_still_wanted_after": "Asks if you still want something not found for this long.",
 
   // Schedules
-  "schedule.certificate": "Gets and renews the Let's Encrypt certificate.",
+  "schedule.certificate": "Renews the certificate. On while `lets_encrypt_email` is set.",
   "schedule.new_releases": "Checks each Tracker's newest Releases for what you want.",
   "schedule.library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule.missing_search": "Searches for everything missing when a Tracker has no Feed.",
   "schedule.pruning": "Deletes old Activity and finished Jobs.",
   "schedule.title_refresh": "Checks for new episodes and updates film and show details.",
-  "schedule.watch_sync": "Reads what you watched from Jellyfin and Plex.",
+  "schedule.watch_sync": "Reads plays. On while Jellyfin or Plex syncs watch data.",
 
   // A Tracker
   "tracker.adapter": "The site's kind. Your agent can add one that is not here.",

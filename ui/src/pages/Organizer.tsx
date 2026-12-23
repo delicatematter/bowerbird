@@ -153,6 +153,8 @@ export function Organizer(props: {
   bar: (actions: ReactNode) => ReactNode;
   /** After Run Doctor queued its scans: the list sorts findings first. */
   onDoctor: () => void;
+  /** How many findings the Library holds now, read again. */
+  findings: () => Promise<number>;
 }) {
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
@@ -179,6 +181,7 @@ export function Organizer(props: {
       deleting={settings.status === "ready" && deletesFiles(settings.value)}
       bar={props.bar}
       onDoctor={props.onDoctor}
+      findings={props.findings}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
@@ -219,6 +222,8 @@ function Board(props: {
   deleting: boolean;
   bar: (actions: ReactNode) => ReactNode;
   onDoctor: () => void;
+  /** How many findings the Library holds now, read again. */
+  findings: () => Promise<number>;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
@@ -409,7 +414,7 @@ function Board(props: {
             </ButtonSecondary>
             <Help about="Keys" text={<KeyList />} />
           </span>
-          <RunDoctor onRan={props.onDoctor} />
+          <RunDoctor onRan={props.onDoctor} found={props.findings} />
           <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
             Unmark all
           </button>
@@ -787,6 +792,8 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const shown = error ?? failed;
   const deletes = (i: number) => planned?.removals[i]?.deletes_files;
   const bytesWhere = (deleting: boolean) => plan.removals.reduce((sum, row, i) => sum + (deletes(i) === deleting ? row.bytes : 0), 0);
+  // Until the plan says, and for one it refuses, the setting does.
+  const deletesSome = planned ? planned.removals.some((one) => one.deletes_files ?? deleting) : deleting;
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
@@ -804,7 +811,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
           lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
         />
-        <Group head={dotJoined([`${deleting ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
+        <Group head={dotJoined([`${deletesSome ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
         <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
         <Group
           head={`Ignore · ${plan.ignores.length}`}
@@ -818,7 +825,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
         {removals > 0 ? (
-          <Confirm action={busy ? DOING_LABEL.Apply : `Apply and remove ${countOf(removals, "Title")}`} onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
+          <Confirm action={busy ? DOING_LABEL.Apply : `Apply and ${deletesSome ? "delete" : "remove"} ${countOf(removals, "Title")}`} back="Cancel" onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
         ) : (
           <>
             <SaveButton submit="Apply" saving={saving} onSave={apply} />
@@ -1001,13 +1008,13 @@ function Opened(props: {
   );
 }
 
-/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first, and the notice says how it ended. */
-function RunDoctor({ onRan }: { onRan: () => void }) {
+/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first, and the notice says how many it found. */
+function RunDoctor({ onRan, found }: { onRan: () => void; found: () => Promise<number> }) {
   const loaded = useMediaPaths();
   const scan = useAction();
   const [started, setStarted] = useState<LibraryScanOutput>();
   useEffect(() => {
-    if (started && loaded.status === "ready" && sayScanEnded(started, loaded.value.media_paths)) setStarted(undefined);
+    if (started && loaded.status === "ready" && sayScanEnded(started, loaded.value.media_paths, found)) setStarted(undefined);
   }, [started, loaded]);
   const scanning = scan.pending || (loaded.status === "ready" && loaded.value.media_paths.some((media_path) => media_path.scanning));
   return (

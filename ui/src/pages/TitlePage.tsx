@@ -13,10 +13,10 @@ import { Link, redirect, useLocation } from "../router";
 import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
-import { TitleSizes, useAim } from "../size-slider";
+import { TitleSizes, useAim, useFits } from "../size-slider";
 import { TableRow } from "../table-row";
 import { MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
-import { changesOf, editName, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
+import { changesOf, draftedWords, editName, pending, seasonEdited, settingsOf, unsent, wantedAfter, type EditKey, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
 import { TitlePick } from "../title-pick";
@@ -197,6 +197,9 @@ function Drafted({ got }: { got: TitleGetOutput }) {
   const film = edits.move && !show && edits.move.files.length === 1 ? edits.move.files[0].path.slice(edits.move.folder.length + 1) : undefined;
   const profileId = edits.profile === undefined ? title.profile_id : edits.profile || null;
   const wanted = wantedAfter(got, edits);
+  const fits = useFits(got, profileId);
+  // As the Release line: a running Download or a picked Release stands there instead.
+  const looks = edits.release || got.downloads.length > 0 ? undefined : draftedWords(got, edits, fits);
   return (
     <article className="title-page">
       <TitleSide got={got} />
@@ -252,7 +255,7 @@ function Drafted({ got }: { got: TitleGetOutput }) {
         <History title={title} />
       </div>
       {previewing && (
-        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan.title, aim)} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
+        <TitlePreviewDialog plan={previewing.plan} settings={settingsOf(got, previewing.of, previewing.plan.title, aim)} looks={looks} film={film} copies={previewing.of.move?.copies} onSave={() => answer(true)} onCancel={() => answer(false)} />
       )}
       {cannot && <RefusedPreview refused={cannot} onClose={() => setCannot(undefined)} />}
       {panel && "pick" in panel && (

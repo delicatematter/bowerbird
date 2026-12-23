@@ -104,11 +104,14 @@ function Row({ schedule }: { schedule: Schedule }) {
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="On">
-        {schedule.follows ? (
-          <span className={pillClass(schedule.on ? undefined : "off")}>{schedule.on ? "On" : "Off"}</span>
-        ) : (
-          <Checkbox type="inside-table-row" on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
-        )}
+        {/* One that follows a setting is switched there, as its `?` says (rule 14). */}
+        <Checkbox
+          type="inside-table-row"
+          on={schedule.follows ? schedule.on : edit.on}
+          label={`${name} on`}
+          disabled={schedule.follows}
+          onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)}
+        />
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         <span className="when-editor">

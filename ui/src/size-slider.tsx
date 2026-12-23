@@ -1,7 +1,7 @@
 // A file's size against its Profile's target and allowed range (docs/components.md, Size slider).
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useChoices } from "./common";
-import { averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
+import { against, averageOf, heldSizes, levelOf, placedOn, scaleTo, sizesAt, type Sizes } from "./size-scale";
 import type { ProfileSummary, TitleGetOutput } from "./types";
 import { isShow, sizeHeading, sizeLabel, sizeSpan, spanMinutes } from "./words";
 
@@ -29,10 +29,10 @@ export function SizeSlider(props: { sizes: Sizes; scale: number; held?: number; 
 }
 
 /** The slider with its headline and what its two marks mean. */
-export function SizePanel(props: { heading: ReactNode; sizes: Sizes; scale: number; held?: number; label?: string }) {
-  const { heading, sizes, ...slider } = props;
+export function SizePanel(props: { heading: ReactNode; sizes: Sizes; scale: number; held?: number; label?: string; /** Only its room. */ hidden?: boolean }) {
+  const { heading, sizes, hidden, ...slider } = props;
   return (
-    <section className="panel size-panel">
+    <section className={`panel size-panel${hidden ? " held-room" : ""}`} aria-hidden={hidden || undefined}>
       <h2 className="type-title">{heading}</h2>
       <SizeSlider sizes={sizes} {...slider} />
       <p className="size-legend type-small">
@@ -77,13 +77,23 @@ export function useAim(got: TitleGetOutput): (profileId: string) => string | und
   };
 }
 
+/** Its files against the sizes of the Profile it has or a draft gives it; undefined with none to judge. */
+export function useFits(got: TitleGetOutput, profileId: string | null): "over" | "under" | "on" | undefined {
+  const choices = useChoices();
+  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
+  const judged = profile && sizesFor(got, profile);
+  return judged?.held && against(judged.sizes, judged.held.bytes);
+}
+
 /**
  * A Title's panel under the Profile it has or, once another is picked, that one: its file, or a show's average episode,
- * against that Profile's sizes. None where there is no running time or no Profile to size it by.
+ * against that Profile's sizes. None where there is no running time to size it
+ * by; with no Profile its room is held, so picking one moves nothing (rule 34).
  */
 export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; profileId: string | null; wanted: boolean }) {
   const choices = useChoices();
-  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === profileId) : undefined;
+  const profiles = choices.status === "ready" ? choices.value.profiles : [];
+  const profile = profileId === null ? profiles[0] : profiles.find((one) => one.id === profileId);
   const judged = profile && sizesFor(got, profile);
   if (!judged) return null;
   const { sizes, held } = judged;
@@ -94,6 +104,7 @@ export function TitleSizes({ got, profileId, wanted }: { got: TitleGetOutput; pr
   const aim = profileId !== got.title.profile_id && sizes.target !== null ? sizeLabel(sizes.target) : undefined;
   return (
     <SizePanel
+      hidden={profileId === null}
       heading={
         aim
           ? heading.split(aim).map((words, at) => (
