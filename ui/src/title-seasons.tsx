@@ -35,6 +35,8 @@ import {
   newestFirst,
   pillClass,
   seasonLabel,
+  seeksBetter,
+  shortQuality,
   sizeLabel,
   trackLines,
   undated,
@@ -189,6 +191,8 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
               <Fragment key={file.id}>
                 {file.unchecked && <span className="tone-info">{UNCHECKED_WORD[file.unchecked]}</span>}
                 {file.not_found && <span className="tone-error">{NOT_FOUND}</span>}
+                {/* Beside a running upgrade it would read as what that one brings. */}
+                {!upgrade && seeksBetter(got.title, file) && <span className="tone-info held-quality">{shortQuality(file.quality, file.revision)}</span>}
               </Fragment>
             ))}
             {upgrade?.release_name && <ReleaseName name={upgrade.release_name} className="muted" />}

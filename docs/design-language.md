@@ -32,7 +32,7 @@ Code and reviews cite a rule by its number, and a number never changes. The rule
 - **32. No dead space.** A row, a field or a section leaves no empty room beside it. Tighten the layout instead.
   Code: every box on a Settings page spans the page, and its settings columns fill the box (`.settings-form`, `style.css`).
 - **34. Pressing a control never moves, resizes or restyles another element.**
-  Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
+  Code: the Settings Save bar stays, idle, beside head actions (`DraftProvider`, `fields.tsx`); a Title page's, on a phone, at the bottom of the window (`style.css`); `ColumnTable` columns; a row's or Media path's Remove asks over it (`style.css`); `ButtonSecondary` with `ask`.
 - **58. No page is busy.** Count:
   - A settings group has at most 10 setting rows. More is two groups.
   - A table row has at most 5 fields to edit, its order arrows and bin not counted.
@@ -294,6 +294,7 @@ The classes that change a thing's look. Rule 64.
 | `.nav-count` | `alert` |
 | `.search-row` | `on` |
 | `.bar-fill` | `fetching` `queued` |
+| `.save-bar` | `bottom` |
 | `.card` | `card-show` |
 | `.poster` | `drawn` |
 | `.card-note` | `trouble` |

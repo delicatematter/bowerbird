@@ -2604,10 +2604,6 @@ td .field-error {
   margin-left: var(--space-3);
 }
 
-.title-main > .save-bar.bottom {
-  margin-bottom: var(--space-9);
-}
-
 .title-main .meta .kind {
   gap: var(--space-4);
 }
@@ -2710,8 +2706,9 @@ td .field-error {
   width: 10%;
 }
 
+/* Room for the quality beside the state; the six are shares of their sum. */
 .seasons th:nth-child(4) {
-  width: 16%;
+  width: 21%;
 }
 
 .seasons th:nth-child(6) {
@@ -2746,6 +2743,11 @@ td .field-error {
 
   .seasons th:nth-child(4) {
     width: 100px;
+  }
+
+  .seasons .held-quality {
+    display: block;
+    margin-left: 0;
   }
 
   .seasons th:nth-child(6) {
@@ -2785,6 +2787,10 @@ td .field-error {
 .episode-name > .figure {
   flex: none;
   min-width: 30px;
+}
+
+.held-quality {
+  margin-left: var(--space-4);
 }
 
 .seasons > tbody > tr:is(.episode, .episode-off) > td {
@@ -5571,6 +5577,20 @@ table.account-list {
     white-space: nowrap;
   }
 
+  /* Under the state, and into the empty room before the row's mark. */
+  .held-quality {
+    display: block;
+    width: max-content;
+    max-width: 160px;
+    margin-left: 0;
+    white-space: normal;
+  }
+
+  /* The season's own indent, so a name does not run into the state. */
+  .seasons tr:is(.episode, .episode-off) > td:nth-child(2) {
+    padding-left: var(--space-3);
+  }
+
   .seasons th:nth-child(6) {
     width: 134px;
   }
@@ -5699,6 +5719,27 @@ table.account-list {
   .save-bar.top {
     position: static;
     margin-bottom: var(--space-6);
+  }
+
+  /* At the bottom of the window instead, and last on the page: an edit moves nothing (rule 34), and the page's end clears it. */
+  .title-page .save-bar.top {
+    display: none;
+  }
+
+  .title-main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .title-main .save-bar.bottom {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--layer-raised);
+    order: 1;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: var(--space-6) var(--gutter);
+    border-top: 1px solid var(--line);
+    background: var(--page);
   }
 
   .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {

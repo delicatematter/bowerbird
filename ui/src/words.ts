@@ -363,6 +363,9 @@ export function soughtWords(show: boolean, { missing, better, seeks }: Pick<Save
 export const barredBy = (why: NotSearched | null | undefined): NotSearched | undefined =>
   why && why !== "quota_spent" && why !== "rate_limited" && why !== "canceled" ? why : undefined;
 
+/** Whether a better file is looked for in this one's place: never while its Title is Locked. */
+export const seeksBetter = (title: Pick<TitleGetOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
+
 /**
  * A Title page's Release line with no Download: what is looked for. `fits`: its files against their target, as the size
  * panel draws them. `last`: the Want's last search, as its card words it; null for none, undefined until read. `barred`:
@@ -378,7 +381,7 @@ export function releaseWords(
 ): string {
   const { title, want, want_state: state, media_files: files } = got;
   const looking = !!want && want.state !== "canceled";
-  const better = title.locked ? 0 : new Set(files.filter((file) => file.wants_better).map((file) => file.part_id)).size;
+  const better = new Set(files.filter((file) => seeksBetter(title, file)).map((file) => file.part_id)).size;
   const missing = looking ? parts.filter((part) => part.state === "missing" || part.state === "searching").length : 0;
   const show = isShow(title.kind);
   if (show || better > 0) {
