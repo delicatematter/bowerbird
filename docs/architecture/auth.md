@@ -233,11 +233,11 @@ The person signs in on the UI's `/authorize` page, then allows or denies the age
 **Chose:** `client_id` is the https address of the agent's Client ID Metadata Document. Bowerbird fetches it at each login, 5 KiB at most.
 - `client_name` names the Token: one line, 64 characters at most, without control, zero-width or text-direction characters.
 - `redirect_uri` must be in the document's `redirect_uris` exactly. A loopback address may use any port (RFC 8252 7.3).
-- Only public clients are accepted.
+- Only public clients are accepted: `none` must be in the document's `token_endpoint_auth_methods_supported`. Beside that list, `token_endpoint_auth_method` is only a preference, and ChatGPT's prefers a key. Without the list, the single field must be `none` or absent.
 - The document's host is resolved once, and only a public address is connected to. While `server.public_url` is on loopback, the document may be there too, over plain http.
 
 **Over:** Dynamic Client Registration, caching documents, a list of allowed hosts.
-**Because:** the 2026-07-28 spec deprecates registration, and Claude Code and the Claude apps publish documents. There is then no client to store. Only a signed-in person's request makes Bowerbird fetch one, but a link can make their browser ask, so nothing on Bowerbird's own network is fetched.
+**Because:** the 2026-07-28 spec deprecates registration, and Claude Code, the Claude apps and ChatGPT publish documents. There is then no client to store. Only a signed-in person's request makes Bowerbird fetch one, but a link can make their browser ask, so nothing on Bowerbird's own network is fetched.
 **Given up:** an agent whose document is only on a private network cannot log in.
 **Revisit if:** an agent people need can only register, or serves its document on a private network.
 
