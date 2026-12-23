@@ -946,7 +946,7 @@ fn delete_seasons(
     let parts = want::parts(transaction, title_id)?;
     let of_seasons = |part: &&Part| part.season.is_some_and(|season| seasons.contains(&season));
     let wanted = (parts.iter().filter(of_seasons)).find(|part| {
-        (scope.as_ref()).is_some_and(|scope| scope.covers_season(part.season, &parts))
+        (scope.as_ref()).is_some_and(|scope| scope.wanted_of(part.season, &parts) > 0)
     });
     if let Some(season) = wanted.and_then(|part| part.season) {
         written.refused.push(SaveRefusal {

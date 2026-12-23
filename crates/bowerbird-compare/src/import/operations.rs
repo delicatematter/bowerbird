@@ -203,6 +203,10 @@ pub struct ImportInput {
     /// The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
+    /// import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
+    /// itself, and bring nothing in.
+    #[serde(default)]
+    pub keep_only: bool,
 }
 
 /// What one source holds.
@@ -358,6 +362,8 @@ impl Shared {
     ) -> Result<(Vec<Source>, ProfileId, ImportState), OperationError> {
         self.refuse_with_no_media_path()?;
         let (sources, profile_id) = self.sources(input)?;
+        // Before a run already going refuses this one: the next still reads them.
+        self.keep_confirmed(&sources).await?;
         let started = self.start(asked).await?;
         Ok((sources, profile_id, started))
     }
@@ -709,7 +715,6 @@ impl Shared {
 
     /// Every source's films or shows, counted before the slow part.
     async fn list(&self, sources: Vec<Source>) -> Result<Vec<(Source, Listed)>, OperationError> {
-        self.keep_confirmed(&sources).await?;
         let mut listed = Vec::new();
         for source in self.with_kept(sources).await? {
             let holds = source.arr.list().await?;
@@ -1075,6 +1080,11 @@ impl Operation for ImportRun {
         context: CallContext,
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
+        if input.keep_only {
+            let (sources, _) = self.0.sources(input)?;
+            self.0.keep_confirmed(&sources).await?;
+            return Ok(self.0.state.lock().await.clone());
+        }
         let (sources, profile_id, state) = self.0.claim(input, Asked::Person).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
         // leave `running` set with no run behind it.

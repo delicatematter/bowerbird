@@ -241,6 +241,16 @@ impl World {
         (dir, saved, poller)
     }
 
+    /// `import_run`'s answer.
+    pub async fn import_run(&self, input: Value) -> Value {
+        let mut registry = Registry::default();
+        bowerbird_compare::import::register(&mut registry, &self.importer).unwrap();
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, "import_run", input).await.unwrap()
+    }
+
     /// `compare_list`'s answer over this store, with `sonarr` and `radarr` stored as for
     /// [`Self::poller`].
     pub async fn compare_list(&self, sonarr: Option<String>, radarr: Option<String>) -> Value {

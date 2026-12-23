@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STATES } from "../src/states.ts";
-import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
+import { changesOf, draftedWords, looksInput, needsProfile, newEpisodesOn, partlyWanted, pending, refusedKeys, saveInput, searchLine, seasonEdited, seasonNote, seasonSelected, settingsOf, tagAdded, tagRemoved, unsent, wantedAfter, type TitleEdits } from "../src/title-draft.ts";
 import type { SaveLooks, TitleGetOutput, TitleSaveOutput, TitleSeason } from "../src/types.ts";
 import { numbersIn } from "./numbers-in.ts";
 
@@ -37,6 +37,15 @@ test("a season taken off while it airs turns New episodes off, and back on gives
   assert.equal(newEpisodesOn(show, taken), false);
   assert.deepEqual(changesOf(pending(show, taken)), ["newEpisodes", "season.13"]);
   assert.deepEqual(changesOf(pending(show, seasonSelected(show, taken, airing, true))), []);
+});
+
+test("a season wanted in part says how much, and is changed both ways", () => {
+  const part = season(11, { wanted: false, parts_wanted: 5, parts_total: 10 });
+  const got = { ...show, seasons: [half, part] } as TitleGetOutput;
+  assert.deepEqual(numbersIn(partlyWanted(part)), ["5", "10"]);
+  assert.equal(partlyWanted(season(11, { wanted: false, parts_wanted: 0 })), undefined);
+  assert.equal(partlyWanted(season(12, { parts_wanted: 30 })), undefined);
+  for (const wanted of [true, false]) assert.deepEqual(pending(got, { seasons: { 11: { wanted } } }), { seasons: { 11: { wanted } } });
 });
 
 test("a finished season taken off leaves New episodes", () => {

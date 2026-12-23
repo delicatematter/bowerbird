@@ -339,6 +339,50 @@ async fn taking_out_a_season_still_airing_stops_new_episodes_and_a_finished_one_
     );
 }
 
+/// New episodes took season 3's third episode in after its season was taken out. A change of
+/// another season, or of New episodes, leaves it wanted; one of its own season takes it out.
+#[tokio::test(start_paused = true)]
+async fn a_season_wanted_in_part_keeps_its_episodes_until_it_is_changed_itself() {
+    let page = Page::new().await;
+    page.save(json!({"seasons_unwanted": [3]})).await.unwrap();
+    page.save(json!({"new_episodes": true})).await.unwrap();
+    let mut later = marrow();
+    let mut joined = later.parts.last().unwrap().clone();
+    joined.number = Some(3);
+    later.parts.push(joined);
+    let (title, bus) = (page.title.clone(), page.bus.clone());
+    let today = bowerbird_core::date::today();
+    (page.store)
+        .call(move |c| want::refresh_title(c, &bus, &title, &later, &today))
+        .await
+        .unwrap();
+    for (change, whole, wanted) in [
+        (json!({}), false, 1),
+        (json!({"seasons_unwanted": [1]}), false, 1),
+        (json!({"new_episodes": false}), false, 1),
+        (json!({"seasons_wanted": [1]}), false, 1),
+        (json!({"seasons_wanted": [3]}), true, 3),
+        (json!({"seasons_unwanted": [3]}), false, 0),
+    ] {
+        page.save(change.clone()).await.unwrap();
+        let got = page.got().await;
+        let season = (got["seasons"].as_array().unwrap().iter())
+            .find(|season| season["season"] == 3)
+            .unwrap();
+        assert_eq!(season["wanted"], whole, "{change}");
+        assert_eq!(season["parts_wanted"], wanted, "{change}");
+        let title = page.title.clone();
+        let parts = (page.store).call(move |c| want::parts(c, &title)).await;
+        let stored = (parts.unwrap().iter())
+            .filter(|part| part.season == Some(3) && part.state != PartState::Skipped)
+            .count();
+        assert_eq!(stored, wanted, "{change}");
+        let delete = page.plan(json!({"seasons_deleted": [3]})).await;
+        let refused = delete["refused"].as_array().unwrap().len();
+        assert_eq!(refused, usize::from(wanted > 0), "{change}: {delete}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn deleting_a_season_deletes_its_files_only_and_keeps_a_file_another_season_shares() {
     let page = Page::new().await;

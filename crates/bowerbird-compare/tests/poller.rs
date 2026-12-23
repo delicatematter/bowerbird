@@ -363,6 +363,47 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     );
 }
 
+/// Setup in Shadow goes on from its Import step without an import: what was picked there is kept
+/// with no Media path yet too, and the first import Shadow runs by itself reads it.
+#[tokio::test]
+async fn what_setup_picked_without_an_import_is_what_shadow_imports_by() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let dir = tempfile::tempdir().unwrap();
+    let picked = |folders: Value| {
+        json!({
+            "radarr_url": format!("{url}/radarr"), "radarr_api_key": common::KEY,
+            "radarr_profiles": {"Kept As It Is": "1080p-lossless"},
+            "radarr_root_folders": folders, "keep_only": true,
+        })
+    };
+    World::new().import_run(picked(json!({}))).await;
+
+    let world = World::with_media_path(Some(dir.path().join("films")));
+    let answer = world
+        .import_run(picked(json!({"/elsewhere": "films"})))
+        .await;
+    assert_eq!(answer["started_at"], Value::Null, "nothing ran: {answer}");
+    let folders = world.store.call(|c| {
+        let mut kept = c.prepare("SELECT folder, media_path_id FROM import_root_folder")?;
+        let rows = kept.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<(String, String)>, _>>()?)
+    });
+    assert_eq!(
+        folders.await.unwrap(),
+        [("/elsewhere".to_owned(), "films".to_owned())]
+    );
+
+    stand_in.set(2);
+    let mut poller = world.poller(None, Some(format!("{url}/radarr")));
+    poller.round(0).await;
+    let salt_road = want_of(&world.store, "Salt Road", 2026, 910004).await;
+    assert_eq!(
+        salt_road.expect("imported").1,
+        Some(ProfileId::new("1080p-lossless"))
+    );
+}
+
 /// The Import runs as soon as a stored connection answers, not at the hour.
 #[tokio::test]
 async fn a_source_that_answers_late_is_imported_at_once() {

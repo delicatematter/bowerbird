@@ -9,7 +9,8 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind,
-    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, Scope, TagOrigin, Title,
+    LibraryPath, LoggedEvent, Operation, OperationError, PartNumber, PartState, Scope, TagOrigin,
+    Title,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_wants::want::{self, NewWant};
@@ -111,8 +112,8 @@ pub struct LibraryAdoptInput {
     /// The episode a file holds. Default: what its name says.
     #[serde(default)]
     pub episode: Option<PartNumber>,
-    /// Seasons of a show to want whole, 0 the specials. Default: each one with a file here. A
-    /// Title already asked for keeps its own.
+    /// Seasons of a show to want whole, 0 the specials. Default: each one with a file here. They
+    /// join those of the show's other folders imported before; a Want a person set keeps its own.
     #[serde(default)]
     pub seasons: Option<BTreeSet<u32>>,
     /// Whether seasons announced later are wanted. Default: true for a show.
@@ -288,7 +289,7 @@ impl Operation for LibraryAdopt {
                     });
                 }
                 settle(&transaction, media_path_id, &input.path)?;
-                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
+                let (title, mut logged) = ask_for(&transaction, &input, &title_id, &adopted, by)?;
                 logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
                 for event in logged {
@@ -360,7 +361,8 @@ impl LibraryAdopt {
                     row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
                     write_unmatched(&transaction, &row)?;
                 }
-                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
+                let (title, mut logged) =
+                    ask_for(&transaction, &input, &title_id, &adoption.adopted, by)?;
                 logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
                 for event in logged {
@@ -391,11 +393,12 @@ fn picked(
 
 /// Gives an imported Title nobody decided on yet its Want under the picked Profile, and logs the
 /// import. A show is wanted by season, those `input` names or else each one it has a file of,
-/// whole. What is missing waits for a Feed or a person, as after any import.
+/// whole; a show found in several folders by those of each. What is missing waits for a Feed or a person, as after any import.
 fn ask_for(
     connection: &Connection,
     input: &LibraryAdoptInput,
     title_id: &TitleId,
+    adopted: &[Adopted],
     by: String,
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let title = want::title(connection, title_id)?;
@@ -408,17 +411,37 @@ fn ask_for(
             title: title.clone(),
         },
     )?];
-    let decided = title.profile_id.is_some() || title.locked;
-    if decided {
+    let decided = title.profile_id.is_some();
+    if title.locked || (decided && !title.kind.is_show()) {
         return Ok((title, logged));
     }
     let new_episodes = input.new_episodes.unwrap_or(true);
     let scope = match &input.seasons {
         Some(seasons) if title.kind.is_show() => Scope::seasons(seasons.clone(), new_episodes),
-        _ => want::imported_scope(connection, &title, new_episodes)?,
+        // Another folder of the show answered for its own seasons.
+        _ if decided => {
+            let here: Result<Vec<_>, _> = (adopted.iter())
+                .map(|one| want::part(connection, &one.part_id))
+                .collect();
+            want::imported_scope(&title, &here?, new_episodes)
+        }
+        _ => {
+            let mut held = want::parts(connection, title_id)?;
+            held.retain(|part| part.state == PartState::Available);
+            want::imported_scope(&title, &held, new_episodes)
+        }
     };
+    if want::of_title(connection, title_id)?.is_some() {
+        let today = bowerbird_core::date::today();
+        logged.extend(want::widen_from_disk(
+            connection, title_id, &scope, &today, &by,
+        )?);
+        return Ok((want::title(connection, title_id)?, logged));
+    }
     if scope.is_empty() {
-        want::set_profile_in(connection, title_id, &input.profile_id)?;
+        if !decided {
+            want::set_profile_in(connection, title_id, &input.profile_id)?;
+        }
         return Ok((want::title(connection, title_id)?, logged));
     }
     let new = NewWant {
@@ -427,13 +450,13 @@ fn ask_for(
         year: title.year,
         ids: title.ids,
         scope,
-        profile_id: input.profile_id.clone(),
+        profile_id: title.profile_id.unwrap_or_else(|| input.profile_id.clone()),
     };
     let id = Some(title_id.clone());
     // `picked` refused a removed Title: nothing kept to adopt.
     let adopts = want::adopts_nothing();
     let (want_id, added) = want::add_in(connection, new, id, &[], &adopts, Some(&by))?;
-    want::set_imported(connection, &want_id)?;
+    want::set_from_disk(connection, &want_id)?;
     logged.extend(added);
     Ok((want::title(connection, title_id)?, logged))
 }

@@ -256,6 +256,8 @@ export function ArrStep({ mode, arr, onArr, onNext, skip }: { mode?: Mode; arr: 
             return false;
           }
         }
+        // Before the addresses: Shadow imports by itself from its next poll on.
+        await call<ImportGetOutput>("import_run", { ...input(), keep_only: true });
         return settle(saving);
       },
       (done) => done && onNext(),

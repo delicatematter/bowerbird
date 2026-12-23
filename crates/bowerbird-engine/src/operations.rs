@@ -1422,6 +1422,8 @@ pub struct TitleSeason {
     /// Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
     /// film's one is its Want being on.
     pub wanted: bool,
+    /// Its Parts the Want covers: with `wanted` false, those announced later that joined.
+    pub parts_wanted: u32,
     /// Still airing: taking it out of the Want also stops new episodes.
     pub airing: bool,
     /// Every Part, `skipped` ones too; absent unless the season was asked for.
@@ -1433,7 +1435,13 @@ impl TitleSeason {
     /// `files` are the Title's live files. A multi-episode file counts once in `bytes`, as
     /// in the store's Title total (`DISTINCT media_path_id, path`); one spanning two
     /// seasons counts in each.
-    fn of(group: PartGroup, files: &[MediaFile], served: bool, wanted: bool, airing: bool) -> Self {
+    fn of(
+        group: PartGroup,
+        files: &[MediaFile],
+        served: bool,
+        wanted: (bool, usize),
+        airing: bool,
+    ) -> Self {
         let mut distinct_files = HashSet::new();
         for file in files {
             if group
@@ -1458,7 +1466,8 @@ impl TitleSeason {
             bytes: distinct_files.iter().map(|(_, _, bytes)| bytes).sum(),
             first_out_date: dates().min(),
             last_out_date: dates().max(),
-            wanted,
+            wanted: wanted.0,
+            parts_wanted: count(wanted.1),
             airing,
             parts: served.then_some(group.parts),
         }
@@ -1534,13 +1543,16 @@ impl Operation for TitleGet {
                     .collect();
                 let files = media_file::live_of_title(connection, &id)?;
                 let scope = want.as_ref().map(|want| &want.scope);
-                let wanted: HashSet<Option<u32>> = (parts.iter().map(|part| part.season))
-                    .collect::<HashSet<_>>()
-                    .into_iter()
-                    .filter(|season| {
-                        scope.is_some_and(|scope| scope.covers_season(*season, &parts))
-                    })
-                    .collect();
+                let wanted: HashMap<Option<u32>, (bool, usize)> =
+                    (parts.iter().map(|part| part.season))
+                        .collect::<HashSet<_>>()
+                        .into_iter()
+                        .filter_map(|season| {
+                            let scope = scope?;
+                            let whole = scope.covers_season(season, &parts);
+                            Some((season, (whole, scope.wanted_of(season, &parts))))
+                        })
+                        .collect();
                 let outside: HashSet<PartId> = (parts.iter())
                     .filter(|part| part.state == PartState::Skipped)
                     .map(|part| part.id.clone())
@@ -1576,7 +1588,7 @@ impl Operation for TitleGet {
                                     .any(|dated| dated.part.state != PartState::Skipped))
                     });
                     let airing = group.season.is_some_and(|season| airing.contains(&season));
-                    let wanted = wanted.contains(&group.season);
+                    let wanted = wanted.get(&group.season).copied().unwrap_or_default();
                     TitleSeason::of(group, &files, served, wanted, airing)
                 })
                 .collect();
@@ -2552,7 +2564,13 @@ mod tests {
             &date::today(),
         );
         // Served, so the season carries its Parts to read `out` from.
-        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true, false, false);
+        let season = TitleSeason::of(
+            groups.into_iter().next().unwrap(),
+            &[],
+            true,
+            (false, 0),
+            false,
+        );
         let out: Vec<bool> = season
             .parts
             .iter()

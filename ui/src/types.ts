@@ -4698,6 +4698,8 @@ export type TitleSeason = {
   parts_total: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
+  /** Its Parts the Want covers: with `wanted` false, those announced later that joined. */
+  parts_wanted: number;
   season: number | null;
   /**
    * Its Want covers it whole, chosen or joined as announced later: title_save's `seasons_wanted` and `seasons_unwanted` change it. A
@@ -7030,6 +7032,11 @@ export type EventListInput = {
 export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
+  /**
+   * import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
+   * itself, and bring nothing in.
+   */
+  keep_only?: boolean;
   /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
@@ -7073,6 +7080,11 @@ export type ImportRescanInput = {
 };
 
 export type ImportRunInput = {
+  /**
+   * import_run alone: only keep the folders and Profiles named, for the Imports Shadow runs by
+   * itself, and bring nothing in.
+   */
+  keep_only?: boolean;
   /** The Profile of an item with no quality profile, or one whose own is not here. Default: 2160p-compressed, never the caller's New Want Profile. */
   profile_id?: ProfileId | null;
   /** Settings > General > API Key. */
@@ -7164,8 +7176,8 @@ export type LibraryAdoptInput = {
   /** What it is looked for and upgraded with. A Title already asked for keeps its own. */
   profile_id: ProfileId;
   /**
-   * Seasons of a show to want whole, 0 the specials. Default: each one with a file here. A
-   * Title already asked for keeps its own.
+   * Seasons of a show to want whole, 0 the specials. Default: each one with a file here. They
+   * join those of the show's other folders imported before; a Want a person set keeps its own.
    */
   seasons?: number[] | null;
   /** Required for a film. */

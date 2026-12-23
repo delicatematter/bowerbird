@@ -145,7 +145,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 
 `HD` and `SD` count as a resolution.
 
-- **Kept:** an `import_run` keeps the Profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so Shadow's hourly run follows what was confirmed. A quality profile first seen by such a run takes its name's.
+- **Kept:** an `import_run` keeps the Profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so Shadow's hourly run follows what was confirmed. Setup in Shadow can go on without an import, and then calls it with `keep_only`, before it saves the addresses: Shadow imports from its next poll on. A quality profile first seen by such a run takes its name's.
 - **Fallback:** `profile_id` is used for an item with no quality profile, or where the Profile was removed here.
 
 **Over:** the nearest Profile by the resolutions and cutoff the source allows; one Profile for every item; a setting for the mapping.
