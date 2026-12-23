@@ -56,6 +56,16 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Over:** reading who set the Scope from the Event log.
 **Because:** the Event log is pruned. A Want stored by an older build lacks the flag and reads as a person's Scope, so BEHAVIORS 4.4 holds as it was for those Wants.
 
+### A Want records that files found on disk made it
+**Chose:** a `from_disk` flag, set by `library_adopt` and cleared by any other change of the Scope. Another folder of the show then adds its seasons (`widen_from_disk`).
+**Over:** one call that imports every row; adding the seasons to any Want.
+**Because:** each row is a call and a transaction of its own, and nothing else in the store tells the first folder's Want from one a person made.
+
+### A season wanted in part is kept by its Parts' states
+**Chose:** `change_seasons` names the Parts of the seasons it does not change that are not `skipped`, and `apply_scope` leaves them.
+**Over:** storing single episodes in the Scope.
+**Because:** a Want is asked for by whole seasons, and which episodes joined by `future` is already in their states. The cost: a held episode an older build's scan put under the Want counts as wanted too.
+
 ## The state word
 
 ### No Tracker, Read-only, No place and file quality are served, never logged

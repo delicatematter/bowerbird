@@ -48,7 +48,10 @@ export function pending(got: Got, edits: TitleEdits): TitleEdits {
   const removed = (next.tags?.removed ?? []).filter((tag) => title.tags.includes(tag));
   next.tags = added.length + removed.length > 0 ? { added, removed } : undefined;
   const seasons = Object.entries(next.seasons ?? {}).flatMap(([season, edit]): [string, SeasonEdit][] => {
-    const wanted = edit.wanted === !!seasonAt(got, Number(season))?.wanted ? undefined : edit.wanted;
+    const group = seasonAt(got, Number(season));
+    // Taking out a season wanted in part drops the episodes that are.
+    const asSaved = edit.wanted === !!group?.wanted && !(group && partlyWanted(group));
+    const wanted = asSaved ? undefined : edit.wanted;
     const kept = defined({ ...edit, wanted });
     return Object.keys(kept).length > 0 ? [[season, kept]] : [];
   });
@@ -83,6 +86,10 @@ export const tagRemoved = (title: Title, tags: TagEdits = NO_TAGS, tag: string):
 });
 
 // ---- Seasons.
+
+/** Not wanted whole, yet New episodes took in some of its episodes: "5 of 10 episodes wanted". */
+export const partlyWanted = ({ wanted, parts_wanted, parts_total }: TitleSeason): string | undefined =>
+  wanted || !parts_wanted ? undefined : `${parts_wanted} of ${countOf(parts_total, "episode")} wanted`;
 
 export const seasonWanted = (got: Pick<Got, "seasons">, edits: TitleEdits, season: number): boolean => edits.seasons?.[season]?.wanted ?? !!seasonAt(got, season)?.wanted;
 
@@ -287,8 +294,10 @@ export function settingsOf(got: Got, edits: TitleEdits, { title: saved, looks }:
   for (const group of [...got.seasons].sort((a, b) => (b.season ?? 0) - (a.season ?? 0))) {
     const edit = group.season === null ? undefined : edits.seasons?.[group.season];
     if (group.season === null || !edit || (edit.wanted === undefined && !edit.delete)) continue;
-    const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${have} of ${group.parts_out_all || group.parts_total}`;
-    row(seasonLabel(group.season), of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit, looks)]));
+    const held = (have: number) => `${have} of ${group.parts_out_all || group.parts_total}`;
+    const of = (wanted: boolean, have: number) => `${wanted ? "Wanted" : "Not wanted"}, ${held(have)}`;
+    const partly = partlyWanted(group);
+    row(seasonLabel(group.season), partly ? `${partly}, ${held(group.parts_available)}` : of(group.wanted, group.parts_available), dotJoined([of(edit.wanted ?? group.wanted, edit.delete ? 0 : group.parts_available), seasonPromise(group, edit, looks)]));
   }
   if (edits.newEpisodes !== undefined) row("New episodes", onOff(!edits.newEpisodes), onOff(edits.newEpisodes));
   if (edits.locked !== undefined) row("Locked", onOff(!edits.locked), onOff(edits.locked));

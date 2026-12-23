@@ -451,6 +451,16 @@ impl Scope {
                 || parts.all(|part| part.state != PartState::Skipped))
     }
 
+    /// How many Parts of `season` are wanted: all of a season it covers whole
+    /// ([`Self::covers_season`]), else those announced later that joined.
+    pub fn wanted_of(&self, season: Option<u32>, stored: &[Part]) -> usize {
+        let whole = self.covers_season(season, stored);
+        (stored.iter())
+            .filter(|part| part.season == season && !self.is_empty())
+            .filter(|part| whole || part.state != PartState::Skipped)
+            .count()
+    }
+
     /// The state `part` takes under this Scope: `skipped` outside it. Inside, it keeps its
     /// state, unless it is leaving `skipped`: then `available` with a media file, else
     /// `missing` when its dates say it is `out` ([`crate::part::is_out`]), else `unreleased`.

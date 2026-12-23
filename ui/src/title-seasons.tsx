@@ -10,7 +10,7 @@ import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { Link } from "./router";
 import { TableRow } from "./table-row";
-import { seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
+import { partlyWanted, seasonEdited, seasonNote, seasonSelected, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
 import { useNames, type Names } from "./tracker-names";
@@ -89,6 +89,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
   const name = season === null ? "Episodes" : seasonLabel(season);
   const edit = season === null ? undefined : edits.seasons?.[season];
   const wanted = season !== null && seasonWanted(got, edits, season);
+  const partly = edit?.wanted === undefined ? partlyWanted(group) : undefined;
   const error = season === null ? undefined : refused[`season.${season}`];
   return (
     <>
@@ -103,6 +104,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             <span className="chevron" aria-hidden="true" />
             <span>
               {name}
+              {partly && <span className="type-small tone-info">{partly}</span>}
               {edit && <span className="type-small tone-pending">{seasonNote(group, edit, profileId !== null, looks)}</span>}
             </span>
           </button>
@@ -123,7 +125,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
                   </ButtonSecondary>
                 )
               : group.parts_available > 0 && (
-                  <ButtonSecondary label={`Delete ${name}`} pending={edit?.delete} onClick={() => onEdits(seasonEdited(edits, season, { delete: edit?.delete ? undefined : true }))}>
+                  <ButtonSecondary label={`Delete ${name}`} disabled={partly !== undefined} pending={edit?.delete} onClick={() => onEdits(seasonEdited(edits, season, { delete: edit?.delete ? undefined : true }))}>
                     Delete
                   </ButtonSecondary>
                 ))}

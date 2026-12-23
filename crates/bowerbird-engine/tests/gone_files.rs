@@ -321,6 +321,12 @@ impl Harness {
         metadata: TitleMetadata,
         chosen: serde_json::Value,
     ) -> (Scope, Vec<Part>) {
+        self.adopt(listed, &metadata, chosen).await;
+        self.matched(metadata).await
+    }
+
+    /// `library_adopt` of the row a scan lists at `listed`.
+    async fn adopt(&self, listed: &str, metadata: &TitleMetadata, chosen: serde_json::Value) {
         let scan = self.engine.library_scan();
         scan.scan(LibraryScanInput::default()).await.unwrap();
         let mut registry = self.rig.registry();
@@ -342,6 +348,10 @@ impl Harness {
         let chosen = chosen.as_object().unwrap().clone();
         input.as_object_mut().unwrap().extend(chosen);
         common::call(&registry, "library_adopt", input).await;
+    }
+
+    /// The match the worker makes of the Want.
+    async fn matched(&self, metadata: TitleMetadata) -> (Scope, Vec<Part>) {
         let (bus, today) = (self.bus.clone(), bowerbird_core::date::today());
         self.store
             .call(move |c| {
@@ -356,6 +366,31 @@ impl Harness {
             })
             .await
             .unwrap()
+    }
+
+    async fn wanted(&self, metadata: &TitleMetadata) -> (Scope, Vec<Part>) {
+        let (name, ids) = (metadata.name.clone(), metadata.ids.clone());
+        self.store
+            .call(move |c| {
+                let title = want::find(c, Kind::Show, &name, None, &ids)?.unwrap();
+                let want = want::of_title(c, &title.id)?.unwrap();
+                Ok((want.scope, want::parts(c, &title.id)?))
+            })
+            .await
+            .unwrap()
+    }
+
+    /// A person's own Scope for the show.
+    async fn rescope(&self, metadata: &TitleMetadata, scope: Scope) {
+        let (name, ids) = (metadata.name.clone(), metadata.ids.clone());
+        self.store
+            .call(move |c| {
+                let title = want::find(c, Kind::Show, &name, None, &ids)?.unwrap();
+                let today = bowerbird_core::date::today();
+                want::ask_scope(c, &title.id, &scope, &today, "user_a").map(drop)
+            })
+            .await
+            .unwrap();
     }
 }
 
@@ -517,6 +552,102 @@ async fn an_imported_show_wants_the_seasons_a_person_chose() {
             .collect();
         assert_eq!((scope.future, states), (future, wanted), "{name} {chosen}");
     }
+}
+
+/// A show found in two folders is wanted by the seasons of both, whichever is matched when the
+/// second comes in, and nothing is searched. A Want a person set or canceled since stays theirs
+/// (BEHAVIORS.md 8.8).
+#[tokio::test(start_paused = true)]
+async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
+    use PartState::{Available, Missing, Skipped};
+    let first = "Copper Street (2019)";
+    let second = "Copper Street 2019";
+    let episodes = [
+        (1, 1, "2019-01-01"),
+        (1, 2, "2019-01-08"),
+        (2, 1, "2020-01-01"),
+        (2, 2, "2020-01-08"),
+        (3, 1, "2021-01-01"),
+    ];
+    let numbered = "Season 02/Copper Street - S02E01 1080p WEB-DL.mkv";
+    let dated = "Copper Street - 2020-01-01 1080p WEB-DL.mkv";
+    let none = json!({});
+    let both = [Available, Missing, Available, Missing, Skipped];
+    let one = [Available, Missing, Skipped, Skipped, Skipped];
+    let nothing = json!({"seasons": [], "new_episodes": false});
+    for (case, file, chosen, matched_between, then, wanted) in [
+        ("both at once", numbered, [&none, &none], false, "", both),
+        ("matched between", numbered, [&none, &none], true, "", both),
+        ("named by date", dated, [&none, &none], false, "", both),
+        (
+            "season 1 left out of the first",
+            dated,
+            [&json!({"seasons": [3]}), &none],
+            false,
+            "",
+            [Skipped, Skipped, Available, Missing, Missing],
+        ),
+        (
+            "nothing of the first",
+            numbered,
+            [&nothing, &none],
+            false,
+            "",
+            [Skipped, Skipped, Available, Missing, Skipped],
+        ),
+        (
+            "set by a person",
+            numbered,
+            [&none, &none],
+            true,
+            "set",
+            one,
+        ),
+    ] {
+        let h = Harness::new();
+        let start = now();
+        h.engine.follow(start).await;
+        h.write(&format!(
+            "{first}/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv"
+        ));
+        h.write(&format!("{second}/{file}"));
+        let metadata = show_metadata("Copper Street", 2019, &episodes);
+        h.adopt(first, &metadata, chosen[0].clone()).await;
+        if matched_between {
+            h.matched(metadata.clone()).await;
+        }
+        if then == "set" {
+            h.rescope(&metadata, Scope::seasons([1].into(), true)).await;
+        }
+        h.adopt(second, &metadata, chosen[1].clone()).await;
+        let (scope, mut parts) = if matched_between {
+            h.wanted(&metadata).await
+        } else {
+            h.matched(metadata).await
+        };
+        parts.sort_by_key(|part| (part.season, part.number));
+        let states: Vec<_> = (parts.iter())
+            .map(|part| match scope.includes(part, Announced::Before) {
+                true => part.state,
+                false => Skipped,
+            })
+            .collect();
+        assert_eq!(states, wanted, "{case}");
+        h.rounds_for_a_day(start).await;
+        assert_eq!(h.indexer.searches(), 0, "{case}");
+    }
+
+    let h = Harness::new();
+    h.write(&format!(
+        "{first}/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv"
+    ));
+    h.write(&format!("{second}/{numbered}"));
+    let metadata = show_metadata("Copper Street", 2019, &episodes);
+    h.adopt(first, &metadata, none.clone()).await;
+    h.matched(metadata.clone()).await;
+    h.rescope(&metadata, Scope::nothing()).await;
+    h.adopt(second, &metadata, none).await;
+    assert!(h.wanted(&metadata).await.0.is_empty(), "canceled stays so");
 }
 
 /// A film an older build's scan took in has no Want: a day of rounds and a

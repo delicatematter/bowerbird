@@ -551,7 +551,13 @@ pub fn ask_in(
     match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let widened = read_want(transaction, &id)?.scope().widened(&scope);
-            set_scope(transaction, &id, &widened, &date::today(), Moves::Unskip)?;
+            set_scope(
+                transaction,
+                &id,
+                &widened,
+                &date::today(),
+                (Moves::Unskip, &[]),
+            )?;
             Ok(Asked {
                 want_id: id,
                 created: false,
@@ -570,7 +576,13 @@ pub fn ask_in(
             // `skipped` now, as the Want's match would, so the Want never counts them.
             // An unmatched Want's Parts wait for the match to place them.
             if takes_match {
-                rescope_parts(transaction, &title_id, &scope, &date::today(), Moves::Both)?;
+                rescope_parts(
+                    transaction,
+                    &title_id,
+                    &scope,
+                    &date::today(),
+                    (Moves::Both, &[]),
+                )?;
             }
             Ok(Asked {
                 want_id: want.id,
@@ -924,6 +936,8 @@ pub fn match_title_in(
     let before = title.ids.clone();
     fill_in(&mut title, metadata);
     let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
+    // Read before the match gives their Parts a season.
+    let loose = seasonless_files(transaction, &want.title.id)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
     let merged = merge_parts(
@@ -938,10 +952,14 @@ pub fn match_title_in(
     let mut record = read_want(transaction, id)?;
     if record.imported
         && let Selection::Chosen {
-            seasonless: true, ..
-        } = want.scope.selection
+            seasons,
+            seasonless: seasonless @ true,
+        } = &mut want.scope.selection
     {
-        want.scope = imported_scope(transaction, &title.title(), want.scope.future)?;
+        // Only those files' own seasons join: a person may have left out another that is held.
+        let holding = parts_of_files(transaction, &want.title.id, &loose)?;
+        seasons.extend(holding.iter().filter_map(|part| part.season));
+        *seasonless = holding.iter().any(|part| part.season.is_none());
         record.selection = want.scope.selection.clone();
     }
     // Moved Parts may have a person's `file_gone` answer to keep, and joined ones a file;
@@ -2614,7 +2632,13 @@ pub fn ask_held_in(
                     title.name
                 )));
             }
-            set_scope(transaction, want_id, &scope, &date::today(), Moves::Both)?;
+            set_scope(
+                transaction,
+                want_id,
+                &scope,
+                &date::today(),
+                (Moves::Both, &[]),
+            )?;
             WantRecord {
                 held_scope: true,
                 done_at: None,
@@ -2663,18 +2687,12 @@ pub(crate) fn held_scope(
     Scope::seasons(whole, future)
 }
 
-/// What importing a Title's files asks for: the film, or each season the show has a file of,
-/// whole, specials like any other, and with `new_episodes` what is announced later. Episodes a
+/// What importing a Title's files asks for: the film, or each season of the Parts `held`, whole,
+/// specials like any other, and with `new_episodes` what is announced later. Episodes a
 /// scan named by air date or Absolute number have no season yet: [`WantRecord::imported`] says
 /// what the match does.
-pub fn imported_scope(
-    connection: &Connection,
-    title: &Title,
-    new_episodes: bool,
-) -> Result<Scope, StoreError> {
+pub fn imported_scope(title: &Title, held: &[Part], new_episodes: bool) -> Scope {
     let selection = if title.kind.is_show() {
-        let mut held = parts(connection, &title.id)?;
-        held.retain(|part| part.state == PartState::Available);
         Selection::Chosen {
             seasons: held.iter().filter_map(|part| part.season).collect(),
             seasonless: held.iter().any(|part| part.season.is_none()),
@@ -2682,11 +2700,41 @@ pub fn imported_scope(
     } else {
         Selection::All
     };
-    Ok(Scope {
+    Scope {
         selection,
         future: new_episodes && title.kind.is_show(),
         specials: false,
-    })
+    }
+}
+
+/// The live files of the Title's Parts with no season.
+fn seasonless_files(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<MediaFileId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.id FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id = ?1 AND json_extract(part.body, '$.season') IS NULL
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND json_extract(media_file.body, '$.gone_at') IS NULL",
+    )?;
+    let ids = statement.query_map([title_id], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// The Title's Parts that hold `files`.
+fn parts_of_files(
+    connection: &Connection,
+    title_id: &TitleId,
+    files: &[MediaFileId],
+) -> Result<Vec<Part>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT part_id FROM media_file WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let ids = statement.query_map([serde_json::to_string(files)?], |row| row.get(0))?;
+    let ids: HashSet<PartId> = ids.collect::<Result<_, _>>()?;
+    let mut holding = parts(connection, title_id)?;
+    holding.retain(|part| ids.contains(&part.id));
+    Ok(holding)
 }
 
 /// What asking for `parts` of a Title asks for: the film, or those Parts' whole seasons.
@@ -3161,8 +3209,14 @@ pub fn rescope(
     by: &str,
 ) -> Result<Rescoped, StoreError> {
     let transaction = connection.transaction()?;
-    let (rescoped, logged) =
-        change_scope_in(&transaction, id, |_| scope, today, Moves::Both, Some(by))?;
+    let (rescoped, logged) = change_scope_in(
+        &transaction,
+        id,
+        |_| scope,
+        today,
+        (Moves::Both, &[]),
+        Some(by),
+    )?;
     if rescoped.changed {
         refuse_to_stop_moving(&transaction, unplaceable_of, &rescoped.want.title.id)?;
     }
@@ -3210,7 +3264,7 @@ pub fn widen_in(
     by: Option<&str>,
 ) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let widened = |before: &Scope| before.widened(asked);
-    change_scope_in(transaction, id, widened, today, Moves::Unskip, by)
+    change_scope_in(transaction, id, widened, today, (Moves::Unskip, &[]), by)
 }
 
 /// A pick is an ask: the Title's one Want widened to the seasons picked for, which reopens a
@@ -3260,6 +3314,7 @@ pub fn change_seasons(
         )));
     }
     let before = of_title(transaction, title_id)?.map_or_else(Scope::nothing, |want| want.scope);
+    let canceled = before.is_empty();
     // A season announced later that joined is named now: a Scope set anew would drop it.
     let joined = (listed.iter().filter_map(|part| part.season))
         .filter(|season| before.covers_season(Some(*season), &listed))
@@ -3267,7 +3322,15 @@ pub fn change_seasons(
         .collect();
     let before = before.widened(&Scope::seasons(joined, false));
     let scope = before.with_seasons(change, &listed, title.status, today);
-    ask_scope(transaction, title_id, &scope, today, by)
+    // Of a season wanted in part the Scope says nothing: those Parts stay as they are. A
+    // canceled Want holds none, though its held Parts still read `available`.
+    let changed = |season| change.wanted.contains(&season) || change.unwanted.contains(&season);
+    let kept: Vec<PartId> = (listed.into_iter())
+        .filter(|part| !canceled && part.state != PartState::Skipped)
+        .filter(|part| !part.season.is_some_and(changed))
+        .map(|part| part.id)
+        .collect();
+    ask_scope_but(transaction, title_id, &scope, &kept, today, by)
 }
 
 /// Sets the Scope of the Title's Want whole: an empty one cancels it, any other reopens it, or
@@ -3276,6 +3339,18 @@ pub fn ask_scope(
     transaction: &Connection,
     title_id: &TitleId,
     scope: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+    ask_scope_but(transaction, title_id, scope, &[], today, by)
+}
+
+/// [`ask_scope`], leaving the Parts `kept` in the Want unless it is canceled.
+fn ask_scope_but(
+    transaction: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+    kept: &[PartId],
     today: &str,
     by: &str,
 ) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
@@ -3294,7 +3369,7 @@ pub fn ask_scope(
             &id,
             |_| scope.clone(),
             today,
-            Moves::Both,
+            (Moves::Both, kept),
             Some(by),
         )?;
         return Ok((rescoped.change(), logged));
@@ -3320,7 +3395,7 @@ fn new_want_of(
     let now = date::timestamp(date::now_seconds());
     let mut record = WantRecord::new(title_id.clone(), scope, Some(now.clone()));
     write_want(transaction, &record)?;
-    set_scope(transaction, &record.id, scope, today, Moves::Both)?;
+    set_scope(transaction, &record.id, scope, today, (Moves::Both, &[]))?;
     let mut want = get(transaction, &record.id)?;
     if reads_done(transaction, &want)? {
         record.done_at = Some(now);
@@ -3339,7 +3414,7 @@ fn change_scope_in(
     id: &WantId,
     scope_of: impl FnOnce(&Scope) -> Scope,
     today: &str,
-    moves: Moves,
+    moves: (Moves, &[PartId]),
     by: Option<&str>,
 ) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let before = get(transaction, id)?;
@@ -3386,13 +3461,14 @@ fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreErro
         .ok_or_else(|| StoreError::NotFound(format!("want {id}")))
 }
 
-/// Stores the Want's Scope and, once it is matched, moves its Parts to fit ([`rescope_parts`]).
+/// Stores the Want's Scope and, once it is matched, moves its Parts to fit ([`rescope_parts`]),
+/// all but those named beside `moves`.
 fn set_scope(
     connection: &Connection,
     id: &WantId,
     scope: &Scope,
     today: &str,
-    moves: Moves,
+    (moves, except): (Moves, &[PartId]),
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
     // A canceled Want holds no Part, though its cancel left the held ones `available`: they
@@ -3411,6 +3487,7 @@ fn set_scope(
     want.specials = scope.specials;
     want.future = Some(scope.future);
     want.imported = false;
+    want.from_disk = false;
     write_want(connection, &want)?;
     if !want.matched(&read_title(connection, &want.title_id)?) {
         return Ok((Vec::new(), Vec::new()));
@@ -3421,7 +3498,7 @@ fn set_scope(
             mark_stopping(connection, &part.id, scope.is_empty())?;
         }
     }
-    rescope_parts(connection, &want.title_id, scope, today, moves)
+    rescope_parts(connection, &want.title_id, scope, today, (moves, except))
 }
 
 /// [`apply_scope`], marking each Part it moves to `missing` [`PartRecord::asked`]: every
@@ -3431,9 +3508,9 @@ fn rescope_parts(
     title_id: &TitleId,
     scope: &Scope,
     today: &str,
-    moves: Moves,
+    (moves, except): (Moves, &[PartId]),
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
-    let moved = apply_scope(connection, title_id, scope, today, moves, &[])?;
+    let moved = apply_scope(connection, title_id, scope, today, moves, except)?;
     for change in &moved.0 {
         if change.to == PartState::Missing {
             set_asked(connection, &change.part.id, true)?;
@@ -3478,6 +3555,43 @@ pub fn set_imported(connection: &Connection, id: &WantId) -> Result<(), StoreErr
     }
     want.imported = true;
     write_want(connection, &want)
+}
+
+/// [`set_imported`] for a Want made from files found on disk: another folder of the show then
+/// widens it ([`widen_from_disk`]).
+pub fn set_from_disk(connection: &Connection, id: &WantId) -> Result<(), StoreError> {
+    set_imported(connection, id)?;
+    let mut want = read_want(connection, id)?;
+    want.from_disk = true;
+    write_want(connection, &want)
+}
+
+/// Widens the Want an Import of another folder of the show made ([`WantRecord::from_disk`]) by
+/// `asked`; what that finds missing is [`found_missing`]. Any other Want stays as it is: a person set
+/// it, or canceled it.
+pub fn widen_from_disk(
+    transaction: &Connection,
+    title_id: &TitleId,
+    asked: &Scope,
+    today: &str,
+    by: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let Some(id) = held_by(transaction, title_id, None)? else {
+        return Ok(Vec::new());
+    };
+    let before = read_want(transaction, &id)?;
+    if !before.from_disk || before.scope().is_empty() {
+        return Ok(Vec::new());
+    }
+    let (rescoped, logged) = widen_in(transaction, &id, asked, today, Some(by))?;
+    let missing = (rescoped.unskipped.iter())
+        .filter(|change| change.to == PartState::Missing)
+        .map(|change| &change.part.id);
+    found_missing(transaction, missing)?;
+    let mut want = read_want(transaction, &id)?;
+    (want.imported, want.from_disk) = (before.imported, true);
+    write_want(transaction, &want)?;
+    Ok(logged)
 }
 
 /// A Part a person picked for: no better copy is looked for ([`PartRecord::picked`]).
@@ -7582,6 +7696,10 @@ pub(crate) struct WantRecord {
     /// them in. A person's change of its Scope or match clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub imported: bool,
+    /// An Import of files found on disk made it, and nothing has changed its Scope since. A
+    /// record from an older build reads false: a person's Scope.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_disk: bool,
 }
 
 impl WantRecord {
@@ -7607,6 +7725,7 @@ impl WantRecord {
             canceled_scope: None,
             held_scope: false,
             imported: false,
+            from_disk: false,
         }
     }
 
