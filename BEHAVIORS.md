@@ -2135,12 +2135,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A click on a row picks it, and a click on a picked row unpicks it. The other rows stay as they are. Shift and a click picks a range.
   - A drag from an unpicked row picks every row it passes. A drag from a picked row unpicks them. A press on a column's control starts no drag.
   - Arrow keys move, and Space picks or unpicks.
-  - Pick all and Pick none stand over Kind and Title, with the count of rows shown and picked, Run Doctor and Search. Apply stands over Remove. In a narrow window they share a line over the names.
+  - Pick all and Pick none stand over Kind and Title, with the count of rows picked and shown, such as `3/40`, Run Doctor and Search. Apply stands over Remove. In a narrow window they share a line over the names.
   - A click on a column then marks every picked row. A click on Locked makes them all the opposite of what the clicked row shows.
 
   Search looks for missing and better files (3.3) for the picked rows, and says how many are picked. With none picked it is off. It first lists what it will search, and what it leaves out with the reason: Locked, queued already, or nothing to search. Confirming queues one search for each (8.43). An agent cannot start it.
 
-  A mark on a row the filters hide still counts. Unmark all clears every mark, and so does Back to Library. Leaving the page with marks asks first.
+  A mark on a row the filters hide still counts. Reset clears every mark, and so does Back to Library. Leaving the page with marks asks first.
 
   The line under the table says what Apply will do, in counts, such as 3 Profiles · 1 lock · 2 moves. It also shows each profile whose count changes and each media path whose used space changes, before and after. A removal changes the used space only while it deletes files.
 

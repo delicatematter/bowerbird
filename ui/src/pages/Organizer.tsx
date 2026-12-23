@@ -436,6 +436,7 @@ function Board(props: {
 
   const words = applyWords(plan);
   const pickedCount = picked.size;
+  const countWords = `${pickedCount} picked, ${shown.length} shown`;
   const grid = gridOf(columns);
 
   return (
@@ -444,11 +445,8 @@ function Board(props: {
       <div className="organizer-card">
         <div className="organizer-tools" data-over={over || undefined} style={over ? { height: bandHeight } : undefined}>
           <div className="organizer-picks" ref={tools} style={over ? { width: room } : undefined}>
-            <span className="organizer-count">
-              <b>{shown.length}</b> shown
-            </span>
-            <span className="organizer-count">
-              <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b> picked
+            <span className="organizer-count" role="img" aria-label={countWords} title={countWords}>
+              <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b>/{shown.length}
             </span>
             <ButtonSecondary onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>Pick all</ButtonSecondary>
             <ButtonSecondary disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
@@ -464,7 +462,7 @@ function Board(props: {
           </div>
           <div className="organizer-apply">
             <ButtonSecondary disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
-              Unmark all
+              Reset
             </ButtonSecondary>
             <ButtonPrimary disabled={!words} onClick={() => setPlanning(true)}>
               Apply
