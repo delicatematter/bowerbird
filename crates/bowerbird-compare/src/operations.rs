@@ -156,7 +156,6 @@ mod tests {
         let settings = CompareSettings {
             sonarr: connection(sonarr),
             radarr: connection(radarr),
-            ..CompareSettings::default()
         };
         assert_eq!(settings.validate(), Vec::new());
         let (_settings, _saved, live) = started(&settings);
@@ -213,7 +212,6 @@ mod tests {
         let settings = CompareSettings {
             sonarr: connection(None),
             radarr: connection(Some(format!("{url}/sonarr"))),
-            ..CompareSettings::default()
         };
         let (_settings, saved, live) = started(&settings);
         let registry = registered(live, &secrets);
@@ -270,7 +268,6 @@ mod tests {
                 url: Some(String::new()),
                 api_key: Some(name),
             },
-            ..CompareSettings::default()
         };
         let fields: Vec<String> = settings.validate().into_iter().map(|e| e.field).collect();
         assert_eq!(fields, ["compare.sonarr.api_key", "compare.radarr.url"]);

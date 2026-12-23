@@ -77,7 +77,6 @@
   "settings: auth.password.hourly_tries": "Password sign-ins an hour, for everyone together.",
   "settings: auth.password.tries": "Password sign-ins a minute, for everyone together.",
   "settings: auth.token_lifetime": "How long an agent stays signed in after MCP login.",
-  "settings: compare.lock_never_upgraded": "Bring in Locked what Sonarr or Radarr never upgrades.",
   "settings: compare.radarr": "The Radarr to compare Shadow's film picks with.",
   "settings: compare.radarr.api_key": "Its API key, from its Settings > General.",
   "settings: compare.radarr.url": "Its web address, with its port.",

@@ -79,8 +79,7 @@ async fn every_form_orders_its_keys() {
 
 /// Switches that stand below a section's first row: each turns one behavior on or off and has no
 /// settings of its own, so it is no feature with a section (rule 21).
-const LONE_SWITCHES: [&str; 4] = [
-    "compare.lock_never_upgraded",
+const LONE_SWITCHES: [&str; 3] = [
     "matching.",
     "server.metrics",
     "storage.allow_unchecked_files",

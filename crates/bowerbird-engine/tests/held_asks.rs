@@ -370,7 +370,6 @@ async fn an_import_asking_one_season_leaves_the_held_ones_in_the_library() {
         root_folder: None,
         media_path_id: None,
         quality_profile: None,
-        lock: false,
     };
     let found: Vec<FoundFile> = (1..=3)
         .map(|number| FoundFile {

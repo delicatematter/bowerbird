@@ -154,7 +154,7 @@ async fn imported(registry: &Registry) -> Value {
 /// in with their files where they lie, and the source's ids win over the scan's guesses.
 /// Each monitored one held inside the Library is asked for; one held only outside is not,
 /// and its files are counted, listed and left. One held but not monitored is
-/// Locked. So is one whose quality profile has upgrades off, as asked here, which the Check counts (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
+/// Locked; one whose quality profile has upgrades off is not (8.20). The read is GETs only, nothing on disk changes, and the key is kept nowhere.
 #[tokio::test]
 async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -181,18 +181,15 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let ids = &guessed["Flatmates"]["title"]["ids"];
     assert_eq!(ids["tvdb_id"], Value::Null, "{guessed:#?}");
 
-    let input = json!({
-        "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
-        "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
-        "lock_never_upgraded": true,
-    });
-    let covered = async || {
-        let found = call(registry, "import_check", input.clone()).await;
-        ["radarr", "sonarr"].map(|source| found[source]["never_upgraded"].clone())
-    };
-    // Achmed is held only outside the Library, so it gets no Want.
-    assert_eq!(covered().await, [0, 1], "Example Panel Show alone");
-    let started = call(registry, "import_run", input.clone()).await;
+    let started = call(
+        registry,
+        "import_run",
+        json!({
+            "radarr_url": format!("{url}/radarr"), "radarr_api_key": KEY,
+            "sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": KEY,
+        }),
+    )
+    .await;
     assert_eq!(started["running"], true, "{started}");
     let state = imported(registry).await;
     assert_eq!(state["error"], Value::Null, "{state}");
@@ -246,11 +243,10 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let panel = &titles["Example Panel Show"];
     assert_eq!(
         (&panel["title"]["locked"], &panel["title"]["profile_id"]),
-        (&json!(true), &json!("any")),
+        (&json!(false), &json!("any")),
         "upgrades off there: {panel}"
     );
     assert_ne!(panel["want_state"], Value::Null, "monitored: asked for");
-    assert_eq!(covered().await, [0, 0], "decided once imported");
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);
     assert_eq!(
         film("Metropolis (1927)").0,

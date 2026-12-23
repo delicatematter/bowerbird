@@ -1835,7 +1835,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: every test in `crates/bowerbird-engine/tests/adopted.rs`; #2405: `a_recorded_miss_is_asked_again_when_its_wait_ends_not_at_a_scan`, `a_recorded_miss_joins_the_film_held_without_a_file`, `a_recorded_miss_of_a_film_held_with_its_own_file_stays_apart_under_one_not_merged`
 - **8.7** At setup, or whenever you ask, an import reads what a Radarr and a Sonarr hold. In Shadow, Bowerbird repeats the import on its own (8.15). An import never changes anything in Radarr or Sonarr. It does not keep the key you typed, except in Shadow.
 
-  Check reads the same and brings nothing in. It lists each quality profile in use, the profile it maps to here, and whether its upgrades are on. It counts the films and shows that the choice for upgrades covers (8.20).
+  Check reads the same and brings nothing in. It lists each quality profile in use, the profile it maps to here, and whether its upgrades are on.
 
   What comes in:
   - The same films and shows, with their files where they lie.
@@ -1895,7 +1895,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **8.12** After the first account is made, setup asks for what Bowerbird needs. It has seven steps, and any of them can be opened at any time:
   - Media paths: one folder for each kind's default. Shows can use the films' folder. Next waits until each folder is found (8.10). It then saves one media path per folder, with no rules, and every default in one save.
   - Profiles: the profile a film or show you add starts with, which you can change here. Then each starting profile (2.7) with its levels, and one switch that also allows the resolution below. The switches are off until you turn them on. Next writes the profiles and your pick.
-  - Import: Radarr and Sonarr (8.7), and one switch for what they never upgrade (8.20). Start in Shadow is here too.
+  - Import: Radarr and Sonarr (8.7). Start in Shadow is here too.
   - Download client: the address and sign-in from Settings > Downloads.
   - First scan: saving the media paths started this scan (8.2). The step shows Running, then its files and size. Scan starts another. Next saves how often the library is scanned and starts no scan. After an import, the step also shows what is missing.
   - Tracker: the Site part of Settings > Trackers' add page. Next adds the tracker you picked. With none picked, Next waits for a saved tracker. Each tracker listed has Test and Remove.
@@ -1979,14 +1979,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A show they monitor nothing of comes in Locked when it has a file. With no file it is left out.
   - A show they monitor in part does not come in Locked. The seasons they monitor whole come in ticked, and the others not ticked (1.3).
 
-  An import sets a film or show Locked in one other case: they monitor it under a quality profile with upgrades off, and you chose to lock those. By default these are not locked.
-
-  That choice is one switch for the whole import, off until you turn it on. It is on setup's Import step and saves at once. While it is off, those films and shows come in unlocked and are upgraded like any other. Either way they get the profile their quality profile maps to (8.7), and what is missing is still fetched. In Shadow, the import that repeats on its own follows the switch. An agent can choose for one run.
+  Nothing else sets Locked at an import. A film or show they monitor under a quality profile with upgrades off comes in unlocked and is upgraded like any other.
 
   An import never sets one Locked because it could not see its files.
 
-  An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did. So turning the switch changes only what comes in later.
-  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `the_choice_for_what_the_source_never_upgrades_decides_only_what_nobody_did`; `the_hourly_import_follows_the_saved_choice_for_what_they_never_upgrade` (`crates/bowerbird-compare/tests/poller.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_skip_says_why`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
+  An import never changes Locked on a film or show that has a profile. It stays on or off, whether you set it or an earlier import did.
+  - Tests: `an_import_brings_in_what_they_hold_and_changes_nothing_else` (`crates/bowerbird/src/import.rs`); `an_import_changes_no_locked_beside_a_profile`; `a_persons_off_stands_for_an_unmonitored_held_film`; `a_held_show_is_locked_only_when_the_source_monitors_nothing_of_it`; `each_skip_says_why`; `an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade`
   - Code: `import_item` (`bowerbird_compare::import`)
 - **8.27** The Library's Unmatched tab lists what waits on you: files a scan could not recognize (8.3), names that fit several films or shows, and films and shows with no match. The tab's count, its list and its filters count the same files.
 
@@ -2369,9 +2367,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - The error lists every such name with its file or variable. It adds the known name it looks like, when one is close.
   - Other environment variables that start with `BOWERBIRD_` are left alone.
   - A variable that tries to set a secret does not stop the start (9.40).
-  - Some old names still work. At a start, Bowerbird rewrites the old files of trackers and Adapters, their rate limits, old profiles and old ranking settings under today's names. The variables `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` still set their settings.
+  - Some old names still work. At a start, Bowerbird rewrites the old files of trackers and Adapters, their rate limits, old profiles and old ranking settings under today's names. It also drops from `settings.yaml` the few settings a newer version removed. The variables `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` still set their settings.
   - An unknown name added to `settings.yaml`, or to a library, profile or tracker file, while Bowerbird runs is ignored. The next save of that file takes it out.
-  - Tests: `an_unknown_key_in_the_file_refuses_naming_file_key_and_the_closest`; `an_unknown_variable_refuses_naming_it_and_the_closest`; `a_known_file_and_environment_start`; `the_names_a_deploy_sets_keep_setting_their_moved_keys`; `an_old_name_refuses_the_start_and_is_not_ignored`; `an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest`; `a_save_drops_an_unknown_key_from_the_file_and_keeps_the_rest`; `an_unknown_key_edited_in_while_running_is_left_out_and_a_save_drops_it`; `a_config_key_no_field_names_refuses_the_start`; `a_store_with_old_names_refuses_the_start_naming_each_key`; `the_first_start_renames_indexers_to_trackers_once`; `an_old_profile_loads_meaning_the_same`; `a_profile_saved_before_judges_as_it_did`
+  - Tests: `an_unknown_key_in_the_file_refuses_naming_file_key_and_the_closest`; `an_unknown_variable_refuses_naming_it_and_the_closest`; `a_known_file_and_environment_start`; `the_names_a_deploy_sets_keep_setting_their_moved_keys`; `an_old_name_refuses_the_start_and_is_not_ignored`; `a_start_drops_the_settings_no_longer_there_and_keeps_the_rest` (`crates/bowerbird/src/gone_settings.rs`); `an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest`; `a_save_drops_an_unknown_key_from_the_file_and_keeps_the_rest`; `an_unknown_key_edited_in_while_running_is_left_out_and_a_save_drops_it`; `a_config_key_no_field_names_refuses_the_start`; `a_store_with_old_names_refuses_the_start_naming_each_key`; `the_first_start_renames_indexers_to_trackers_once`; `an_old_profile_loads_meaning_the_same`; `a_profile_saved_before_judges_as_it_did`
 - **9.13** Settings > Connections shows each stored Sonarr, Radarr, Jellyfin and Plex as one row, with its name, address and state.
   - The state is Working when the server answers, the same word a tracker and qBittorrent use. Otherwise the state says what is wrong, such as Refused or Not answering.
   - The page tests every server when it opens, after a save, and when you press Test. A test calls only the address saved for that server.

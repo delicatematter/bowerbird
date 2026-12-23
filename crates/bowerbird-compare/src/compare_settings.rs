@@ -9,17 +9,12 @@ use serde::{Deserialize, Serialize};
 /// reads them again every few minutes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["sonarr", "radarr", "lock_never_upgraded"]))]
+#[schemars(extend("x-order" = ["sonarr", "radarr"]))]
 pub struct CompareSettings {
     /// The Sonarr to compare Shadow's show picks with.
     pub sonarr: Connection,
     /// The Radarr to compare Shadow's film picks with.
     pub radarr: Connection,
-    /// Bring in Locked what Sonarr or Radarr never upgrades.
-    ///
-    /// One choice for a whole import, the setup's and the hourly one in Shadow: a film or show
-    /// whose quality profile there has upgrades off. Off, it comes in unlocked.
-    pub lock_never_upgraded: bool,
 }
 
 /// Both set or both empty.

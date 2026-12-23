@@ -141,7 +141,7 @@ pub struct World {
     pub store: Store,
     pub secrets: Secrets,
     pub bus: EventBus,
-    library_config: LibraryConfig,
+    importer: bowerbird_compare::import::Importer,
     http: HttpClient,
     /// Bowerbird's one Tracker, which every search finds `found` on.
     pub tracker: Arc<FakeFeed>,
@@ -167,6 +167,13 @@ impl World {
         let libraries = tokio::sync::watch::channel(library(media_path)).1;
         let library_config = LibraryConfig::new(libraries);
         let profiles = Profiles::shipped();
+        let importer = bowerbird_compare::import::Importer::new(
+            &http,
+            &store,
+            &bus,
+            &profiles,
+            &library_config,
+        );
         let tracker = FakeFeed::finding(Vec::new());
         let indexer: Arc<dyn IndexerProtocol> = tracker.clone();
         let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
@@ -192,7 +199,7 @@ impl World {
             store.clone(),
             bus.clone(),
             plugins,
-            library_config.clone(),
+            library_config,
             Default::default(),
             Mode::Shadow,
         );
@@ -201,7 +208,7 @@ impl World {
             store,
             secrets,
             bus,
-            library_config,
+            importer,
             http,
             tracker,
             engine,
@@ -221,21 +228,13 @@ impl World {
         radarr: Option<String>,
     ) -> (tempfile::TempDir, SavedSettings, Poller) {
         let (dir, saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
-        let importer = bowerbird_compare::import::Importer::new(
-            &self.http,
-            &self.store,
-            &self.bus,
-            &Profiles::shipped(),
-            &self.library_config,
-            &live,
-        );
         let poller = Poller::new(
             live,
             &self.http,
             &self.secrets,
             &self.store,
             &self.bus,
-            importer,
+            self.importer.clone(),
             &self.engine,
             &Profiles::shipped(),
         );
@@ -396,7 +395,6 @@ fn settings(sonarr: Option<String>, radarr: Option<String>) -> CompareSettings {
     CompareSettings {
         sonarr: connection(sonarr, "sonarr"),
         radarr: connection(radarr, "radarr"),
-        ..CompareSettings::default()
     }
 }
 

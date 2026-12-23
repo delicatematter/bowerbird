@@ -12,16 +12,14 @@ use bowerbird_core::{
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{LibraryConfig, media_file, media_path_storage};
 use bowerbird_profiles::Profiles;
-use bowerbird_settings::Live;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::CompareSettings;
 use crate::import::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import::import_item::{
-    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, takes_choice, want_scope,
+    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
 };
 use crate::import::import_source::ImportSource;
 use crate::import::library_compared::{LibraryCompared, library_compared};
@@ -59,7 +57,6 @@ impl Importer {
         bus: &EventBus,
         profiles: &Profiles,
         library_config: &LibraryConfig,
-        settings: &Live<CompareSettings>,
     ) -> Self {
         for source in [ImportSource::Radarr, ImportSource::Sonarr] {
             http.set_rate_limit(
@@ -73,15 +70,14 @@ impl Importer {
             bus: bus.clone(),
             profiles: profiles.clone(),
             library_config: library_config.clone(),
-            settings: settings.clone(),
             state: Mutex::default(),
         }))
     }
 
     /// Runs it to the end as Bowerbird, naming no one; refused while one runs.
     pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
-        let (arrs, terms, _) = self.0.claim(input).await?;
-        Arc::clone(&self.0).run(arrs, terms, None).await;
+        let (arrs, profile_id, _) = self.0.claim(input).await?;
+        Arc::clone(&self.0).run(arrs, profile_id, None).await;
         Ok(self.0.state.lock().await.clone())
     }
 
@@ -94,7 +90,7 @@ impl Importer {
         since: i64,
     ) -> Result<Option<ImportState>, OperationError> {
         self.0.refuse_with_no_media_path()?;
-        let (arrs, terms) = self.0.arrs(input)?;
+        let (arrs, profile_id) = self.0.arrs(input)?;
         let mut sources = Vec::new();
         for (arr, root_folders) in arrs {
             let listed = arr.list().await?.added_since(since);
@@ -108,7 +104,7 @@ impl Importer {
         self.0.start().await?;
         self.0.count(&sources).await;
         Arc::clone(&self.0)
-            .bring_in(Ok(sources), terms, None, false)
+            .bring_in(Ok(sources), profile_id, None, false)
             .await;
         Ok(Some(self.0.state.lock().await.clone()))
     }
@@ -120,7 +116,6 @@ struct Shared {
     bus: EventBus,
     profiles: Profiles,
     library_config: LibraryConfig,
-    settings: Live<CompareSettings>,
     state: Mutex<ImportState>,
 }
 
@@ -152,19 +147,6 @@ pub struct ImportInput {
     /// resolution. Default: 2160p-compressed, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Films and shows whose quality profile has upgrades off come in Locked (true) or
-    /// unlocked. Default: settings `compare.lock_never_upgraded`, which Shadow's hourly import
-    /// follows.
-    #[serde(default)]
-    pub lock_never_upgraded: Option<bool>,
-}
-
-/// What a run decides for its items, whichever source holds them.
-#[derive(Debug, Clone)]
-struct Terms {
-    /// For an item whose own quality profile maps to none.
-    profile_id: ProfileId,
-    lock_never_upgraded: bool,
 }
 
 /// What one source holds.
@@ -175,9 +157,6 @@ pub struct SourceFound {
     pub files: u32,
     /// Monitored: gets its one Want.
     pub wanted: u32,
-    /// Wanted with upgrades off there, and not decided on here: what `lock_never_upgraded`
-    /// covers.
-    pub never_upgraded: u32,
     /// Files under no Media path of the Library.
     pub outside: u32,
     /// Files under a Media path that may not be mounted: held, so not wanted.
@@ -215,9 +194,10 @@ pub struct ImportState {
 
 impl Shared {
     /// The sources given, each checked as far as it can be without a call.
-    fn arrs(&self, input: ImportInput) -> Result<(Vec<(Arr, RootFolders)>, Terms), OperationError> {
-        let lock_never_upgraded =
-            (input.lock_never_upgraded).unwrap_or_else(|| self.settings.get().lock_never_upgraded);
+    fn arrs(
+        &self,
+        input: ImportInput,
+    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId), OperationError> {
         let profile_id = input
             .profile_id
             .unwrap_or_else(|| self.profiles.default_profile());
@@ -262,22 +242,18 @@ impl Shared {
                 "give an address and API key for Radarr, Sonarr or both",
             ));
         }
-        let terms = Terms {
-            profile_id,
-            lock_never_upgraded,
-        };
-        Ok((arrs, terms))
+        Ok((arrs, profile_id))
     }
 
     /// Marks a run started, refused while one runs.
     async fn claim(
         &self,
         input: ImportInput,
-    ) -> Result<(Vec<(Arr, RootFolders)>, Terms, ImportState), OperationError> {
+    ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId, ImportState), OperationError> {
         self.refuse_with_no_media_path()?;
-        let (arrs, terms) = self.arrs(input)?;
+        let (arrs, profile_id) = self.arrs(input)?;
         let started = self.start().await?;
-        Ok((arrs, terms, started))
+        Ok((arrs, profile_id, started))
     }
 
     /// An import makes Wants, so it is refused while the Library has no Media path (#2496).
@@ -316,9 +292,14 @@ impl Shared {
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
     /// did, and running it again finishes the rest.
-    async fn run(self: Arc<Self>, arrs: Vec<(Arr, RootFolders)>, terms: Terms, by: Option<String>) {
+    async fn run(
+        self: Arc<Self>,
+        arrs: Vec<(Arr, RootFolders)>,
+        profile_id: ProfileId,
+        by: Option<String>,
+    ) {
         let listed = self.list(arrs).await;
-        self.bring_in(listed, terms, by, true).await;
+        self.bring_in(listed, profile_id, by, true).await;
     }
 
     /// The rest of a run once its sources are listed and counted; `all` when it lists all they
@@ -326,7 +307,7 @@ impl Shared {
     async fn bring_in(
         self: Arc<Self>,
         listed: Result<Vec<(Arr, RootFolders, Listed)>, OperationError>,
-        terms: Terms,
+        profile_id: ProfileId,
         by: Option<String>,
         all: bool,
     ) {
@@ -339,7 +320,7 @@ impl Shared {
                 let brought = self.bring_all(
                     sources,
                     &media_paths,
-                    &terms,
+                    &profile_id,
                     by.as_deref(),
                     (&mut held_absent, &mut cutoffs),
                 );
@@ -446,7 +427,7 @@ impl Shared {
         &self,
         sources: Vec<(Arr, RootFolders, Listed)>,
         media_paths: &MediaPaths,
-        terms: &Terms,
+        profile_id: &ProfileId,
         by: Option<&str>,
         (held_absent, cutoffs): (&mut BTreeMap<MediaPathId, usize>, &mut Vec<FileCutoff>),
     ) -> Option<OperationError> {
@@ -468,9 +449,7 @@ impl Shared {
                         let source = item.quality_profile.and_then(|id| profiles.get(&id));
                         let profile_id = source
                             .and_then(|source| source.profile_id.as_ref())
-                            .unwrap_or(&terms.profile_id);
-                        item.lock =
-                            terms.lock_never_upgraded && source.is_some_and(|s| !s.upgrades);
+                            .unwrap_or(profile_id);
                         let brought = self.bring(item, media_paths, &absent, profile_id, by);
                         brought.await.map(|held| {
                             for media_path_id in held {
@@ -612,9 +591,8 @@ impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what import_run \
         would find: films or shows, files, the monitored ones that get a Want, files under no \
-        Media path, each root folder with its Media path, each quality profile with the \
-        Profile its items take, how they differ, and whether the source upgrades them, and how \
-        many Titles lock_never_upgraded covers. Changes \
+        Media path, each root folder with its Media path, and each quality profile with the \
+        Profile its items take, how they differ, and whether the source upgrades them. Changes \
         nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
@@ -637,16 +615,16 @@ impl Operation for ImportCheck {
         };
         for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
-            let profiles = listed.profiles(&self.0.profiles);
+            let profiles = listed
+                .profiles(&self.0.profiles)
+                .into_values()
+                .filter(|p| p.titles > 0);
             let mut counts = SourceFound {
                 titles: count(listed.len()),
-                profiles: (profiles.values().filter(|p| p.titles > 0))
-                    .cloned()
-                    .collect(),
+                profiles: profiles.collect(),
                 ..SourceFound::default()
             };
             let mut folders = Vec::new();
-            let mut never_upgraded = Vec::new();
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
                 let item = item?;
@@ -670,29 +648,8 @@ impl Operation for ImportCheck {
                 counts.outside += outside;
                 counts.absent += held_absent;
                 let held_inside = item.files.len() > left_out.len();
-                if want_scope(&item, &left_out, held_inside).is_none() {
-                    continue;
-                }
-                counts.wanted += 1;
-                let source = item.quality_profile.and_then(|id| profiles.get(&id));
-                if source.is_some_and(|source| !source.upgrades) {
-                    let files = item.files.iter();
-                    let places: Vec<_> =
-                        files.filter_map(|f| media_paths.locate(&f.path)).collect();
-                    never_upgraded.push((item, places));
-                }
+                counts.wanted += u32::from(want_scope(&item, &left_out, held_inside).is_some());
             }
-            counts.never_upgraded = self
-                .0
-                .store
-                .call(move |connection| {
-                    let mut covered = 0;
-                    for (item, places) in &never_upgraded {
-                        covered += u32::from(takes_choice(connection, item, places)?);
-                    }
-                    Ok(covered)
-                })
-                .await?;
             counts.root_folders = root_folders.found(folders.iter().map(PathBuf::as_path));
             match arr.source() {
                 ImportSource::Radarr => found.radarr = Some(counts),
@@ -711,8 +668,8 @@ impl Operation for ImportRun {
         Library, writing nothing to them: each film and show becomes a Title with its ids and \
         tags, its files under a Media path are adopted where they lie (others are listed, never \
         moved), and each monitored one gets its Want, scoped to what the source monitors, under \
-        the Profile its quality profile maps to; one with upgrades off there comes in as \
-        lock_never_upgraded says. An unmonitored held Title is set Locked. A Title with a \
+        the Profile its quality profile maps to. A held Title is set Locked only when the \
+        source monitors nothing of it. A Title with a \
         Want widens it; a canceled one stays canceled. Under a Media path that may not be \
         mounted, files count as held, nothing is wanted, and a scan_refused Warning is raised. A \
         Title or file a scan already took in is matched to the imported ids, not doubled. \
@@ -727,11 +684,11 @@ impl Operation for ImportRun {
         context: CallContext,
         input: ImportInput,
     ) -> Result<ImportState, OperationError> {
-        let (arrs, terms, state) = self.0.claim(input).await?;
+        let (arrs, profile_id, state) = self.0.claim(input).await?;
         // Nothing is awaited between `claim` and the spawn: a dropped call would otherwise
         // leave `running` set with no run behind it.
         let by = Some(context.caller.to_string());
-        tokio::spawn(Arc::clone(&self.0).run(arrs, terms, by));
+        tokio::spawn(Arc::clone(&self.0).run(arrs, profile_id, by));
         Ok(state)
     }
 }

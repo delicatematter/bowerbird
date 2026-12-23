@@ -17,6 +17,7 @@ mod form_order;
 mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
+mod gone_settings;
 mod http_server;
 mod https;
 #[cfg(test)]
@@ -277,16 +278,10 @@ fn app(
     });
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;
-    let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
-    let importer = bowerbird_compare::import::Importer::new(
-        &http,
-        &store,
-        &bus,
-        &profiles,
-        &library_config,
-        &compare,
-    );
+    let importer =
+        bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_compare::import::register(&mut registry, &importer)?;
+    let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
@@ -824,6 +819,8 @@ async fn run() -> anyhow::Result<Exit> {
     if tokio::task::spawn_blocking(move || scoring_rewrite::run(&listing)).await?? {
         tracing::info!("the older ranking settings rewritten: points per language, and scoring");
     }
+    let dropping = folders.clone();
+    let dropped = tokio::task::spawn_blocking(move || gone_settings::run(&dropping)).await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
@@ -844,6 +841,9 @@ async fn run() -> anyhow::Result<Exit> {
     secrets.log_opened();
     renamed.log();
     rewritten.log();
+    if dropped {
+        tracing::info!("settings no longer there dropped from settings.yaml");
+    }
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
     let App {

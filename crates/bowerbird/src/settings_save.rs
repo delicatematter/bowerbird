@@ -2801,7 +2801,6 @@ async fn a_live_key_saved_restarts_nothing() {
         ("compare.sonarr.api_key", json!("compare.radarr.api_key")),
         ("compare.radarr.url", json!("http://radarr:7879")),
         ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
-        ("compare.lock_never_upgraded", json!(true)),
         ("auth.token_lifetime", json!("30d")),
         // Off needs `auth.oidc`, a restart key: on is the save here.
         ("auth.password.enabled", json!(true)),

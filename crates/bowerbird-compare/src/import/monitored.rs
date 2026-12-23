@@ -25,8 +25,6 @@ pub struct SourceItem {
     pub media_path_id: Option<MediaPathId>,
     /// The source's quality profile id.
     pub quality_profile: Option<u64>,
-    /// Comes in Locked: its quality profile has upgrades off, and the run locks those.
-    pub lock: bool,
 }
 
 impl SourceItem {

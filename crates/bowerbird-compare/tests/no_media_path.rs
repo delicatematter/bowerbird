@@ -20,7 +20,6 @@ async fn an_import_is_refused_while_no_media_path_exists() {
         &EventBus::default(),
         &bowerbird_profiles::Profiles::shipped(),
         &LibraryConfig::new(libraries),
-        &bowerbird_settings::Live::fixed(Default::default()),
     );
     // Never dialed: the refusal comes first.
     let input: ImportInput = serde_json::from_value(serde_json::json!({

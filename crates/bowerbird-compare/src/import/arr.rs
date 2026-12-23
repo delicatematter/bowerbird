@@ -325,7 +325,6 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
         root_folder: root_folder(movie.root_folder_path),
         media_path_id: None,
         quality_profile: movie.quality_profile_id,
-        lock: false,
     }
 }
 
@@ -419,7 +418,6 @@ fn show(
         root_folder: root_folder(series.root_folder_path),
         media_path_id: None,
         quality_profile: series.quality_profile_id,
-        lock: false,
     }
 }
 

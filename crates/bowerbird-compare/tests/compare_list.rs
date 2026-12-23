@@ -51,7 +51,6 @@ impl World {
         let settings = CompareSettings {
             sonarr: connection("sonarr"),
             radarr: connection("radarr"),
-            ..CompareSettings::default()
         };
         let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
         let mut registry = Registry::default();

@@ -466,9 +466,6 @@ const SOURCES: { source: Source; name: string; titles: string; placeholder: stri
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
 
-const LOCK_NEVER_UPGRADED = "compare.lock_never_upgraded";
-const LOCK_LABEL = "Lock Titles with upgrades off in Radarr or Sonarr";
-
 const loadImport = () => call<ImportGetOutput>("import_get");
 
 const importChanged = (change: LiveMessage) =>
@@ -567,15 +564,9 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
   const shadow = turning || (mode !== undefined && inShadow(mode));
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
-  const locking = useAction();
-  // From the click until the setting is read back.
-  const [locks, setLocks] = useState<boolean>();
   const settings = useSettings();
   const fields = settings.status === "ready" ? settings.value.fields : [];
   const modeField = fieldAt(fields, "server.mode");
-  const lockField = fieldAt(fields, LOCK_NEVER_UPGRADED);
-  const lockSaved = settings.status === "ready" ? at(settings.value.values, LOCK_NEVER_UPGRADED) === true : undefined;
-  useEffect(() => setLocks(undefined), [lockSaved]);
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
@@ -663,11 +654,6 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
     if (!on) return setGoing(true);
     setTurning(true);
     void save.run(() => settle(START_IN_SHADOW), setTurning).then((worked) => worked || setTurning(false));
-  };
-  // At once too: this import and Shadow's hourly one both follow it.
-  const lock = (on: boolean) => {
-    setLocks(on);
-    void locking.run(() => saveSettings({ values: { [LOCK_NEVER_UPGRADED]: on } })).then((worked) => worked || setLocks(undefined));
   };
   // Shadow reads the addresses from now on, so one that does not answer is shown here, not saved.
   const next = () => {
@@ -770,14 +756,6 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
           />
           {beside("profile_id")}
         </label>
-        {lockField && (
-          <label className="check">
-            <Checkbox type="switch" on={locks ?? lockSaved === true} label={LOCK_LABEL} disabled={lockField.pinned != null || busy === "import" || state.running} busy={locking.pending} onChange={lock} /> {LOCK_LABEL}{" "}
-            <HelpMark field={lockField} name={LOCK_LABEL} />
-            {found && <span className="count">{countOf((found.radarr?.never_upgraded ?? 0) + (found.sonarr?.never_upgraded ?? 0), "Title")}</span>}
-          </label>
-        )}
-        {locking.error && <ErrorBox error={locking.error} />}
         {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
         <label className="check">
           <Checkbox type="switch" on={shadow} label="Start in Shadow" disabled={mode === undefined || modeField?.pinned != null || busy !== undefined || state.running} busy={save.pending} onChange={turn} /> Start in Shadow{" "}
@@ -795,7 +773,7 @@ function ImportStep({ mode, onNext, skip }: { mode?: Mode; onNext: () => void; s
         {save.error && refused.length === 0 && <ErrorBox error={save.error} />}
         <p className="actions">
           <HeldCheck disabled={checked.length === 0 || busy === "import" || state.running || save.pending} ask={check} />{" "}
-          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending || locking.pending}>Import</SubmitButton>{" "}
+          <SubmitButton disabled={checked.length === 0 || busy !== undefined || state.running || save.pending}>Import</SubmitButton>{" "}
           {ran || shadow ? (
             <HeldNext disabled={state.running || save.pending} held={shadow} onClick={next} />
           ) : (

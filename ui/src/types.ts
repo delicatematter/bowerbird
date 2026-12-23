@@ -3113,7 +3113,7 @@ export type ProfileMapped = {
   titles: number;
   /** How the Profile differs from it, when it does. */
   unlike: string | null;
-  /** The source upgrades a file it holds. Off, `lock_never_upgraded` says how its items come in. */
+  /** The source upgrades a file it holds. It decides nothing here. */
   upgrades: boolean;
 };
 
@@ -3943,11 +3943,6 @@ export type SourceFound = {
   /** Files under a Media path that may not be mounted: held, so not wanted. */
   absent: number;
   files: number;
-  /**
-   * Wanted with upgrades off there, and not decided on here: what `lock_never_upgraded`
-   * covers.
-   */
-  never_upgraded: number;
   /** Files under no Media path of the Library. */
   outside: number;
   /** Its quality profiles in use, each with the Profile its items take. */
@@ -6801,12 +6796,6 @@ export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
   /**
-   * Films and shows whose quality profile has upgrades off come in Locked (true) or
-   * unlocked. Default: settings `compare.lock_never_upgraded`, which Shadow's hourly import
-   * follows.
-   */
-  lock_never_upgraded?: boolean | null;
-  /**
    * The Profile of what they monitor with no quality profile, or one allowing no
    * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
    */
@@ -6831,12 +6820,6 @@ export type ImportCheckInput = {
 export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
-  /**
-   * Films and shows whose quality profile has upgrades off come in Locked (true) or
-   * unlocked. Default: settings `compare.lock_never_upgraded`, which Shadow's hourly import
-   * follows.
-   */
-  lock_never_upgraded?: boolean | null;
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
    * resolution. Default: 2160p-compressed, never the caller's New Want Profile.
