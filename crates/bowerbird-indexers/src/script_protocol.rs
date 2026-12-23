@@ -10,7 +10,9 @@ use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::want::SearchWait;
-use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
+use bowerbird_core::{
+    Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title, percent_encode_marked,
+};
 use bowerbird_http::{
     CHALLENGE_HINT, CallPurpose, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge,
     read_body, refused_for_good, refuses_the_key,
@@ -18,7 +20,7 @@ use bowerbird_http::{
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, SET_COOKIE};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -27,12 +29,20 @@ use url::Url;
 use crate::adapter::Adapter;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
-use crate::recent_responses::RecentResponses;
+use crate::recent_responses::{BLANKED_COOKIE, RecentResponses};
 use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions, Unanswered};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
 use crate::variable::{self, Variables};
+
+/// The longest message or hint of a failed call: it is stored and logged at each poll, and a
+/// site's own words can be as long as its page.
+const MAX_ERROR_CHARS: usize = 300;
+
+/// Headers the connection sets: another `Host` would ask another site at the same address, and
+/// the rest say where the body ends.
+const OWN_HEADERS: [&str; 4] = ["host", "content-length", "transfer-encoding", "connection"];
 
 const REPAIR: &str = "the Adapter is out of step with its site: read the site's answer with \
      indexer_response, and try a fix with adapter_check";
@@ -157,15 +167,17 @@ impl AdapterIndexer {
             if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
                 && at > before
             {
-                return Err(OperationError::new(
-                    ErrorKind::Unavailable,
-                    format!(
-                        "Feed not newest first: {} is newer than the Listing above it",
-                        release.name
-                    ),
-                )
-                .with_hint(REPAIR)
-                .indexer_failing(FailingCause::Changed));
+                return Err(self.redacted(
+                    OperationError::new(
+                        ErrorKind::Unavailable,
+                        format!(
+                            "Feed not newest first: {} is newer than the Listing above it",
+                            release.name
+                        ),
+                    )
+                    .with_hint(REPAIR)
+                    .indexer_failing(FailingCause::Changed),
+                ));
             }
             newer.clone_from(&release.published_at);
         }
@@ -428,7 +440,9 @@ impl AdapterIndexer {
 
     /// Sends one Site request: only to the hosts, under the Rate limit, following no
     /// redirect, with markers filled on the wire alone. The answer comes back with every
-    /// value but the user name swapped back to its marker.
+    /// value but the user name swapped back to its marker, the URL as the Adapter wrote it:
+    /// sent, a value may be spelled another way. A marker the site wrote is no marker, and what a cookie holds is
+    /// left out.
     ///
     /// `jar`, the Site session, goes as the Cookie header and takes what the site sets;
     /// its values are marked like the Access, as are those the site just replaced. `purpose`
@@ -452,7 +466,7 @@ impl AdapterIndexer {
         let mut jars = Vec::new();
         if let Some(jar) = jar {
             jars.push(jar.clone());
-            jar.take(response.headers());
+            jar.take(response.headers(), self.adapter.session_cookie.as_deref());
             jars.push(jar.clone());
         }
         // A redirect's status and headers decide; its body is often close-delimited, and a
@@ -484,12 +498,19 @@ impl AdapterIndexer {
         });
         Ok(SiteResponse {
             status,
-            url: marking.mark(&url),
+            url: marking.mark(&asked_url(request)),
             headers: headers
                 .into_iter()
-                .map(|(name, value)| (name, marking.mark(&value)))
+                .map(|(name, value)| {
+                    let value = if name == SET_COOKIE.as_str() {
+                        BLANKED_COOKIE.to_owned()
+                    } else {
+                        marking.mark(&value)
+                    };
+                    (name, value)
+                })
                 .collect(),
-            body: marking.mark(&body),
+            body: marking.mark(&no_markers(&body)),
             state: request.state.clone(),
             received_at: Some(received_at),
         })
@@ -554,6 +575,7 @@ impl AdapterIndexer {
             SiteMethod::Get => Method::GET,
             SiteMethod::Post => Method::POST,
         };
+        well_formed(request).map_err(|error| error.indexer_failing(FailingCause::Changed))?;
         let mut builder = self.http.request_unfollowed(method, url.as_str());
         for (name, value) in &request.headers {
             builder = builder.header(name.as_str(), fill(value)?);
@@ -561,7 +583,6 @@ impl AdapterIndexer {
         if let Some(cookie) = jar.and_then(Jar::header) {
             builder = builder.header(COOKIE, cookie);
         }
-        one_body(request).map_err(|error| error.indexer_failing(FailingCause::Changed))?;
         if let Some(body) = &request.body {
             builder = builder.body(fill(body)?);
         }
@@ -635,7 +656,11 @@ impl AdapterIndexer {
                 "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the Tracker's access changes",
             ));
         };
-        let signed_in = self.sign_in(purpose).await;
+        // Cut and redacted here, as a hold stores it.
+        let signed_in = (self.sign_in(purpose).await).map_err(|failed| SignInFailed {
+            error: self.redacted(failed.error),
+            ..failed
+        });
         tracing::debug!(
             indexer_id = %self.indexer_id,
             signed_in = signed_in.is_ok(),
@@ -860,8 +885,14 @@ impl AdapterIndexer {
         }
     }
 
+    /// `error` with no value in it, cut to [`MAX_ERROR_CHARS`].
     fn redacted(&self, error: OperationError) -> OperationError {
-        bowerbird_http::redact_error(error, &self.access_now())
+        let error = bowerbird_http::redact_error(error, &self.access_now());
+        OperationError {
+            message: cut(error.message),
+            hint: error.hint.map(cut),
+            ..error
+        }
     }
 
     /// Its requests may carry a secret value.
@@ -1015,7 +1046,46 @@ pub(crate) fn request_url(
     Ok(url)
 }
 
-fn one_body(request: &SiteRequest) -> Result<(), OperationError> {
+fn cut(mut text: String) -> String {
+    if let Some((end, _)) = text.char_indices().nth(MAX_ERROR_CHARS) {
+        text.truncate(end);
+    }
+    text
+}
+
+/// `text` from a site with no marker in it: one would be filled in a link or a next request.
+fn no_markers(text: &str) -> String {
+    text.replace(SecretMarker::PREFIX, "⟦ access:")
+}
+
+/// The URL `request` asks, its `query` included, as the Adapter wrote it.
+fn asked_url(request: &SiteRequest) -> String {
+    let mut url = request.url.clone();
+    if request.query.is_empty() {
+        return url;
+    }
+    url.truncate(url.find('#').unwrap_or(url.len()));
+    for (key, value) in &request.query {
+        url.push(if url.contains('?') { '&' } else { '?' });
+        url.push_str(&percent_encode_marked(key));
+        url.push('=');
+        url.push_str(&percent_encode_marked(value));
+    }
+    url
+}
+
+/// What an Adapter's request may not hold, whatever it asks: two bodies, or a header the
+/// connection sets.
+pub(crate) fn well_formed(request: &SiteRequest) -> Result<(), OperationError> {
+    let own = (request.headers.keys())
+        .any(|name| OWN_HEADERS.iter().any(|own| name.eq_ignore_ascii_case(own)));
+    if own {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "the Adapter's request sets a header Bowerbird sets itself",
+        )
+        .with_hint("leave out host, content-length, transfer-encoding and connection"));
+    }
     let bodies = [
         request.body.is_some(),
         request.json.is_some(),
@@ -1031,7 +1101,7 @@ fn one_body(request: &SiteRequest) -> Result<(), OperationError> {
     Ok(())
 }
 
-/// What sending `request` would refuse it for: its URL, two bodies, or a marker `access` has
+/// What sending `request` would refuse it for: its URL, its form, or a marker `access` has
 /// no value for.
 pub(crate) fn check_request(
     request: &SiteRequest,
@@ -1039,7 +1109,7 @@ pub(crate) fn check_request(
     hosts: &Hosts,
 ) -> Result<(), OperationError> {
     request_url(&request.url, access, hosts)?;
-    one_body(request)?;
+    well_formed(request)?;
     let texts = (request.query.values())
         .chain(request.headers.values())
         .chain(request.form.iter().flat_map(BTreeMap::values))

@@ -485,6 +485,12 @@ impl SignIns {
     }
 }
 
+/// Cookies one session keeps: each is looked for in every page, in each spelling. A site sets
+/// a handful.
+const MAX_COOKIES: usize = 50;
+/// Their names and values together: servers refuse a longer Cookie header.
+const MAX_JAR_BYTES: usize = 8_000;
+
 /// Cookies by name. Domain, path and expiry are left to the site: every request goes to
 /// the Indexer's Hosts, and an expired session shows as the Adapter's `signed_out`.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -515,8 +521,10 @@ impl Jar {
         )
     }
 
-    /// Takes each Set-Cookie; one emptied, `deleted` or with `Max-Age=0` goes.
-    pub(crate) fn take(&mut self, headers: &HeaderMap) {
+    /// Takes each Set-Cookie; one emptied, `deleted` or with `Max-Age=0` goes. Past
+    /// [`MAX_COOKIES`] or [`MAX_JAR_BYTES`] a new one is not taken, except `session`, the
+    /// Adapter's `session_cookie`: others make room for it.
+    pub(crate) fn take(&mut self, headers: &HeaderMap, session: Option<&str>) {
         for header in headers.get_all(SET_COOKIE) {
             let Ok(text) = header.to_str() else { continue };
             let mut parts = text.split(';');
@@ -530,9 +538,24 @@ impl Jar {
             if gone {
                 self.0.remove(name);
             } else if !name.is_empty() {
-                self.0.insert(name.to_owned(), value.to_owned());
+                self.put(name, value, session == Some(name));
             }
         }
+    }
+
+    fn put(&mut self, name: &str, value: &str, session: bool) {
+        let old = self.0.remove(name);
+        while session && !self.has_room(name, value) && self.0.pop_last().is_some() {}
+        if self.has_room(name, value) {
+            self.0.insert(name.to_owned(), value.to_owned());
+        } else if let Some(old) = old {
+            self.0.insert(name.to_owned(), old);
+        }
+    }
+
+    fn has_room(&self, name: &str, value: &str) -> bool {
+        let held: usize = self.0.iter().map(|(n, v)| n.len() + v.len()).sum();
+        self.0.len() < MAX_COOKIES && held + name.len() + value.len() <= MAX_JAR_BYTES
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -586,13 +609,46 @@ mod tests {
         ] {
             headers.append(SET_COOKIE, HeaderValue::from_static(cookie));
         }
-        jar.take(&headers);
+        jar.take(&headers, None);
         assert_eq!(jar.header().unwrap(), "lang=en; sid=0123456789abcdef");
         assert_eq!(
             jar.cookies().collect::<Vec<_>>(),
             [("sid", "0123456789abcdef")]
         );
         assert_eq!(format!("{jar:?}"), r#"Jar(["lang", "sid"])"#);
+    }
+
+    #[test]
+    fn a_full_jar_takes_no_more_but_the_session_cookie() {
+        let set = |cookies: Vec<String>| -> HeaderMap {
+            (cookies.iter())
+                .map(|cookie| (SET_COOKIE, HeaderValue::from_str(cookie).unwrap()))
+                .collect()
+        };
+        let mut jar = Jar::default();
+        jar.take(
+            &set((0..200).map(|i| format!("c{i:03}=v")).collect()),
+            Some("sid"),
+        );
+        assert_eq!(jar.0.len(), MAX_COOKIES);
+        jar.take(
+            &set(vec!["sid=in".into(), "c000=new".into(), "late=v".into()]),
+            Some("sid"),
+        );
+        assert_eq!(jar.0.len(), MAX_COOKIES);
+        assert_eq!(jar.0["sid"], "in");
+        assert_eq!(jar.0["c000"], "new", "one it has is renewed");
+        assert!(!jar.has("late"));
+
+        let long = "v".repeat(MAX_JAR_BYTES - 10);
+        let mut jar = Jar::default();
+        jar.take(
+            &set(vec![format!("a={long}"), format!("b={long}")]),
+            Some("sid"),
+        );
+        assert!(jar.has("a") && !jar.has("b"));
+        jar.take(&set(vec![format!("sid={long}")]), Some("sid"));
+        assert!(jar.has("sid") && !jar.has("a"));
     }
 
     #[test]

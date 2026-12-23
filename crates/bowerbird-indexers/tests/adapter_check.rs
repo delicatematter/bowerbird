@@ -305,27 +305,36 @@ async fn an_unsaved_adapter_stops_at_the_operation_limit() {
 }
 
 #[tokio::test]
-async fn a_login_request_off_the_hosts_is_an_error() {
+async fn a_login_request_that_would_not_be_sent_is_an_error() {
     let (registry, _dir) = registry();
-    let source = "fn feed_request(feed) { () }\nfn parse(response) { #{ listings: [] } }\n\
-         fn login(sign_in) { #{ url: \"https://elsewhere.example/login.php\" } }";
-    let answer = call(
-        &registry,
-        "adapter_check",
-        json!({
-            "adapter": { "sign_in": ["form"], "hosts": ["site.example"], "source": source },
-            "responses": [{ "function": "login", "response": {
-                "status": 200, "url": "https://site.example/", "headers": {}, "body": "",
-            }}],
-        }),
-    )
-    .await;
-    let error = &answer["responses"][0]["yields"]["error"];
-    assert_eq!(
-        error["message"],
-        "the Adapter asked for https://elsewhere.example, which is not one of its hosts",
-        "{answer}"
-    );
+    for (request, message) in [
+        (
+            r#"#{ url: "https://elsewhere.example/login.php" }"#,
+            "the Adapter asked for https://elsewhere.example, which is not one of its hosts",
+        ),
+        (
+            r#"#{ url: "https://site.example/login.php", headers: #{ Host: "a" } }"#,
+            "the Adapter's request sets a header Bowerbird sets itself",
+        ),
+    ] {
+        let source = format!(
+            "fn feed_request(feed) {{ () }}\nfn parse(response) {{ #{{ listings: [] }} }}\n\
+             fn login(sign_in) {{ {request} }}"
+        );
+        let answer = call(
+            &registry,
+            "adapter_check",
+            json!({
+                "adapter": { "sign_in": ["form"], "hosts": ["site.example"], "source": source },
+                "responses": [{ "function": "login", "response": {
+                    "status": 200, "url": "https://site.example/", "headers": {}, "body": "",
+                }}],
+            }),
+        )
+        .await;
+        let error = &answer["responses"][0]["yields"]["error"];
+        assert_eq!(error["message"], message, "{answer}");
+    }
 }
 
 /// Each request is built as a live call would build it, and refused for what sending it would

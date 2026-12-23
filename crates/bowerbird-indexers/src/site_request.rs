@@ -23,6 +23,7 @@ pub struct SiteRequest {
     /// Appended to `url`'s query, each value encoded.
     #[serde(default)]
     pub query: BTreeMap<String, String>,
+    /// Not `host`, `content-length`, `transfer-encoding` or `connection`.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
     /// At most one of `body`, `json` and `form`.
@@ -46,8 +47,9 @@ pub struct SiteRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SiteResponse {
     pub status: u16,
+    /// The one asked, as the Adapter wrote it, `query` included.
     pub url: String,
-    /// Names lowercased.
+    /// Names lowercased. A `set-cookie` reads `<set-cookie>`.
     pub headers: BTreeMap<String, String>,
     /// Empty for a 3xx.
     pub body: String,

@@ -72,6 +72,15 @@ pub fn redact_names(text: &str) -> String {
     redact_parameters(&redact_fields(text))
 }
 
+/// A header's `value` with every secret in it replaced by [`REDACTED`], whole if the header's
+/// `name` says it is one and no marker stands in it.
+pub fn redact_header(name: &str, value: &str) -> String {
+    if is_secret_name(name) && !value.is_empty() && !value.contains(SecretMarker::PREFIX) {
+        return REDACTED.to_owned();
+    }
+    redact_names(value)
+}
+
 fn redact_fields(text: &str) -> String {
     let members = JSON_MEMBER.captures_iter(text).filter_map(|found| {
         let value = found.get(2)?;

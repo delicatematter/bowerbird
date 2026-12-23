@@ -744,7 +744,7 @@ impl HttpClient {
         if filled.is_magnet() {
             return Ok(FetchedLink::Magnet(filled));
         }
-        self.follow_link(key, &filled, headers, within)
+        self.follow_link(key, access, &filled, headers, within)
             .await
             .map_err(|error| crate::redact_error(error, access))
     }
@@ -752,6 +752,7 @@ impl HttpClient {
     async fn follow_link(
         &self,
         key: &RateLimitKey,
+        access: &Access,
         link: &FilledLink,
         headers: &HeaderMap,
         within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
@@ -762,13 +763,16 @@ impl HttpClient {
         let mut url = first.clone();
         for _ in 0..=MAX_REDIRECTS {
             if !within(&url) {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
+                let origin = url.origin().ascii_serialization();
+                let message = if access.is_in(&origin) {
+                    "the Release link went to a host that holds one of the Tracker's Secrets"
+                        .to_owned()
+                } else {
                     format!(
-                        "the Release link went to {}, which is not one of the Tracker's hosts",
-                        url.origin().ascii_serialization()
-                    ),
-                ));
+                        "the Release link went to {origin}, which is not one of the Tracker's hosts"
+                    )
+                };
+                return Err(OperationError::new(ErrorKind::InvalidInput, message));
             }
             let mut request = self.link_client.request(Method::GET, url.clone());
             if url.origin() == first.origin() {
@@ -1140,6 +1144,31 @@ mod tests {
             panic!("{fetched:?}")
         };
         assert_eq!(got.expose(), magnet);
+    }
+
+    /// A host is lowercased, so its case hides a value in it.
+    #[tokio::test]
+    async fn a_redirect_to_a_host_that_holds_a_value_is_refused_without_naming_it() {
+        let base = serve(Router::new().route(
+            "/dl",
+            get(|| async {
+                (
+                    axum::http::StatusCode::FOUND,
+                    [(axum::http::header::LOCATION, "http://S3cR3t.example/file")],
+                )
+            }),
+        ))
+        .await;
+        let access = Access::default().with("api_key", "S3cR3t");
+        let link = DownloadLink::marked(&format!("{base}/dl"), &access);
+        let own = |url: &reqwest::Url| url.host_str() == Some("127.0.0.1");
+        let error = link_client()
+            .fetch_link(&key(), &access, &link, &HeaderMap::new(), &own)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
+        let shown = format!("{error:?}").to_lowercase();
+        assert!(!shown.contains("s3cr3t"), "{error:?}");
     }
 
     /// The Indexer's sign-in goes to its own origin alone, and no hop names the one before.

@@ -15,7 +15,9 @@ use crate::adapter::Adapter;
 use crate::host_functions::FAILURES;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
 use crate::protocol_input::{FeedInput, ParseInput, SearchInput};
-use crate::script_protocol::{check_request, request_url, thrown, thrown_message, wrong_field};
+use crate::script_protocol::{
+    check_request, request_url, thrown, thrown_message, well_formed, wrong_field,
+};
 use crate::site_request::{SiteRequest, SiteResponse};
 use crate::variable;
 
@@ -124,7 +126,9 @@ pub fn run_recorded(
     };
     if login {
         let refused = match serde_json::from_value::<Option<SiteRequest>>(parsed.clone()) {
-            Ok(Some(request)) => request_url(&request.url, &access, &hosts).err(),
+            Ok(Some(request)) => request_url(&request.url, &access, &hosts)
+                .and_then(|_| well_formed(&request))
+                .err(),
             Ok(None) => None,
             Err(error) => Some(OperationError::new(
                 ErrorKind::InvalidInput,

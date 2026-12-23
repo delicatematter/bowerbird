@@ -152,6 +152,8 @@ pub struct AdapterContractLimits {
     pub html_depth: usize,
     /// A page nested deeper by its tags fails `html`.
     pub html_nesting: usize,
+    /// A page that makes more elements fails `html`.
+    pub html_elements: usize,
     /// The longest selector.
     pub selector: Size,
     /// The most a regex may take compiled.
@@ -327,6 +329,7 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             rate_limit: RateLimit::INDEXER,
             html_depth: crate::html::MAX_DEPTH,
             html_nesting: crate::html::MAX_NESTING,
+            html_elements: crate::html::MAX_ELEMENTS,
             selector: bytes(crate::html::MAX_SELECTOR),
             regex: bytes(REGEX_BYTES),
         },

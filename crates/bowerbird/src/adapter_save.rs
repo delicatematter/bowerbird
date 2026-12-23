@@ -1,16 +1,19 @@
 //! A save of an `adapter`, or one that turns a Tracker on over an Adapter, runs
-//! `adapter_check`; `Indexers::check_save` holds the rule.
+//! `adapter_check`; `Indexers::check_save` holds the rule. One by a Token that lets a Tracker
+//! reach a new host gives that Tracker's Secrets again (BEHAVIORS 9.7).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
-use bowerbird_core::{ConfigKind, ErrorKind, OperationError};
+use bowerbird_core::{Caller, ConfigKind, ErrorKind, OperationError};
 use bowerbird_indexers::{Adapter, Indexers, SaveChecked, Tracker};
 use bowerbird_settings::config::{
     ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote,
 };
 use serde_json::Value;
+
+const REACHES_FURTHER: &str = "its Adapter reaches a new host: give this Tracker's Secrets again";
 
 pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
     Arc::new(move |save: JointSave| {
@@ -32,6 +35,17 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
                 }
             }
             let mut joint = Joint::default();
+            if matches!(save.caller, Caller::Token { .. }) {
+                let given = |name: &_| save.secrets.contains_key(name);
+                for (id, field) in indexers.reaching_further(&adapters, &trackers, given) {
+                    joint.refused.push(SaveFieldError::new(
+                        Some(Tracker::KEY.to_owned()),
+                        Some(ConfigItemId::from(id)),
+                        field,
+                        REACHES_FURTHER,
+                    ));
+                }
+            }
             for checked in indexers.check_save(adapters, trackers).await? {
                 let SaveChecked {
                     id,

@@ -4,7 +4,8 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, InfoHash, Language, Release, SecretMarker, mark_unlisted,
+    Access, DownloadLink, ExternalIds, InfoHash, Language, Release, SecretMarker, date,
+    mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -324,7 +325,10 @@ impl Contract<'_> {
                 url::form_urlencoded::parse(filled.as_bytes())
                     .next()
                     .is_some_and(|(name, tracker)| {
-                        name == "tr" && Url::parse(&tracker).is_ok_and(|url| self.hosts.knows(&url))
+                        // Clients differ on where the host ends once a `#` follows.
+                        name == "tr"
+                            && !tracker.contains('#')
+                            && Url::parse(&tracker).is_ok_and(|url| self.hosts.knows(&url))
                     })
             })
     }
@@ -378,8 +382,10 @@ impl Contract<'_> {
                 let bad =
                     || ListingDrop::new(DropReason::BadPublishedAt, "published_at", marked(&text));
                 let at = text.trim().parse::<jiff::Timestamp>().map_err(|_| bad())?;
-                // Whole seconds, so the Cursor's string order is time order.
-                let whole = jiff::Timestamp::from_second(at.as_second()).map_err(|_| bad())?;
+                // Whole seconds, so the Cursor's string order is time order. A date ahead of
+                // now is now: the wait for a better Release counts from it.
+                let second = at.as_second().min(date::now_seconds());
+                let whole = jiff::Timestamp::from_second(second).map_err(|_| bad())?;
                 Some(whole.to_string())
             }
             None if self.feed => {
@@ -429,7 +435,11 @@ impl Contract<'_> {
                         Some(unlisted),
                     ));
                 }
-                Some(url)
+                // A person opens it, so one off the Hosts is left out.
+                (self.access.fill_text(&url).ok())
+                    .and_then(|filled| Url::parse(&filled).ok())
+                    .is_some_and(|filled| self.hosts.knows(&filled))
+                    .then_some(url)
             }
             None => None,
         };

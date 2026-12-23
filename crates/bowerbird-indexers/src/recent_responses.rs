@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::Access;
 use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
-use bowerbird_http::redact_names;
+use bowerbird_http::{redact_header, redact_names};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -16,7 +16,8 @@ use crate::site_request::{SiteRequest, SiteResponse};
 const KEPT: usize = 4;
 /// A body past this is cut: enough for a page to copy into a fixture, not a memory sink.
 const BODY_CAP: usize = 256_000;
-/// What a kept Set-Cookie reads.
+/// What a Script and a kept response read of a Set-Cookie: the session it holds is a
+/// credential.
 pub(crate) const BLANKED_COOKIE: &str = "<set-cookie>";
 
 /// One Site request and what came back, as the Adapter wrote and saw them: markers, never
@@ -56,11 +57,7 @@ impl RecentResponses {
         };
         // The Script was given the user name in clear, and may have put it in the request.
         each_text(&mut kept, &mut |text| *text = access.mark(text));
-        let response = &mut kept.response;
-        // A tracker's session cookie is a credential, and this output can become a fixture.
-        if let Some(cookie) = response.headers.get_mut("set-cookie") {
-            *cookie = BLANKED_COOKIE.to_owned();
-        }
+        let (request, response) = (&mut kept.request, &mut kept.response);
         if response.body.len() > BODY_CAP {
             kept.cut = true;
             let mut end = BODY_CAP;
@@ -73,8 +70,9 @@ impl RecentResponses {
         // Access names, such as an RSS passkey.
         response.url = redact_names(&response.url);
         response.body = redact_names(&response.body);
-        for value in response.headers.values_mut() {
-            *value = redact_names(value);
+        let headers = request.headers.iter_mut().chain(&mut response.headers);
+        for (name, value) in headers {
+            *value = redact_header(name, value);
         }
         // A poisoned lock loses only what repair would have shown.
         if let Ok(mut all) = self.0.lock() {
@@ -168,12 +166,17 @@ mod tests {
     fn a_key_bowerbird_was_never_given_is_not_kept() {
         let responses = RecentResponses::default();
         let indexer = IndexerId::new("tracker");
-        let request: SiteRequest =
-            serde_json::from_value(json!({"url": "https://t/browse"})).unwrap();
+        let request: SiteRequest = serde_json::from_value(json!({"url": "https://t/browse",
+                "headers": {"X-Api-Key": "⟦access:api_key⟧", "X-Auth-Token": "made-up"}}))
+        .unwrap();
         let response = SiteResponse {
             status: 200,
             url: "https://t/browse?rsskey=r55".to_owned(),
-            headers: [("location".to_owned(), "/rss?passkey=p1".to_owned())].into(),
+            headers: [
+                ("location".to_owned(), "/rss?passkey=p1".to_owned()),
+                ("x-api-token".to_owned(), "made-up".to_owned()),
+            ]
+            .into(),
             body: r#"<a href="rss.php?passkey=0123abcd&amp;cat=1">RSS</a>"#.to_owned(),
             state: None,
             received_at: None,
@@ -185,7 +188,11 @@ mod tests {
             &response,
             &Access::default(),
         );
-        let kept = &responses.of(&indexer)[0].response;
+        let kept = responses.of(&indexer).remove(0);
+        assert_eq!(kept.request.headers["X-Api-Key"], "⟦access:api_key⟧");
+        assert_eq!(kept.request.headers["X-Auth-Token"], "REDACTED");
+        let kept = kept.response;
+        assert_eq!(kept.headers["x-api-token"], "REDACTED");
         assert_eq!(kept.url, "https://t/browse?rsskey=REDACTED");
         assert_eq!(kept.headers["location"], "/rss?passkey=REDACTED");
         assert_eq!(

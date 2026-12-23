@@ -2,11 +2,15 @@
 //! sites that list in HTML pages. Parsed as browsers do (html5ever), then copied into a
 //! tree of our own that is shared across threads and stays read-only.
 
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use html5ever::tendril::TendrilSink as _;
+use html5ever::interface::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
+use html5ever::tendril::{StrTendril, TendrilSink as _};
+use html5ever::{Attribute, ExpandedName, QualName};
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use rhai::{Array, Dynamic, Engine, EvalAltResult};
 
@@ -18,10 +22,14 @@ pub(crate) const MAX_DEPTH: usize = 256;
 /// html5ever's tree builder takes time growing with the square of the nesting, so a
 /// page nested past this is refused.
 pub(crate) const MAX_NESTING: usize = 2_000;
+/// Elements one page may make: about 50 MB of them, where a page of 100 rows makes a few
+/// thousand.
+pub(crate) const MAX_ELEMENTS: usize = 200_000;
 /// The Script host's wall-time limit cannot stop a host function, so parsing keeps its own.
 const PARSE_TIME: Duration = Duration::from_secs(2);
-/// Bytes parsed between two looks at the limits.
-const PIECE: usize = 4_096;
+/// Bytes parsed between two looks at the limits. Small, because each `<p>` makes every
+/// formatting element left open again.
+const PIECE: usize = 256;
 /// Longer than any selector an Adapter needs; one built from data would be a bug.
 pub(crate) const MAX_SELECTOR: usize = 256;
 
@@ -47,15 +55,18 @@ enum Child {
 pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
     let refused = |why: String| format!("not HTML an Adapter can read: {why}").into();
     let started = Instant::now();
-    let mut parser = html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default());
+    let mut parser = html5ever::parse_document(Counted::default(), html5ever::ParseOpts::default());
     let mut rest = text;
     while !rest.is_empty() {
         let (piece, after) = rest.split_at(rest.floor_char_boundary(PIECE.min(rest.len())));
         rest = after;
         parser.process(piece.into());
         // `html` and `body` stand around whatever the page nests.
-        if open_depth(&parser.tokenizer.sink.sink.document) > MAX_NESTING + 2 {
+        if open_depth(&parser.tokenizer.sink.sink.dom.document) > MAX_NESTING + 2 {
             return Err(refused(format!("nested deeper than {MAX_NESTING}")));
+        }
+        if parser.tokenizer.sink.sink.elements.get() > MAX_ELEMENTS {
+            return Err(refused(format!("more than {MAX_ELEMENTS} elements")));
         }
         if started.elapsed() > PARSE_TIME {
             return Err(refused(format!("not parsed within {PARSE_TIME:?}")));
@@ -70,6 +81,104 @@ pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
         0,
         &mut order,
     ))
+}
+
+/// [`RcDom`], counting the elements the parser makes: it makes more than the page has
+/// tags. A parse error is dropped, as nothing reads one. An `<option>` is not copied into
+/// `<selectedcontent>`: the copies would go uncounted.
+#[derive(Default)]
+struct Counted {
+    dom: RcDom,
+    elements: Cell<usize>,
+}
+
+impl TreeSink for Counted {
+    type Handle = Handle;
+    type Output = RcDom;
+    type ElemName<'a> = ExpandedName<'a>;
+
+    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
+        self.elements.set(self.elements.get() + 1);
+        self.dom.create_element(name, attrs, flags)
+    }
+
+    fn finish(self) -> RcDom {
+        self.dom
+    }
+
+    fn parse_error(&self, _: Cow<'static, str>) {}
+
+    fn get_document(&self) -> Handle {
+        self.dom.get_document()
+    }
+
+    fn elem_name<'a>(&'a self, target: &'a Handle) -> ExpandedName<'a> {
+        self.dom.elem_name(target)
+    }
+
+    fn create_comment(&self, text: StrTendril) -> Handle {
+        self.dom.create_comment(text)
+    }
+
+    fn create_pi(&self, target: StrTendril, data: StrTendril) -> Handle {
+        self.dom.create_pi(target, data)
+    }
+
+    fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
+        self.dom.append(parent, child);
+    }
+
+    fn append_based_on_parent_node(
+        &self,
+        element: &Handle,
+        prev_element: &Handle,
+        child: NodeOrText<Handle>,
+    ) {
+        self.dom
+            .append_based_on_parent_node(element, prev_element, child);
+    }
+
+    fn append_doctype_to_document(
+        &self,
+        name: StrTendril,
+        public_id: StrTendril,
+        system_id: StrTendril,
+    ) {
+        self.dom
+            .append_doctype_to_document(name, public_id, system_id);
+    }
+
+    fn get_template_contents(&self, target: &Handle) -> Handle {
+        self.dom.get_template_contents(target)
+    }
+
+    fn same_node(&self, x: &Handle, y: &Handle) -> bool {
+        self.dom.same_node(x, y)
+    }
+
+    fn set_quirks_mode(&self, mode: QuirksMode) {
+        self.dom.set_quirks_mode(mode);
+    }
+
+    fn append_before_sibling(&self, sibling: &Handle, new_node: NodeOrText<Handle>) {
+        self.dom.append_before_sibling(sibling, new_node);
+    }
+
+    fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
+        self.dom.add_attrs_if_missing(target, attrs);
+    }
+
+    fn remove_from_parent(&self, target: &Handle) {
+        self.dom.remove_from_parent(target);
+    }
+
+    fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
+        self.dom.reparent_children(node, new_parent);
+    }
+
+    fn is_mathml_annotation_xml_integration_point(&self, handle: &Handle) -> bool {
+        self.dom.is_mathml_annotation_xml_integration_point(handle)
+    }
 }
 
 /// How deep the last node of the tree sits: where the parser is still adding.
@@ -621,6 +730,21 @@ mod tests {
         let attributes: String = (0..400_000).map(|i| format!("a{i} ")).collect();
         let error = parse_html(&format!("<a {attributes}>")).err().unwrap();
         assert!(error.to_string().contains("not parsed within"), "{error}");
+    }
+
+    #[test]
+    fn a_page_of_too_many_elements_is_refused() {
+        let kept = "<i></i>".repeat(100_000);
+        assert!(parse_html(&kept).is_ok());
+        // Every paragraph opens the 1,000 formatting elements again.
+        let open: String = (0..1_000).map(|i| format!("<b a{i}>")).collect();
+        let page = format!("<p>{open}</p>{}", "<p>x</p>".repeat(1_000));
+        assert!(page.len() < 20_000, "a small page");
+        let error = parse_html(&page).err().unwrap();
+        assert!(
+            error.to_string().contains("more than 200000 elements"),
+            "{error}"
+        );
     }
 
     #[test]

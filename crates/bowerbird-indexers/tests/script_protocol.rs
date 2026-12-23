@@ -20,7 +20,7 @@ use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, Event, EventBus, ExternalIds, Kind, OperationError,
-    Registry,
+    Registry, SecretMarker,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
@@ -59,6 +59,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/signed", get(signed))
         .route("/members", get(MEMBERS))
         .route("/token", get(token_form).post(token_sign_in))
+        .route("/echo", get(echo).post(echo))
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
         .route("/status/{code}", get(status).post(status))
@@ -152,6 +153,14 @@ async fn signed(State(asked): State<Asked>, headers: HeaderMap) -> &'static str 
     let entry = ("signed".to_owned(), BTreeMap::new(), cookie);
     asked.lock().unwrap().push(entry);
     "[]"
+}
+
+/// A page that writes a marker of its own, sets a cookie and has a lot to say.
+async fn echo() -> ([(&'static str, &'static str); 1], String) {
+    (
+        [("set-cookie", "sid=made-up-session; Path=/")],
+        format!("⟦access:username⟧ {}", "words ".repeat(1_000)),
+    )
 }
 
 async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
@@ -570,6 +579,80 @@ async fn an_adapter_never_sees_a_secret_value() {
         access.fill(&page.releases[0].link).is_ok(),
         "fillable on fetch"
     );
+}
+
+/// The password holds a space, which a query spells `+`.
+#[tokio::test]
+async fn an_adapter_reads_its_url_as_it_wrote_it_and_no_marker_or_cookie_of_the_site() {
+    let echoed = r#"
+source: |
+  fn feed_request(feed) {
+      #{ url: url(feed.url, "echo", #{ a: access("password") }), query: #{ b: access("password") } }
+  }
+  fn parse(response) { #{ listings: [], next: response } }
+"#;
+    let run = Run::new(&[("other", echoed)]).await;
+    let page = run.indexer("challenged").feed_page(None).await.unwrap();
+    let received = page.next.unwrap().0;
+    assert_eq!(
+        received["url"],
+        format!(
+            "{}echo?a=⟦access:password:pct⟧&b=⟦access:password:pct⟧",
+            run.url
+        )
+    );
+    assert_eq!(received["headers"]["set-cookie"], "<set-cookie>");
+    let body = received["body"].as_str().unwrap();
+    assert!(body.contains("access:username"), "{body}");
+    assert_eq!(SecretMarker::names_in(body).count(), 0, "{body}");
+}
+
+/// In what a poll answers, and in what a Sign-in hold keeps.
+#[tokio::test]
+async fn an_adapters_error_text_is_cut() {
+    let said = r#"
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "echo") } }
+  fn parse(response) { throw changed(response.body); }
+"#;
+    let refused = r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {
+      if sign_in.response == () { return #{ url: url(sign_in.url, "echo") }; }
+      throw signed_out(sign_in.response.body);
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "echo") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+    let run = Run::new(&[("other", said), ("token", refused)]).await;
+    let error = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert_eq!(error.message.chars().count(), 300, "{error:?}");
+    run.indexer("tokened").feed_page(None).await.unwrap_err();
+    let listed = run.call("tracker_list", json!({})).await.unwrap();
+    let hold = (listed["trackers"].as_array().unwrap().iter())
+        .find(|tracker| tracker["id"] == "tokened")
+        .map(|tracker| tracker["sign_in_hold"].clone())
+        .unwrap();
+    let kept = hold["message"].as_str().unwrap();
+    assert_eq!(kept.chars().count(), 300, "{hold}");
+}
+
+#[tokio::test]
+async fn a_header_the_connection_sets_is_refused() {
+    for name in ["Host", "content-length", "Transfer-Encoding", "connection"] {
+        let adapter = format!(
+            r##"
+source: |
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "signed"), headers: #{{ "{name}": "1" }} }} }}
+  fn parse(response) {{ #{{ listings: [] }} }}
+"##
+        );
+        let run = Run::new(&[("other", &adapter)]).await;
+        let error = run.indexer("other").feed_page(None).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidInput, "{name}: {error:?}");
+        assert_eq!(run.arrived.load(Ordering::SeqCst), 0, "{name}");
+    }
 }
 
 /// A form sign-in whose site always answers with a CAPTCHA.
@@ -1653,9 +1736,49 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
         magnet("&tr=https://evil.example/⟦access:passkey⟧/announce"),
         magnet("&tr=https://tracker.example/announce&dn=⟦access:passkey⟧"),
         magnet("&tr=https%3A%2F%2Fevil.example%2Fpk-123"),
+        magnet("&tr=https://tracker.example%23@other.example/⟦access:passkey⟧"),
+        magnet("&tr=https://tracker.example#@other.example/⟦access:passkey⟧"),
     ]);
     assert_eq!(checked.releases.len(), 3, "{:?}", checked.listings);
-    assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 3)]));
+    assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 5)]));
+}
+
+#[test]
+fn a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &hosts,
+        plain_params: &[],
+        added_dub: None,
+        feed: true,
+        counted: false,
+    };
+    let listing = |published_at: &str, info_url: &str| Listing {
+        name: Some("A".to_owned()),
+        link: Some("magnet:?xt=urn:btih:1".to_owned()),
+        published_at: Some(published_at.to_owned()),
+        info_url: Some(info_url.to_owned()),
+        ..Listing::default()
+    };
+    let own = "https://tracker.example/t/1";
+    let checked = contract.check(vec![
+        listing("9999-01-01T00:00:00Z", own),
+        listing("2024-12-06T18:43:40Z", "https://other.example/t/1"),
+    ]);
+    let now = bowerbird_core::date::now_seconds();
+    let releases = &checked.releases;
+    assert_eq!(releases.len(), 2, "{:?}", checked.listings);
+    let at = bowerbird_core::date::seconds(releases[0].published_at.as_deref().unwrap()).unwrap();
+    assert!((now - 60..=now).contains(&at), "{releases:?}");
+    assert_eq!(
+        releases[1].published_at.as_deref(),
+        Some("2024-12-06T18:43:40Z")
+    );
+    assert_eq!(releases[0].info_url.as_deref(), Some(own));
+    assert_eq!(releases[1].info_url, None);
 }
 
 /// An unsaved Indexer on the site, with `public-json`; each section of `more` over its own.

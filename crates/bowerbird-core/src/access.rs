@@ -40,6 +40,12 @@ impl Access {
         self.values.iter().any(|(known, _)| known == name)
     }
 
+    /// `text` holds a value, in any case: a host is lowercased, so [`Access::mark`] misses it.
+    pub fn is_in(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        (self.values.iter()).any(|(_, value)| text.contains(&value.to_lowercase()))
+    }
+
     /// Every name and value, each prefixed with its length so no two Accesses read the
     /// same: what a stored hash of the Access is taken over.
     pub fn hash_input(&self) -> String {
@@ -51,8 +57,9 @@ impl Access {
 
     /// `text` with every value replaced by its Secret marker: plain, percent-encoded once or
     /// twice, or escaped as JSON or HTML does. An escaped one gets the plain marker, as a
-    /// Script unescapes what it reads before using it. A marker already in `text` is left
-    /// alone, so marking twice is marking once.
+    /// Script unescapes what it reads before using it. A marker of a name this Access gives is
+    /// left alone, so marking twice is marking once; any other is read as plain text, as a
+    /// value may stand inside it.
     pub fn mark(&self, text: &str) -> String {
         let mut forms: Vec<(String, SecretMarker)> = Vec::new();
         for (name, value) in &self.values {
@@ -78,8 +85,10 @@ impl Access {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(c) = rest.chars().next() {
-            if let Some(marker) = marker_at(rest) {
-                out.push_str(&rest[..marker.len()]);
+            let own = marker_at(rest)
+                .filter(|marker| SecretMarker::parse(marker).is_some_and(|m| self.gives(&m.name)));
+            if let Some(marker) = own {
+                out.push_str(marker);
                 rest = &rest[marker.len()..];
             } else if let Some((spelled, marker)) = forms
                 .iter()
@@ -519,6 +528,15 @@ mod tests {
             access.mark("⟦access:⟦access:passkey⟧pk"),
             "⟦access:⟦access:passkey⟧⟦access:passkey⟧",
             "the whole one after it still reads"
+        );
+    }
+
+    #[test]
+    fn a_value_inside_a_marker_of_no_known_name_is_marked() {
+        let access = access();
+        assert_eq!(
+            access.mark("⟦access:k3y+/=⟧ ⟦access:tr⟧"),
+            "⟦access:⟦access:api_key⟧⟧ ⟦access:tr⟧"
         );
     }
 
