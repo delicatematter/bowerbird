@@ -43,9 +43,7 @@ export function Comparisons({ compared, worded }: { compared: Comparison[]; word
                   cells: differ
                     ? [
                         ...cells,
-                        <td key="difference" className="side">
-                          {differences[at]}
-                        </td>,
+                        <td key="difference">{differences[at]}</td>,
                       ]
                     : cells,
                   decided: comparison.decided === fact,
@@ -76,7 +74,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
         rows={facts.map((fact) => ({
           label: FILE_FACT_LABEL[fact],
           cells: sides.map((side, at) => (
-            <td key={at} className="side">
+            <td key={at}>
               {fileFactLines(fact, side).map((line, n) => (
                 <div key={n}>{line}</div>
               ))}
@@ -108,9 +106,7 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
             <TableRow rowStyle="head">
               <th />
               {columns.map((column) => (
-                <th key={column} className="side">
-                  {column}
-                </th>
+                <th key={column}>{column}</th>
               ))}
             </TableRow>
           </thead>
@@ -134,7 +130,7 @@ export function FactTable({ columns, rows }: { columns: string[]; rows: Row[] })
 /** One side's fact; a size with its own Level's target under it (#2889), unless the row says it once. */
 function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?: boolean }) {
   return (
-    <td className="side">
+    <td>
       {factCell(fact, side)}
       {target && fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>

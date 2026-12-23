@@ -6156,12 +6156,9 @@ td.row-actions {
   margin: var(--space-2) 0;
 }
 
+/* A row head keeps to one line; the target under it wraps where the table is short of room. */
 .comparison-target {
-  white-space: nowrap;
-}
-
-.comparison-table .side {
-  min-width: 9rem;
+  white-space: normal;
 }
 
 .comparison-table td {
