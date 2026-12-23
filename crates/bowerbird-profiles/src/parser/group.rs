@@ -5,15 +5,16 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::parser::name::{regex, split_leading_group, strip_extension};
-use crate::parser::{language, quality};
+use crate::parser::{YEARS, language, quality};
 
 /// `[Judas]` closing a name.
 static TRAILING_BRACKET: LazyLock<Regex> = LazyLock::new(|| regex(r"[-._ ]\[([A-Za-z0-9]+)\]$"));
 
 static RESOLUTION: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)(?:480|576|720|1080|2160)[pi]"));
-/// `S01`, `E05`, or the eight hex digits of a CRC-32: both stand where a group would.
+/// `S01`, `E05`, the `12v2` of `11-12v2`, or the eight hex digits of a CRC-32: each stands where
+/// a group would.
 static NUMBER_OR_CHECKSUM: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?i)^(?:[se]\d+|[0-9a-f]{8})$"));
+    LazyLock::new(|| regex(r"(?i)^(?:[se]\d+|\d{1,4}v\d|[0-9a-f]{8})$"));
 
 /// Hyphenated tags that look like `-GROUP`: (word before the hyphen, word after).
 const HYPHENATED_TAGS: &[(&str, &[&str])] = &[
@@ -120,10 +121,9 @@ fn group(name: &str) -> Option<String> {
             break;
         }
     }
-    // `[HDTV]` closing a renamed file is its quality and `[REPACK]` its revision, not a group.
     let bracket = (TRAILING_BRACKET.captures(&name).and_then(|c| c.get(1)))
-        .map(|group| group.as_str())
-        .filter(|group| !quality::names_source(group) && !is_revision(group));
+        .map(|inside| inside.as_str())
+        .filter(|inside| !is_bracketed_tag(inside));
     bracket
         .or_else(|| hyphen_groups(&name).last().copied())
         .filter(|group| !NUMBER_OR_CHECKSUM.is_match(group))
@@ -226,6 +226,17 @@ fn is_group(prev: &str, after: &str, len: usize) -> bool {
         || source
         || revision
         || RESOLUTION.is_match(rest))
+}
+
+/// A bracket closing the name that says something else than its group: `[HDTV]`, `[REPACK]`,
+/// `[Hindi]`, `[CHS]`, `[720p]`, `[2024]`.
+fn is_bracketed_tag(inside: &str) -> bool {
+    quality::names_source(inside)
+        || is_revision(inside)
+        || language::is_code(inside)
+        || language::is_chinese_script(inside)
+        || (RESOLUTION.find(inside)).is_some_and(|found| found.len() == inside.len())
+        || (inside.len() == 4 && inside.parse().is_ok_and(|year| YEARS.contains(&year)))
 }
 
 fn is_revision(word: &str) -> bool {

@@ -18,8 +18,10 @@ quiet-s01e02-harbor-720p.mkv	group=
 # Languages, and a word that goes on in a letter outside ASCII.
 Quiet Harbor 2019 {x264 ITA-ENG|x264 ES-CAT|x264 en-it|[1080p x264][ES.EN]|DVDRip Mi-Carême}	group=
 
-# A bracket closing the name, with a tag in it: the first fails (known_failures.tsv).
-Quiet Harbor 2019 {x264 [Spanish]|x264 [BluRay]}	group=
+# A bracket closing the name with a tag in it: a source, a language, a script, a height, a year.
+Quiet Harbor {2019 x264 [BluRay]|2019 x264 [Spanish]|2019 [BDRip 1080p] [CHS]|2019 [BIG5]|Movie [720p]|x264 [2019]}	group=
+Quiet Harbor 2019 x264-GRP [{Hindi|ITA|CHT|2019}]	group=GRP
+Quiet Harbor 2019 x264 [{1234|G720p|GRP2019|Harbor}]	group={}
 
 # Marks a repost adds behind the group: each, stacked, and around the extension.
 Quiet.Harbor.2019.1080p.x264-GRP-{1|4P|4Planet|AlternativeToRequested|AlteZachen|AsRequested|BUYMORE|Chamele0n|GEROV|NZBgeek|Obfuscated|Obfuscation|postbot|Pre|Rakuv|Rakuv07|Rakuvfin|RePACKPOST|RP|sample|Scrambled|WhiteRev|xpost|Z0iDS3N|xpost-Obfuscated|RP-RP.mkv}	group=GRP

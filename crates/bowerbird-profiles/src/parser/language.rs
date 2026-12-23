@@ -2,13 +2,16 @@ use bowerbird_core::Language;
 
 use crate::parser::film;
 use crate::parser::group::Blanked;
-use crate::parser::name::{self, tokens};
+use crate::parser::name::{self, Word, tokens};
 
 /// Codes that count in any case.
 const CODES: &[&str] = &[
-    "eng", "fr", "fra", "fre", "geo", "ger", "hun", "ita", "jpn", "ka", "kat", "kor", "lav", "lv",
-    "ru", "rus", "spa", "tel", "ukr", "vie",
+    "eng", "fr", "fra", "fre", "geo", "ger", "hin", "hun", "ita", "jpn", "ka", "kat", "kor", "lav",
+    "lv", "ru", "rus", "spa", "tam", "tel", "ukr", "vie",
 ];
+
+/// Codes that can also end an episode's title: `Nine Lives Kat`.
+const WORD_CODES: &[&str] = &["hin", "kat", "tam"];
 
 /// Two-letter codes that are ordinary words in lower case, so only upper case counts.
 const CAPITAL_CODES: &[&str] = &["BG", "DE", "EN", "ES", "LT", "PL", "SK"];
@@ -136,7 +139,7 @@ pub(crate) fn after_episode(tail: &Blanked) -> (Option<String>, Stated) {
         .position(|w| film::is_tag(w.text))
         .unwrap_or(words.len());
     // A title word breaks the run.
-    while start > 0 && is_tag_like(words[start - 1].text) {
+    while start > 0 && is_tag_like(words[start - 1].text) && !ends_title(tail, &words, start - 1) {
         start -= 1;
     }
     let title: Vec<&str> = (words[..start].iter())
@@ -148,6 +151,22 @@ pub(crate) fn after_episode(tail: &Blanked) -> (Option<String>, Stated) {
         title,
         stated(words.get(start).map_or("", |w| &tail[w.start..])),
     )
+}
+
+/// Word `i` is a code of [`WORD_CODES`] where the episode's title ends: a title word stands before
+/// it and no language after it. In capitals or in brackets it is a language. German does not count:
+/// `hin` is a German word, as in `Wo.willst.du.hin.GERMAN`.
+fn ends_title(tail: &str, words: &[Word<'_>], i: usize) -> bool {
+    let word = &words[i];
+    let titled = i > 0 && words[i - 1].text != "-" && !is_tag_like(words[i - 1].text);
+    let bracketed = tail[..word.start].ends_with(['[', '(']);
+    let listed = (words.get(i + 1))
+        .is_some_and(|next| is_code(next.text) && self::word(next.text) != Some(Language::German));
+    WORD_CODES.contains(&word.text.to_lowercase().as_str())
+        && word.text != word.text.to_uppercase()
+        && titled
+        && !bracketed
+        && !listed
 }
 
 /// A word made only of languages and tags that are also words: `GERMAN`, `DL`, `PT-BR`.
@@ -167,7 +186,13 @@ fn is_tag_like(word: &str) -> bool {
 
 /// Languages named in the part of a release name after its title.
 pub(crate) fn stated(tail: &str) -> Stated {
-    let tokens: Vec<&str> = tokens(tail).collect();
+    // `|` stays a token of its own: in `Ukr Eng | Sub Ukr` the subtitle word is not beside `Eng`.
+    let mut parts = tail.split('|');
+    let mut tokens: Vec<&str> = parts.next().into_iter().flat_map(tokens).collect();
+    for part in parts {
+        tokens.push("|");
+        tokens.extend(name::tokens(part));
+    }
     let lower: Vec<String> = tokens.iter().map(|t| t.to_lowercase()).collect();
     let mut found = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
@@ -255,7 +280,11 @@ fn chinese_bracket(tail: &str) -> bool {
     tail.split('[')
         .skip(1)
         .filter_map(|opened| opened.split_once(']'))
-        .any(|(inside, _)| matches!(inside, "CHS" | "GB" | "CHT" | "BIG5"))
+        .any(|(inside, _)| is_chinese_script(inside))
+}
+
+pub(crate) fn is_chinese_script(inside: &str) -> bool {
+    matches!(inside, "CHS" | "GB" | "CHT" | "BIG5")
 }
 
 fn push_new(languages: &mut Vec<Language>, language: Language) {

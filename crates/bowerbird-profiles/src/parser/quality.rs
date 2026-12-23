@@ -115,7 +115,7 @@ static WHOLE_DISC: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// An encoder, a file format, a height or a remux: none is a whole disc.
 static NOT_WHOLE: LazyLock<Regex> =
-    LazyLock::new(|| words("[hx] 26[456]|(?:bd)?remux|720p|bdrip|d3g|mkv|wmv|xvid"));
+    LazyLock::new(|| words("[hx] 26[456]|(?:bd)?remux|720p|bdrip|d3g|mkv|wmv|xvid|divx|av1"));
 static HEVC: LazyLock<Regex> = LazyLock::new(|| words("hevc"));
 static P1080: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)1080p"));
 
@@ -434,7 +434,8 @@ fn kept_from_disc(name: &str) -> Option<Modifier> {
         // German groups name a remux by the disc's video format, so there it marks no whole
         // disc: `Film.1999.German.1080p.BluRay.AVC`. Nor does any name with `DL` or `ML`.
         let (before, tags) = (&name[..german.start()], &name[german.end()..]);
-        let remux = FOUR_DIGITS.is_match(before) && DISC_VIDEO.is_match(tags);
+        let remux =
+            FOUR_DIGITS.is_match(before) && DISC_VIDEO.is_match(tags) && !is_hevc_encode(name);
         if remux && BLU_RAY.is_match(name) {
             return Some(Modifier::Remux);
         }
@@ -452,10 +453,14 @@ fn says_whole(name: &str) -> bool {
 }
 
 fn says_not_whole(name: &str) -> bool {
-    // HEVC came with the 2160p disc: at 1080p it is an encode.
     NOT_WHOLE.is_match(name)
-        || (HEVC.is_match(name) && P1080.is_match(name))
+        || is_hevc_encode(name)
         || (DVD.find_iter(name)).any(|dvd| !ENDS_IN_HD.is_match(&name[..dvd.start()]))
+}
+
+/// HEVC came with the 2160p disc: at 1080p it is an encode.
+fn is_hevc_encode(name: &str) -> bool {
+    HEVC.is_match(name) && P1080.is_match(name)
 }
 
 pub(crate) fn revision(name: &Blanked) -> Revision {

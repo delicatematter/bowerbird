@@ -32,8 +32,8 @@ impl Parser for ShowParser {
         // A show name with no numbering reads like a film's: title, year, tags.
         let Some(found) = numbering(&words) else {
             let mut parsed = FilmParser.parse(name);
-            // `Show - 12.5`: a recap names no Part, but the title still ends there.
-            if let Some(i) = (1..words.len()).find(|&i| words.dash(i - 1) && words.decimal(i)) {
+            // A recap names no Part, but the title still ends there.
+            if let Some(i) = (1..words.len()).find(|&i| words.recap(i)) {
                 (parsed.titles, parsed.year) = title(&words, i);
             }
             return parsed;
@@ -122,18 +122,40 @@ impl Words<'_> {
             && digits(self.text(i + 1))
             && self.gap(i) == "."
     }
+
+    /// A recap's number: `Show - 12.5`, or undashed in an anime name with only tags behind it,
+    /// `[Group] Show 12.5 [720p]`. Other decimals there are the title's: `Show 2.0`.
+    fn recap(&self, i: usize) -> bool {
+        self.decimal(i)
+            && (self.dash(i - 1)
+                || (self.anime
+                    && self.is(i + 1, "5")
+                    && (self.text(i + 2).is_none_or(film::is_tag)
+                        || self.gap(i + 1).contains(['[', '(']))))
+    }
 }
 
 static KEEP_HYPHEN: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?i)^(?:[esx]?\d{1,4}|ep?\d{1,5}|s\d{1,4}e\d{1,4}|\d{1,2}x\d{1,3})(?:$|[-~])")
 });
 
+static VERSIONED_RANGE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)^(?:s\d{1,4}e)?(\d{1,4})-(\d{1,4})v\d$"));
+
+/// `11-12v2`. The numbers rise and are as long as each other: `100-12v2` is a title's number, then
+/// an episode.
+fn is_versioned_range(word: &str) -> bool {
+    VERSIONED_RANGE
+        .captures(word)
+        .is_some_and(|c| c[1].len() == c[2].len() && c[1] < c[2])
+}
+
 /// Splits words at hyphens that join words (`Series-S07E12-Title`, `WEB-DL`) and keeps those
 /// inside numbering (`S01E01-06`, `3x7-3x8`, `2023-10-22`).
 fn split_hyphens(words: Vec<Word<'_>>) -> Vec<Word<'_>> {
     let mut out = Vec::with_capacity(words.len());
     for word in words {
-        if word.text == "-" {
+        if word.text == "-" || is_versioned_range(word.text) {
             out.push(word);
             continue;
         }
@@ -925,6 +947,14 @@ mod tests {
             ),
             (
                 "Harbor.Lights.S01E01.Night.Ferry.GERMAN.DL.1080p.WEB.H264-GRP",
+                Some("Night Ferry"),
+            ),
+            (
+                "Harbor Lights - S01E01 - Night with Kat WEBDL-1080p",
+                Some("Night with Kat"),
+            ),
+            (
+                "Harbor.Lights.S01E01.Night.Ferry.Hin.Eng.1080p.WEB.H264-GRP",
                 Some("Night Ferry"),
             ),
             ("Harbor Lights S02E05 - Low Tide [1080p]", Some("Low Tide")),

@@ -72,7 +72,18 @@ pub fn fixture_name(path: &str, params: &HashMap<String, String>) -> Option<Stri
             name
         }
         ["movie", id] => format!("movie_{}", digits(id)?),
-        ["find", id] => format!("find_{}", slug(id)),
+        // TMDB finds an id only under the source it is said to be from.
+        ["find", id] => {
+            let source = if digits(id).is_some() {
+                "tvdb_id"
+            } else {
+                "imdb_id"
+            };
+            if params.get("external_source")? != source {
+                return None;
+            }
+            format!("find_{}", slug(id))
+        }
         ["tv", id] => {
             let id = digits(id)?;
             let seasons: Vec<&str> = params
@@ -153,8 +164,18 @@ fn each_call_the_client_makes_has_one_name() {
         ("/3/movie/9300004", params(&[]), Some("movie_9300004.json")),
         (
             "/3/find/tt99300004",
-            params(&[]),
+            params(&[("external_source", "imdb_id")]),
             Some("find_tt99300004.json"),
+        ),
+        (
+            "/3/find/9700002",
+            params(&[("external_source", "tvdb_id")]),
+            Some("find_9700002.json"),
+        ),
+        (
+            "/3/find/9700002",
+            params(&[("external_source", "imdb_id")]),
+            None,
         ),
         ("/3/movie/../../etc", params(&[]), None),
         ("/3/tv/1/season/1", params(&[]), None),
