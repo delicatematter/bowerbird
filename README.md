@@ -12,10 +12,11 @@ It is one static Rust binary that replaces Prowlarr, Sonarr, Radarr and Unpacker
 
 ## Install
 
-Make four folders for Bowerbird first, as the user that owns your media. If Docker makes them, they belong to root and Bowerbird does not start.
+Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, the same ids as in `user:` or `--user` below. If Docker makes the folders, they belong to root and Bowerbird does not start.
 
 ```sh
 mkdir state secrets cache key
+sudo chown -R 1000:1000 state secrets cache key
 ```
 
 Docker Compose, in the same place:

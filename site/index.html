@@ -28,10 +28,12 @@
       <h2>Install</h2>
       <!-- The code blocks are the README's, letter for letter (.github/site-test.sh). -->
       <p>
-        Make four folders for Bowerbird first, as the user that owns your media. If Docker makes them, they belong to
-        root and Bowerbird does not start.
+        Make four folders for Bowerbird first, then give them to the user that owns your media. Change
+        <code>1000:1000</code> to that user's ids, the same ids as in <code>user:</code> or <code>--user</code> below.
+        If Docker makes the folders, they belong to root and Bowerbird does not start.
       </p>
       <pre tabindex="0"><code>mkdir state secrets cache key
+sudo chown -R 1000:1000 state secrets cache key
 </code></pre>
       <p>Docker Compose, in the same place:</p>
       <pre tabindex="0"><code>services:
