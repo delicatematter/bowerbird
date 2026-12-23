@@ -66,6 +66,16 @@ impl ParsedRelease {
         self
     }
 
+    /// The Absolute numbers a Part may be matched by. None beside season 0: the `01` of
+    /// `Show - 01 - OVA` counts the show's OVAs, not its episodes.
+    pub fn matchable_absolutes(&self) -> &[u32] {
+        if self.seasons.contains(&0) {
+            &[]
+        } else {
+            &self.absolute_numbers
+        }
+    }
+
     /// Whole seasons with no Part named: every Part of each season in `seasons`. Never season 0
     /// alone: a bare `OVA` or `Special` names one special, not all of them. Never extras.
     pub fn is_season_pack(&self) -> bool {

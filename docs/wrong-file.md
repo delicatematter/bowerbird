@@ -44,6 +44,8 @@ A program that compares names in every language, before it reads ids, takes this
 | A remake with its year in the name | before download | the year (4.2) |
 | A remake with no year, when the Library has both films | before download | the name fits two films, so it is taken for neither (4.2) |
 | Extras or a bonus disc, named so | before download | the name (4.53) |
+| An OVA or a creditless opening, named so with no season and episode number | before download | the name (4.53) |
+| An OVA inside a Release named as an episode | after download | the video's own name (5.4) |
 | A sample or a trailer | after download | never taken as the film (5.4) |
 | A film cut short | after download | under half the listed time (5.4) |
 | One disc of a set | after download | the disc mark in its name, unless it runs three quarters of the listed time (5.17) |
@@ -64,6 +66,7 @@ These are known and accepted. A check strict enough to stop them would refuse go
 - **A remake with no year in its name**, when the Library does not know the other film and the lengths are close. Some Trackers strip the year, so a missing one is not refused.
 - **A first copy that is too long.** There is no held file to compare with, and long cuts exist. It is placed, and a film at half again its listed time or more gets a Warning (8.1).
 - **A wrong episode under the right episode's name.** Episodes of a show run alike, so length proves nothing (5.4).
+- **A special whose name does not say so in a word Bowerbird knows**, like `Harbor - 01 SP`. It reads as episode 1 of an anime (4.53).
 - **A fake that loops a clip to the film's length.** It has the right name, the right length and sound.
 - **A replacement when either running time cannot be read.** The 40% check then refuses nothing (5.42).
 

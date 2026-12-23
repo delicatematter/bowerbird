@@ -38,10 +38,13 @@ There are two parsers: one for films, one for every show Kind. A show name with 
 | `04-07-2019`, a date that reads two ways | no air date |
 | `S02 Part 1`, `Vol.2` | a partial season: `season_part` is set, and it is no season pack |
 | a lone `OVA` or `Special` | season 0 and nothing else |
+| `- 01 - OVA`, `EP01 OVA` | season 0, and a number that no episode is matched by (`matchable_absolutes`) |
+| `OVA - 01` | season 0, with the `01` left in the words after it |
+| `S02 OVA - 01` | extras |
 
-**Over:** guessing that the day comes first; reading partial seasons and lone specials as whole-season packs.
-**Because:** a wrong air date takes the wrong Part. A Release taken for a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read.
-**Revisit if:** partial seasons are common enough to be taken and matched by their files.
+**Over:** guessing that the day comes first; reading partial seasons and lone specials as whole-season packs; taking an OVA's number for the episode or the special of that number.
+**Because:** a wrong air date takes the wrong Part. A Release taken for a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read. An OVA's number counts the show's OVAs. No source says which special that is, so any reading of it is a guess, and most guesses are another episode.
+**Revisit if:** partial seasons are common enough to be taken and matched by their files, or a source numbers a show's OVAs.
 
 ## Show numbering
 

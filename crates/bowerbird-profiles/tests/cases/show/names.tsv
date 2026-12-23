@@ -175,8 +175,18 @@ Quiet Harbor S02E01-02 - 021-022 - The Ferry [1080p x264]	titles=Quiet Harbor	se
 Quiet Harbor S02E01-02-04 (021-022-024) [1080p x264]	titles=Quiet Harbor	seasons=2	numbers=1-2,4	absolute_numbers=21-22,24	resolution=1080p
 
 # OVAs, creditless openings and specials are season 0.
-[GRP] Harbor {OVA|OAV|OVD|NCOP|NCED|- Special|- Specials|- Special (The Ferry)} [1080p]	titles=Harbor	seasons=0	resolution=1080p	group=GRP
+[GRP] Harbor {OVA|OAV|OVD|OAD|OVAs|OVA2|NCOP|NCOP1|NCED|- Special|- Specials|- Special (The Ferry)} [1080p]	titles=Harbor	seasons=0	resolution=1080p	group=GRP
 [GRP] Harbor - 027 - OVA [1080p]	titles=Harbor	seasons=0	absolute_numbers=27	resolution=1080p	group=GRP
+# Their number is kept beside season 0, where it names no episode. A season with a number wins.
+[GRP] Harbor {- 01 - OAD|- 01 - OVAs|- 01 - OVA2|- 01 (OVA)} [1080p]	titles=Harbor	seasons=0	absolute_numbers=1	resolution=1080p	group=GRP
+[GRP] Harbor {EP01|Episode 1|E01|Part 1|1of2|#1} OVA [1080p]	titles=Harbor	seasons=0	absolute_numbers=1	resolution=1080p	group=GRP
+[GRP] Harbor OVA2v2 [1080p]	titles=Harbor	seasons=0	version=2	resolution=1080p	group=GRP
+[OVA] Harbor - 01 [1080p]	titles=Harbor	seasons=0	absolute_numbers=1	resolution=1080p	group=OVA
+Harbor.S00E03.OVA.1080p.WEB-DL-GRP	titles=Harbor	seasons=0	numbers=3	source=web_dl	resolution=1080p	group=GRP
+[GRP] Harbor S2 - 01 - OVA [1080p]	titles=Harbor	seasons=2	numbers=1	resolution=1080p	group=GRP
+# With a `+` the episodes are there too. A word that only holds the letters is a word.
+[GRP] Harbor - 01-12 + {OVAs|OADs|OVA2} [1080p]	titles=Harbor	absolute_numbers=1-12	resolution=1080p	group=GRP
+[GRP] {Nova|Casanova|Ovation} - 01 [1080p]	titles={}	absolute_numbers=1	resolution=1080p	group=GRP
 Quiet - Special Harbor - 04 [1080p x264]	titles=Quiet - Special Harbor	absolute_numbers=4	resolution=1080p
 
 # An air date, year first with any separator, or year last with a number over 12 as the day.

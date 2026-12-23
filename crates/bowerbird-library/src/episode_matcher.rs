@@ -12,7 +12,8 @@ use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
 /// the season folder it sits in; the name's own season wins. Absolute numbers count only
-/// for a show tagged `anime`: elsewhere a bare number is too often something else.
+/// for a show tagged `anime`: elsewhere a bare number is too often something else. They
+/// never count in season 0, where they number the specials.
 pub(crate) fn identify(
     numbering: Numbering,
     season: Option<u32>,
@@ -26,8 +27,9 @@ pub(crate) fn identify(
     if let Some(date) = &parsed.air_date {
         return Ok(vec![FileNumbering::Aired(date.clone())]);
     }
-    if numbering == Numbering::Absolute && !parsed.absolute_numbers.is_empty() {
-        let absolute = parsed.absolute_numbers.iter().copied();
+    let absolute = parsed.matchable_absolutes();
+    if numbering == Numbering::Absolute && season != Some(0) && !absolute.is_empty() {
+        let absolute = absolute.iter().copied();
         return Ok(absolute.map(FileNumbering::Absolute).collect());
     }
     Err(Unmatchable::NoEpisode)
@@ -58,7 +60,7 @@ pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
 /// too. A name giving what its Release gave passes,
 /// as Decide already took that name for these Parts; so does a show the Title's name or
 /// an alias [`abbreviates`], read whole or past a [`group_prefix`]. A name without both a
-/// show and an episode is taken.
+/// show and an episode is taken, unless it says it is a special or extras and no Part is one.
 pub(crate) fn names_another(
     title: &Title,
     parts: &[&Part],
@@ -67,7 +69,20 @@ pub(crate) fn names_another(
     read_as: &[(PartId, PartNumber)],
 ) -> Option<String> {
     let parsed = ShowParser.parse(file_name);
-    let named = identify(title.numbering(), None, &parsed).ok()?;
+    let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
+    let Ok(named) = identify(title.numbering(), None, &parsed) else {
+        let special = (parts.iter().filter_map(|part| part.season))
+            .chain(read_as.iter().map(|(_, at)| at.season))
+            .any(|season| season == 0);
+        let own: Vec<FileNumbering> = (parts.iter())
+            .filter_map(|part| numberings(part).into_iter().next())
+            .collect();
+        let outside = parsed.extras || parsed.seasons == [0];
+        // A show may be called `Harbor OVA`: then the word says nothing about the video.
+        let titled = || ShowParser.parse(&title.name).seasons == [0];
+        return (outside && !special && !own.is_empty() && !titled())
+            .then(|| format!("names a special or extras, not {}", labels(&own)));
+    };
     let shown = parsed.title()?;
     let released = ShowParser.parse(release);
     let own = || std::iter::once(&title.name).chain(&title.aliases);
@@ -104,7 +119,6 @@ pub(crate) fn names_another(
         .into_iter()
         .filter(|w| named.iter().any(|n| kind(w) == kind(n)))
         .collect();
-    let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
     (!comparable.is_empty())
         .then(|| format!("names {}, not {}", labels(&named), labels(&comparable)))
 }
@@ -205,7 +219,7 @@ pub(crate) fn match_files(
             let absolute = parsed.numbers.is_empty()
                 && absolutes
                     .and_then(|numbers| numbers.of(part.season, part.number))
-                    .is_some_and(|n| parsed.absolute_numbers.contains(&n));
+                    .is_some_and(|n| parsed.matchable_absolutes().contains(&n));
             numbered || aired || absolute
         });
         let holding: Vec<&DownloadFile> = holding.map(|(file, _)| *file).collect();
@@ -471,6 +485,108 @@ mod tests {
             names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv", &[]),
             None,
             "the show abbreviated"
+        );
+    }
+
+    /// A lone video fills a lone Part whatever its name, but not one that says it is an OVA.
+    #[test]
+    fn an_ova_is_not_a_numbered_episode() {
+        let mut anime = title();
+        anime.tags.extend(Tag::new("anime"));
+        let titled = Title {
+            name: "Severance OVA".into(),
+            ..anime.clone()
+        };
+        let (episode, special) = (part(1, 1, 1), part(2, 0, 4));
+        let as_special = [(
+            part_id(1),
+            PartNumber {
+                season: 0,
+                number: 4,
+            },
+        )];
+        let none: [(PartId, PartNumber); 0] = [];
+        let cases = [
+            (
+                "numbered",
+                &anime,
+                &episode,
+                "[Grp] Severance - 01 - OVA.mkv",
+                &none[..],
+                true,
+            ),
+            (
+                "not numbered",
+                &anime,
+                &episode,
+                "[Grp] Severance OVA.mkv",
+                &none[..],
+                true,
+            ),
+            (
+                "of a season",
+                &anime,
+                &episode,
+                "[Grp] Severance S1 OVA - 01.mkv",
+                &none[..],
+                true,
+            ),
+            (
+                "an untagged show",
+                &title(),
+                &episode,
+                "Severance OAD.mkv",
+                &none[..],
+                true,
+            ),
+            (
+                "for a special",
+                &anime,
+                &special,
+                "[Grp] Severance - 01 - OVA.mkv",
+                &none[..],
+                false,
+            ),
+            (
+                "read as a special",
+                &anime,
+                &episode,
+                "[Grp] Severance OVA.mkv",
+                &as_special[..],
+                false,
+            ),
+            (
+                "the show's own name",
+                &titled,
+                &episode,
+                "[Grp] Severance OVA.mkv",
+                &none[..],
+                false,
+            ),
+            (
+                "the episode",
+                &anime,
+                &episode,
+                "[Grp] Severance - 01.mkv",
+                &none[..],
+                false,
+            ),
+        ];
+        for (name, title, part, file_name, read_as, refused) in cases {
+            let release = "Severance.S01E01.1080p.WEB-DL-X";
+            let got = names_another(title, &[part], release, file_name, read_as);
+            assert_eq!(got.is_some(), refused, "{name}: {got:?}");
+        }
+
+        let batch = [
+            file("/dl/b/[Grp] Severance - 01 - OVA.mkv", 200),
+            file("/dl/b/[Grp] Severance - 02.mkv", 100),
+        ];
+        let parts = [part(1, 1, 1), part(2, 1, 2)];
+        assert_eq!(
+            matched_as(&anime, &parts, &parts, &batch),
+            [(2, batch[1].path.display().to_string())],
+            "a pack's OVA fills no episode"
         );
     }
 

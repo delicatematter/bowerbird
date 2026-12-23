@@ -5985,6 +5985,15 @@ mod tests {
                 "Frieren (2023)/Season 01/Frieren - S01E06 - 006 - Title [HDTV-1080p].mkv",
                 Ok(("Frieren", Some(2023), vec![numbered(1, 6)])),
             ),
+            // Beside season 0, a number counts the specials.
+            (
+                "Frieren (2023)/Season 01/[Grp] Frieren - 11 - OVA [1080p].mkv",
+                Err(Unmatchable::NoEpisode),
+            ),
+            (
+                "Frieren (2023)/Specials/[Grp] Frieren - 12 [1080p].mkv",
+                Err(Unmatchable::NoEpisode),
+            ),
             (
                 "Lost (2004)/Season 01/Lost Behind the Scenes.mkv",
                 Err(Unmatchable::NoEpisode),
