@@ -41,6 +41,7 @@ There are two parsers: one for films, one for every show Kind. A show name with 
 | `- 01 - OVA`, `EP01 OVA` | season 0, and a number that no episode is matched by (`matchable_absolutes`) |
 | `OVA - 01` | season 0, with the `01` left in the words after it |
 | `S02 OVA - 01` | extras |
+| `01-12 + OVA`, `01-12+OVA` | episodes 1 to 12: a word added to a range names what comes beside it |
 
 **Over:** guessing that the day comes first; reading partial seasons and lone specials as whole-season packs; taking an OVA's number for the episode or the special of that number.
 **Because:** a wrong air date takes the wrong Part. A Release taken for a whole season leaves its other Parts unsearched. The name does not say which Parts a `Part 1` holds, so it matches none until its files are read. An OVA's number counts the show's OVAs. No source says which special that is, so any reading of it is a guess, and most guesses are another episode.

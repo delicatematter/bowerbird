@@ -188,8 +188,16 @@ Harbor.S00E03.OVA.1080p.WEB-DL-GRP	titles=Harbor	seasons=0	numbers=3	source=web_
 [GRP] Harbor S2 - 01 - OVA [1080p]	titles=Harbor	seasons=2	numbers=1	resolution=1080p	group=GRP
 # With a `+` the episodes are there too. A word that only holds the letters is a word.
 [GRP] Harbor - 01-12 {+ OVAs|+ OADs|+ OVA2|+ 2 OVAs|+ OVA1, OVA2|with OVAs|, OVAs|(incl. OADs)|(OVAs included)|[Dual Audio][OADs]} [1080p]	titles=Harbor	absolute_numbers=1-12	resolution=1080p	group=GRP
+[GRP] Harbor {- 01-12 + OVA|(01-12 + OVA)|- 01-12+OVA|(01-12+OVA)|- 01-12+OVAs|- 01-12, OVA|- 01-12 + 1 OVA|EP01-12+OVA|- 01-12v2+OVA|- 01-12+NCOP+NCED|- 01-12+SP} [1080p]	titles=Harbor	absolute_numbers=1-12	resolution=1080p	group=GRP
+[GRP] Harbor E01-E12+OVA [1080p]	titles=Harbor	seasons=1	numbers=1-12	resolution=1080p	group=GRP
+[GRP] Harbor S1 (01-12+OVA) [1080p]	titles=Harbor	seasons=1	resolution=1080p	group=GRP
+# One episode beside an OVA is not told from an OVA's number.
+[GRP] Harbor - 01 + OVA [1080p]	titles=Harbor - 01 +	seasons=0	resolution=1080p	group=GRP
 [GRP] {Nova|Casanova|Ovation} - 01 [1080p]	titles={}	absolute_numbers=1	resolution=1080p	group=GRP
 Quiet - Special Harbor - 04 [1080p x264]	titles=Quiet - Special Harbor	absolute_numbers=4	resolution=1080p
+
+# A show's title keeps the word after its hyphen.
+Harbor-Man S01E02 1080p	titles=Harbor-Man	seasons=1	numbers=2	resolution=1080p
 
 # An air date, year first with any separator, or year last with a number over 12 as the day.
 Harbor {2022.03.13|- 2022-03-13 -|(2022-03-13)|2022/03/13|2022.13.03|13.03.2022|03.13.2022|13-03-2022|20220313|220313|13th March 2022} 1080p WEB-DL-GRP	titles=Harbor	air_date=2022-03-13	source=web_dl	resolution=1080p	group=GRP

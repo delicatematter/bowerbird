@@ -21,7 +21,7 @@ use futures::future::BoxFuture;
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, feed_replaceable};
 use crate::engine::{asked_to_wait, failing_cause, unanswered};
-use crate::feed::{self, Cursor, Feed, Read, Worked};
+use crate::feed::{self, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 use crate::pacing::Asks;
 use crate::schedules;
@@ -262,7 +262,16 @@ impl Engine {
                     for (reason, count) in page.dropped {
                         *dropped.entry(reason).or_default() += count;
                     }
-                    if !read.page(page.releases, row.cursor.as_ref()) {
+                    let end_seen = match page.releases.last() {
+                        Some(last) if page.ahead.contains(&last.id) => {
+                            let last = last.id.clone();
+                            let seen = move |c: &mut _| feed::is_seen(c, &last);
+                            self.inner.store.call(seen).await?
+                        }
+                        _ => false,
+                    };
+                    let cursor = row.cursor.as_ref();
+                    if !read.page(page.releases, &page.ahead, end_seen, cursor) {
                         break;
                     }
                     match page.next {
@@ -321,12 +330,7 @@ impl Engine {
         let gap = row.cursor.is_some() && !read.reached;
         let missed = (row.succeeded_at).map_or(0, |last_read| read.missed(last_read, now));
         let long_gap = gap && missed >= GAP_SEARCHED_FROM;
-        if let Some(newest) = read.releases.first() {
-            row.cursor = Some(Cursor {
-                release_id: newest.id.clone(),
-                published_at: newest.published_at.clone(),
-            });
-        }
+        row.cursor = read.cursor(row.cursor.take());
         self.indexer_worked(id, Worked::Read, now).await;
         let releases = read.releases;
         let unseen = self

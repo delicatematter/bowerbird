@@ -3,18 +3,19 @@
 use std::collections::HashMap;
 
 use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink};
+use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink, IndexerProtocol};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, HdrFrom, InfoHash, Languages, ParsedRelease, Part, Quality, Release, Title,
-    torrent_files,
+    ErrorKind, HdrFrom, InfoHash, Languages, ParsedRelease, Part, PartState, Quality, Release,
+    Title, torrent_files,
 };
 use bowerbird_library::is_main_video;
 use bowerbird_library::media_file::{self, MediaFile, RecognizedBy};
 use rusqlite::Connection;
 
 use crate::decide::{Held, Judged, Wanted};
-use crate::engine::Engine;
+use crate::engine::{Engine, ended, judged_step, unskipped};
+use crate::job::{Alternatives, Job, JobState, NewStepResult, Stage, StepOutcome, Transition};
 
 /// The Release a Job placed a file from, as recorded then.
 #[derive(Debug, Clone)]
@@ -219,6 +220,20 @@ pub(crate) fn file_lists(
     Ok(lists)
 }
 
+/// What a chosen Release's file list changes ([`Engine::judged_by_list`]).
+pub(crate) enum ByList {
+    /// It is the file held, or brings too little beside it: the Job searches again, and Decide
+    /// then knows the list. Nothing is refused.
+    NotTaken(Box<Transition>),
+    /// It is taken for these of the Job's Parts only, with the step that says so.
+    Takes(Vec<Part>, NewStepResult),
+}
+
+/// Whether one of a Job's Parts has a file to replace.
+pub(crate) fn replaces(held: &[Part]) -> bool {
+    (held.iter()).any(|part| part.state == PartState::Available)
+}
+
 impl Engine {
     /// Reads the file list of each of `releases` that may be an adopted file of `job_parts`, once
     /// ever: the torrent file is fetched and never added to a client. One that cannot be
@@ -255,41 +270,116 @@ impl Engine {
         let mut indexers = (self.inner.plugins.indexers)();
         indexers.retain(|_, indexer| indexer.used_for(title));
         for one in judged.iter().filter(|one| one.maybe_held()) {
-            let release = &one.release;
-            let Some(indexer) = indexers.get(&release.indexer_id) else {
-                continue;
-            };
-            if self.turning_down_links(&release.indexer_id).await {
-                continue;
-            }
-            let files = match indexer.fetch_link(release).await {
-                Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0).unwrap_or_default(),
-                Ok(FetchedLink::Magnet(_)) => Vec::new(),
-                Err(error) if error.kind == ErrorKind::Forbidden => {
-                    self.indexer_failed(
-                        &release.indexer_id,
-                        FailingCause::LinkRefused,
-                        error.message,
-                    )
+            if let Some(indexer) = indexers.get(&one.release.indexer_id) {
+                self.fetch_file_list(title, &one.release, indexer.as_ref())
                     .await;
-                    continue;
-                }
-                Err(error) => {
-                    tracing::warn!(indexer_id = %release.indexer_id, %error, "reading a torrent's file list");
-                    continue;
-                }
-            };
-            self.keep_file_list(title, release, files).await;
+            }
         }
     }
 
-    /// Keeps what `release`'s torrent holds, for every later look at the Title.
+    /// Fetches `release`'s torrent file and keeps its list; nothing is added to a client.
+    /// Whether it is kept.
+    async fn fetch_file_list(
+        &self,
+        title: &Title,
+        release: &Release,
+        indexer: &dyn IndexerProtocol,
+    ) -> bool {
+        if self.turning_down_links(&release.indexer_id).await {
+            return false;
+        }
+        let files = match indexer.fetch_link(release).await {
+            Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0).unwrap_or_default(),
+            Ok(FetchedLink::Magnet(_)) => Vec::new(),
+            Err(error) if error.kind == ErrorKind::Forbidden => {
+                self.indexer_failed(
+                    &release.indexer_id,
+                    FailingCause::LinkRefused,
+                    error.message,
+                )
+                .await;
+                return false;
+            }
+            Err(error) => {
+                tracing::warn!(indexer_id = %release.indexer_id, %error, "reading a torrent's file list");
+                return false;
+            }
+        };
+        self.keep_file_list(title, release, files).await
+    }
+
+    /// [`Engine::fetch_file_list`] for a Release about to be chosen over a file, unless its list
+    /// was read before. Whether it was read now.
+    pub(crate) async fn read_file_list_once(&self, title: &Title, release: &Release) -> bool {
+        let (title_id, release_id) = (title.id.clone(), release.id.clone());
+        let known = (self.inner.store)
+            .call(move |c| Ok(file_lists(c, &title_id)?.contains_key(&release_id)))
+            .await;
+        let indexer = (self.inner.plugins.indexers)().remove(&release.indexer_id);
+        match (known, indexer) {
+            (Ok(false), Some(indexer)) => {
+                (self.fetch_file_list(title, release, indexer.as_ref())).await
+            }
+            _ => false,
+        }
+    }
+
+    /// The Job's `release` judged again by its file list, just read: Decide chose it by name and
+    /// size. `None` when no file held for the Job is in it, or a person picked it.
+    pub(crate) async fn judged_by_list(
+        &self,
+        job: &Job,
+        title: &Title,
+        (parts, held): (&[Part], &[Part]),
+        release: &Release,
+    ) -> Option<ByList> {
+        if job.picked || !replaces(held) {
+            return None;
+        }
+        let wanted = unskipped(held.iter());
+        let judged = self
+            .judge_kept(title, parts, &wanted, None, vec![release.clone()])
+            .await;
+        let (judged, profile, _) = match judged {
+            Ok(judged) => judged,
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "judging a Release by its file list");
+                return None;
+            }
+        };
+        let one = judged.into_iter().next()?;
+        if one.same.found.is_empty() {
+            return None;
+        }
+        let step = judged_step(&one, &profile);
+        if one.outcome != StepOutcome::Accepted {
+            tracing::debug!(job_id = %job.id, release = %release.name, "chosen, and is the file held");
+            return Some(ByList::NotTaken(Box::new(Transition {
+                parts: Some(wanted),
+                alternatives: Alternatives::Set(Vec::new()),
+                ..ended(
+                    Stage::Search,
+                    JobState::Running,
+                    PartState::Searching,
+                    vec![step],
+                )
+            })));
+        }
+        let takes: Vec<Part> = (held.iter())
+            .filter(|part| one.held.contains(&part.id))
+            .cloned()
+            .collect();
+        (!takes.is_empty() && takes.len() < wanted.len()).then_some(ByList::Takes(takes, step))
+    }
+
+    /// Keeps what `release`'s torrent holds, for every later look at the Title. Whether it is
+    /// kept.
     pub(crate) async fn keep_file_list(
         &self,
         title: &Title,
         release: &Release,
         files: Vec<DownloadFile>,
-    ) {
+    ) -> bool {
         let (title_id, release_id) = (title.id.clone(), release.id.clone());
         let write = move |c: &mut Connection| {
             c.execute(
@@ -299,9 +389,11 @@ impl Engine {
             )?;
             Ok(())
         };
-        if let Err(error) = self.inner.store.call(write).await {
+        let kept = self.inner.store.call(write).await;
+        if let Err(error) = &kept {
             tracing::warn!(title_id = %title.id, %error, "keeping a torrent's file list");
         }
+        kept.is_ok()
     }
 
     /// The list kept of `release`'s torrent, if one was read and names files. The outer `None`:

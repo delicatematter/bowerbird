@@ -142,20 +142,33 @@ pub struct Feed {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Read {
     pub releases: Vec<Release>,
+    /// Of those, the ones the site dates ahead of now.
+    pub ahead: HashSet<ReleaseId>,
     /// The Cursor, or a Release older than it, turned up.
     pub reached: bool,
 }
 
 impl Read {
     /// Takes one page: stops at the Cursor or at a Release published before it, so a
-    /// Cursor the Indexer has since dropped still ends the poll. Returns whether to read
-    /// the next page.
-    pub fn page(&mut self, page: Vec<Release>, cursor: Option<&Cursor>) -> bool {
-        if page.is_empty() {
+    /// Cursor the Indexer has since dropped still ends the poll. One of `ahead`, dated ahead
+    /// of now, may stand above newer ones for days, so it stops nothing. `end_seen`: an
+    /// earlier poll read the page's last Release, so with that one ahead too the rest is
+    /// known. Returns whether to read the next page.
+    pub fn page(
+        &mut self,
+        page: Vec<Release>,
+        ahead: &HashSet<ReleaseId>,
+        end_seen: bool,
+        cursor: Option<&Cursor>,
+    ) -> bool {
+        let Some(last) = page.last() else {
             return false;
-        }
+        };
+        let known_from_here = end_seen && ahead.contains(&last.id);
         for release in page {
-            if let Some(cursor) = cursor {
+            if ahead.contains(&release.id) {
+                self.ahead.insert(release.id.clone());
+            } else if let Some(cursor) = cursor {
                 let older = match (&release.published_at, &cursor.published_at) {
                     (Some(at), Some(since)) => at < since,
                     _ => false,
@@ -169,7 +182,22 @@ impl Read {
                 self.releases.push(release);
             }
         }
-        true
+        self.reached |= known_from_here;
+        !known_from_here
+    }
+
+    /// The Cursor for the next poll: the newest Release read that is not dated ahead. With
+    /// none, `before` stands, or the first read when there was none.
+    pub fn cursor(&self, before: Option<Cursor>) -> Option<Cursor> {
+        let of = |release: &Release| Cursor {
+            release_id: release.id.clone(),
+            published_at: release.published_at.clone(),
+        };
+        (self.releases.iter())
+            .find(|release| !self.ahead.contains(&release.id))
+            .map(of)
+            .or(before)
+            .or_else(|| self.releases.first().map(of))
     }
 
     /// Seconds nothing read, if the poll at `now` did not reach its Cursor: from `last_read`,
@@ -363,6 +391,12 @@ pub(crate) fn unseen(
     Ok(new)
 }
 
+/// Whether a Feed showed the Release before.
+pub(crate) fn is_seen(connection: &Connection, release_id: &ReleaseId) -> Result<bool, StoreError> {
+    let mut statement = connection.prepare("SELECT 1 FROM release_seen WHERE release_id = ?1")?;
+    Ok(statement.exists([release_id.as_str()])?)
+}
+
 /// Seconds a Release a Feed showed is remembered, so a later poll does not judge it again.
 pub(crate) const SEEN_FOR: i64 = 14 * 86_400;
 
@@ -453,7 +487,7 @@ mod tests {
         let mut asked = 0;
         for page in pages {
             asked += 1;
-            if !read.page(page, Some(&cursor(&c))) {
+            if !read.page(page, &HashSet::new(), false, Some(&cursor(&c))) {
                 break;
             }
         }
@@ -470,7 +504,7 @@ mod tests {
             release("new", "2026-12-11T11:00:00Z"),
             release("old", "2026-12-11T09:00:00Z"),
         ];
-        assert!(!read.page(page, Some(&cursor(&gone))));
+        assert!(!read.page(page, &HashSet::new(), false, Some(&cursor(&gone))));
         assert!(read.reached);
         assert_eq!(names(&read), ["new"]);
     }
@@ -481,10 +515,12 @@ mod tests {
         let mut read = Read::default();
         assert!(read.page(
             vec![release("e", "2026-12-11T12:00:00Z")],
+            &HashSet::new(),
+            false,
             Some(&cursor(&c))
         ));
         assert!(
-            !read.page(Vec::new(), Some(&cursor(&c))),
+            !read.page(Vec::new(), &HashSet::new(), false, Some(&cursor(&c))),
             "an empty page ends it"
         );
         assert!(!read.reached);
@@ -508,7 +544,7 @@ mod tests {
         for (case, releases, minutes) in cases {
             let read = Read {
                 releases,
-                reached: false,
+                ..Read::default()
             };
             let missed = read.missed(at("10:00"), at("20:00"));
             assert_eq!(missed, minutes * 60, "{case}");

@@ -1,6 +1,6 @@
-//! Shadow's one stop point (invariant 7): a Shadow choice is recorded, nothing is
-//! fetched or added, and a restart in Active decides afresh. A waiting Shadow choice takes a
-//! better Release, and ends when a file appears on disk.
+//! Shadow's one stop point (invariant 7): a Shadow choice is recorded, nothing is added, at
+//! most a torrent's file list is read, and a restart in Active decides afresh. A waiting Shadow
+//! choice takes a better Release, and ends when a file appears on disk.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -280,7 +280,13 @@ async fn an_upgrade_choice_waits_beside_the_held_file_until_a_new_one_appears() 
             job["job"]["state"], "canceled",
             "replaced, same path {same_path}: {job}"
         );
-        assert_eq!(h.fetched(), NOTHING, "replaced");
+        let read = h.fetched();
+        assert_eq!(
+            read,
+            ["Dune.2021.2160p.WEB-DL-GROUP"],
+            "replaced: its file list, read once"
+        );
+        assert_eq!(h.taken(), NOTHING, "replaced");
     }
 }
 
@@ -341,7 +347,7 @@ async fn a_better_release_is_a_new_choice_and_a_file_on_disk_ends_the_wait() {
     assert_eq!(upgrade["release_name"], later, "a later upgrade");
     assert_ne!(&upgrade["job_id"], first, "an upgrade has a Job of its own");
     assert_eq!(upgrade["replaces"], Value::Null, "a later upgrade");
-    assert_eq!(h.fetched(), NOTHING, "a later upgrade");
+    assert_eq!(h.fetched(), [later], "only its file list is read");
     assert_eq!(h.taken(), NOTHING, "a later upgrade");
 }
 
@@ -407,7 +413,8 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     h.run(start + 2 * MINUTE).await;
     let job = h.newest_job().await;
     assert_eq!(job["job"]["state"], "canceled", "{job}");
-    assert_eq!(h.fetched(), NOTHING);
+    assert_eq!(h.fetched(), [HD], "only its file list is read");
+    assert_eq!(h.taken(), NOTHING);
 }
 
 /// S01E09 waits on a Shadow choice, the season's other eight

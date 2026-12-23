@@ -294,6 +294,62 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     );
 }
 
+/// A site sorting by date keeps a Release dated ahead on top until that date.
+#[tokio::test]
+async fn releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for() {
+    let h = harness();
+    let ahead = release("Ahead.2024.1080p.WEB-DL-X");
+    h.indexer.ahead.lock().unwrap().insert(ahead.id.clone());
+    let names: Vec<String> = (0..60).map(|n| format!("Filler.{n}.2020.720p-X")).collect();
+    let mut start = now();
+    let publish = |new: std::ops::Range<usize>| {
+        let mut feed = h.indexer.feed.lock().unwrap();
+        feed.retain(|one| one.id != ahead.id);
+        for name in &names[new] {
+            feed.insert(0, release(name));
+        }
+        feed.insert(0, ahead.clone());
+    };
+    for (case, new, seen, pages) in [
+        ("the first poll", 0..12, 10, vec![0]),
+        ("one new below it", 12..13, 1, vec![0]),
+        ("nothing new", 13..13, 0, vec![0]),
+        ("more than a page", 13..25, 12, vec![0, 1]),
+    ] {
+        publish(new);
+        h.engine.follow(start).await;
+        start += 15 * MINUTE;
+        let feed = h.feed().await;
+        assert_eq!((feed.seen, feed.gap_open), (seen, false), "{case}");
+        assert_eq!(h.indexer.pages_read(), pages, "{case}");
+    }
+}
+
+/// A site whose clock runs ahead dates every new Release so.
+#[tokio::test]
+async fn a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen() {
+    let h = harness();
+    let names: Vec<String> = (0..60).map(|n| format!("Filler.{n}.2020.720p-X")).collect();
+    let every = names.iter().map(|name| release(name).id);
+    h.indexer.ahead.lock().unwrap().extend(every);
+    let start = now();
+    for (at, (case, new, seen, pages)) in [
+        ("the first poll", 0..30, 10, vec![0]),
+        ("nothing new", 30..30, 0, vec![0]),
+        ("two new", 30..32, 2, vec![0]),
+        ("more than a page", 32..44, 12, vec![0, 1]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.publish(&names[new]);
+        h.engine.follow(start + at as i64 * 15 * MINUTE).await;
+        let feed = h.feed().await;
+        assert_eq!((feed.seen, feed.gap_open), (seen, false), "{case}");
+        assert_eq!(h.indexer.pages_read(), pages, "{case}");
+    }
+}
+
 /// [`Rig::pace`] of another Engine than the Harness's.
 async fn run(engine: &Engine, at: i64) {
     engine.pace_at(at).await;

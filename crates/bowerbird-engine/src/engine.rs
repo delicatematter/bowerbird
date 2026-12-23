@@ -64,7 +64,7 @@ use crate::pacing::{self, AgedRefresh, Asks, CallBudget, Pacer, SearchClock};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
-use crate::same_file::{self, FileLists, PlacedFrom};
+use crate::same_file::{self, ByList, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
 use crate::seeding;
@@ -577,7 +577,7 @@ fn downloading_under(
 }
 
 /// The ids of `parts` not skipped: what a running Download is judged for.
-fn unskipped<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<PartId> {
+pub(crate) fn unskipped<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<PartId> {
     (parts.filter(|part| part.state != PartState::Skipped))
         .map(|part| part.id.clone())
         .collect()
@@ -3883,7 +3883,7 @@ impl Engine {
                 // Shadow needs none.
                 if self.inner.mode.is_shadow() {
                     if job.shadowed_at.is_none() {
-                        Some(self.shadow(job, &title, &held, release).await?)
+                        Some(self.shadow(job, &title, &held, &parts, release).await?)
                     } else {
                         let waits = self.shadow_waits(running, &title, &held, &parts, release);
                         let Some(transition) = waits.await? else {
@@ -3894,7 +3894,8 @@ impl Engine {
                 } else if job.shadowed_at.is_some() {
                     Some(shadow_choice_dropped())
                 } else {
-                    self.fetch(running, &title, &held, release, now).await
+                    self.fetch(running, &title, &held, &parts, release, now)
+                        .await
                 }
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
@@ -4988,23 +4989,51 @@ impl Engine {
         job: &Job,
         title: &Title,
         held: &[Part],
+        parts: &[Part],
         release: &Release,
     ) -> Result<Transition, StoreError> {
+        // As a Fetch in Active reads it.
+        if !job.picked && same_file::replaces(held) {
+            self.read_file_list_once(title, release).await;
+        }
+        let by_list = self
+            .judged_by_list(job, title, (parts, held), release)
+            .await;
+        let narrower = match by_list {
+            Some(ByList::NotTaken(transition)) => return Ok(*transition),
+            Some(ByList::Takes(takes, step)) => Some((takes, step)),
+            None => None,
+        };
         let (job_id, name) = (job.id.clone(), release.name.clone());
         let judged = self
             .inner
             .store
             .call(move |c| job::judged(c, &job_id, &name))
             .await?;
-        Ok(shadowed(
-            job,
-            title,
-            held,
-            release,
-            judged.as_ref(),
-            None,
-            Vec::new(),
-        ))
+        let Some((takes, step)) = narrower else {
+            return Ok(shadowed(
+                job,
+                title,
+                held,
+                release,
+                judged.as_ref(),
+                None,
+                Vec::new(),
+            ));
+        };
+        let detail = step.detail.as_deref().cloned();
+        Ok(Transition {
+            parts: Some(takes.iter().map(|part| part.id.clone()).collect()),
+            ..shadowed(
+                job,
+                title,
+                &takes,
+                release,
+                detail.as_ref(),
+                None,
+                vec![step],
+            )
+        })
     }
 
     /// A waiting Shadow choice: it ends `canceled` once every Part it holds has a file that
@@ -5161,11 +5190,35 @@ impl Engine {
         Ok(Some(transition))
     }
 
+    /// [`Engine::judge_choice_once`], over again while the better one's file list is read for the
+    /// first time: it may be the file held.
+    async fn judge_choice(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        parts: &[Part],
+        choice: &Release,
+        others: &[Release],
+    ) -> Result<ChoiceJudged, String> {
+        loop {
+            let judged = self
+                .judge_choice_once(running, title, parts, choice, others)
+                .await?;
+            let replacing = (judged.better.as_ref())
+                .map(|(best, ..)| best)
+                .filter(|best| !best.compared.is_empty());
+            match replacing {
+                Some(best) if self.read_file_list_once(title, &best.release).await => {}
+                _ => return Ok(judged),
+            }
+        }
+    }
+
     /// Decide over a Job's choice and `others`: the choice's own step, and
     /// the best other that holds every Part the choice holds and that
     /// [`CompiledProfile::upgrade`] counts as better than it, with its `rule chain` step and
     /// why it is better.
-    async fn judge_choice(
+    async fn judge_choice_once(
         &self,
         running: &JobRow,
         title: &Title,
@@ -5230,6 +5283,7 @@ impl Engine {
         running: &JobRow,
         title: &Title,
         held: &[Part],
+        parts: &[Part],
         release: &Release,
         now: i64,
     ) -> Option<Transition> {
@@ -5341,8 +5395,20 @@ impl Engine {
             _ => None,
         };
         let read_at_fetch = read_now.is_some();
+        let mut narrower = None;
         if let Some(files) = &read_now {
             self.keep_file_list(title, release, files.clone()).await;
+            match self
+                .judged_by_list(job, title, (parts, held), release)
+                .await
+            {
+                Some(ByList::NotTaken(transition)) => {
+                    self.indexer_worked(indexer_id, Worked::Link, now).await;
+                    return Some(*transition);
+                }
+                Some(ByList::Takes(takes, step)) => narrower = Some((takes, step)),
+                None => {}
+            }
         }
         // Every path starts with the torrent's name.
         let torrent_name = (read_now.iter().flatten().next())
@@ -5359,7 +5425,7 @@ impl Engine {
                 .file_list(job, title, held, release, &files, now)
                 .await?
             {
-                FileList::Holds => None,
+                FileList::Holds => narrower,
                 FileList::HoldsOthers(parts, step) => Some((parts, step)),
                 FileList::Refused(refusing) => {
                     self.indexer_worked(indexer_id, Worked::Link, now).await;
@@ -10874,7 +10940,7 @@ fn waits(mut steps: Vec<NewStepResult>, owed: Owed) -> Transition {
     }
 }
 
-fn ended(
+pub(crate) fn ended(
     stage: Stage,
     state: JobState,
     part_state: PartState,

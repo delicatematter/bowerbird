@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use futures::future::BoxFuture;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Span;
 use crate::access::FilledLink;
-use crate::id::IndexerId;
+use crate::id::{IndexerId, ReleaseId};
 use crate::operation::OperationError;
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -88,6 +88,9 @@ pub struct PageToken(pub serde_json::Value);
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FeedPage {
     pub releases: Vec<Release>,
+    /// Of `releases`, those the site dates ahead of now: their place in the list does not say
+    /// how new they are.
+    pub ahead: HashSet<ReleaseId>,
     pub next: Option<PageToken>,
     pub dropped: Dropped,
 }

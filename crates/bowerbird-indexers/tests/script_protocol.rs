@@ -516,6 +516,17 @@ async fn a_feed_page_out_of_order_in_itself_fails() {
     );
 }
 
+/// A date ahead of now is wrong, so it says nothing of the order.
+#[tokio::test]
+async fn a_feed_page_with_a_date_ahead_of_now_is_still_read() {
+    let ahead = UNSORTED.replace("2024-12-06T18:43:41Z", "9999-01-01T00:00:00Z");
+    let run = Run::new(&[("other", &ahead)]).await;
+    let page = run.indexer("other").feed_page(None).await.unwrap();
+    assert_eq!(page.releases.len(), 2);
+    assert!(page.ahead.contains(&page.releases[1].id));
+    assert_eq!(page.ahead.len(), 1);
+}
+
 const OTHER_HOST: &str = r#"
 hosts: [api.tracker.example]
 source: |
@@ -1838,6 +1849,50 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 5)]));
 }
 
+/// A user name may be a word of the Release's name, or letters of its hash. A password never is.
+#[test]
+fn a_user_name_in_a_magnets_name_or_hash_keeps_the_release() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    for (case, user_name, password, rest, kept) in [
+        ("in the name", "film", "pw-9", "&dn=Made.Up.film.2024", true),
+        ("encoded", "my film", "pw-9", "&dn=My%20film%202024", true),
+        ("in the hash", "0001", "pw-9", "&dn=A", true),
+        ("a password too", "film", "pw-9", "&dn=film.pw-9", false),
+        ("a longer password", "film", "film-9", "&dn=A.film-9", false),
+        ("one value for both", "film", "film", "&dn=A.film", false),
+        (
+            "to another host",
+            "film",
+            "pw-9",
+            "&tr=https://evil.example/film",
+            false,
+        ),
+    ] {
+        let access = Access::default()
+            .with("username", user_name)
+            .with("password", password);
+        let contract = Contract {
+            indexer_id: &indexer,
+            access: &access,
+            hosts: &hosts,
+            plain_params: &[],
+            added_dub: None,
+            feed: false,
+            counted: false,
+        };
+        let link = format!("magnet:?xt=urn:btih:0001{rest}");
+        let checked = contract.check(vec![Listing {
+            name: Some("A".to_owned()),
+            link: Some(link.clone()),
+            ..Listing::default()
+        }]);
+        let sent = (checked.releases.first())
+            .map(|release| access.fill(&release.link).unwrap().expose().to_owned());
+        assert_eq!(sent, kept.then_some(link), "{case}: {:?}", checked.listings);
+    }
+}
+
 #[test]
 fn a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out() {
     let indexer = IndexerId::new("x");
@@ -1868,6 +1923,8 @@ fn a_date_ahead_of_now_is_now_and_an_info_url_off_the_hosts_is_left_out() {
     assert_eq!(releases.len(), 2, "{:?}", checked.listings);
     let at = bowerbird_core::date::seconds(releases[0].published_at.as_deref().unwrap()).unwrap();
     assert!((now - 60..=now).contains(&at), "{releases:?}");
+    let ahead = std::collections::HashSet::from([releases[0].id.clone()]);
+    assert_eq!(checked.ahead, ahead, "told apart for the Cursor");
     assert_eq!(
         releases[1].published_at.as_deref(),
         Some("2024-12-06T18:43:40Z")
