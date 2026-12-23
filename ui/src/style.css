@@ -5945,6 +5945,10 @@ td.row-actions {
   padding-right: var(--space-7);
 }
 
+.run-not-yet {
+  display: none;
+}
+
 /* Too narrow for the Last run column: it goes under its row, whole width. A phone stacks every cell instead. */
 @media (40rem < width <= 64rem) {
   .schedules,
@@ -5988,6 +5992,14 @@ td.row-actions {
 
   .schedules tr.changed > td[data-label="Last run"] {
     box-shadow: inset 2px 0 0 var(--pending);
+  }
+
+  .run-never {
+    display: none;
+  }
+
+  .run-not-yet {
+    display: inline;
   }
 }
 

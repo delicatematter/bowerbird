@@ -153,7 +153,15 @@ function Row({ schedule }: { schedule: Schedule }) {
  * `outcome` replaces what the run said; empty says nothing.
  */
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
-  if (!last) return <>never</>;
+  if (!last) {
+    // With no Last run heading over it, "never" alone says nothing (style.css shows one of the two).
+    return (
+      <>
+        <span className="run-never">never</span>
+        <span className="run-not-yet">Not run yet</span>
+      </>
+    );
+  }
   const said = outcome ?? last.outcome ?? "";
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
