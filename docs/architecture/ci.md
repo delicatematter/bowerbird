@@ -43,7 +43,7 @@
 ### GitHub's cache for Rust dependencies, one per runner architecture
 **Chose:** Swatinem/rust-cache. `rust-cache.yml` builds the dependencies of ci.yml's clippy, tests and static link and saves them on main, when they change; ci.yml only reads. No label asks for x86_64, so that job starts eight copies; those on arm64 end at once, and the hourly run tries again if none landed. image.yml saves its own release caches on main. A branch reads main's caches and saves none. ci.yml's `prune` job deletes every cache but main's newest of each kind. `profile-hash.sh` puts the build profiles in each key: rust-cache leaves them out, so a changed profile would restore a stale exact hit and never save. The whole root `Cargo.toml` changes 22 times a week, its profiles 3.
 **Over:** saving from ci.yml's own run on main, which left whichever architecture it did not land on cold; one cache per job, more to fill for the same dependencies; caching our own crates, which most changes rebuild anyway.
-**Because:** cold on arm64, 22 Dec, clippy took 32 s, the static link 115 s and the tests' build 463 s of a 17-minute run; on x86_64 clippy took 148 s and the tests' build 867 s. Warm on arm64, clippy and the static link compile no dependency; the static link takes 60 s. One entry is 0.56 GB of GitHub's 10 GB.
+**Because:** the tests' build on x86_64, 22 Dec: 9 min 54 s cold, 3 min 43 s warm; on arm64 1 min 8 s warm. The whole `test` job, warm: 12 min 43 s on x86_64, 6 min 33 s on arm64. Restoring takes 30 to 40 s, about what clippy saves on arm64. An entry is 0.4 to 0.6 GB of GitHub's 10 GB.
 **Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
 
 ### A branch's run checks what its change can break
