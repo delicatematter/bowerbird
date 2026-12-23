@@ -206,8 +206,8 @@ A Part is searched only once it is out. These rules decide the first day (`part:
 ### A film is out at its earliest date ([#2516](https://github.com/delicatematter/bowerbird/issues/2516))
 **Chose:** the first of its cinema, digital and physical dates.
 **Over:** waiting 90 days after a lone cinema date; counting a Release seen on a Tracker as out ([#2366](https://github.com/delicatematter/bowerbird/issues/2366)).
-**Because:** a wait kept films back while WEB Releases already existed. The cost is searching for films that have only cams, or whose only date is a premiere. The backlog search's minimum interval, a day by default, bounds it.
-**Revisit if:** the backlog search spends much of its day on films in cinemas.
+**Because:** a wait kept films back while WEB Releases already existed. The cost is searching for films that have only cams, or whose only date is a premiere. Each is searched once, then left to the Feeds.
+**Revisit if:** films in cinemas make up much of a staggered search.
 
 ### A film with no date is out once its year ends ([#2360](https://github.com/delicatematter/bowerbird/issues/2360))
 **Chose:** the year is read from the Title each time, never stored in the Part's dates.

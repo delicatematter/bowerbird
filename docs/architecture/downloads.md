@@ -104,10 +104,10 @@ The worker judges a Download's Release once per Profile id and Levels, and keeps
 | Cause | Result |
 |---|---|
 | **The Release.** The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a Part, or one named for another episode or show. A Processor or Verify refused the file. It was stuck or ruled out, and another replaces it. | The Release is refused and the next is tried. |
-| **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and the backlog search tries it. |
+| **The Title or the disk.** A naming, Placer, Guard or Processor error. | The Job ends and nothing is refused. The Part is `missing` again, or keeps its file, and waits for a Feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a Download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The Job waits, the client's Warning says why, and work goes on once the client does ([#1115]). Nothing is refused. |
 
-A Release placed for only some Parts ends the Job, and the backlog search takes the rest.
+A Release placed for only some Parts ends the Job, and the rest waits for a Feed or an ask.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a Title with no year or a full disk. Refusing on those would use up every Release before anyone looks.
 **Revisit if:** a failure that refuses nothing often turns out to be the Release's fault.
@@ -124,7 +124,7 @@ Once the cause is gone, the next search takes the same Release. The client answe
 **Revisit if:** a mapping misses only a later RAR volume. Unpack reports that as a missing volume, so the Release is refused.
 
 ### A refused Release sends the Job back to Search
-**Chose:** a Refusal returns the Job to Search at once, for the Parts still worth a try. Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feeds and the backlog search look again. A refused pick ends its Job instead, and the Profile chooses the next Release.
+**Chose:** a Refusal returns the Job to Search at once, for the Parts still worth a try. Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feeds go on looking. A refused pick ends its Job instead, and the Profile chooses the next Release.
 **Over:** keeping the ranked results on the Job and taking the next one.
 **Because:** one path, Decide, picks Releases, so no second ranking can disagree with it. The cost is one more search per Refusal.
 **Revisit if:** Trackers limit calls so hard that the extra search matters.

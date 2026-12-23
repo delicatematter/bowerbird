@@ -237,12 +237,11 @@ impl Harness {
             .unwrap();
     }
 
-    /// The backlog search and `missing_search` over a day from `start`.
-    async fn backlog_search_a_day(&self, start: i64) {
+    /// The worker for a day from `start`.
+    async fn rounds_for_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(common::LOOK) {
             self.pace(start + at).await;
         }
-        self.engine.search_missing(start, true).await.unwrap();
         self.pace(start + DAY).await;
     }
 
@@ -256,7 +255,7 @@ impl Harness {
 
     /// A day of searches from `start` and then `offered` in the Feed fetch nothing.
     async fn fetches_nothing(&self, start: i64, offered: Vec<bowerbird_core::Release>, when: &str) {
-        self.backlog_search_a_day(start).await;
+        self.rounds_for_a_day(start).await;
         self.feed(start + DAY, offered).await;
         assert_eq!(
             (self.indexer.searches(), self.taken()),
@@ -334,8 +333,8 @@ impl Harness {
     }
 }
 
-/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of the
-/// backlog search and a higher Level in the Feed fetch nothing, with no Profile, with one, and
+/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of
+/// rounds and a higher Level in the Feed fetch nothing, with no Profile, with one, and
 /// once its file is deleted.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
@@ -376,7 +375,7 @@ async fn profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_fe
     h.scan().await;
     assert_eq!(h.state(&title_id).await, Some(WantState::Available));
 
-    h.backlog_search_a_day(start).await;
+    h.rounds_for_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!(h.taken(), [HIGHER]);
@@ -528,7 +527,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
     assert_eq!(h.events("want_fulfilled").await, 2, "put back");
     h.scan().await;
     assert_eq!(h.events("want_fulfilled").await, 2, "put back: logged once");
-    h.backlog_search_a_day(start + DAY).await;
+    h.rounds_for_a_day(start + DAY).await;
     assert_eq!(h.indexer.searches(), 0, "put back");
 
     h.delete(FILM);
@@ -570,7 +569,7 @@ async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
 }
 
 /// An open Want, a running show with both episodes held: the episode whose file a person deleted is
-/// neither searched by the backlog search nor taken from a Feed until `want` answers its
+/// neither searched by the worker nor taken from a Feed until `want` answers its
 /// `file_gone`, and the Want reads Missing meanwhile. The `file_gone` carries no `want_id`, yet
 /// `warning_list` by `want_id` lists it: a Want's Warnings are every open one about its Title
 /// (#2081).
@@ -699,7 +698,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
         states
     );
     assert_eq!(h.open_warnings(WarningKind::FileGone).await, []);
-    h.backlog_search_a_day(start).await;
+    h.rounds_for_a_day(start).await;
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
@@ -782,6 +781,6 @@ async fn a_done_shows_deleted_episode_reads_missing_until_removed() {
         "removed"
     );
     // Done again, its 1080p episode is not searched for better.
-    h.backlog_search_a_day(start + 2 * DAY).await;
+    h.rounds_for_a_day(start + 2 * DAY).await;
     assert_eq!(h.indexer.searches(), 0, "removed");
 }

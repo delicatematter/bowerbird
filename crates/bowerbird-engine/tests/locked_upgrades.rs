@@ -180,7 +180,7 @@ impl Harness {
             .await;
     }
 
-    /// The engine at the backlog search's spacing for `hours` from `start`.
+    /// The engine at a round a minute for `hours` from `start`.
     async fn hours(&self, start: i64, hours: i64) {
         for at in (0..hours * HOUR).step_by(15 * 60) {
             self.pace(start + at).await;
@@ -282,7 +282,7 @@ impl Harness {
 
 /// #1847: held files under a Profile that wants better want better only while the Title may be
 /// upgraded. An upgrade Job still waiting for its search when its show is set Locked ends
-/// without one, and neither the backlog search nor an ask starts another.
+/// without one, and neither the worker nor an ask starts another.
 #[tokio::test(start_paused = true)]
 async fn a_show_set_locked_wants_nothing_better_and_is_never_searched() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
@@ -298,7 +298,7 @@ async fn a_show_set_locked_wants_nothing_better_and_is_never_searched() {
     h.hours(now(), 1).await;
     assert_eq!(h.jobs().await, [ended()], "Locked: the waiting Job");
     h.hours(now() + HOUR, 24).await;
-    assert_eq!(h.jobs().await, [ended()], "Locked: the backlog search");
+    assert_eq!(h.jobs().await, [ended()], "Locked: the worker");
     h.want_search().await;
     assert_eq!(h.jobs().await, [ended()], "Locked: an ask");
     assert_eq!(h.tracker.searches(), 0, "never searched");
@@ -311,7 +311,7 @@ async fn a_locked_show_held_whole_is_never_searched() {
     h.import().await;
     h.lock().await;
     h.hours(now(), 24).await;
-    assert_eq!(h.jobs().await, [], "the backlog search");
+    assert_eq!(h.jobs().await, [], "the worker");
     h.want_search().await;
     assert_eq!(h.jobs().await, [], "an ask");
 }

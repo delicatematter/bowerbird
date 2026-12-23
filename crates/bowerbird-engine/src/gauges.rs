@@ -83,7 +83,6 @@ impl Engine {
         let remaining: i64 = downloads.iter().filter_map(|d| d.remaining).sum();
         metrics::gauge!("bowerbird_downloads_remaining_bytes").set(remaining as f64);
 
-        let window = self.inner.schedule_settings.get().catch_up();
         for id in indexers {
             let stored = feeds.iter().find(|stored| stored.indexer_id == id);
             let indexer = id.to_string();
@@ -93,7 +92,7 @@ impl Engine {
             let failing = stored.is_some_and(|s| s.failing.is_some());
             metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(failing)));
-            let gap_open = stored.is_some_and(|s| s.row.catching_up_since(window, now).is_some());
+            let gap_open = stored.is_some_and(|s| s.row.gap_opened_at.is_some());
             metrics::gauge!("bowerbird_indexer_gap_open", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(gap_open)));
             if let Some(read) = stored.and_then(|s| s.row.succeeded_at) {

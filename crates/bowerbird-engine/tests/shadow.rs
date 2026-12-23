@@ -195,7 +195,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         assert_eq!(judged.count(), 2, "one per judged Release: {steps:?}");
         assert!(steps.iter().any(|step| step["step"] == "choose"));
 
-        // Ten more rounds, then a backlog search pass a day on.
+        // Ten more rounds, then another a day on.
         let jobs = h.jobs_made().await;
         for round in 0..10 {
             h.run(start + 2 * HOUR + round * MINUTE).await;

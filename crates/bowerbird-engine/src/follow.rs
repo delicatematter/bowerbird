@@ -25,6 +25,7 @@ use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 use crate::pacing::Asks;
 use crate::schedules;
+use crate::task;
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -99,6 +100,10 @@ impl Targets {
         found
     }
 }
+
+/// How long a Feed's staggered search stands: a Tracker whose Feed is one short page may miss a
+/// stretch at every poll.
+const MISSING_SEARCH_REST: i64 = 24 * 60 * 60;
 
 /// What one [`Engine::follow`] did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -373,23 +378,34 @@ impl Engine {
         row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
         let matched = seen.iter().filter(|id| matched.contains(*id)).count();
         row.matched = u32::try_from(matched).unwrap_or(u32::MAX);
+        let first = row.succeeded_at.is_none();
         let since = row.succeeded_at.map(date::timestamp);
         row.error = None;
         row.succeeded_at = Some(now);
+        row.gap_opened_at = gap.then_some(now);
         let mut gap_event = None;
         if gap {
             tracing::warn!(indexer_id = %id, pages, "the Feed moved past its Cursor");
-            row.gap_opened_at = Some(now);
             gap_event = Some(Event::FeedGap {
                 indexer_id: id.clone(),
                 since,
                 pages,
             });
         }
+        // The first poll of an added Tracker, or a stretch missed: what is missing may be there.
+        let rested = (row.missing_searched_at)
+            .is_none_or(|at| at.saturating_add(MISSING_SEARCH_REST) <= now);
+        let missing = if first || (gap && rested) {
+            row.missing_searched_at = Some(now);
+            self.missing_searches(&id).await?
+        } else {
+            Vec::new()
+        };
+        let (kinds, spacing) = (self.kinds(), self.inner.settings.get().start_spacing());
         let (seen_count, matched_count) = (u64::from(row.seen), u64::from(row.matched));
         let forget_before = now.saturating_sub(feed::SEEN_FOR);
         let put_id = id.clone();
-        let logged = self
+        let (logged, queued) = self
             .inner
             .store
             .call(move |c| {
@@ -399,10 +415,16 @@ impl Engine {
                 let logged = gap_event
                     .map(|event| event_log::append(&transaction, &event))
                     .transpose()?;
+                let queued =
+                    task::queue_missing(&transaction, &kinds, &put_id, missing, now, spacing)?;
                 transaction.commit()?;
-                Ok(logged)
+                Ok((logged, queued))
             })
             .await?;
+        if queued > 0 {
+            tracing::info!(indexer_id = %id, queued, "queued the staggered search");
+            self.tasks_changed();
+        }
         let indexer = id.to_string();
         metrics::counter!("bowerbird_feed_releases_seen_total", "indexer" => indexer.clone())
             .increment(seen_count);
@@ -895,14 +917,11 @@ impl Engine {
     pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
         let indexers = (self.inner.plugins.indexers)();
         let rows = self.inner.store.read(|c| feed::all(c)).await?;
-        let now = bowerbird_core::date::now_seconds();
-        let window = self.inner.schedule_settings.get().catch_up();
         let mut feeds = Vec::new();
         for (id, indexer) in indexers {
             let stored = rows.iter().find(|stored| stored.indexer_id == id);
             let row = stored.map(|stored| stored.row.clone()).unwrap_or_default();
             let has_feed = indexer.has_feed();
-            let gap_open = row.catching_up_since(window, now).is_some();
             feeds.push(Feed {
                 indexer_id: id,
                 has_feed,
@@ -920,7 +939,7 @@ impl Engine {
                 seen: row.seen,
                 matched: row.matched,
                 dropped: row.dropped,
-                gap_open,
+                gap_open: row.gap_opened_at.is_some(),
                 gap_opened_at: row.gap_opened_at.map(date::timestamp),
             });
         }

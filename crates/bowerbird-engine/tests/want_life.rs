@@ -620,10 +620,9 @@ async fn a_film_is_searched_once_its_premiere_or_its_year_is_past() {
 }
 
 /// BEHAVIORS.md 6.1, 3.2 (#2516): a film in cinemas since yesterday, with only a cam on the
-/// Tracker, is searched once as it comes out, then only after the backlog search's minimum
-/// interval, a day by default.
+/// Tracker, is searched once as it comes out, then left to the Feeds.
 #[tokio::test(start_paused = true)]
-async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once_a_day() {
+async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once() {
     let yesterday = date::date(date::days(&date::today()).unwrap() - 1);
     let mut life = Life::film("Saltmere").await;
     life.feed
@@ -634,14 +633,11 @@ async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once_a_d
     assert_eq!(life.feed.searches(), 1, "searched as it comes out");
     assert!(life.taken().is_empty(), "the cam is refused");
 
-    for _ in 0..23 {
+    for _ in 0..48 {
         life.now += 3600;
         life.run().await;
     }
-    assert_eq!(life.feed.searches(), 1, "rests within the day");
-    life.now += 3600;
-    life.run().await;
-    assert_eq!(life.feed.searches(), 2, "the backlog search a day on");
+    assert_eq!(life.feed.searches(), 1, "two days on");
 }
 
 /// BEHAVIORS.md 6.11 (#2500): a film not out yet is looked up a day after its last lookup,

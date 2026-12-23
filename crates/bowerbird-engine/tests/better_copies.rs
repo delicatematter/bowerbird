@@ -1,4 +1,4 @@
-//! Only a Want looks for better copies (#1063): an open one from Feeds and the backlog search, a
+//! Only a Want looks for better copies (#1063): an open one from Feeds, a
 //! done one a higher Level from a Feed and, for a file off target, one nearer it (#2142), a
 //! canceled one and a Title with no Want nothing.
 #![allow(
@@ -132,15 +132,6 @@ impl Harness {
         (want, parts.collect())
     }
 
-    /// [`Harness::show`], its episodes missing as an Import found them: due a day later.
-    async fn imported_show(&self, episodes: &[(u32, u32)]) {
-        let (_, parts) = self.show(episodes).await;
-        (self.store)
-            .call(move |c| want::found_missing(c, &parts))
-            .await
-            .unwrap();
-    }
-
     async fn state(&self, title_id: &TitleId) -> WantState {
         let title_id = title_id.clone();
         let want = self.store.call(move |c| want::of_title(c, &title_id));
@@ -155,8 +146,8 @@ impl Harness {
             .unwrap();
     }
 
-    /// The backlog search over a day from `start`.
-    async fn backlog_search_a_day(&self, start: i64) {
+    /// The worker's rounds over a day from `start`.
+    async fn rounds_for_a_day(&self, start: i64) {
         for at in (0..DAY).step_by(common::LOOK) {
             self.pace(start + at).await;
         }
@@ -241,8 +232,8 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.engine.follow(start).await;
     h.done_film_sized("1080p", 8).await;
 
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
+    h.rounds_for_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no search for a done Want");
 
     h.feed(start + DAY, vec![release(ON_TARGET, 8)]).await;
     assert!(
@@ -253,7 +244,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.feed(start + DAY + 15 * MINUTE, vec![release(HIGHER, 20)])
         .await;
     assert_eq!(h.taken(), [HIGHER]);
-    h.backlog_search_a_day(start + 2 * DAY).await;
+    h.rounds_for_a_day(start + 2 * DAY).await;
     assert_eq!(
         h.indexer.searches(),
         0,
@@ -283,15 +274,15 @@ async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
 }
 
 /// A done film below the top Level, or meeting none, wants better, since a Feed may still move
-/// it up. Canceled, it reads neither Upgrade nor Top, and takes nothing from a Feed or the
-/// backlog search.
+/// it up. Canceled, it reads neither Upgrade nor Top, and takes nothing from a Feed or a
+/// timer.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
     for (resolution, level) in [("1080p", json!(2)), ("720p", Value::Null)] {
         let h = Harness::new();
         let start = now();
         h.engine.follow(start).await;
-        // Not run before the cancel: the backlog search would take its file off target.
+        // Not run before the cancel: the worker would take its file off target.
         let (want_id, title_id) = h.held_film(resolution, 6).await;
         let judged = h.judged(&title_id).await;
         assert_eq!(judged, (level.clone(), json!(true), true), "done");
@@ -307,8 +298,8 @@ async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
 
         let offered = || vec![release(ON_TARGET, 8), release(HIGHER, 20)];
         h.indexer.find(offered());
-        h.backlog_search_a_day(start).await;
-        assert_eq!(h.indexer.searches(), 0, "{resolution}: the backlog search");
+        h.rounds_for_a_day(start).await;
+        assert_eq!(h.indexer.searches(), 0, "{resolution}: the worker");
         h.feed(start + DAY, offered()).await;
         assert!(h.taken().is_empty(), "{resolution}: the Feed");
     }
@@ -359,7 +350,7 @@ async fn an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it(
     h.pace(start).await;
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
-    h.backlog_search_a_day(start).await;
+    h.rounds_for_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0, "no timer looks for better");
 
     let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
@@ -369,7 +360,7 @@ async fn an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it(
 
 const STREET: &str = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
 
-/// BEHAVIORS.md 3.3: two days of the backlog search and the daily one leave an open Want's held
+/// BEHAVIORS.md 3.3: two days of rounds leave an open Want's held
 /// episode alone, however much better a copy there is; an ask finds it. A file that meets no
 /// Level takes a Release meeting any, never one meeting none (#1057).
 #[tokio::test(start_paused = true)]
@@ -393,9 +384,7 @@ async fn no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does() {
 
         h.indexer.find(vec![better.clone()]);
         for day in 0..2 {
-            h.backlog_search_a_day(start + day * DAY).await;
-            let missing = h.engine.search_missing(start + (day + 1) * DAY, true);
-            missing.await.unwrap();
+            h.rounds_for_a_day(start + day * DAY).await;
         }
         assert_eq!(h.indexer.searches(), 0, "{resolution}: no timer");
 
@@ -412,10 +401,10 @@ async fn no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does() {
     }
 }
 
-/// A Title with no Want is never searched by the backlog search, though its Profile wants better
+/// A Title with no Want is never searched by a timer, though its Profile wants better
 /// than its file.
 #[tokio::test(start_paused = true)]
-async fn the_backlog_search_never_searches_a_title_with_no_want() {
+async fn no_timer_searches_a_title_with_no_want() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -438,26 +427,8 @@ async fn the_backlog_search_never_searches_a_title_with_no_want() {
         .await
         .unwrap();
 
-    h.backlog_search_a_day(start).await;
+    h.rounds_for_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
-}
-
-/// The backlog search's pace does not rise with the Library: ten or forty missing episodes, it
-/// searches four an hour.
-#[tokio::test(start_paused = true)]
-async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
-    for episodes in [10, 40] {
-        let h = Harness::new();
-        let start = now() + DAY + MINUTE;
-        h.engine.follow(start).await;
-        let numbers: Vec<(u32, u32)> = (1..=episodes).map(|number| (1, number)).collect();
-        h.imported_show(&numbers).await;
-        for at in (0..HOUR).step_by(60) {
-            h.pace(start + at).await;
-        }
-        // The season, then three alone; none asks the season again (#2787).
-        assert_eq!(h.indexer.searches(), 4, "{episodes} episodes");
-    }
 }
 
 /// A done Want's file that meets no Level takes any Level from a Feed, and is never searched.
@@ -471,8 +442,8 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
 
     let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
-    h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
+    h.rounds_for_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0, "no search for a done Want");
     assert!(h.taken().is_empty());
 
     let no_level = "Arrow.Lake.2019.720p.WEB-DL-GROUP";
@@ -482,41 +453,6 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
         .await;
     assert_eq!(h.taken(), [fitting], "below the top Level");
     assert_eq!(h.indexer.searches(), 0);
-}
-
-/// The backlog search keeps its pace: 32 missing episodes across four seasons are searched at most 4 an hour, and an episode at most twice: with its season, then
-/// alone when that search found nothing for it (#1641). Half a day has room for 48 searches, more
-/// than the 36 there are, so one made again would show.
-#[tokio::test(start_paused = true)]
-async fn many_missing_episodes_keep_the_backlog_search_pace() {
-    let h = Harness::new();
-    let start = now() + DAY + MINUTE;
-    h.engine.follow(start).await;
-    let episodes: Vec<(u32, u32)> = (1..=4)
-        .flat_map(|season| (1..=8).map(move |number| (season, number)))
-        .collect();
-    h.imported_show(&episodes).await;
-
-    let mut before = 0;
-    for hour in 0..12 {
-        for at in (0..HOUR).step_by(5 * 60) {
-            h.pace(start + hour * HOUR + at).await;
-        }
-        let searches = h.indexer.searches();
-        assert!(
-            searches <= before + 4,
-            "hour {hour}: {before} to {searches}"
-        );
-        before = searches;
-    }
-    assert!(before >= 32, "each episode was searched: {before}");
-    let most = h
-        .count(
-            "SELECT coalesce(max(n), 0) FROM
-                 (SELECT count(*) AS n FROM job_part GROUP BY part_id)",
-        )
-        .await;
-    assert!(most <= 2, "with its season, then alone: {most}");
 }
 
 /// #1995: narrowing a Scope past a held episode while its upgrade downloads stops that
@@ -612,7 +548,7 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
 }
 
 /// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,
-/// and the backlog search never searches it.
+/// and the worker never searches it.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
     for (resolution, gb) in [("1080p", 8), ("2160p", 30)] {
@@ -623,33 +559,7 @@ async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
         let words = h.words(&want_id, &title_id).await;
         let done = json!("available");
         assert_eq!(words, [done.clone(), Value::Null, done.clone(), done]);
-        h.backlog_search_a_day(start).await;
+        h.rounds_for_a_day(start).await;
         assert_eq!(h.indexer.searches(), 0, "{resolution}");
     }
-}
-
-/// #2142: the backlog search never takes a file off target, neither while it catches up after a
-/// gap in a Feed, a search every two minutes, nor after.
-#[tokio::test(start_paused = true)]
-async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
-    let h = Harness::new();
-    let start = now();
-    h.engine.follow(start).await;
-    h.held_film("1080p", 6).await;
-    let opened = bowerbird_core::date::timestamp(start);
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE feed SET body = json_set(body, '$.row.gap_opened_at', ?1)",
-                [&opened],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    for at in (0..12 * HOUR).step_by(common::LOOK) {
-        h.pace(start + at).await;
-    }
-    h.pace(start + 12 * HOUR + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 0);
 }

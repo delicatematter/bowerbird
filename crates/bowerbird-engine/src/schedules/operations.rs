@@ -39,14 +39,14 @@ impl Operation for ScheduleList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleIdInput {
-    /// Its name, e.g. `missing_search`, or its id.
+    /// Its name, e.g. `library_scan`, or its id.
     pub schedule_id: ScheduleRef,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleSetInput {
-    /// Its name, e.g. `missing_search`, or its id.
+    /// Its name, e.g. `library_scan`, or its id.
     pub schedule_id: ScheduleRef,
     /// Off, only schedule_run runs it.
     #[serde(default)]

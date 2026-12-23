@@ -20,8 +20,6 @@ use bowerbird_wants::want::Commit;
 use common::{DAY, World, levels, now, release_from};
 use serde_json::json;
 
-const MINUTE: i64 = 60;
-
 /// `hd`: any resolution, chosen at once; the Tracker `tracker` finds `found`.
 fn plugins(world: &World, found: Arc<dyn IndexerProtocol>) -> Plugins {
     Plugins {
@@ -141,38 +139,6 @@ async fn replace_stalled_and_not_started_after_apply_at_the_next_check() {
         assert_eq!(world.client.removed(), [id], "{setting}: past {limit}");
         tokio::time::resume();
     }
-}
-
-#[tokio::test]
-async fn backlog_search_applies_to_its_next_search() {
-    let indexer = FakeFeed::new(true);
-    let world = World::new();
-    let (engine, saving) = world.saving_engine(plugins(&world, indexer.clone()));
-    for (name, year) in [("Alien", 1979), ("Dune", 2021), ("Up", 2009)] {
-        let missing = PartState::Missing;
-        world.matched_film(name, year, "hd", missing, None).await;
-    }
-    let run = async |at: i64| {
-        engine.pace_at(at).await;
-        engine.tick_at(at).await.unwrap();
-    };
-    let start = now();
-    engine.follow(start).await;
-    for minute in 0..3 {
-        run(start + minute * MINUTE).await;
-    }
-    assert_eq!(indexer.searches(), 3, "each once, a minute apart");
-
-    // A day on, every Part is due; every 15 minutes the next backlog search would wait.
-    let day = start + DAY + MINUTE;
-    run(day).await;
-    assert_eq!(indexer.searches(), 4);
-    saving.save("schedules.search_every", json!("1m"));
-    run(day + 2 * MINUTE).await;
-    assert_eq!(indexer.searches(), 5, "a minute apart");
-    saving.save("schedules.search_every", json!("0s"));
-    run(day + 30 * MINUTE).await;
-    assert_eq!(indexer.searches(), 5, "off");
 }
 
 #[tokio::test]

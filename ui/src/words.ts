@@ -222,14 +222,8 @@ export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
   failed: "Failed",
 };
 
-/** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
-export const NO_TRACKER_OUTCOME = "no Tracker";
 /** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no Feed";
-/** `missing_search`'s outcome when no Feed failed, as `missing_search` in `bowerbird/src/schedule_work.rs` words it. */
-export const FED_OUTCOME = "skipped: no Feed failed";
-/** What takes the Missing Wants a skipped `missing_search` leaves: the setting below it on Schedules. */
-export const BACKLOG_WORDS = "searched by";
 
 /** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
 export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
@@ -649,6 +643,7 @@ export function changeWords(change: TaskChange): string {
     case "title.refresh":
       return "Refresh";
     case "title.search":
+    case "title.search_missing":
     case "title.preview":
       return "Search";
     case "media_path.scan":
@@ -1565,7 +1560,7 @@ export function changedValueWords(value: unknown): string | undefined {
 }
 
 /** A Feed with a gap open (`feed_list` `gap_open`); its tip is `feed.gap`. */
-export const FEED_GAP_LABEL = "Gap: catching up";
+export const FEED_GAP_LABEL = "Some Releases may have been missed";
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",

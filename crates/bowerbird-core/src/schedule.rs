@@ -11,6 +11,7 @@ text_enum! {
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
         NewReleases = "new_releases" (was "feed_poll"),
+        /// Only in what an older build stored: it is no Schedule now.
         MissingSearch = "missing_search",
         NeedsUpgrading = "needs_upgrading",
         LibraryScan = "library_scan",

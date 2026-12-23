@@ -505,7 +505,7 @@ async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
     }
 }
 
-/// BEHAVIORS.md 5.15: no Feed, automatic search or search by hand takes a canceled Download's
+/// BEHAVIORS.md 5.15: no Feed or search by hand takes a canceled Download's
 /// Release again. The list says why, and a pick takes it. Forgotten, Bowerbird may choose it.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_downloads_release_is_taken_again_only_by_a_pick_or_once_forgotten() {
@@ -536,9 +536,8 @@ async fn a_canceled_downloads_release_is_taken_again_only_by_a_pick_or_once_forg
     }]);
     for at in (0..2 * DAY).step_by(common::LOOK) {
         h.run(start + 4 * MINUTE + at).await;
-        h.engine.search_missing(start + at, false).await.unwrap();
     }
-    assert_eq!(h.taken(), [BEST], "the Feed and the automatic search");
+    assert_eq!(h.taken(), [BEST], "the Feed");
     let search = json!({ "want_id": added["id"] });
     h.call("want_search", search.clone()).await;
     let start = start + 2 * DAY;

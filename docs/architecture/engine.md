@@ -69,7 +69,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 ### A missing plugin fails its Step, not the start
 **Chose:** the download client is an `Option` in `Plugins`. Without one, Fetch fails and says so. With no Tracker, neither the worker nor `want_search` starts a search.
 **Over:** refusing to start `serve` until both exist; starting Jobs that fail at once.
-**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants asked for before the first Tracker would then wait for the backlog search instead of being searched at once ([#535]).
+**Because:** Trackers come from Config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads Job history, where a Job that failed at once looks like a search. Wants asked for before the first Tracker would then never get their first search ([#535]).
 
 ### Tests fake Indexers, so only Indexers are a plugin
 **Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`. Profiles, media files, the Matcher and the Parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`.
@@ -140,15 +140,15 @@ If one moved, nothing is written and the Job runs again from the top. A Feed pol
 ### A search that finds nothing again folds into the last Job
 **Chose:** a Job that ends `failed` without choosing a Release replaces the previous Job, if that one held exactly the same Parts and ended the same way. The count of `searches` carries over. The earlier Job and its step results go. Each Part's `searched_at` is set when Trackers were asked or a Feed's Releases were judged. Judging collected Releases again, or finding no Tracker, is no search.
 **Over:** a failed Job per search, trimmed by Retention; a search record on the Part, with no Job until something is chosen.
-**Because:** the backlog search reaches such a Part about once a day, and Retention keeps every Job of a Wanted Title. So failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read. Any other outcome breaks the run: a choice, a Refusal, a Part let go. So a new Job always tells something new.
+**Because:** a person may search for such a Part again and again, and Retention keeps every Job of a Wanted Title. So failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read. Any other outcome breaks the run: a choice, a Refusal, a Part let go. So a new Job always tells something new.
 
-`searched_at` lets `want_list` say when it last looked without reading Jobs. The backlog search still paces from Job history, which also knows that a Job is running. The two can differ by a Job's run time.
+`searched_at` lets `want_list` say when it last looked without reading Jobs. The worker still paces from Job history, which also knows that a Job is running. The two can differ by a Job's run time.
 **Revisit if:** people need each fruitless search's results, like when a Tracker started failing.
 
 ### A search that takes nothing stays `failed`; its outcome is read from its last step
 **Chose:** the Job state stays `failed`. `want::ended_outcome` reads the newest step. A `choose` miss reads `nothing_found` or `none_fit` once a Tracker answered. Anything else reads `failed`. `job_list`, `job_get`, the Want's last attempt and the metric all ask it.
 **Over:** a `nothing_found` Job state.
-**Because:** folding, pacing, the backlog search and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts, so older stored Jobs read right too.
+**Because:** folding, pacing and the canceled reading all key on `failed`, and a new state would touch each of them. The step already holds the facts, so older stored Jobs read right too.
 **Revisit if:** something other than a page needs to filter Jobs by outcome in SQL.
 
 ### Why a Want took nothing is read from its Job's steps
@@ -213,7 +213,7 @@ Every other live file of the Part is retired: a second adopted edition, and ever
 ### A Shadow choice is a running Job held at Fetch
 **Chose:** in Shadow, a Job that reaches Fetch records `release_shadowed` once, sets `shadowed_at` and waits ([#1234]). This is the one place Shadow stops a Job. A start in Active sends the Job back to Search. Going back clears `choose_at`, so the Job searches rather than choose from a collection it no longer has. A Refusal does the same. The Event's Level is read from the Job's `rule chain` step for the choice.
 **Over:** a final `shadowed` Job state; judging the choice again at Fetch for its Level.
-**Because:** a running Job already holds its Parts against the backlog search, Decide and the Feeds.
+**Because:** a running Job already holds its Parts against other searches, Decide and the Feeds.
 **Revisit if:** the Compare page needs a Level for a choice that no step judged.
 
 ### A waiting Shadow choice takes a better Release and ends on a new file

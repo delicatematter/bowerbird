@@ -124,7 +124,7 @@ impl Harness {
         }
     }
 
-    /// Ten rounds an hour on, then an hour of rounds a day on, when the backlog search runs.
+    /// Ten rounds an hour on, then an hour of rounds a day on, when an old timer would search.
     async fn many_rounds(&self, start: i64) {
         for round in 0..10 {
             self.run(start + HOUR + round * MINUTE).await;

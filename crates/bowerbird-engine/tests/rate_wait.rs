@@ -16,6 +16,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Registry, Release, Want, date};
 use bowerbird_engine::{JobState, OWN};
+use bowerbird_wants::want;
 use common::{Rig, World, levels, now, release_from};
 use serde_json::{Value, json};
 
@@ -234,16 +235,19 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     assert_eq!(h.trackers[0].searches(), 1);
 }
 
-/// A backlog search held back waits for the Tracker with its Feed on alone: one with its Feed
-/// off, free all along, is not asked.
+/// A staggered search held back waits as any other, for the Tracker it was queued for alone:
+/// one with its Feed off, free all along, is not asked.
 #[tokio::test(start_paused = true)]
-async fn a_backlog_search_held_back_never_asks_a_tracker_with_its_feed_off() {
+async fn a_staggered_search_held_back_waits_and_asks_only_its_tracker() {
     let mut h = Harness::of(vec![FakeFeed::new(true), FakeFeed::new(false)]);
-    h.film("Dune").await;
-    let start = now();
-    h.engine.pace_at(start).await;
-    h.engine.tick().await.unwrap();
-    h.engine.pace_at(start + 25 * HOUR).await;
+    let want = h.film("Dune").await;
+    let id = want.title.id.clone();
+    let parts = h.store.call(move |c| {
+        let part = want::film_part(c, &id)?;
+        want::found_missing(c, [&part])
+    });
+    parts.await.unwrap();
+    h.engine.follow(now()).await;
     h.hold(Limit::Pause, 0, Some(now() + HOUR));
     h.work(60).await;
     h.restart().await;
@@ -254,7 +258,7 @@ async fn a_backlog_search_held_back_never_asks_a_tracker_with_its_feed_off() {
     h.work(120).await;
     assert_eq!(h.states().await, ["done"]);
     let asked: Vec<usize> = h.trackers.iter().map(|t| t.searches()).collect();
-    assert_eq!(asked, [2, 1]);
+    assert_eq!(asked, [1, 0]);
 }
 
 /// One Tracker answers, one is held: the answers are judged now, and only the held one is

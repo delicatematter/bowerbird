@@ -178,8 +178,7 @@ struct Inner {
     new_feeds: Mutex<NewFeeds>,
 }
 
-/// The Trackers on now, each with whether it has a Feed: `missing_search` answers
-/// `no Tracker` by none on.
+/// The Trackers on now, each with whether it has a Feed.
 pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
 /// Whether the feature a Schedule follows ([`ScheduleDefault::follows`]) is set up now; `None` for a
 /// Schedule that follows none.

@@ -1,5 +1,5 @@
-//! Every Want's held files judged by their Profiles, once for the next-search forecast, the
-//! backlog search and the Want list, and kept until something it was read from changes.
+//! Every Want's held files judged by their Profiles, once for the next-search forecast,
+//! the worker's searches and the Want list, and kept until something it was read from changes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

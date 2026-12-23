@@ -706,7 +706,6 @@ impl Engine {
                 Ok(started)
             })
             .await?;
-        self.searched_seasons(&started).await;
         self.started(started.iter().map(|job| &job.id));
         Ok(started)
     }

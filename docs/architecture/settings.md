@@ -141,7 +141,7 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Because:** one time format everywhere: Go's duration, extended with days and weeks. Only keeping the parts lets both `7d` and `1w2d` read back as written.
 
 ### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between two runs: a Schedule's `when`, and `schedules.search_every` (`15m`, #1807).
+**Chose:** how often something runs is the Span between two runs: a Schedule's `when` (#1807).
 **Over:** a count per hour.
 **Because:** "every 15 minutes" needs no division. A Frequency is only ever a limit on calls.
 

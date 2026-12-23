@@ -417,7 +417,7 @@ impl Searching {
 const HOUR: i64 = 3600;
 
 /// What a person newly asks for is searched at once, and only once; what was asked before waits
-/// for the backlog search, a day by default. So for a season added to an open Want, a canceled
+/// for a Feed. So for a season added to an open Want, a canceled
 /// Want asked again and a removed Title asked again, both searched before (#1232). A search
 /// asked of a canceled Want starts nothing and says so, and its last search still reads (#1902).
 #[tokio::test(start_paused = true)]

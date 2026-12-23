@@ -276,11 +276,11 @@ async fn a_download_from_active_seeds_out_in_shadow_and_its_file_stays() {
     assert_eq!(h.taken(), [FIRST]);
 }
 
-/// What a later search finds in Shadow, a person's pick or the `missing_search` Schedule's, is
+/// What a later search finds in Shadow, a person's pick or their search, is
 /// recorded as a Shadow choice, not added.
 #[tokio::test(start_paused = true)]
 async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
-    for (case, chosen) in [("a person's pick", SECOND), ("the missing search", FIRST)] {
+    for (case, chosen) in [("a person's pick", SECOND), ("a person's search", FIRST)] {
         let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
         assert_eq!(h.choices().await, NOTHING, "{case}: nothing found at first");
         h.feed.find(releases(&[FIRST, SECOND]));
@@ -288,9 +288,7 @@ async fn what_a_search_in_shadow_takes_is_recorded_not_added() {
             let input = json!({ "want_id": h.want_id, "release_name": SECOND });
             h.call("want_search", input).await;
         } else {
-            h.after(DAY).await;
-            let since = h.start + h.at;
-            h.engine.search_missing(since, true).await.unwrap();
+            h.call("want_search", json!({ "want_id": h.want_id })).await;
         }
         h.rounds(3).await;
         assert_eq!(h.choices().await, [chosen], "{case}");

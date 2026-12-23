@@ -663,8 +663,7 @@ impl Operation for FeedList {
     const NAME: &'static str = "feed_list";
     const DESCRIPTION: &'static str = "Each Tracker's Feed: whether the worker follows it, its \
         last poll with the new Releases seen and matched and the Listings dropped, its `error`, \
-        why the Tracker is `failing`, and whether a gap is open (Releases may have been missed; \
-        the backlog search is catching up).";
+        why the Tracker is `failing`, and whether a gap is open (Releases may have been missed).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = FeedListOutput;
@@ -1489,7 +1488,7 @@ impl TitleSeason {
     }
 }
 
-/// A live media file, judged under its Title's Profile as the backlog search judges it.
+/// A live media file, judged under its Title's Profile as a search judges it.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleFile {
     #[serde(flatten)]
@@ -1501,7 +1500,7 @@ pub struct TitleFile {
     /// usual length; of every Part the file holds.
     pub measured_minutes: u32,
     /// Its Want's Profile still looks for better than it: an open Want's for any upgrade,
-    /// which the backlog search looks for; a done one's only for a higher Level, from a Feed.
+    /// a done one's only for a higher Level, from a Feed.
     pub wants_better: bool,
     /// What it looks for in its place; null unless `wants_better`.
     pub seeks: Option<Seeks>,

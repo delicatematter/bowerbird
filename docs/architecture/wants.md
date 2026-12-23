@@ -95,9 +95,9 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 **Revisit if:** a card's word does not fit its time.
 
 ### The next search is foreseen at each read
-**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`. A season of one state counts as one search (#1825). It judges the held files of open Wants, and of done ones for a file off target (#2142).
+**Chose:** `Engine::search_starts` runs the search pacer forward, and reads when the queued staggered searches start (`missing_starts`), from now on each `want_list` and `want_get`. A season of one state counts as one search (#1825). It judges the held files of open Wants, and of done ones for a file off target (#2142).
 **Over:** the time a Part becomes due; a stored schedule.
-**Because:** at 4 searches an hour a queue of hundreds takes days, so a due time alone reads "now" long before the search. A stored time goes stale with every search, setting and Feed gap. The cost: a `missing_search` run not yet started is not foreseen; the backlog search covers those Parts anyway.
+**Because:** at one search a minute a queue of hundreds takes hours, so a due time alone reads "now" long before the search. A stored time goes stale with every search and setting.
 **Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.
 
 ## Reads over the whole Library
@@ -105,7 +105,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### A Part's state is read from expression indexes; joins to files start at the Part
 **Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`, and `part CROSS JOIN media_file` where a Title's files are looked up.
 **Over:** a `state` column; no index.
-**Because:** the gauges took 58 ms reading every Part's body and 32 ms with the indexes (#617). Without `CROSS JOIN`, SQLite starts from `media_file_live_media_path` and walks every live file for each Title: a filter by Media path took 72 s, and 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plan of each page, a scrape and the backlog search on a store of one Title. Nothing runs ANALYZE, so SQLite plans from default estimates and a small store plans as a full one.
+**Because:** the gauges took 58 ms reading every Part's body and 32 ms with the indexes (#617). Without `CROSS JOIN`, SQLite starts from `media_file_live_media_path` and walks every live file for each Title: a filter by Media path took 72 s, and 28 ms with it. [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs) checks the plan of each page, a scrape and a search on a store of one Title. Nothing runs ANALYZE, so SQLite plans from default estimates and a small store plans as a full one.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
 ### The name, year and added sorts use no index

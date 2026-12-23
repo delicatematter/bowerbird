@@ -624,9 +624,9 @@ async fn a_failed_processor_ends_its_job_and_leaves_the_film_missing() {
 }
 
 /// BEHAVIORS.md 7.1: with its Media path not on disk the Guard places nothing and the Job reads
-/// failed. The film is searched again on the usual schedule, and placed once the path is back.
+/// failed. No timer searches the film again; asked for once the path is back, it is placed.
 #[tokio::test]
-async fn a_film_it_could_not_place_is_searched_again_by_itself() {
+async fn a_film_it_could_not_place_waits_for_an_ask() {
     let feed = FakeFeed::finding(vec![release(FILM)]);
     let mut h = Harness::over(of_feed(&feed));
     let media_path = h.path("not-mounted");
@@ -647,10 +647,12 @@ async fn a_film_it_could_not_place_is_searched_again_by_itself() {
     std::fs::create_dir_all(&media_path).unwrap();
     let searched = feed.searches();
     let later = common::now() + DAY;
-    h.engine.search_missing(later, true).await.unwrap();
-    h.engine.pace_at(later + 60).await;
+    h.engine.pace_at(later).await;
     h.engine.tick().await.unwrap();
-    assert_eq!(feed.searches(), searched + 1, "back: searched again");
+    assert_eq!(feed.searches(), searched, "back: no timer");
+    h.engine.search(want_id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), searched + 1, "back: asked for");
     h.complete(2, movie());
     h.engine.tick().await.unwrap();
     assert_eq!(h.part_state(&want_id).await, PartState::Available, "back");
@@ -1223,7 +1225,7 @@ async fn an_ended_show_is_done_once_its_missing_episode_is_dropped_not_at_an_emp
     assert_eq!(
         h.parts(&want.title.id).await[1],
         (2, 5, PartState::Searching),
-        "empty answer: the backlog search searches S02E05 again"
+        "empty answer: S02E05 is searched again"
     );
 
     h.answers(ended(&listed));

@@ -169,14 +169,14 @@ Nothing on a Settings page is written until Save, except what saves on its own c
 ### A Schedule edits in its row
 **Chose:** each row has an `On` tick and an `Every` field, under the Schedule's raw name in code. A Schedule that follows another shows its state as text. An edit joins the page's Draft, and Escape puts the row back. A time that is wrong or outside the bounds is refused in the row (`everyError`, #1807).
 **Over:** an Edit dialog or a Save per row.
-**Because:** a Schedule has only two values, so a dialog would be a longer way to them. One Draft keeps one Save on a page that also holds `schedules.search_every`.
+**Because:** a Schedule has only two values, so a dialog would be a longer way to them. One Draft keeps one Save for the page.
 
 ## Trackers and Adapters
 
 ### A Tracker opens on its own page
 **Chose:** Settings > Trackers is rows, and the `On` tick in a row saves at once (#1523). A row opens `/settings/trackers/<id>`, and Add opens the same page at `/settings/trackers/new`, whose first field picks the Adapter. The page is one Draft in sections. `ui/src/tracker-sections.json` names each section's keys in order, and `every_tracker_field_has_one_section_on_its_page` fails on a key it leaves out. A Tracker's points are edited in the Tuner alone (#3083).
 **Over:** a page drawn from the Field list in order; a dialog.
-**Because:** a Tracker has many settings (#1217). Named sections keep the sign-in, the Rate limit and seeding apart as more arrive. The pace of the backlog search is under Schedules, since it covers every search and not one Tracker.
+**Because:** a Tracker has many settings (#1217). Named sections keep the sign-in, the Rate limit and seeding apart as more arrive.
 **Revisit if:** one section grows longer than all the others together.
 
 ### Any number of Trackers may use one Adapter

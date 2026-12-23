@@ -319,6 +319,9 @@ export type AddedChange = {
 } | {
   kind: "title.search";
   title_id: TitleId;
+} | {
+  kind: "title.search_missing";
+  title_id: TitleId;
 };
 
 /** A file the scan recorded as a media file. */
@@ -1115,17 +1118,20 @@ export type Feed = {
    * many is out of step with its site.
    */
   dropped: Record<string, number>;
-  /** Why the last poll failed; the Indexer counts as having no usable Feed meanwhile. */
+  /** Why the last poll failed. */
   error: string | null;
   /** Why the Indexer is failing, for any cause. */
   failing: string | null;
-  /** Whether a poll missed Releases recently, so the backlog search is catching up. */
+  /**
+   * Whether the last poll that read the Feed may have missed Releases: it could not page back
+   * to the newest one of the poll before, and moved on.
+   */
   gap_open: boolean;
   /** RFC 3339, UTC. */
   gap_opened_at: string | null;
   /**
-   * Whether the `new_releases` Schedule follows it; an Indexer without one is searched by
-   * the `missing_search` Schedule.
+   * Whether the `new_releases` Schedule follows it: without one, only an ask or a first search asks the
+   * Indexer.
    */
   has_feed: boolean;
   indexer_id: IndexerId;
@@ -3576,7 +3582,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of Bowerbird's timed jobs. */
-export type ScheduleName = "new_releases" | "missing_search" | "needs_upgrading" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
+export type ScheduleName = "new_releases" | "needs_upgrading" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate" | "missing_search";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4160,6 +4166,8 @@ export type Task = {
   last_alive_at: string | null;
   /** Its Title's name, or its Media path's. */
   name: string;
+  /** RFC 3339, UTC: it starts no sooner. */
+  not_before: string | null;
   queued_at: string;
   /** Why it failed, or what a done one kept. */
   reason: string | null;
@@ -4215,6 +4223,9 @@ export type TaskChange = {
   title_id: TitleId;
 } | {
   kind: "title.search";
+  title_id: TitleId;
+} | {
+  kind: "title.search_missing";
   title_id: TitleId;
 } | {
   kind: "title.preview";
@@ -4376,7 +4387,7 @@ export type TitleFacts = {
   votes: number | null;
 };
 
-/** A live media file, judged under its Title's Profile as the backlog search judges it. */
+/** A live media file, judged under its Title's Profile as a search judges it. */
 export type TitleFile = {
   /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
   added_at: string;
@@ -4446,7 +4457,7 @@ export type TitleFile = {
   unmet: string | null;
   /**
    * Its Want's Profile still looks for better than it: an open Want's for any upgrade,
-   * which the backlog search looks for; a done one's only for a higher Level, from a Feed.
+   * a done one's only for a higher Level, from a Feed.
    */
   wants_better: boolean;
   /** The first video track's picture size. */
@@ -7088,14 +7099,14 @@ export type ReleaseRankInput = {
 export type ScheduleListInput = Record<string, never>;
 
 export type ScheduleRunInput = {
-  /** Its name, e.g. `missing_search`, or its id. */
+  /** Its name, e.g. `library_scan`, or its id. */
   schedule_id: ScheduleRef;
 };
 
 export type ScheduleSetInput = {
   /** Off, only schedule_run runs it. */
   on?: boolean | null;
-  /** Its name, e.g. `missing_search`, or its id. */
+  /** Its name, e.g. `library_scan`, or its id. */
   schedule_id: ScheduleRef;
   /** From `1m` to `365d`: like `15m`, `6h` or `1d`. */
   when?: Span | null;

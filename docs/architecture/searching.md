@@ -6,54 +6,52 @@ What happens to a Job after its search is in [engine.md](engine.md). The timers 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/searching-dark.svg">
-  <img src="../diagrams/searching-light.svg" alt="Three things find Releases. A Feed is read every 15 minutes, and what it finds waits so something better can appear. An ask or a newly missing Part searches at once. The backlog search makes one search every 15 minutes and leaves a Part alone for a day. Searches wait in line at each Tracker, one at a time, and choose at once. Decide then takes the best Release or none.">
+  <img src="../diagrams/searching-light.svg" alt="Three things find Releases. A Feed is read every 15 minutes, and what it finds waits so something better can appear. An ask or a newly missing Part searches at once. An added Tracker, or a Feed gap, queues one search a minute for what is missing. Searches wait in line at each Tracker, one at a time, and choose at once. Decide then takes the best Release or none.">
 </picture>
 
 A Release reaches a Job in one of three ways:
 
 1. **A Feed** brings each new Release once, at one request per poll. This is the main way.
 2. **An ask, or a Part that just became missing,** is searched once, at once.
-3. **The backlog search** slowly goes over what is still missing, oldest search first.
+3. **An added Tracker, or a Feed gap,** starts one staggered search of what is missing, on that Tracker alone.
 
-No timer looks for a better file but the `needs_upgrading` Schedule, for a Title whose Download had to finish first ([downloads.md](downloads.md)). Otherwise a Feed brings one, or a search a person or an agent starts finds it.
+No timer searches for what is missing, and none looks for a better file but the `needs_upgrading` Schedule, for a Title whose Download had to finish first ([downloads.md](downloads.md)). Otherwise a Feed brings one, or a search a person or an agent starts finds it.
 
 Release dates start no search, except that a Part becomes missing on the day it is out.
 
 ## When a search starts
 
-### Follow Feeds; search on add and in the backlog search
-**Chose:** a Part is searched once when it becomes missing, or when its Title takes a Profile that wants better than its file. After that only Feeds look for a better file, and Feeds and the backlog search for a missing one. The backlog search makes one search every `schedules.search_every`, the oldest searched first, and a Part at most once a day.
-
-While the last poll of any Feed failed, the `missing_search` Schedule also searches every missing Part again at each run ([schedules.md](schedules.md)).
+### Follow Feeds; search on add
+**Chose:** a Part is searched once when it becomes missing, or when its Title takes a Profile that wants better than its file. After that a Feed brings it, or a search a person or an agent starts. No timer searches, and neither a failed search nor a failed Feed poll starts one.
 
 A Tracker whose Feed is off is not monitored. Only an ask and a Part's first search reach it. Every other Job is `followed_only` and leaves it out.
-**Over:** a wait that grows with a Part's age, with a window for new ones ([#168]); a separate timer for upgrades; a daily search of the Trackers whose Feed is off.
-**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part and still misses what appears between searches. The backlog search covers what a Feed cannot: Releases from before the Want, and those a Feed passed while Bowerbird was down. A person who switches a Feed off wants the site left alone.
-**Revisit if:** Trackers whose Feed works notice the fallback's daily searches.
+**Over:** a search every 15 minutes over everything missing, each Part once a day; a daily search while a Feed fails; a wait that grows with a Part's age ([#168]); a separate timer for upgrades.
+**Because:** a Feed sees every new Release at one request per poll. Searching on a timer costs a request per Part, day after day, and still misses what appears between searches. The two cases a Feed cannot cover, a new Tracker's old Releases and a gap, get [one search each](#what-is-missing-is-searched-once-staggered). A person who switches a Feed off wants the site left alone.
+**Revisit if:** Parts stay missing for months while a Tracker holds a Release of them.
 
 ### Only a Want looks for better, by its Feeds or an ask
 **Chose:** what may bring a better copy of a held file depends on its Title's Want:
 
-| Want | Backlog search | Feed | An ask |
-|---|---|---|---|
-| open or done | no | yes | yes |
-| canceled, or none | no | no | no |
+| Want | Feed | An ask |
+|---|---|---|
+| open or done | yes | yes |
+| canceled, or none | no | no |
 
 An ask is a search by hand, a new Profile, Locked turned off ([#1790]), or a `want_add` that reopens the Want ([#1365]) or brings a canceled one back already done ([#2437]).
 
 A Locked Title takes nothing better. An upgrade running when Locked is set stops, unless it is a pick ([#1780]).
-**Over:** the backlog search taking an open Want's files that want better and a done one's off target ([#2142]); upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
+**Over:** a timer that searches an open Want's files that want better and a done one's off target ([#2142]); upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want.
 **Because:** a search costs Tracker requests, and a large Library's files want better for months. So nothing is searched for them unless somebody asks. A done film should still get the 4K that comes out years later, and a Feed is read anyway, so that costs no request. An ask is the sign that it is wanted now ([#1386]), and with the Feed off nothing else would bring it.
 **Revisit if:** done Wants make the Feed's matching slow.
 
-### What an Import or a scan finds missing waits a day
-**Chose:** an Import and a scan start no search. A Part either finds missing carries `PartRecord::found_missing_at`, and pacing reads it as searched then (`SearchClock::searched`). So the backlog search takes it a day later, on the Trackers whose Feed is on. An ask, a new Scope or Run now on `missing_search` searches it at once. An episode that comes out later is searched at once, as any is.
+### What an Import or a scan finds missing starts no search
+**Chose:** an Import and a scan start no search. A Part either finds missing carries `PartRecord::found_missing_at`, and pacing reads it as searched then (`SearchClock::searched`). So it waits for a Feed, or for the next staggered search. An ask or a new Scope searches it at once. An episode that comes out later is searched at once, as any is.
 **Over:** the once-a-minute start of a Part never searched, which searched a whole imported Library within hours; a queued search per adopted Title ([#2792]); a flag on the Want alone, which its later episodes would wait for too.
 **Because:** a first Import can bring in thousands of Titles, and no person asked for their downloads. Read as a search, the stamp needs no second clock.
-**Revisit if:** a day is too long to wait after a small Import.
+**Revisit if:** people expect a small Import to search by itself.
 
 ### A change of many Titles asks before it searches
-**Chose:** `task_add` and a Tuner's `settings_save` take `search`, off when left out. The Organizer and the Tuner send their Preview's switch, on when it opens. Off, a Task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its Part to the backlog search as above. A plan counts the searches either way. A call by a Token with `search` is refused. A call on one Title (`title_set`, `title_save`, `want_search`) still searches by itself.
+**Chose:** `task_add` and a Tuner's `settings_save` take `search`, off when left out. The Organizer and the Tuner send their Preview's switch, on when it opens. Off, a Task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its Part to the Feeds. A plan counts the searches either way. A call by a Token with `search` is refused. A call on one Title (`title_set`, `title_save`, `want_search`) still searches by itself.
 **Over:** always searching; a setting; hiding `task_add` from agents, which MCP has no way to do.
 **Because:** one press can replace terabytes, so a person accepts that churn each time.
 **Revisit if:** `tools/list` can leave an operation out.
@@ -71,30 +69,35 @@ A season turned on searches that season alone. A repeated `want_add` that brings
 **Revisit if:** a Title nobody asked for should still be upgraded.
 
 ### An ask searches what it brings into the Scope at once
-**Chose:** a Part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `want_add` and `want_rescope`. The worker searches it at the start spacing, whatever its Jobs say. The next search Job to start for it clears the mark. Parts already in the Scope keep the backlog search's rest ([#1232]).
+**Chose:** a Part that an ask moves to `missing` is marked `PartRecord::asked`. The asks are `want_add` and `want_rescope`. The worker searches it at the start spacing, whatever its Jobs say. The next search Job to start for it clears the mark. Parts already in the Scope are left alone ([#1232]).
 **Over:** comparing the ask's time with the last Job's; a list of asked Parts in memory.
 **Because:** Jobs are stamped by the wall clock, so within one second a comparison either misses the ask or searches again and again. A list in memory is lost at a restart. The mark goes when a Job starts, not when it searches, so a Job that fails at once is still one try per ask. A Feed's Job does not clear it, since it judges only what the Feed offered.
 **Revisit if:** something other than an ask should search a Part at once.
 
 ### Starts are spaced, not queued
-**Chose:** the worker starts at most one match a minute. It also starts at most one search a minute for asked Parts, Parts never searched, and the fallback without a Feed. The most overdue goes first. The backlog search has its own rate. The Rate limit of each Tracker and Metadata source is the backstop.
+**Chose:** the worker starts at most one match a minute. It also starts at most one search a minute for asked Parts and Parts never searched. The most overdue goes first. The Rate limit of each Tracker and Metadata source is the backstop.
 **Over:** starting every due Part at once and letting the Rate limit queue them.
 **Because:** hundreds of Wants would otherwise burst at every Tracker after a restart or an import, and queued requests hold Jobs in `searching`.
 **Revisit if:** one spacing is wrong for both Trackers and the Metadata source.
 
-## The backlog search
+## What is missing is searched once, staggered
 
-### Its clock is stored, and it hurries after a gap
-**Chose:** the backlog search makes one search every `schedules.search_every` (`15m`). After a Feed gap opens, it makes one every 2 minutes for 12 hours. During that time a Part last searched before the gap is due whatever its rest. The last search's time is stored in the `comb` table (its stored name) and read at its first use after a start ([#1784]). A gap is in the `feed` table. The spacing is read at each check, so a gap or a saved `schedules.search_every` counts from the last search.
-**Over:** the clock in memory, so that a restart searched at once.
-**Because:** a restart should cost a Tracker nothing: it gets the same calls with a restart as without.
-**Revisit if:** the backlog search's write shows in a round's store time.
+### An added Tracker or a gap queues it
+**Chose:** two things queue one search of everything missing, on their own Tracker alone (`Engine::missing_searches`):
 
-### It asks for a season, then alone for what it left
-**Chose:** when the backlog search reaches a season with more than one episode missing, it asks for the season once ([#1641]). Each episode that search left wanting goes next, alone, ahead of the queue. These go one per usual spacing, even while it hurries after a gap ([#3115]). A search you ask for, and a new Profile, group the same way ([#1645]), held episodes too. The episodes that one leaves without a file go alone next. The held ones wait for a Feed. What a season search asked for stays in the `comb` table for a day (`BacklogSearch::after_season`).
-**Over:** one search per episode; searching the rest at once, inside the season's Job or the ask; the season search in memory.
-**Because:** some Trackers list a season pack only under the season, and some list single episodes only under the episode, so each kind of search alone would miss some for good. A season search costs one call per Tracker, not one per episode. Job history shows the left episodes as never searched, so only this record knows, after a restart, that their season was asked ([#1784]).
-**Revisit if:** a Tracker's season search lists single episodes too, or a large backlog that no Tracker can fill slows the queue. A season with N episodes left costs N spacings before the queue moves on.
+- the first good poll of a Tracker's Feed, so the first Tracker at setup too
+- a [Gap](trackers.md#a-feed-is-paged-back-to-a-cursor), at most once a day per Tracker (`FeedRow::missing_searched_at`)
+
+The searches are `title.search_missing` Tasks, queued in the transaction that stores the poll. Each has a `not_before` a minute after the one before it, starting after any still queued ([tasks.md](tasks.md)). It takes only what is missing when its turn comes, never a held file. A Tracker added while such Tasks wait joins those of the same Parts. A Tracker whose Feed is off queues nothing.
+**Over:** a timer over everything missing; starting them all at once; a list in memory; a guard against a suspiciously large number.
+**Because:** a Feed shows only what is new, so a new Tracker's older Releases, and what a gap skipped, would never be seen. Those are the only two cases, so one pass covers them. In the queue, the searches survive a restart, show on every page and can be canceled. A site that posts more than 20 pages between every two polls would otherwise start a pass every 15 minutes: hence once a day.
+**Revisit if:** gaps are so common that a daily pass costs a Tracker real calls.
+
+### A season missing more than one episode is one search
+**Chose:** a season with more than one episode missing is asked for once ([#1641]), one with a single episode missing by that episode. A search a person asks for, and a new Profile, group the same way ([#1645]), held episodes too. What a season search leaves waits for a Feed or an ask. Specials and shows searched by air date are asked one episode at a time.
+**Over:** one search per episode; searching each episode a season search left, alone, afterwards.
+**Because:** a show missing 400 episodes in 20 seasons is 20 calls per Tracker, not 400. Most Adapters' season search also lists single episodes: Tracker One's asks for both, UNIT3D's and Torznab's filter by season, NexusPHP's reads `S02` anywhere in the name.
+**Revisit if:** a Tracker's season search leaves its single episodes out. Tracker Three's and Tracker Two's are free text, and what they do with `S02` is not recorded.
 
 ## How a search asks
 
@@ -133,7 +136,7 @@ A search that a Tracker's limits hold back [waits as a Task](trackers.md#a-searc
 
 ### A season asked lately is not asked again for one episode
 **Chose:** the `Sxx` call is skipped at a Tracker that answered that season of the Title in the last day, by its stored Search steps (`job::season_asked`) ([#2787]).
-**Over:** marking the Jobs the backlog search starts from what a season search left.
+**Over:** a record of its own of the seasons asked.
 **Because:** the steps already name each Tracker that answered, so one that failed the season search still gets its call. A season asked by any Job counts, and nothing new is stored. A Job loses the Parts its Release left out (`job_part`), so the match goes by Title and season.
 **Revisit if:** a season Job whose Release held one Part, which reads as an episode search, repeats `Sxx` calls often enough to show in the hourly cap.
 
@@ -146,7 +149,7 @@ A search that a Tracker's limits hold back [waits as a Task](trackers.md#a-searc
 - the Feed hands it what else appears for its Parts, and may move `choose_at` earlier, never later
 - at `choose_at` it chooses from what it collected, and the rows go
 
-Every other Job chooses at once. Two things end a wait early. A search by hand (`job::ask`) makes the Job search the Trackers and choose among that, the Feed's Releases and what it collected. A new Profile judges what was collected again and chooses. The backlog search and the missing search skip Parts a running Job holds, so they never end one. A season pack another Job takes [still takes a waiting episode](engine.md#a-full-season-wins-but-never-for-one-missing-episode).
+Every other Job chooses at once. Two things end a wait early. A search by hand (`job::ask`) makes the Job search the Trackers and choose among that, the Feed's Releases and what it collected. A new Profile judges what was collected again and chooses. A staggered search skips Parts a running Job holds, so it never ends one. A season pack another Job takes [still takes a waiting episode](engine.md#a-full-season-wins-but-never-for-one-missing-episode).
 **Over:** counting the wait from the publish time whatever found the Release; a stored flag for an ask.
 **Because:** asking is the sign that it is wanted now, and only a Feed's find is not urgent. The wait is stored, so a restart keeps it. A second search would cost Tracker calls for what the Feed already brought.
 
@@ -166,7 +169,7 @@ A later pass may bring a Release for Parts a Job already holds. Where it goes de
 | yet to search (`JobRow::unsearched`) | `job.from_feed`, judged with what the search finds ([#1489]) |
 | choosing | what it collected |
 | past choosing (Fetch, Process, Place) | its `alternatives` (next entry) |
-| ended between the pass's read and its write | no Job; the backlog search looks for those Parts |
+| ended between the pass's read and its write | no Job; those Parts wait for the next Release or an ask |
 
 **Over:** grabbing at the poll, outside a Job; a search per match; judging each Feed as it is read.
 **Because:** one path, Decide in a Job, picks and explains every grab. Judging at the poll keeps a Feed full of rejects from starting a Job each. Judged one Feed at a time, the second Feed's Releases reached no Job, because the first Feed's Job was not choosing yet ([#726]). The cost of judging together: one failed judgment leaves every Feed of the pass for the next.
@@ -258,4 +261,3 @@ Once started, it runs one bulk `title.preview` Task per Title. That asks the Tra
 [#2839]: https://github.com/delicatematter/bowerbird/issues/2839
 [#2845]: https://github.com/delicatematter/bowerbird/issues/2845
 [#2940]: https://github.com/delicatematter/bowerbird/issues/2940
-[#3115]: https://github.com/delicatematter/bowerbird/issues/3115

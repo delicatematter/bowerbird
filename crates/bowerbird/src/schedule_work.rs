@@ -7,7 +7,7 @@ use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind, date};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
-use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
+use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_settings::config::KindReceiver;
 use bowerbird_wants::Retention;
@@ -21,7 +21,9 @@ pub fn works(
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::NewReleases => new_releases(engine.clone()),
-        ScheduleName::MissingSearch => missing_search(engine.clone()),
+        ScheduleName::MissingSearch => {
+            work(|_: Run| async { Err("no longer a Schedule".to_owned()) })
+        }
         ScheduleName::NeedsUpgrading => needs_upgrading(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
@@ -110,24 +112,6 @@ fn new_releases(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move { polled(engine.follow(run.started_at).await) }
-    })
-}
-
-fn missing_search(e: Engine) -> Work {
-    work(move |run: Run| {
-        let engine = e.clone();
-        async move {
-            match engine.search_missing(run.started_at, run.asked).await {
-                Ok(MissingSearch::NoTracker) => Ok(Outcome::nothing_if(true, "no Tracker")),
-                Ok(MissingSearch::NoFeed) => Ok(Outcome::nothing_if(true, "no Feed")),
-                Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(true, "skipped: no Feed failed")),
-                Ok(MissingSearch::Due { missing }) => Ok(Outcome::nothing_if(
-                    missing == 0,
-                    count(missing, "missing Part"),
-                )),
-                Err(error) => Err(error.to_string()),
-            }
-        }
     })
 }
 
@@ -367,7 +351,6 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(outcome("new_releases"), "no Feed");
-        assert_eq!(outcome("missing_search"), "no Tracker");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
@@ -384,69 +367,6 @@ mod tests {
             refused["errors"][0]["field"], "media_paths.inside.path",
             "{refused}"
         );
-    }
-
-    /// A Tracker on a closed port: nothing here reaches a site. A restart charges calls
-    /// ahead, so a fast limit keeps the start's Feed read from waiting.
-    async fn add_tracker(registry: &Registry, id: &str) {
-        let secret = |field: &str| format!("tracker.{id}.{field}");
-        let saved = call(
-            registry,
-            "settings_save",
-            json!({
-                "config": [{"kind": "tracker", "id": id, "item": {
-                    "adapter": "example-form",
-                    "url": "http://127.0.0.1:9/",
-                    "username": secret("username"), "password": secret("password"),
-                    "rate_limit": {"calls": "600/m", "at_once": 5},
-                }}],
-                "secrets": {secret("username"): "x", secret("password"): "x"},
-            }),
-        )
-        .await;
-        assert_eq!(saved["errors"], json!([]), "{saved}");
-    }
-
-    /// `missing_search`'s runs, newest first, as `schedule_list` answers them.
-    async fn missing_search_runs(registry: &Registry) -> Vec<Value> {
-        let listed = call(registry, "schedule_list", json!({})).await;
-        let schedules = listed["schedules"].as_array().cloned().unwrap_or_default();
-        let missing = schedules.iter().find(|s| s["name"] == "missing_search");
-        missing.and_then(|s| s["runs"].as_array().cloned()).unwrap()
-    }
-
-    /// Adding a Tracker, the first or another, starts no `missing_search`; neither does a restart.
-    #[tokio::test]
-    async fn no_tracker_added_runs_the_missing_search() {
-        let dir = tempfile::tempdir().unwrap();
-        let now = bowerbird_core::date::now_seconds();
-        let app = crate::app_in(dir.path());
-        let registry = &app.registry;
-        app.schedules.run_due_at(now).await.unwrap();
-        let runs = missing_search_runs(registry).await;
-        assert_eq!(
-            runs.len(),
-            1,
-            "a new Schedule runs at first start: {runs:?}"
-        );
-        assert_eq!(
-            (&runs[0]["outcome"], &runs[0]["cause"]),
-            (&json!("no Tracker"), &json!(null))
-        );
-        app.schedules.run_due_at(now + 60).await.unwrap();
-        assert_eq!(missing_search_runs(registry).await.len(), 1, "none before");
-
-        for (tracker, at) in [("one", now + 120), ("two", now + 240)] {
-            add_tracker(registry, tracker).await;
-            app.schedules.run_due_at(at).await.unwrap();
-            assert_eq!(missing_search_runs(registry).await.len(), 1, "{tracker}");
-        }
-        drop(app);
-
-        let app = crate::app_in(dir.path());
-        app.schedules.run_due_at(now + 300).await.unwrap();
-        let runs = missing_search_runs(&app.registry).await;
-        assert_eq!(runs.len(), 1, "a restart runs nothing: {runs:?}");
     }
 
     /// #2654: a start resumes the last Run now of `title_refresh`. The film it left due is

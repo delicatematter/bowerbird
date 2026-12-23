@@ -327,7 +327,7 @@ async fn singles_of_a_higher_level_beat_a_pack_of_a_lower() {
     }
 }
 
-/// Search, where the Feed's pick differs: an episode the backlog search looks for alone, whose only
+/// Search, where the Feed's pick differs: an episode searched alone, whose only
 /// Release is the pack, says why, and a person can take the pack by name.
 #[tokio::test]
 async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {

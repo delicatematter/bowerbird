@@ -191,7 +191,7 @@ A person picks one Release from the list instead of letting Decide choose.
 | A pick starts its Job at Fetch, as if Decide had chosen that Release | no second way to choose: Fetch, Verify and Place are the same code |
 | `release_list`'s answers stay in the Engine's memory for 30 minutes, at most 32 lists. A pick in that time asks no Tracker | a person reads a list and picks in minutes, and seeders move within the hour. A restart costs only one more search |
 | With stale or missing answers the pick searches once more. A name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
-| `PartRecord::picked` marks the file. No Feed, backlog search or judge replaces it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
+| `PartRecord::picked` marks the file. No Feed or judge replaces it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
 | A refused pick ends its Job. Its Parts with no file are searched again at once, no longer picked | a failed download needs nothing from the person |
 | `start_picked` marks only the Parts with no file. A held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was |
 | A pick for a held Part retires the held file once the new one is placed, with or without a Profile ([#1533](https://github.com/delicatematter/bowerbird/issues/1533)) | the person asked for that file in its place. Retiring comes after Verify and Place, so a failed pick never costs the held file |
@@ -261,7 +261,7 @@ A show with no orders costs nothing: no index is built. A show with orders costs
 |---|---|
 | The aired query comes first. Another order's numbers are asked only while nothing found holds the Parts, as Decide judges | most Releases follow the aired numbers, so there is usually no extra call |
 | One order at a time, in the stored order. A query equal to an earlier one is not repeated | a show whose disc order keeps a season whole asks that season once |
-| A season group is asked by each season the order spreads it over | the group stays one aired season, as `search_groups` makes it, so the backlog search's spacing does not change |
+| A season group is asked by each season the order spreads it over | the group stays one aired season, as `search_groups` makes it, so a season stays one search |
 | Unsure on the Title page comes from the Part's last search: every Release that held it was Unsure | the page shows why a Part stays Missing without opening the Job |
 | A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave ([#1753](https://github.com/delicatematter/bowerbird/issues/1753)) | one rule for the list and the Job |
 | An episode's list asks by episode tags. A Tracker that answers with no Release is asked for the season too ([#2784](https://github.com/delicatematter/bowerbird/issues/2784)) | its season pack is then listed |

@@ -44,10 +44,9 @@ use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, Notify, watch};
+use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
-use crate::backlog_search;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
@@ -62,9 +61,7 @@ use crate::last_search;
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::matching_settings::MatchingSettings;
-use crate::pacing::{
-    self, AgedRefresh, Asks, BacklogSearch, CallBudget, MissingRuns, Pacer, SearchClock,
-};
+use crate::pacing::{self, AgedRefresh, Asks, CallBudget, Pacer, SearchClock};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -157,8 +154,6 @@ pub(crate) struct Inner {
     /// Held only for a moment, as `match_pacer`: every Want read waits for both. Only the
     /// worker's round takes from them, so one it found ready stays ready while it reads.
     search_pacer: Mutex<Pacer>,
-    /// None until its first use after a start reads it from the store.
-    backlog: Mutex<Option<BacklogSearch>>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
@@ -167,8 +162,6 @@ pub(crate) struct Inner {
     /// here rests from its stored fill time instead.
     refreshed: Mutex<HashMap<TitleId, i64>>,
     aged: Mutex<AgedRefresh>,
-    /// A missing Part last searched before the last run is due.
-    missing_runs: Mutex<MissingRuns>,
     /// The same for `title_refresh` and the Titles it refreshes.
     refresh_since: Mutex<Option<i64>>,
     /// The start of the Run now of `title_refresh` still going: every filled Title last looked
@@ -633,19 +626,6 @@ fn alternatives(accepted: &[Judged], taken: Option<&Release>) -> Vec<Release> {
     kept
 }
 
-/// What a `missing_search` run did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MissingSearch {
-    /// Nothing: no Indexer to search.
-    NoTracker,
-    /// Nothing: on time, and no Tracker's Feed is on.
-    NoFeed,
-    /// Nothing: on time, and no Feed's last poll failed.
-    Fed,
-    /// The `missing` Parts are due.
-    Due { missing: usize },
-}
-
 /// What [`Engine::search_and_decide`] judges and whether it may go on choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Judging {
@@ -731,13 +711,11 @@ impl Engine {
             inner: Arc::new(Inner {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
-                backlog: Mutex::default(),
                 schedule_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
                 refreshed: Mutex::default(),
                 aged: Mutex::default(),
-                missing_runs: Mutex::default(),
                 judged_library: Default::default(),
                 stored_parts: Default::default(),
                 on_disk: Default::default(),
@@ -1272,37 +1250,31 @@ impl Engine {
         !(self.inner.plugins.indexers)().is_empty()
     }
 
-    /// The `missing_search` run started at `since`: every missing Part last searched before
-    /// it is due, started as the pacer allows. Run on time, not `asked`, it does nothing unless a
-    /// Feed's last poll failed: the Feed and the backlog search find those.
-    pub async fn search_missing(
+    /// The staggered search's list for `tracker`: a season's missing Parts, or one film or
+    /// episode, each. Not those the worker is about to search anyway, nor what the Tracker is not
+    /// used for or no Media path takes.
+    pub(crate) async fn missing_searches(
         &self,
-        since: i64,
-        asked: bool,
-    ) -> Result<MissingSearch, StoreError> {
-        if !self.any_tracker() {
-            return Ok(MissingSearch::NoTracker);
-        }
-        if !asked {
-            if self.followed().is_empty() {
-                return Ok(MissingSearch::NoFeed);
-            }
-            if !self.feed_failed().await? {
-                return Ok(MissingSearch::Fed);
-            }
-        }
-        {
-            let mut runs = self.inner.missing_runs.lock().await;
-            runs.last = Some(since);
-            if asked {
-                runs.asked = Some(since);
-            }
-        }
-        let missing = self.inner.store.call(|c| want::missing(c)).await?;
-        self.inner.wake.notify_one();
-        Ok(MissingSearch::Due {
-            missing: missing.len(),
-        })
+        tracker: &IndexerId,
+    ) -> Result<Vec<(TitleId, Vec<PartId>)>, StoreError> {
+        let Some(indexer) = (self.inner.plugins.indexers)().remove(tracker) else {
+            return Ok(Vec::new());
+        };
+        let library = self.judged_library().await?;
+        let clock = self.search_clock(&library).await?;
+        let used = |id: &TitleId| {
+            (library.titles.titles.get(id)).is_some_and(|title| indexer.used_for(title))
+        };
+        let mut missing: Vec<WantedPart> = (library.missing.iter())
+            .filter(|w| used(&w.part.title_id) && !clock.due(&w.part.id))
+            .cloned()
+            .collect();
+        let title_ids = missing.iter().map(|w| w.part.title_id.clone()).collect();
+        let unplaceable = self.unplaceable(title_ids).await?;
+        missing.retain(|w| !unplaceable.contains_key(&w.part.title_id));
+        (self.inner.store)
+            .read(move |c| Ok(job_starts(&missing, &numbering_and_parts(c, &missing)?)))
+            .await
     }
 
     /// Searches again for the Parts flagged [`TitleFlag::NeedsUpgrading`] whose Download is
@@ -1342,7 +1314,6 @@ impl Engine {
                 })
                 .await?;
             searching += usize::from(!started.is_empty());
-            self.searched_seasons(&started).await;
             self.started(started.iter().map(|job| &job.id));
         }
         Ok(searching)
@@ -1900,8 +1871,8 @@ impl Engine {
         }
     }
 
-    /// What the worker does unasked: match pending Wants, search Parts that are due and
-    /// run the backlog search, as far as the pacers allow. Errors are logged; the next run retries.
+    /// What the worker does unasked: match pending Wants and search Parts that are
+    /// due, as far as the pacers allow. Errors are logged; the next run retries.
     pub async fn pace(&self) {
         self.pace_at(bowerbird_core::date::now_seconds()).await;
     }
@@ -1918,14 +1889,11 @@ impl Engine {
             tracing::error!(%error, "refreshing Titles");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
-        // search: every Part's real first search would wait for the backlog search (#535).
-        if !(self.inner.plugins.indexers)().is_empty() {
-            if let Err(error) = self.search_due(now).await {
-                tracing::error!(%error, "searching due Parts");
-            }
-            if let Err(error) = self.backlog_search(now).await {
-                tracing::error!(%error, "backlog search");
-            }
+        // search: no Part would get its real first search (#535).
+        if self.any_tracker()
+            && let Err(error) = self.search_due(now).await
+        {
+            tracing::error!(%error, "searching due Parts");
         }
     }
 
@@ -1989,59 +1957,39 @@ impl Engine {
     }
 
     /// When each Title's next search starts at `now`, Unix seconds: the sooner of the due
-    /// search, paced as `search_due` paces it, and the backlog search's turn, as its queue
-    /// stands. None for a Title no Job may start for, or whose every wanted Part is being
-    /// searched. A `missing_search` run not yet started is not foreseen: the backlog search
-    /// covers those Parts. A Title whose every Tracker waits for its limits starts when the
+    /// search, paced as `search_due` paces it, and its first in the staggered search. None for a
+    /// Title no Job may start for, or with no search to come: its Feeds bring it. A Title whose every Tracker waits for its limits starts when the
     /// first takes a search again; those are the second answer.
     async fn search_starts(
         &self,
         now: i64,
     ) -> Result<(HashMap<TitleId, i64>, HashMap<TitleId, NotSearched>), StoreError> {
-        let settings = self.inner.schedule_settings.get();
-        let catch_up = self.catch_up(now).await?;
-        let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
-        let clock = self.search_clock(&library, runs).await?;
+        let clock = self.search_clock(&library).await?;
         let (missing, spent) = (self.searchable(&library, &clock)).await?;
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
-        // The missing path: each group's soonest due Part, as the search pacer hands them out.
-        let mut due: HashMap<_, i64> = HashMap::new();
-        for w in &missing {
-            if let Some(at) = clock.due_at(&w.part.id) {
-                let soonest = due.entry(group(&w.part)).or_insert(at);
-                *soonest = (*soonest).min(at);
-            }
-        }
-        let mut due: Vec<(i64, TitleId)> = (due.into_iter())
-            .map(|((title_id, _, _), at)| (at, title_id))
+        // Each group once, in the order the search pacer hands them out.
+        let mut grouped = HashSet::new();
+        let due: Vec<TitleId> = (missing.iter())
+            .filter(|w| grouped.insert(group(&w.part)))
+            .map(|w| w.part.title_id.clone())
             .collect();
-        due.sort_by_key(|(at, _)| *at);
-        let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
-        let paced = self.inner.search_pacer.lock().await.starts(now, &ats);
+        let paced = (self.inner.search_pacer.lock().await).starts(now, &vec![0; due.len()]);
         let mut starts: HashMap<TitleId, i64> = HashMap::new();
         let mut sooner = |title_id: TitleId, at: i64| {
             let start = starts.entry(title_id).or_insert(at);
             *start = (*start).min(at);
         };
-        for ((_, title_id), at) in due.into_iter().zip(paced) {
+        for (title_id, at) in due.into_iter().zip(paced) {
             sooner(title_id, at);
         }
-        if let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) {
-            let parts: Vec<_> = (missing.iter())
-                .map(|w| {
-                    let searched = clock.searched(&w.part.id);
-                    (group(&w.part), w.part.id.clone(), searched)
-                })
-                .collect();
-            let min_interval = settings.backlog_min_interval();
-            let backlog = self.backlog_state().await?;
-            let usual = alone_spacing(&settings, catch_up);
-            let backlogged = backlog.starts(now, (spacing, usual), min_interval, catch_up, &parts);
-            drop(backlog);
-            for ((title_id, _, _), at) in backlogged {
-                sooner(title_id, at);
-            }
+        let kinds = self.kinds();
+        let staggered = self
+            .inner
+            .store
+            .read(move |c| task::missing_starts(c, &kinds));
+        for (title_id, at) in staggered.await? {
+            sooner(title_id, at.max(now));
         }
         let held = (spent.iter())
             .map(|(id, wait)| (id.clone(), wait.why))
@@ -2460,25 +2408,15 @@ impl Engine {
         }
     }
 
-    /// Parts never searched for real or asked for since, and those the last
-    /// `missing_search` run found last searched before it started.
+    /// Parts never searched for real or asked for since.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         if !self.inner.search_pacer.lock().await.ready(now) {
             return Ok(());
         }
-        let runs = *self.inner.missing_runs.lock().await;
         let library = self.judged_library().await?;
-        let clock = self.search_clock(&library, runs).await?;
+        let clock = self.search_clock(&library).await?;
         // Before pacing, so Parts no Job may start for never spend the searches others could use.
-        let (missing, _) = (self.searchable(&library, &clock)).await?;
-        let left_out = library.missing.len() - missing.len();
-        let due = pacing::due(
-            now,
-            missing.into_iter().map(|wanted| {
-                let at = clock.due_at(&wanted.part.id);
-                (wanted, at)
-            }),
-        );
+        let (due, _) = (self.searchable(&library, &clock)).await?;
         let (due, titles) = (self.inner.store)
             .read(move |c| {
                 let titles = numbering_and_parts(c, &due)?;
@@ -2489,7 +2427,6 @@ impl Engine {
         let taken = (self.inner.search_pacer.lock().await).take(now, starts.len());
         if !starts.is_empty() {
             tracing::debug!(
-                left_out,
                 due = due.len(),
                 searches = starts.len(),
                 taken,
@@ -2497,10 +2434,7 @@ impl Engine {
             );
         }
         let starts = (starts.into_iter().take(taken))
-            .map(|(title_id, parts)| {
-                let asks = group_asks(&clock, &due, &parts);
-                (title_id, parts, asks)
-            })
+            .map(|(title_id, parts)| (title_id, parts, Asks::Every))
             .collect();
         let started = self.start_jobs(starts, Vec::new()).await?;
         if started > 0 {
@@ -2512,7 +2446,6 @@ impl Engine {
     async fn search_clock<'a>(
         &self,
         library: &'a JudgedLibrary,
-        runs: MissingRuns,
     ) -> Result<SearchClock<'a>, StoreError> {
         let parts: Vec<PartId> = (library.missing.iter())
             .map(|w| w.part.id.clone())
@@ -2523,145 +2456,7 @@ impl Engine {
                 .await?,
             asked: &library.asked,
             found_missing: &library.found_missing,
-            runs,
         })
-    }
-
-    /// One search per backlog search spacing over what is missing, oldest searched first; faster
-    /// while a gap is open. Each Part a season search left missing goes first, alone
-    /// (BEHAVIORS.md 3.4).
-    async fn backlog_search(&self, now: i64) -> Result<(), StoreError> {
-        let settings = self.inner.schedule_settings.get();
-        let catch_up = self.catch_up(now).await?;
-        // A first `take` always succeeds, so off must stop before it.
-        let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) else {
-            return Ok(());
-        };
-        let mut backlog = self.backlog_state().await?;
-        if !backlog.ready(now, spacing) {
-            return Ok(());
-        }
-        let before = backlog.clone();
-        let min_interval = settings.backlog_min_interval();
-        let spacings = (spacing, alone_spacing(&settings, catch_up));
-        let start = (self.backlog_pick(&mut backlog, now, spacings, min_interval, catch_up)).await;
-        self.keep_backlog(&before, &backlog).await?;
-        drop(backlog);
-        let Some(start) = start? else {
-            return Ok(());
-        };
-        tracing::info!(title_id = %start.0, parts = start.1.len(), "backlog search");
-        self.start_jobs(vec![start], Vec::new()).await?;
-        Ok(())
-    }
-
-    /// What the backlog search takes now, if anything; takes its spacing when something.
-    async fn backlog_pick(
-        &self,
-        backlog: &mut BacklogSearch,
-        now: i64,
-        (spacing, usual): (i64, Option<i64>),
-        min_interval: i64,
-        catch_up: Option<i64>,
-    ) -> Result<Option<(TitleId, Vec<PartId>, Asks)>, StoreError> {
-        let library = self.judged_library().await?;
-        let runs = *self.inner.missing_runs.lock().await;
-        let clock = self.search_clock(&library, runs).await?;
-        let (missing, _) = (self.searchable(&library, &clock)).await?;
-        let alone = |w: &WantedPart| {
-            let numbering = (library.titles.titles.get(&w.part.title_id)).map(Title::numbering);
-            !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
-        };
-        let left = backlog.next_alone(now, (min_interval, usual), |id| {
-            (missing.iter().any(|w| w.part.id == *id && alone(w))).then(|| clock.searched(id))
-        });
-        let queue = pacing::backlog_queue(
-            now,
-            (missing.iter()).map(|w| (w, clock.searched(&w.part.id))),
-            min_interval,
-            catch_up,
-        );
-        let start = match (left.as_ref()).and_then(|id| missing.iter().find(|w| w.part.id == *id)) {
-            Some(left) => (left.part.title_id.clone(), vec![left.part.id.clone()]),
-            None => {
-                let Some(first) = queue.first() else {
-                    return Ok(None);
-                };
-                // With the rest of its Title in the queue, so a season's due episodes are
-                // one search.
-                let same: Vec<WantedPart> = queue
-                    .iter()
-                    .filter(|w| w.part.title_id == first.part.title_id)
-                    .map(|w| (*w).clone())
-                    .collect();
-                let (same, titles) = (self.inner.store)
-                    .read(move |c| {
-                        let titles = numbering_and_parts(c, &same)?;
-                        Ok((same, titles))
-                    })
-                    .await?;
-                let Some(start) = job_starts(&same, &titles).into_iter().next() else {
-                    return Ok(None);
-                };
-                start
-            }
-        };
-        if !backlog.take(now, spacing) {
-            return Ok(None);
-        }
-        let (title_id, parts) = start;
-        backlog.searched_season(now, &parts);
-        let asks = group_asks(&clock, &missing, &parts);
-        tracing::debug!(
-            %title_id,
-            ?asks,
-            queue = queue.len(),
-            alone = left.is_some(),
-            catch_up,
-            spacing,
-            "the backlog search's pick"
-        );
-        Ok(Some((title_id, parts, asks)))
-    }
-
-    /// The backlog search, read from the store at its first use after a start.
-    async fn backlog_state(&self) -> Result<MappedMutexGuard<'_, BacklogSearch>, StoreError> {
-        let mut backlog = self.inner.backlog.lock().await;
-        if backlog.is_none() {
-            *backlog = Some(self.inner.store.call(|c| backlog_search::read(c)).await?);
-        }
-        Ok(MutexGuard::map(backlog, |backlog| {
-            backlog.get_or_insert_default()
-        }))
-    }
-
-    /// Stores the backlog search if it moved from `before`. Called with its lock held, so writes
-    /// land in the order the changes were made.
-    async fn keep_backlog(
-        &self,
-        before: &BacklogSearch,
-        backlog: &BacklogSearch,
-    ) -> Result<(), StoreError> {
-        if backlog == before {
-            return Ok(());
-        }
-        let backlog = backlog.clone();
-        self.inner
-            .store
-            .call(move |c| backlog_search::write(c, &backlog))
-            .await
-    }
-
-    /// `change` on the backlog search, stored if it moved it.
-    async fn with_backlog<T>(
-        &self,
-        change: impl FnOnce(&mut BacklogSearch) -> T,
-    ) -> Result<T, StoreError> {
-        let mut backlog = self.backlog_state().await?;
-        let before = backlog.clone();
-        let out = change(&mut backlog);
-        self.keep_backlog(&before, &backlog).await?;
-        Ok(out)
     }
 
     /// The Trackers whose Feed is on.
@@ -2670,29 +2465,6 @@ impl Engine {
             .filter(|(_, indexer)| indexer.has_feed())
             .map(|(id, _)| id)
             .collect()
-    }
-
-    /// Whether some Feed's last poll failed. One waiting for its quota has not: a search would
-    /// be refused too.
-    async fn feed_failed(&self) -> Result<bool, StoreError> {
-        let followed = self.followed();
-        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
-        Ok((feeds.iter())
-            .any(|feed| followed.contains(&feed.indexer_id) && feed.row.error.is_some()))
-    }
-
-    /// While a gap is open in a Feed that is on, when the backlog search catches up from: the
-    /// gap's opening, since a Part searched any time before it may have missed what the Feed
-    /// skipped.
-    async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
-        let window = self.inner.schedule_settings.get().catch_up();
-        let followed = self.followed();
-        let feeds = self.inner.store.read(|c| feed::all(c)).await?;
-        Ok(feeds
-            .iter()
-            .filter(|feed| followed.contains(&feed.indexer_id))
-            .filter_map(|feed| feed.row.catching_up_since(window, now))
-            .min())
     }
 
     /// [`media_path_storage::warn_no_media_path`], with the Library as Config holds it now.
@@ -2810,8 +2582,8 @@ impl Engine {
             .collect())
     }
 
-    /// [`JudgedLibrary::missing`] without the Parts of a Title [`Engine::unplaceable`] names, or
-    /// [`Engine::untracked`] does for whom `clock` has their search ask: else one searched longest ago heads the queue every
+    /// The [`JudgedLibrary::missing`] that are due, without those of a Title
+    /// [`Engine::unplaceable`] or [`Engine::untracked`] names: else one heads the queue every
     /// time. Last, the Titles left out whole while their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
@@ -2819,19 +2591,12 @@ impl Engine {
         clock: &SearchClock<'_>,
     ) -> Result<(Vec<WantedPart>, BTreeMap<TitleId, SearchWait>), StoreError> {
         let titles = &library.titles;
-        let title_ids: BTreeSet<TitleId> = (library.missing.iter())
-            .map(|w| w.part.title_id.clone())
+        let due: Vec<&WantedPart> = (library.missing.iter())
+            .filter(|w| clock.due(&w.part.id))
             .collect();
-        let listed = || title_ids.iter().filter_map(|id| titles.titles.get(id));
-        let every = self.untracked_among(listed(), Asks::Every).await;
-        let followed = self.untracked_among(listed(), Asks::Followed).await;
-        let untracked = |part: &Part| {
-            let untracked = match clock.asks(part) {
-                Asks::Every => &every,
-                Asks::Followed => &followed,
-            };
-            untracked.get(&part.title_id)
-        };
+        let title_ids: BTreeSet<TitleId> = (due.iter()).map(|w| w.part.title_id.clone()).collect();
+        let listed = title_ids.iter().filter_map(|id| titles.titles.get(id));
+        let untracked = self.untracked_among(listed, Asks::Every).await;
         let unplaceable = if self.inner.library_config.library().is_some() {
             let (unplaceable_of, titles) = (self.unplaceable_of(), Arc::clone(titles));
             (self.inner.store)
@@ -2846,9 +2611,9 @@ impl Engine {
             HashMap::new()
         };
         let mut spent: BTreeMap<TitleId, SearchWait> = BTreeMap::new();
-        let missing: Vec<WantedPart> = (library.missing.iter())
+        let missing: Vec<WantedPart> = (due.into_iter())
             .filter(|w| !unplaceable.contains_key(&w.part.title_id))
-            .filter(|w| match untracked(&w.part) {
+            .filter(|w| match untracked.get(&w.part.title_id) {
                 None => true,
                 Some(Untracked::NoTracker) => false,
                 Some(Untracked::Waits(wait)) => {
@@ -2991,7 +2756,6 @@ impl Engine {
                 Ok((asked, started))
             })
             .await?;
-        self.searched_seasons(&started).await;
         jobs.extend(started);
         self.started(jobs.iter().map(|job| &job.id));
         Ok(jobs)
@@ -3017,7 +2781,6 @@ impl Engine {
                 Ok(started)
             })
             .await?;
-        self.searched_seasons(&started).await;
         self.started(started.iter().map(|job| &job.id));
         Ok(())
     }
@@ -3246,20 +3009,6 @@ impl Engine {
             .await?)
     }
 
-    /// Hands the backlog search each season search an ask started, so the backlog search then
-    /// searches alone what it left wanting, as after its own (BEHAVIORS.md 3.4).
-    pub(crate) async fn searched_seasons(&self, started: &[Job]) {
-        let now = date::now_seconds();
-        let kept = self.with_backlog(|backlog| {
-            for job in started {
-                backlog.searched_season(now, &job.part_ids);
-            }
-        });
-        if let Err(error) = kept.await {
-            tracing::warn!(%error, "keeping the backlog search's season searches");
-        }
-    }
-
     /// The Parts [`Engine::search_title`] would search now, starting nothing; none, with why,
     /// when nothing would be searched.
     pub async fn search_plan(
@@ -3395,7 +3144,7 @@ impl Engine {
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect at
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
-    /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
+    /// any search, through the Indexers' rate limits, not left to the Feeds.
     /// Turning locked off searches the same way under the same Profile (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
@@ -3485,7 +3234,6 @@ impl Engine {
                 })
                 .await?;
             if let Some((title, events, said, started, want_id)) = adopted {
-                self.searched_seasons(&started).await;
                 for event in events {
                     self.inner.bus.publish(event);
                 }
@@ -3776,13 +3524,12 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok(Some((title, changed, events, nudges, searched)))
+                Ok(Some((title, changed, events, nudges)))
             })
             .await?;
-        let Some((title, changed, events, nudges, searched)) = set else {
+        let Some((title, changed, events, nudges)) = set else {
             return Ok(None);
         };
-        self.searched_seasons(&searched).await;
         for event in events {
             self.inner.bus.publish(event);
         }
@@ -4392,6 +4139,7 @@ impl Engine {
                 trackers: held_back.keys().cloned().collect(),
                 job_id: Some(job.id.clone()),
                 followed_only: running.followed_only,
+                missing_only: false,
                 since: date::now_seconds(),
             },
             wait: *wait,
@@ -4811,10 +4559,9 @@ impl Engine {
         }
     }
 
-    /// The Trackers that answered a search for the Title's `season` within the backlog
-    /// search's `min_interval`. A failed read asks again.
+    /// The Trackers that answered a search for the Title's `season` within [`pacing::SEARCH_REST`]. A failed read asks again.
     async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<IndexerId> {
-        let since = now.saturating_sub(self.inner.schedule_settings.get().backlog_min_interval());
+        let since = now.saturating_sub(pacing::SEARCH_REST);
         let id = title.id.clone();
         let asked = (self.inner.store)
             .call(move |c| job::season_asked(c, &id, season, since))
@@ -6120,8 +5867,7 @@ impl Engine {
     /// Replaces a Download stuck past its time, or one the Profile rules out, with another
     /// Release that fits the Profile and is not refused: from the Job's `alternatives` as soon as
     /// one is there, else from a search: at once just after a Profile change, and for a Part with
-    /// no file once its daily search is due and the backlog search gives one, so it costs what a
-    /// missing Part's search costs. Nothing found leaves it as it
+    /// no file at most once a day, as the search pacer gives one. Nothing found leaves it as it
     /// was (Searching for a Job waiting on another Title's Download) and refuses nothing.
     async fn replace(
         &self,
@@ -6186,8 +5932,7 @@ impl Engine {
                 (&[], None),
                 &mut steps,
                 now,
-                // A new Profile is an ask; the wait it stands in for otherwise is the backlog
-                // search's.
+                // A new Profile is an ask; a stuck Download's own search is not.
                 if giving_way.search_now {
                     Asker::Job
                 } else {
@@ -6396,8 +6141,8 @@ impl Engine {
         Ok(out)
     }
 
-    /// Whether some Part of the Job has no file, they were last searched a backlog search interval
-    /// ago or longer, and the backlog search gives a search now.
+    /// Whether some Part of the Job has no file, they were last searched
+    /// [`pacing::SEARCH_REST`] ago or longer, and the search pacer gives a search now.
     async fn replace_search_due(&self, job: &Job, now: i64) -> bool {
         let parts = job.part_ids.clone();
         let searched = self
@@ -6408,27 +6153,16 @@ impl Engine {
                 Ok(missing.then_some(want::searched_at(c, &parts)?))
             })
             .await;
-        let settings = self.inner.schedule_settings.get();
         let rested = match searched {
             Ok(None) => return false,
-            Ok(Some(Some(at))) => at.saturating_add(settings.backlog_min_interval()) <= now,
+            Ok(Some(Some(at))) => at.saturating_add(pacing::SEARCH_REST) <= now,
             Ok(Some(None)) => true,
             Err(error) => {
                 tracing::warn!(job_id = %job.id, %error, "reading when Parts were searched");
                 false
             }
         };
-        let Some(spacing) = settings.backlog_spacing(false) else {
-            return false;
-        };
-        if !rested {
-            return false;
-        }
-        let taken = self.with_backlog(|backlog| backlog.take(now, spacing));
-        taken.await.unwrap_or_else(|error| {
-            tracing::warn!(job_id = %job.id, %error, "keeping the backlog search's clock");
-            false
-        })
+        rested && self.inner.search_pacer.lock().await.take(now, 1) > 0
     }
 
     /// Decide over `releases` for `wanted`, the stuck Release refused among them.
@@ -6654,7 +6388,7 @@ impl Engine {
     /// Records the Refusal, removes the Download when nothing was placed from it, and
     /// sends the Job back to Search at once for the Parts still wanted, however many
     /// Releases were refused before. With `placed` the Job ends: what it placed stays, and
-    /// the backlog search takes the rest.
+    /// the Feeds bring the rest.
     async fn refuse(
         &self,
         job: &Job,
@@ -9788,18 +9522,6 @@ fn reached(indexer: &dyn IndexerProtocol, asks: Asks) -> bool {
     asks == Asks::Every || indexer.has_feed()
 }
 
-/// Whom one search for `parts`, all among `wanted`, asks: every Tracker when it is owed for one.
-fn group_asks<'a>(
-    clock: &SearchClock<'_>,
-    wanted: impl IntoIterator<Item = &'a WantedPart>,
-    parts: &[PartId],
-) -> Asks {
-    let every = (wanted.into_iter())
-        .filter(|w| parts.contains(&w.part.id))
-        .any(|w| clock.asks(&w.part) == Asks::Every);
-    if every { Asks::Every } else { Asks::Followed }
-}
-
 /// Due Parts as Jobs to start, in queue order, each Title's grouped by
 /// `pacing::search_groups`.
 fn job_starts(
@@ -10218,12 +9940,6 @@ fn numbering_and_parts(
     Ok(titles)
 }
 
-/// The usual backlog spacing while catching up after a gap, for the episodes a season search
-/// left (BEHAVIORS.md 3.4, #3115); none otherwise. With the usual search off they wait.
-fn alone_spacing(settings: &ScheduleSettings, catch_up: Option<i64>) -> Option<i64> {
-    catch_up.map(|_| settings.backlog_spacing(false).unwrap_or(i64::MAX))
-}
-
 /// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
 /// may replace, by Level and then score (#2756). A search nobody asked for looks only for
 /// what is missing.
@@ -10237,7 +9953,7 @@ pub(crate) fn feed_replaceable(
 }
 
 /// The `parts` whose held file, judged as [`judge_held`] does, `keep`s. Each Title is read
-/// once: every Want read foresees the backlog search, over the whole Library.
+/// once: every Want read judges the whole Library.
 fn parts_where(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -10396,8 +10112,8 @@ impl HeldJudgment {
     }
 }
 
-/// How the Part's Profile judges its file: the one judgment the
-/// backlog search, the Feed and `title_get` read. A Profile that is gone or broken only stops replacing.
+/// How the Part's Profile judges its file: the one judgment a
+/// search, the Feed and `title_get` read. A Profile that is gone or broken only stops replacing.
 /// The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
@@ -10408,7 +10124,7 @@ pub(crate) fn judge_held(
     let title = want::title(connection, &part.part.title_id)?;
     let file = on_disk(connection, &part.part, &title)?;
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file.as_ref());
-    // As the Backlog search skips it: a pick, or a Locked Title, wants nothing better.
+    // As a search skips it: a pick, or a Locked Title, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.want_nothing_better();
     }
@@ -10697,7 +10413,7 @@ fn start_search_now(
 }
 
 /// What searching the Title now starts: its missing Parts, and each available Part its Want still
-/// takes better than its file, grouped as the backlog search groups them (#1645). While the Want is
+/// takes better than its file, grouped a season to a search (#1645). While the Want is
 /// open or done, it takes what its Profile wants better (#1365).
 /// Parts a running Job holds are left out. The store's thread only.
 pub(crate) fn search_now(
@@ -10751,8 +10467,8 @@ pub(crate) fn search_once(
     })
 }
 
-/// The Title's searched missing Parts and each available one whose file `takes`, grouped as
-/// the backlog search groups them. Parts a running Job holds are left out.
+/// The Title's searched missing Parts and each available one whose file `takes`, grouped a
+/// season to a search. Parts a running Job holds are left out.
 fn searched_with(
     connection: &rusqlite::Connection,
     title: &Title,
@@ -10768,7 +10484,7 @@ fn searched_with(
             continue;
         }
         match part.state {
-            // No Want check, unlike the backlog search's `want::missing`: `let_go` skips a gone
+            // No Want check, unlike `want::missing`: `let_go` skips a gone
             // Want's unavailable Parts, so a Missing one always has a Want.
             PartState::Missing if searched.contains(&part.id) => {
                 due.push(part.id.clone());
@@ -11490,7 +11206,7 @@ mod tests {
     }
 
     /// Each Job's query: `search_groups` over the missing Parts, then `search_query`, as the
-    /// backlog search does.
+    /// worker does.
     fn searches(title: &Title) -> Vec<SearchQuery> {
         let parts = season(title);
         let due: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();

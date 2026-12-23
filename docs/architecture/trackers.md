@@ -159,7 +159,7 @@ A Tracker that is removed and added back with the same id and Access is still he
 ### An hour with no answer is one Warning ([#1642](https://github.com/delicatematter/bowerbird/issues/1642))
 **Chose:** a Feed poll or search that fails `unavailable`, with no failing cause and no Rate limit wait, went unanswered. The first one stores `unanswered_since`, for a Tracker with a Feed or without, and the row reads Not answering at once. A failure an hour or more later (`UNANSWERED_FOR`) raises one `tracker_unavailable`. Any answer clears both: a page, a link, or a failure with a cause.
 **Over:** a Warning at the first failure; a setting for the hour; reading only the Feed's last poll.
-**Because:** a site down for minutes fixes itself. A night of reset connections does not, and nobody would hear of it. An hour spans several Feed polls. Only searches call a Tracker with no Feed, so they must count the same. The check runs at a failure, so a Tracker searched once a day warns at its next failed search.
+**Because:** a site down for minutes fixes itself. A night of reset connections does not, and nobody would hear of it. An hour spans several Feed polls. Only searches call a Tracker with no Feed, so they must count the same. The check runs at a failure, so a rarely searched Tracker warns at its next failed search.
 **Revisit if:** a Tracker is searched so rarely that the Warning comes too late to matter.
 
 ### A day of being asked to wait is the same Warning ([#3201](https://github.com/delicatematter/bowerbird/issues/3201))
@@ -194,13 +194,13 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 ### Searches leave a Feed its share of the quota ([#3151](https://github.com/delicatematter/bowerbird/issues/3151))
 **Chose:** a search's calls, its sign-in too, go through `HttpClient::search_turn`. It refuses once the calls left are only the Feed's share. The share is the polls still to come before 00:00 UTC, times the pages the last poll read. It is counted as the turn is given, so searches at the same moment cannot eat into it. Feed polls and link fetches may use any call left. The share is 0 while `new_releases` or `check_new_releases` is off, and when a whole day's polls would need the whole quota.
 **Over:** counting the most pages a poll may read; a setting for the share; two quotas.
-**Because:** a missed poll loses new Releases, while a search can wait. The last poll's pages are the best guess for the next. The most a poll may read is 10 pages, or 960 calls a day at one poll per 15 minutes, so a quota of 600 would never search. And a quota too small for a day's polls would otherwise stop every search, every day.
+**Because:** a missed poll loses new Releases, while a search can wait. The last poll's pages are the best guess for the next. The most a poll may read is 20 pages, or 1,920 calls a day at one poll per 15 minutes, so a quota of 600 would never search. And a quota too small for a day's polls would otherwise stop every search, every day.
 **Revisit if:** polls often read more pages than the one before, so a day's last polls still wait.
 
 ### A search held back by limits waits as a Task ([#3179](https://github.com/delicatematter/bowerbird/issues/3179))
 **Chose:** `search_wait` says why a Tracker takes no search now, and until when: a pause, a turn past the longest wait, or a spent quota. A Job that no Tracker took ends canceled, and one that some took ends as usual. What is left, the Parts and the Trackers still to ask, goes on the Title's `title.search` Task, in the transaction that ends the Job. The Task stays queued with `waits`. The queue skips it and reads the waits again when the first one ends, at most a minute apart. A site's 503 with no Retry-After pauses a Tracker as a 429 does. Pauses in a row double, from a minute to an hour.
 **Over:** the Job running until the Tracker answers; a new Job state; failing, and leaving it to the Schedules.
-**Because:** a running Job holds its Parts, so a Feed's Release could not start one, and what the other Trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. A Schedule reaches a film that has a file only when the backlog search does, which may take weeks.
+**Because:** a running Job holds its Parts, so a Feed's Release could not start one, and what the other Trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. No Schedule would search for it again.
 **Revisit if:** a search waits for days on one Tracker while the others could be asked again.
 
 ### One search at a time waits at a Tracker ([#2940](https://github.com/delicatematter/bowerbird/issues/2940))
@@ -229,9 +229,9 @@ Metadata sources and Import sources stay in memory. A site's Retry-After is obey
 **Revisit if:** a site has no list of its newest Releases, or one Tracker needs polling much less often than the rest.
 
 ### A Feed is paged back to a Cursor
-**Chose:** a poll asks for one page at a time, newest first. It stops at the Cursor, at a Release published before it, at an empty page, or after 10 pages. A first poll reads one page. Not reaching the Cursor opens a Gap.
-**Over:** a fixed number of pages each poll.
-**Because:** a quiet poll is then one request. The publish date stops a poll whose Cursor the site has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one that waits on the Rate limit never holds up Jobs.
+**Chose:** a poll asks for one page at a time, newest first. It stops at the Cursor, at a Release published before it, at an empty page, or after 20 pages (`feed_max_pages`). A first poll reads one page. Not reaching the Cursor is a Gap: the Cursor moves to the newest Release all the same, and `feed_list` says Releases may have been missed until the next good poll. A Gap also queues [a search of what is missing](searching.md#an-added-tracker-or-a-gap-queues-it), at most once a day.
+**Over:** a fixed number of pages each poll; paging until the Cursor however far.
+**Because:** 20 pages are 2,000 Releases on Tracker One and 500 on Tracker Three, whose pages are the smallest. They are a sixth of Tracker One's 120 calls an hour and take about 8 minutes there, so one poll ends before the next is due. A quiet poll is then one request. The publish date stops a poll whose Cursor the site has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one that waits on the Rate limit never holds up Jobs.
 **Revisit if:** a site's newest list leaves out Releases that its search has.
 
 ### Seen Release ids are forgotten after 14 days

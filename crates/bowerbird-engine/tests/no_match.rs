@@ -219,7 +219,7 @@ async fn want_of(world: &World, title_id: &TitleId) -> Want {
         .unwrap()
 }
 
-/// A day of the worker's rounds from `start`, the backlog search's included.
+/// A day of the worker's rounds from `start`, its searches included.
 async fn a_day(rig: &Rig, start: i64) {
     rig.engine.follow(start).await;
     for at in (0..DAY).step_by(common::LOOK) {

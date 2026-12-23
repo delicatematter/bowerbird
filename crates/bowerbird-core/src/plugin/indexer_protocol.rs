@@ -39,7 +39,7 @@ pub trait IndexerProtocol: Send + Sync {
         Box::pin(async { None })
     }
 
-    /// Whether the worker follows this Indexer's Feed. One without is searched by the `missing_search` Schedule.
+    /// Whether the worker follows this Indexer's Feed. One without is asked only by an ask or a first search.
     fn has_feed(&self) -> bool;
 
     /// Whether it is searched for `title`, and its Feed's Releases count for it.

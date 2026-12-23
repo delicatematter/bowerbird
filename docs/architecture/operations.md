@@ -116,7 +116,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** agents hit the refusal often.
 
 ### A Schedule is named by its name or its id
-**Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes a name like `missing_search` as well as the id (`ScheduleRef`).
+**Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes a name like `library_scan` as well as the id (`ScheduleRef`).
 **Over:** the name as the id, which would change the key of stored Schedules, their runs and Events.
 **Because:** the names are fixed and unique, and are what a person says.
 **Revisit if:** people can define Schedules, so a name can repeat.

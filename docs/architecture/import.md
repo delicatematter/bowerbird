@@ -20,7 +20,7 @@ A run lists each source's films and shows, then takes them one at a time through
 ### Each Shadow poll imports what was added since
 **Chose:** between hourly runs, each Compare poll lists each source's films or shows and runs the Import over those `added` at or after the last import began, less a minute. Nothing added starts no run.
 **Over:** the hourly run alone; taking a film from their grab's history record.
-**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in (#1774). An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-waits-a-day)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
+**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in (#1774). An addition they have not grabbed still gets its Want, so a Feed's Release for it is taken as early. An Import starts no search ([searching.md](searching.md#what-an-import-or-a-scan-finds-missing-starts-no-search)). The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
 **Revisit if:** a large source's list is slow to answer every 15 minutes.
 
 ### Setup's first scan does not wait for the Import

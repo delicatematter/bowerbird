@@ -1357,8 +1357,7 @@ pub struct SearchStarts {
     pub wanted: Option<Arc<WantedTitles>>,
 }
 
-/// [`SearchStarts`] now. The engine area gives it: the pacers and the backlog search live in
-/// its memory.
+/// [`SearchStarts`] now. The engine area gives it: the pacers live in its memory.
 pub type SearchAtOf = Arc<
     dyn Fn() -> futures::future::BoxFuture<'static, Result<SearchStarts, StoreError>> + Send + Sync,
 >;
@@ -3578,7 +3577,7 @@ pub fn picked(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Whether the Part's file is `kept_as_is!`, the rule the Backlog search skips it by.
+/// Whether the Part's file is `kept_as_is!`, the rule a search skips it by.
 pub fn is_kept_as_is(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     let condition = concat!("id = ?1 AND ", part_kept_as_is!());
     Ok(!part_records(connection, condition, [id])?.is_empty())
@@ -5684,7 +5683,7 @@ pub struct WantedPart {
     pub part: Part,
 }
 
-/// Which `missing` Parts are searched, by the backlog search, the Feed and a manual search alike:
+/// Which `missing` Parts are looked for, by a search and a Feed alike:
 /// not one the source dropped.
 const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
 
@@ -7409,8 +7408,8 @@ pub(crate) struct PartRecord {
     /// meanwhile.
     #[serde(default)]
     pub asked: bool,
-    /// When an import or a scan last found it missing: it counts as searched then, so only the
-    /// daily search takes it and nothing sooner. An ask searches it all the same.
+    /// When an import or a scan last found it missing: it counts as searched then, so it gets no
+    /// first search. An ask, or the staggered search, searches it all the same.
     #[serde(
         default,
         with = "date::stored_option",
@@ -8514,7 +8513,7 @@ mod tests {
         .await;
     }
 
-    /// What a Feed and the backlog search may replace: neither an open Want's file nor a done
+    /// What a Feed may replace: neither an open Want's file nor a done
     /// one's while the film is Locked or its file picked.
     #[tokio::test]
     async fn no_locked_or_picked_file_is_offered_for_an_upgrade() {

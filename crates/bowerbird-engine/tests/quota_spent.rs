@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Want, date};
-use bowerbird_engine::{JobState, MissingSearch};
+use bowerbird_engine::JobState;
 use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 
@@ -149,8 +149,7 @@ async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
     assert_eq!(got["not_searched"], Value::Null);
 }
 
-/// A Feed refused for its spent quota waits: no error, not failing, and `missing_search` still
-/// leaves it to its Feed. A Feed that is down beside it failed. Read after the reset, it waits
+/// A Feed refused for its spent quota waits: no error, not failing. A Feed that is down beside it failed. Read after the reset, it waits
 /// no more (#3145).
 #[tokio::test]
 async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
@@ -170,8 +169,6 @@ async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
     let polls = engine.follow(start).await;
     assert_eq!((polls.read, polls.failed, polls.waiting), (0, 0, 2));
     assert_eq!(polls.quota_resets_at, Some(resets_at), "the first reset");
-    let searched = engine.search_missing(start, false).await.unwrap();
-    assert_eq!(searched, MissingSearch::Fed);
 
     // Down on the call that spent the last of the quota: the site failed, not the quota.
     *feeds[0].quota_spent_until.lock().unwrap() = None;

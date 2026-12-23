@@ -91,6 +91,7 @@ mod scene_names;
 mod scene_releases;
 mod schedules;
 mod script_errors;
+mod search_missing;
 mod season_packs;
 mod season_upgrades;
 mod seeding_out;

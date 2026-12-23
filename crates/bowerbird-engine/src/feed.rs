@@ -30,6 +30,7 @@ pub(crate) struct FeedRow {
     pub seen: u32,
     pub matched: u32,
     pub dropped: Dropped,
+    /// When the last poll that read the Feed did, if it could not page back to its Cursor.
     #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
     /// While the last poll was refused for a spent daily quota, when that resets (#3145).
@@ -39,17 +40,12 @@ pub(crate) struct FeedRow {
     /// pace, when that ends.
     #[serde(default, with = "date::stored_option")]
     pub waits_until: Option<i64>,
+    /// When it last started the staggered search.
+    #[serde(default, with = "date::stored_option")]
+    pub missing_searched_at: Option<i64>,
     /// The pages the last poll read; 0 before one did.
     #[serde(default)]
     pub pages: u32,
-}
-
-impl FeedRow {
-    /// When its gap opened, while the backlog search still hurries for it: `window` seconds
-    /// (`trackers.backlog_catch_up_hours`).
-    pub(crate) fn catching_up_since(&self, window: i64, now: i64) -> Option<i64> {
-        (self.gap_opened_at).filter(|opened| opened.saturating_add(window) > now)
-    }
 }
 
 /// A Feed as stored; [`Feed`] adds what Config says of its Indexer.
@@ -109,12 +105,12 @@ impl Worked {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Feed {
     pub indexer_id: IndexerId,
-    /// Whether the `new_releases` Schedule follows it; an Indexer without one is searched by
-    /// the `missing_search` Schedule.
+    /// Whether the `new_releases` Schedule follows it: without one, only an ask or a first search asks the
+    /// Indexer.
     pub has_feed: bool,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,
-    /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.
+    /// Why the last poll failed.
     pub error: Option<String>,
     /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
     /// did. The Feed waits for it, which is no failure.
@@ -135,7 +131,8 @@ pub struct Feed {
     /// Listings the last poll's contract check dropped, by reason; an Adapter that drops
     /// many is out of step with its site.
     pub dropped: Dropped,
-    /// Whether a poll missed Releases recently, so the backlog search is catching up.
+    /// Whether the last poll that read the Feed may have missed Releases: it could not page back
+    /// to the newest one of the poll before, and moved on.
     pub gap_open: bool,
     /// RFC 3339, UTC.
     pub gap_opened_at: Option<String>,

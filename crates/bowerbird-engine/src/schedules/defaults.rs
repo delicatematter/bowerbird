@@ -15,19 +15,12 @@ pub struct ScheduleDefault {
     pub follows: Option<&'static str>,
 }
 
-pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 8] = [
+pub const SCHEDULE_DEFAULTS: [ScheduleDefault; 7] = [
     ScheduleDefault {
         name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
         on: true,
         when: Span::minutes(15),
-        follows: None,
-    },
-    ScheduleDefault {
-        name: ScheduleName::MissingSearch,
-        description: "Searches for everything missing, if a Tracker has no Feed.",
-        on: true,
-        when: Span::days(1),
         follows: None,
     },
     ScheduleDefault {

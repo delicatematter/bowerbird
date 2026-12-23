@@ -38,7 +38,7 @@ export function TaskBar() {
   const waiting = queued + running.length;
   if (waiting === 0) return null;
   const ended = total - waiting;
-  // With nothing running, the queue may only wait for its Trackers.
+  // With nothing running, the queue may only wait for its Trackers or its time.
   const next = running.length === 0 ? run.value.items[0] : undefined;
   return (
     <div className="task-bar">
@@ -49,7 +49,7 @@ export function TaskBar() {
             {ended} / {total}
           </span>
           <span className="task-names">
-            {next?.waits && <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} />}
+            {next?.waits ? <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} /> : next?.not_before && <Joined parts={[nameOf(next), <When at={next.not_before} due />]} />}
             {running.map((task) => (
               <span key={task.id}>{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
             ))}
@@ -110,6 +110,12 @@ function TaskRow({ task }: { task: Task }) {
         <div className="task-end">
           <span>
             {task.waits ? <Waiting until={task.waits.until} /> : task.searching ? SEARCHING : TASK_WORDS[task.state]}
+            {task.state === "queued" && !task.waits && task.not_before && (
+              <>
+                {" · "}
+                <When at={task.not_before} due />
+              </>
+            )}
             {task.state === "running" && task.last_alive_at && (
               <span className="task-alive">
                 {" · "}

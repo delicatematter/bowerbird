@@ -1,7 +1,6 @@
 //! The engine: Jobs that walk their Parts through the Stages over the plugin points,
 //! recording a step result for every Step.
 
-mod backlog_search;
 mod decide;
 mod download_settings;
 mod engine;
@@ -43,7 +42,7 @@ mod verify;
 
 pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;
-pub use engine::{Engine, MissingSearch, held_facts, held_measured, judged_of, looks_for_better};
+pub use engine::{Engine, held_facts, held_measured, judged_of, looks_for_better};
 pub use engine_settings::{EngineSettings, chain_settings_of, languages_of};
 pub use feed::Feed;
 pub use follow::{Polls, StoredFeedPaces};

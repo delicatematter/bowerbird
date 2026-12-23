@@ -12,8 +12,8 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{PartState, Release, date};
-use bowerbird_engine::{Engine, MissingSearch, Plugins};
+use bowerbird_core::{PartState, Release};
+use bowerbird_engine::{Engine, Plugins};
 use common::{World, now};
 use serde_json::json;
 
@@ -82,10 +82,10 @@ async fn run(engine: &Engine, from: i64, seconds: i64) {
     }
 }
 
-/// A new Want asks both. Days of the backlog search and the daily run then ask only the one
-/// followed; a person's search, and a Run now, ask both again.
+/// A new Want asks both, and a person's search does again. Between them days of the worker, with
+/// every other poll failing, ask neither, and no search is foreseen (BEHAVIORS.md 3.2).
 #[tokio::test(start_paused = true)]
-async fn a_tracker_with_its_feed_off_is_asked_only_when_asked_for() {
+async fn a_tracker_is_searched_when_asked_and_never_by_a_timer() {
     let h = Harness::new();
     let want = h.wanted().await;
     let start = now();
@@ -93,94 +93,19 @@ async fn a_tracker_with_its_feed_off_is_asked_only_when_asked_for() {
     h.run(start, 0).await;
     assert_eq!(h.asked(), (1, 1), "a new Want's first search");
 
-    h.run(start + DAY + HOUR, HOUR).await;
-    assert_eq!(h.asked(), (2, 1), "the backlog search");
-    let daily = h.engine.search_missing(start + 2 * DAY, false).await;
-    assert_eq!(
-        daily.unwrap(),
-        MissingSearch::Fed,
-        "one Feed off fails none"
-    );
-    h.run(start + 2 * DAY, HOUR / 2).await;
-    assert_eq!(h.asked(), (2, 1), "the daily run asks no other Tracker");
-
-    h.engine.search(want).await.unwrap();
-    h.run(start + 2 * DAY + 2 * HOUR, 0).await;
-    assert_eq!(h.asked(), (3, 2), "Search now");
-    let run_now = start + 2 * DAY + 3 * HOUR;
-    h.engine.search_missing(run_now, true).await.unwrap();
-    h.run(run_now, HOUR).await;
-    assert_eq!(h.asked(), (4, 3), "Run now");
-}
-
-/// With every Feed off nothing follows the Want's first search, and none is foreseen.
-#[tokio::test(start_paused = true)]
-async fn with_every_feed_off_no_search_starts_by_itself() {
-    let world = World::new();
-    let off = FakeFeed::new(false);
-    let engine = engine(&world, vec![("off", &off)]);
-    wanted(&world).await;
-    let start = now();
-    run(&engine, start, 0).await;
-    assert_eq!(off.searches(), 1, "a new Want's first search");
-
-    let daily = engine.search_missing(start + DAY, false).await.unwrap();
-    assert_eq!(daily, MissingSearch::NoFeed);
-    run(&engine, start + DAY, DAY).await;
-    assert_eq!(off.searches(), 1);
-    let foreseen = (engine.search_at_of())().await.unwrap();
+    for day in 1..=3 {
+        *h.on.down.lock().unwrap() = day % 2 == 1;
+        h.engine.follow(start + day * DAY).await;
+        h.run(start + day * DAY, 2 * HOUR).await;
+    }
+    assert_eq!(h.asked(), (1, 1), "days later");
+    let foreseen = (h.engine.search_at_of())().await.unwrap();
     assert!(foreseen.at.is_empty(), "{:?}", foreseen.at);
-}
 
-/// A failed poll, then a gap: what they start asks the Tracker with its Feed on alone. A gap in
-/// a Feed since switched off hurries nothing.
-#[tokio::test(start_paused = true)]
-async fn a_failed_poll_or_a_gap_asks_no_tracker_with_its_feed_off() {
-    let h = Harness::new();
-    h.wanted().await;
-    let start = now();
-    h.engine.follow(start).await;
-    h.run(start, 0).await;
-    *h.on.down.lock().unwrap() = true;
-    h.engine.follow(start + HOUR).await;
     *h.on.down.lock().unwrap() = false;
-    let due = start + 2 * HOUR;
-    assert_eq!(
-        h.engine.search_missing(due, false).await.unwrap(),
-        MissingSearch::Due { missing: 1 }
-    );
-    h.run(due, 0).await;
-    assert_eq!(h.asked(), (2, 1), "after a failed poll");
-
-    let opened = date::timestamp(due + HOUR);
-    (h.world.store)
-        .call(move |c| {
-            let gap = "UPDATE feed SET body = json_set(body, '$.row.gap_opened_at', ?1)";
-            Ok(c.execute(gap, [&opened])?)
-        })
-        .await
-        .unwrap();
-    let switched_off = FakeFeed::new(false);
-    let other = FakeFeed::new(true);
-    let engine = engine(&h.world, vec![("on", &switched_off), ("other", &other)]);
-    run(&engine, due + HOUR, HOUR).await;
-    assert_eq!((switched_off.searches(), other.searches()), (0, 0));
-
-    h.run(due + HOUR, HOUR).await;
-    assert_eq!(h.asked(), (3, 1), "after a gap");
-}
-
-/// A search the backlog search started, still running when a person asks, asks every Tracker.
-#[tokio::test(start_paused = true)]
-async fn a_person_asking_during_a_backlog_search_asks_every_tracker() {
-    let h = Harness::new();
-    let want = h.wanted().await;
-    let start = now();
-    h.run(start, 0).await;
-    h.engine.pace_at(start + DAY + HOUR).await;
     h.engine.search(want).await.unwrap();
-    h.run(start + DAY + HOUR, 0).await;
-    assert_eq!(h.asked(), (2, 2));
+    h.run(start + 4 * DAY, 0).await;
+    assert_eq!(h.asked(), (2, 2), "Search now");
 }
 
 /// A Feed's Release that turns out wrong: the search for another asks no Tracker with its Feed

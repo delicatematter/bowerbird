@@ -42,6 +42,9 @@ import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, u
 
 const BASE = "tracker";
 
+/** An added Tracker is searched for what is missing alone; Organize searches what is held (BEHAVIORS.md 3.2). */
+const ORGANIZE = "/?organize";
+
 type Section = keyof typeof SECTIONS;
 
 const TITLES: Record<Section, string> = {
@@ -147,7 +150,15 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       ready={ready}
       top={!adding}
       bottom={adding}
-      after={!adding && <RemoveTracker id={id} name={title} />}
+      after={
+        adding ? (
+          <p className="muted type-small">
+            Search again for films and shows you have: <Link to={ORGANIZE}>Organize Library</Link>
+          </p>
+        ) : (
+          <RemoveTracker id={id} name={title} />
+        )
+      }
     >
       <ItemErrors file={file} errors={errors} fields={[...fields.filter((field) => field.key !== "variables"), ...shown.site.map((row) => row.field)]} base={access.base} />
       <SecretNamesUnder value={`tracker.${id}.`}>

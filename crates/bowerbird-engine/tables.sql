@@ -92,8 +92,8 @@ CREATE TABLE IF NOT EXISTS placing (
     job_id TEXT NOT NULL
 ) STRICT;
 
--- The backlog search's one row; `body` is its `BacklogSearch`: when it last searched, and what
--- each season search left to search alone.
+-- No longer read or written: the backlog search it paced is gone. Kept so a store that holds it
+-- opens.
 CREATE TABLE IF NOT EXISTS comb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))

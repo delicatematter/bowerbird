@@ -101,7 +101,7 @@ A Title has one page, and every list links to it. The lists differ only in what 
 ### Wants better is the server's judgment
 **Chose:** a page shows `wants_better` and its reason as `title_get` and `want_list` give them. On a Title's page an episode's file says Upgrade.
 **Over:** the page comparing a file with the Profile's Levels.
-**Because:** the backlog search makes the same judgment (`CompiledProfile::wants_better`), and a copy would drift from it.
+**Because:** a search makes the same judgment (`CompiledProfile::wants_better`), and a copy would drift from it.
 
 ## Search and adding
 

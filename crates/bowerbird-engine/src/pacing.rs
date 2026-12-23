@@ -7,8 +7,7 @@ use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
 use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
-use bowerbird_core::{Frequency, Kind, Numbering, Part, PartState, Title, part};
-use serde::{Deserialize, Serialize};
+use bowerbird_core::{Frequency, Kind, Numbering, Part, Title, part};
 
 use crate::job::JobState;
 
@@ -57,18 +56,20 @@ impl Searched {
     }
 }
 
-/// When the worker searches a missing Part outside the backlog search: at once if never searched (a
-/// new Want, or a Part just out) or `asked` into its Want's Scope since its last search, and
-/// when last searched before the last `missing_search` run started at `since`. Release
-/// dates play no part: nobody knows when a Release appears.
-pub(crate) fn search_due_at(searched: Searched, asked: bool, since: Option<i64>) -> Option<i64> {
+/// Whether the worker searches a missing Part now: never searched (a new Want, or a Part just
+/// out), or `asked` into its Want's Scope since its last search. Release dates play no part:
+/// nobody knows when a Release appears.
+pub(crate) fn search_due(searched: Searched, asked: bool) -> bool {
     match searched {
-        Searched::Running => None,
-        Searched::Never => Some(0),
-        Searched::At(_) if asked => Some(0),
-        Searched::At(at) => since.filter(|since| at < *since),
+        Searched::Running => false,
+        Searched::Never => true,
+        Searched::At(_) => asked,
     }
 }
+
+/// How long one Tracker's answer for a season, or a stuck Download's search for another Release,
+/// stands: neither is asked again sooner.
+pub(crate) const SEARCH_REST: i64 = DAY;
 
 /// The Trackers a search asks. One whose Feed is off is not monitored: only what a person, an
 /// agent or a new Want asks for reaches it (BEHAVIORS.md 3.1).
@@ -79,27 +80,18 @@ pub(crate) enum Asks {
     Followed,
 }
 
-/// When the `missing_search` runs started, Unix seconds.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct MissingRuns {
-    pub last: Option<i64>,
-    /// The last one a person or an agent started.
-    pub asked: Option<i64>,
-}
-
-/// What says when Parts are due, and whom their searches ask.
+/// What says which Parts are due.
 pub(crate) struct SearchClock<'a> {
     pub history: HashMap<PartId, Vec<PastJob>>,
     /// [`bowerbird_wants::want::asked`].
     pub asked: &'a HashSet<PartId>,
     /// [`bowerbird_wants::want::StoredParts::found_missing`].
     pub found_missing: &'a HashMap<PartId, i64>,
-    pub runs: MissingRuns,
 }
 
 impl SearchClock<'_> {
     /// A Part an import or a scan found missing counts as searched then: neither starts a
-    /// search, and the daily one takes it a day later (BEHAVIORS.md 3.2).
+    /// search (BEHAVIORS.md 3.2).
     pub fn searched(&self, id: &PartId) -> Searched {
         let searched = Searched::of(self.history.get(id).map_or(&[][..], Vec::as_slice));
         match (searched, self.found_missing.get(id)) {
@@ -109,209 +101,9 @@ impl SearchClock<'_> {
         }
     }
 
-    /// [`search_due_at`], for a missing Part.
-    pub fn due_at(&self, id: &PartId) -> Option<i64> {
-        search_due_at(self.searched(id), self.asked.contains(id), self.runs.last)
-    }
-
-    /// Whom the worker's next search for the Part asks: every Tracker for a missing Part's first
-    /// search, and for one an ask still waits on.
-    pub fn asks(&self, part: &Part) -> Asks {
-        let id = &part.id;
-        let owed = part.state == PartState::Missing
-            && search_due_at(self.searched(id), self.asked.contains(id), self.runs.asked).is_some();
-        if owed { Asks::Every } else { Asks::Followed }
-    }
-}
-
-/// A Part in its search group, and when it was searched: what [`BacklogSearch::starts`] queues.
-pub(crate) type GroupedPart<G> = (G, PartId, Searched);
-
-/// What the backlog search takes next: Parts last searched `min_interval` ago or longer, or before
-/// `gap_opened_at` while catching up after a gap; never searched first, then oldest searched.
-pub(crate) fn backlog_queue<T>(
-    now: i64,
-    items: impl IntoIterator<Item = (T, Searched)>,
-    min_interval: i64,
-    gap_opened_at: Option<i64>,
-) -> Vec<T> {
-    let mut queue: Vec<(i64, T)> = items
-        .into_iter()
-        .filter_map(|(item, searched)| {
-            let (order, due) = backlog_due(searched, now, min_interval, gap_opened_at)?;
-            (due <= now).then_some((order, item))
-        })
-        .collect();
-    queue.sort_by_key(|(order, _)| *order);
-    queue.into_iter().map(|(_, item)| item).collect()
-}
-
-/// A Part's place in the backlog search's queue and when it is due there, `now` at the
-/// earliest; None while a search runs.
-fn backlog_due(
-    searched: Searched,
-    now: i64,
-    min_interval: i64,
-    gap_opened_at: Option<i64>,
-) -> Option<(i64, i64)> {
-    match searched {
-        Searched::Never => Some((i64::MIN, now)),
-        Searched::Running => None,
-        Searched::At(at) if gap_opened_at.is_some_and(|opened| at < opened) => Some((at, now)),
-        Searched::At(at) => Some((at, at.saturating_add(min_interval).max(now))),
-    }
-}
-
-/// The backlog search's clock: when it last searched. The spacing is read at each check, so a gap's
-/// faster rate and a saved `schedules.search_every` both count from that search. Idle time
-/// is not saved up. Stored whole (`backlog_search::write`), so a restart repeats no search (#1784).
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct BacklogSearch {
-    #[serde(with = "date::stored_option")]
-    last: Option<i64>,
-    /// The Parts each season search asked for, and when.
-    after_season: Vec<SeasonLeftover>,
-    /// When it last took a Part of `after_season` alone. Absent in a row an older build stored.
-    #[serde(default, with = "date::stored_option")]
-    last_alone: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct SeasonLeftover {
-    part_id: PartId,
-    #[serde(with = "date::stored")]
-    at: i64,
-}
-
-impl BacklogSearch {
-    /// Remembers that one search at `now` asked for the season of `parts`. A search for
-    /// one Part is no season search, so it is not remembered.
-    pub fn searched_season(&mut self, now: i64, parts: &[PartId]) {
-        if parts.len() < 2 {
-            return;
-        }
-        self.after_season
-            .retain(|left| !parts.contains(&left.part_id));
-        self.after_season
-            .extend(parts.iter().map(|id| SeasonLeftover {
-                part_id: id.clone(),
-                at: now,
-            }));
-    }
-
-    /// The first Part a season search left wanting, which the backlog search takes alone before
-    /// its queue. `searched` is None for a Part that no longer wants anything. Forgets
-    /// those, and those asked for `min_interval` ago or more: by then the queue asks for
-    /// their season again. `usual` is given only while hurrying after a gap: these searches
-    /// then keep the usual spacing, after their season search and after each other, so the
-    /// hurried turns go to what a feed may have missed (#3115).
-    pub fn next_alone(
-        &mut self,
-        now: i64,
-        (min_interval, usual): (i64, Option<i64>),
-        searched: impl Fn(&PartId) -> Option<Searched>,
-    ) -> Option<PartId> {
-        self.after_season.retain(|left| {
-            left.at.saturating_add(min_interval) > now && searched(&left.part_id).is_some()
-        });
-        let waited = |since: i64| usual.is_none_or(|usual| now >= since.saturating_add(usual));
-        if !self
-            .last_alone
-            .is_none_or(|last| last > now || waited(last))
-        {
-            return None;
-        }
-        let at = (self.after_season.iter()).position(|left| {
-            waited(left.at) && searched(&left.part_id).is_some_and(|s| s != Searched::Running)
-        })?;
-        self.last_alone = Some(now);
-        Some(self.after_season.remove(at).part_id)
-    }
-
-    /// A stored `last` ahead of `now` (a wall clock set back) is ready, not waited out.
-    pub fn ready(&self, now: i64, spacing: i64) -> bool {
-        self.last
-            .is_none_or(|last| last > now || now >= last.saturating_add(spacing))
-    }
-
-    /// Whether one search may start at `now`.
-    pub fn take(&mut self, now: i64, spacing: i64) -> bool {
-        let ready = self.ready(now, spacing);
-        if ready {
-            self.last = Some(now);
-        }
-        ready
-    }
-
-    /// When the backlog search starts each group's first search from `now`, if nothing else
-    /// changes: the Parts [`BacklogSearch::next_alone`] holds first, then [`backlog_queue`]'s order, one search
-    /// per `spacing`, a group's Parts due by then in one search. `parts` gives each Part its
-    /// group, as [`search_groups`] would join it. `usual` as for [`BacklogSearch::next_alone`].
-    pub fn starts<G: Clone + Eq + std::hash::Hash>(
-        &self,
-        now: i64,
-        (spacing, usual): (i64, Option<i64>),
-        min_interval: i64,
-        gap_opened_at: Option<i64>,
-        parts: &[GroupedPart<G>],
-    ) -> HashMap<G, i64> {
-        let mut starts: HashMap<G, i64> = HashMap::new();
-        let mut slot = match self.last {
-            Some(last) if last <= now => last.saturating_add(spacing).max(now),
-            _ => now,
-        };
-        let mut alone_slot = match (usual, self.last_alone) {
-            (Some(usual), Some(last)) if last <= now => last.saturating_add(usual).max(slot),
-            _ => slot,
-        };
-        for left in &self.after_season {
-            let searched = (parts.iter()).find(|(_, id, _)| *id == left.part_id);
-            let Some((group, _, searched)) = searched else {
-                continue;
-            };
-            if left.at.saturating_add(min_interval) <= now || *searched == Searched::Running {
-                continue;
-            }
-            match usual {
-                Some(usual) => {
-                    let at = alone_slot.max(left.at.saturating_add(usual));
-                    starts.entry(group.clone()).or_insert(at);
-                    alone_slot = at.saturating_add(usual);
-                }
-                None => {
-                    starts.entry(group.clone()).or_insert(slot);
-                    slot = slot.saturating_add(spacing);
-                }
-            }
-        }
-        let mut queue: Vec<(i64, i64, &G)> = (parts.iter())
-            .filter_map(|(group, _, searched)| {
-                let (order, due) = backlog_due(*searched, now, min_interval, gap_opened_at)?;
-                Some((order, due, group))
-            })
-            .collect();
-        queue.sort_by_key(|(at, _, _)| *at);
-        // Each group's dues in queue order, and how many of them a search took.
-        let mut dues: HashMap<&G, (Vec<i64>, usize)> = HashMap::new();
-        for (_, due, group) in &queue {
-            dues.entry(*group).or_default().0.push(*due);
-        }
-        for (_, due, group) in &queue {
-            let Some((group_dues, taken)) = dues.get_mut(group) else {
-                continue;
-            };
-            if group_dues.get(*taken).is_none_or(|first| first != due) {
-                continue;
-            }
-            let at = slot.max(*due);
-            starts.entry((*group).clone()).or_insert(at);
-            *taken += group_dues[*taken..]
-                .iter()
-                .take_while(|d| **d <= at)
-                .count();
-            slot = at.saturating_add(spacing);
-        }
-        starts
+    /// [`search_due`], for a missing Part.
+    pub fn due(&self, id: &PartId) -> bool {
+        search_due(self.searched(id), self.asked.contains(id))
     }
 }
 
@@ -593,7 +385,6 @@ mod tests {
     }
 
     const HOUR: i64 = 3600;
-    const DAY: i64 = 24 * HOUR;
     const BACKOFF: Backoff = Backoff {
         first: 6 * HOUR,
         max: 48 * HOUR,
@@ -610,24 +401,16 @@ mod tests {
         assert_eq!(BACKOFF.wait(u32::MAX), 48 * HOUR, "no overflow");
     }
 
+    /// A Part searched before is left to the Feeds until it is asked for.
     #[test]
-    fn never_searched_is_due_at_once_and_running_is_not_due() {
-        assert_eq!(search_due_at(Searched::of(&[]), false, None), Some(0));
-        let running = [job(JobState::Running, 100)];
-        assert_eq!(
-            search_due_at(Searched::of(&running), true, Some(HOUR)),
-            None
-        );
-    }
-
-    #[test]
-    fn a_searched_part_waits_for_a_missing_search_run_after_it_unless_asked() {
+    fn only_a_part_never_searched_or_asked_for_is_due() {
         let failed = [job(JobState::Failed, 1000)];
-        let due = |asked, since| search_due_at(Searched::of(&failed), asked, since);
-        assert_eq!(due(false, None), None, "no run yet");
-        assert_eq!(due(false, Some(1000)), None, "run before it");
-        assert_eq!(due(false, Some(1001)), Some(1001), "due from that run");
-        assert_eq!(due(true, None), Some(0), "asked again");
+        let running = [job(JobState::Running, 1000)];
+        let due =
+            |jobs: &[PastJob]| [false, true].map(|asked| search_due(Searched::of(jobs), asked));
+        assert_eq!(due(&[]), [true, true], "never searched");
+        assert_eq!(due(&failed), [false, true], "searched");
+        assert_eq!(due(&running), [false, false], "being searched");
     }
 
     #[test]
@@ -639,110 +422,6 @@ mod tests {
             Searched::At(1000),
             "the last search counts"
         );
-    }
-
-    #[test]
-    fn the_backlog_search_takes_the_oldest_searched_first_and_rests_the_rest() {
-        let parts = [
-            ("yesterday", Searched::At(0)),
-            ("never", Searched::Never),
-            ("running", Searched::Running),
-            ("last week", Searched::At(-6 * 24 * HOUR)),
-            ("an hour ago", Searched::At(23 * HOUR)),
-        ];
-        let now = 24 * HOUR;
-        assert_eq!(
-            backlog_queue(now, parts, 24 * HOUR, None),
-            ["never", "last week", "yesterday"]
-        );
-        assert_eq!(
-            backlog_queue(now, parts, 24 * HOUR, Some(23 * HOUR + 1)),
-            ["never", "last week", "yesterday", "an hour ago"],
-            "searched before the gap opened: due again"
-        );
-    }
-
-    #[test]
-    fn the_backlog_search_foresees_one_search_per_spacing_in_its_queue_order() {
-        let (now, spacing, rest) = (1000, 100, 500);
-        let parts = [
-            ("a", part_id(1), Searched::At(400)),
-            ("a", part_id(2), Searched::At(450)),
-            ("b", part_id(3), Searched::Never),
-            ("c", part_id(4), Searched::At(900)),
-            ("d", part_id(5), Searched::Running),
-        ];
-        let starts = |backlog: &BacklogSearch, gap| {
-            let starts = backlog.starts(now, (spacing, None), rest, gap, &parts);
-            let mut starts: Vec<(&str, i64)> = starts.into_iter().collect();
-            starts.sort_unstable();
-            starts
-        };
-        let idle = BacklogSearch::default();
-        assert_eq!(
-            starts(&idle, None),
-            [("a", 1100), ("b", 1000), ("c", 1400)],
-            "never searched first; a's second Part goes with its first; c waits out its rest"
-        );
-        assert_eq!(
-            starts(&idle, Some(950)),
-            [("a", 1100), ("b", 1000), ("c", 1200)],
-            "searched before the gap: due now"
-        );
-        let busy = BacklogSearch {
-            last: Some(980),
-            after_season: vec![SeasonLeftover {
-                part_id: part_id(4),
-                at: 990,
-            }],
-            last_alone: None,
-        };
-        assert_eq!(
-            starts(&busy, None),
-            [("a", 1280), ("b", 1180), ("c", 1080)],
-            "a Part a season search left goes first, a spacing after the last search"
-        );
-    }
-
-    /// #3115: while hurrying, what a season search left is foreseen at the usual spacing
-    /// after it, while the queue keeps the hurried one.
-    #[test]
-    fn while_hurrying_the_backlog_search_foresees_what_a_season_left_at_the_usual_pace() {
-        let mut backlog = BacklogSearch::default();
-        backlog.searched_season(1000, &[part_id(1), part_id(2)]);
-        let parts = [
-            ("a", part_id(1), Searched::At(1000)),
-            ("b", part_id(2), Searched::At(1000)),
-            ("c", part_id(3), Searched::Never),
-        ];
-        let starts = backlog.starts(1000, (120, Some(900)), 86_400, Some(0), &parts);
-        assert_eq!(starts.get("a"), Some(&1900));
-        assert_eq!(starts.get("b"), Some(&2800));
-        assert_eq!(
-            starts.get("c"),
-            Some(&1000),
-            "the queue keeps the hurried pace"
-        );
-    }
-
-    #[test]
-    fn the_backlog_search_keeps_its_spacing_and_speeds_up_after_a_gap() {
-        // 25 min, not 15: the search at 50 min would owe a wait until 75, so only a clock
-        // that counts from the last search starts at HOUR.
-        let slow = 25 * 60;
-        let fast = 2 * 60;
-        let mut backlog = BacklogSearch::default();
-        let mut started = Vec::new();
-        for now in (0..2 * HOUR).step_by(30) {
-            let spacing = if now < HOUR { slow } else { fast };
-            if backlog.take(now, spacing) {
-                started.push(now);
-            }
-        }
-        let first_hour = started.iter().filter(|at| **at < HOUR).count();
-        assert_eq!(first_hour, 3, "{started:?}");
-        assert_eq!(started.len() - first_hour, 30, "thirty an hour catching up");
-        assert!(started.contains(&HOUR), "the gap is felt at once");
     }
 
     #[test]
@@ -810,38 +489,6 @@ mod tests {
         let due = ids(&[1, 2, 3, 4, 5]);
         let groups: Vec<Vec<PartId>> = [&[1, 3, 5][..], &[2, 4]].into_iter().map(ids).collect();
         assert_eq!(search_groups(Numbering::Seasons, &parts, &due), groups);
-    }
-
-    #[test]
-    fn what_a_season_search_left_is_searched_alone_once_until_the_queue_comes_round() {
-        let mut backlog = BacklogSearch::default();
-        backlog.searched_season(0, &[part_id(1), part_id(2), part_id(3)]);
-        let stands = |id: &PartId| match id {
-            id if *id == part_id(1) => None,
-            id if *id == part_id(2) => Some(Searched::Running),
-            _ => Some(Searched::At(0)),
-        };
-        assert_eq!(
-            backlog.next_alone(HOUR, (DAY, None), stands),
-            Some(part_id(3))
-        );
-        assert_eq!(
-            backlog.next_alone(HOUR, (DAY, None), stands),
-            None,
-            "each once"
-        );
-        let back = |_: &PartId| Some(Searched::At(HOUR));
-        assert_eq!(
-            backlog.next_alone(HOUR, (DAY, None), back),
-            Some(part_id(2)),
-            "its Job let it go"
-        );
-        backlog.searched_season(0, &[part_id(4), part_id(5)]);
-        assert_eq!(
-            backlog.next_alone(DAY, (DAY, None), back),
-            None,
-            "by then the queue asks for the season"
-        );
     }
 
     #[test]

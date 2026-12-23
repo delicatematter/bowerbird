@@ -69,7 +69,7 @@ A Session or an agent's Token works too, until it ends.
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
 | `bowerbird_new_releases_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its Adapter out of step)? |
-| `bowerbird_indexer_gap_open` | `indexer` | Is the backlog search catching up after a missed stretch of Feed? |
+| `bowerbird_indexer_gap_open` | `indexer` | May the last good poll of the Feed have missed Releases? |
 | `bowerbird_indexer_requests_total` | `indexer`; `purpose`: `search`, `feed`, `sign_in`, `torrent_file`; `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | What is each Tracker called for, and how does it answer the requests that went? One search can take several requests. `failed`: no answer at all. |
 | `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a Tracker with a Daily quota? |
 | `bowerbird_indexer_quota_limit` | `indexer` | How many calls a day does its Daily quota allow? No series without one. |

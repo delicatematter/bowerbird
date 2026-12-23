@@ -141,7 +141,7 @@ Otherwise the largest is the film and the rest are `extra_video`. Each scan spli
 
 ### What the Library holds gets a Want at each scan
 **Chose:** each scan gives one Want to every matched Title, in any Media path, that has a live file, no Want, no Profile and is not Locked. The Want is under `library.profile_for_files_found_on_disk` and covers the Parts the Title holds. A show's `future` is `library.get_new_episodes_of_shows_found_on_disk`. Each logs a `want_added` by no one, in the scan's transaction. A Want done at once is marked done without `want_fulfilled` (#1063).
-**Over:** a Profile on the Title with no Want, which the backlog search upgraded with nobody asking (#1057); setting it only when a Title is created; an operation that applies it to earlier ones.
+**Over:** a Profile on the Title with no Want, which a timed search upgraded with nobody asking (#1057); setting it only when a Title is created; an operation that applies it to earlier ones.
 **Because:**
 - One pass covers new and earlier Titles. `want_add`, `title_set` and an Import each set a Profile or Locked, so a person's choice is never replaced.
 - An unmatched or `needs_pick` Title has only a name guessed from its folder, so a Release for another film could fit it and replace the file. It waits until it is matched, and the scan after that gives it its Want.
@@ -283,7 +283,7 @@ The file coming back, or another taking its place, closes the Warning.
 
 ### A Want whose file is gone reads Missing
 **Chose:** a `skipped` Part in its Want's Scope that an open `file_gone` names counts as missing. This is computed where the Want's state is (`want::activity`), so a done Want reopens until the Warning is answered or the file comes back. Until then the Title's held files are not upgraded either (`want::available`).
-**Over:** storing the Part as `missing`, which the backlog search would fetch; the Want staying Done.
+**Over:** storing the Part as `missing`, which a search would fetch; the Want staying Done.
 **Because:** Done with nothing held is false (#1223), and nothing may download until a person answers (BEHAVIORS.md 8.4). Without the hold on upgrades, reopening would start upgrade searches for a done show's other episodes. Dismissing the Warning hides it but does not answer it, so the hold stays. A person's own Search or Profile change (`search_now`) still upgrades.
 **Revisit if:** a person wants a show's other episodes upgraded while one file's Warning waits.
 

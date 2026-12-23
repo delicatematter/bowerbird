@@ -917,7 +917,7 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let jobs = bowerbird.call("job_list", json!({})).await;
     let jobs = jobs["items"].as_array().unwrap();
-    // The backlog search may start one more: Glass Harbour's empty files meet no Level, so its open
+    // The worker may start one more: Glass Harbour's empty files meet no Level, so its open
     // Want searches for better.
     let listed: Vec<&str> = jobs.iter().filter_map(|job| job["id"].as_str()).collect();
     let mut kept = store.prepare("SELECT id FROM job").unwrap();

@@ -1,4 +1,4 @@
-//! Each page's store queries, and what a scrape and the backlog search read, find their rows
+//! Each page's store queries, and what a scrape and a search read, find their rows
 //! through an index instead of walking a table that grows with the Library: #631's filter by Media
 //! path walked every live file for each Title and took 72 s at 5,000 Titles (#649). The store never
 //! runs ANALYZE, so SQLite plans from default estimates and the plan on a store holding one Title
@@ -25,9 +25,9 @@ enum Run {
     Operation(&'static str, Value),
     /// A `/metrics` scrape, through serve.rs's own gauges.
     Scrape,
-    /// The backlog search's and a Feed's reads: `want::missing`, `available` and `available_done`,
+    /// A search's and a Feed's reads: `want::missing`, `available` and `available_done`,
     /// then each wanted Title's.
-    BacklogSearch,
+    Search,
 }
 
 struct Screen {
@@ -81,8 +81,11 @@ const WANTS: &[Walk] = &[
         "SELECT want.id FROM want JOIN title ON title.id = want.title_id WHERE ((json_extract",
     ),
     walk_of("want", "WHERE NOT (json_extract(want.body, '$.matched_at')"),
-    // The next search's forecast reads each Tracker's Feed: a row per Indexer.
-    walk_of("feed", "FROM feed ORDER BY"),
+    // When a queued search starts: the newest run, as in `TASKS`.
+    walk_of(
+        "task_counts",
+        "FROM task_counts JOIN task ON task.id = task_counts.id",
+    ),
 ];
 
 /// The page and its count, in `updated_at` order from the body; Retention prunes the history.
@@ -136,10 +139,14 @@ const SCRAPE: &[Walk] = &[
     walk_of("schedule", "LIMIT 1) FROM schedule"),
 ];
 
-/// When it is next matched is its place among every Want still to match; one Feed per Indexer.
+/// When it is next matched is its place among every Want still to match; its queued search is in the
+/// newest run, as in `TASKS`.
 const WANT: &[Walk] = &[
     walk_of("want", "json_extract(title.body, '$.needs_pick') = 0 AND"),
-    walk_of("feed", "FROM feed ORDER BY"),
+    walk_of(
+        "task_counts",
+        "FROM task_counts JOIN task ON task.id = task_counts.id",
+    ),
 ];
 
 /// A name's Titles are compared without case or punctuation, which no index holds.
@@ -303,8 +310,8 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
             walks: SCRAPE,
         },
         Screen {
-            name: "BacklogSearch",
-            run: Run::BacklogSearch,
+            name: "Search",
+            run: Run::Search,
             walks: &[],
         },
     ]
@@ -347,7 +354,7 @@ fn record(connection: &mut Connection, seen: &Arc<Mutex<Vec<String>>>) {
         .expect("trace registers");
 }
 
-fn backlog_search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+fn search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     want::missing(connection)?;
     want::available(connection)?;
     want::available_done(connection)?;
@@ -384,12 +391,12 @@ async fn run(app: &App, run: &Run, title_id: &TitleId) {
             });
             set(Arc::new(metrics::NoopRecorder)).await;
         }
-        Run::BacklogSearch => {
+        Run::Search => {
             let title_id = title_id.clone();
             app.store
-                .call(move |connection| backlog_search(connection, &title_id))
+                .call(move |connection| search(connection, &title_id))
                 .await
-                .expect("the backlog search reads");
+                .expect("the search reads");
         }
     }
 }

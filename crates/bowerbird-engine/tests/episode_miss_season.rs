@@ -153,30 +153,6 @@ impl Harness {
         }
     }
 
-    /// `hours` of the worker from now, a round each 15 minutes.
-    async fn run_for(&self, hours: i64) {
-        let start = now();
-        for at in (0..hours * HOUR).step_by(15 * 60) {
-            self.run(start + at).await;
-        }
-    }
-
-    /// The reasons of every Job's `(Sxx)` steps, oldest Job first.
-    async fn season_steps(&self) -> Vec<String> {
-        let listed = self.call("job_list", json!({})).await;
-        let mut reasons = Vec::new();
-        for job in listed["items"].as_array().unwrap().iter().rev() {
-            let got = self.call("job_get", json!({"job_id": job["id"]})).await;
-            let steps = got["steps"].as_array().unwrap().iter();
-            reasons.extend(
-                steps
-                    .filter(|step| step["step"].as_str().unwrap().ends_with("(Sxx)"))
-                    .map(|step| step["reason"].as_str().unwrap().to_owned()),
-            );
-        }
-        reasons
-    }
-
     /// [`Harness::work`]; then the Want's `want_get` answer.
     async fn searched(&self, added: &Value) -> Value {
         self.work().await;
@@ -263,50 +239,37 @@ async fn an_episode_search_that_needs_no_season_asks_once() {
     }
 }
 
-/// A Tracker that holds nothing is asked twice, and the Want reads Nothing found. Past the
-/// backlog search's minimum interval the episode asks its season again, as a first search
-/// does (#2787).
+/// A Tracker that holds nothing is asked for the episode, then its season, and the Want reads
+/// Nothing found. Asked again within a day it is not asked for the season it just answered,
+/// unless that search failed; a day later it is (#2787).
 #[tokio::test(start_paused = true)]
-async fn a_tracker_that_holds_nothing_is_asked_twice_a_day() {
-    let h = Harness::new(&[]);
-    let added = h.add(&[2], &[]).await;
-    let got = h.searched(&added).await;
-    let once = [(Some(1), Some(2)), (Some(1), None)];
-    assert_eq!(h.asked(), once, "the first day");
-    let missed = &got["want"]["missed"][0];
-    assert_eq!(missed["lead"], "Nothing found", "{missed:#}");
+async fn a_season_a_tracker_answered_is_not_asked_again_within_a_day() {
+    let (episode, season) = ((Some(1), Some(2)), (Some(1), None));
+    for (failing, again) in [(0, vec![episode]), (1, vec![episode, season])] {
+        let h = Harness::on(word_search(&[], failing));
+        let added = h.add(&[2], &[]).await;
+        let got = h.searched(&added).await;
+        // A search that failed is not among those answered.
+        let mut asked = if failing == 0 {
+            vec![episode, season]
+        } else {
+            vec![episode]
+        };
+        assert_eq!(h.asked(), asked, "{failing}: the first search");
+        if failing == 0 {
+            let missed = &got["want"]["missed"][0];
+            assert_eq!(missed["lead"], "Nothing found", "{missed:#}");
+        }
 
-    h.run_for(26).await;
-    assert_eq!(h.asked(), [once, once].concat(), "a day later");
-}
+        let ask = json!({"want_id": added["id"]});
+        h.call("want_search", ask.clone()).await;
+        h.work().await;
+        asked.extend(again);
+        assert_eq!(h.asked(), asked, "{failing}: the same day");
 
-/// #2787: the episodes the backlog's season search left are searched alone, and the season
-/// the Tracker just answered is not asked again; each Job's step says so. The first season
-/// search is the new Want's; the backlog's comes a day later.
-#[tokio::test(start_paused = true)]
-async fn episodes_a_season_search_left_ask_no_season_again() {
-    let h = Harness::new(&[]);
-    h.wanted_show(&metadata(), "uhd").await;
-    h.run_for(27).await;
-    let alone = (1..=3).map(|number| (Some(1), Some(number)));
-    let asked: Vec<_> = [(Some(1), None); 2].into_iter().chain(alone).collect();
-    assert_eq!(h.asked(), asked);
-    assert_eq!(h.season_steps().await, ["season asked lately"; 3]);
-}
-
-/// #2787: when the backlog's season search failed at the Tracker, the first episode alone
-/// asks the season there; the next ones do not.
-#[tokio::test(start_paused = true)]
-async fn a_failed_season_search_leaves_the_season_to_the_first_episode() {
-    let h = Harness::on(word_search(&[], 2));
-    h.wanted_show(&metadata(), "uhd").await;
-    h.run_for(27).await;
-    let asked = [
-        (Some(1), None),
-        (Some(1), Some(1)),
-        (Some(1), None),
-        (Some(1), Some(2)),
-        (Some(1), Some(3)),
-    ];
-    assert_eq!(h.asked(), asked);
+        h.call("want_search", ask).await;
+        h.run(now() + 26 * HOUR).await;
+        asked.extend([episode, season]);
+        assert_eq!(h.asked(), asked, "{failing}: a day later");
+    }
 }

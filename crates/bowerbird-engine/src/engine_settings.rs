@@ -57,6 +57,11 @@ impl EngineSettings {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
     }
 
+    /// Seconds between two searches Bowerbird starts by itself.
+    pub(crate) fn start_spacing(&self) -> i64 {
+        seconds(self.start_spacing_seconds.max(1))
+    }
+
     /// Spaced starts, as many per poll as the spacing allows.
     pub(crate) fn pacer(&self) -> Pacer {
         let spacing = self.start_spacing_seconds.max(1);

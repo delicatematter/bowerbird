@@ -12,7 +12,6 @@ A Schedule is recurring work with a name, a length of time between runs, and an 
 | Schedule | Default | What it does |
 |---|---|---|
 | `new_releases` | 15m | reads every Tracker's Feed |
-| `missing_search` | 1d | searches for what is missing, if a Feed's last poll failed |
 | `needs_upgrading` | 1d | searches again for each Title flagged `needs_upgrading` whose Download is done |
 | `library_scan` | 6h | finds files added or removed outside Bowerbird |
 | `title_refresh` | 1d | looks Titles up again |
@@ -29,7 +28,7 @@ A loop looks at them at least once a minute and starts what is due.
 
 - the worker round and the Media path probes
 - matching of adopted Titles and pending Wants, with its backoff
-- the backlog search's rate and catch-up
+- the spacing of searches
 - seeding ends, and polls of the download client and sinks
 - Trackers' Rate limits
 
@@ -86,10 +85,9 @@ Shadow's Compare poller is a loop of its own, outside the Engine.
 **Over:** a Schedule per Tracker.
 **Because:** Schedules are fixed and Trackers are Config. A slow Tracker says so in its own Rate limit.
 
-### `missing_search` skips unless a Feed failed
-**Chose:** an on-time run does nothing unless the last poll of a Feed that is on failed (`skipped: no Feed failed`, or `no Feed` with every Feed off). It asks no Tracker whose Feed is off. `schedule_run` always searches, and asks every Tracker. Adding a Tracker starts no run: `RunCause::FirstTracker` is only in runs an older build stored. With no Tracker, none does (`no Tracker`). A run sets a mark in memory: a missing Part last searched before the run started is due, and the worker starts those at its own pace.
-**Over:** queuing every missing Part at each run.
-**Because:** with Feeds, timed searches only cost requests ([searching.md](searching.md#follow-feeds-search-on-add-and-in-the-backlog-search)). The mark is lost at a restart, and the next run sets it again.
+### No Schedule searches for what is missing
+**Chose:** an older build's `missing_search` is gone. `ScheduleName::MissingSearch` stays so that its stored rows and Events read, and `schedule_list` leaves it out.
+**Because:** only a Feed, a person, an agent, an added Tracker or a gap brings what is missing ([searching.md](searching.md#follow-feeds-search-on-add)).
 
 ### A Title's refresh follows its release date
 **Chose:** how often `title_refresh` looks a Title up depends on what is still to come ([#2245]):
@@ -132,9 +130,9 @@ An open Want does not make lookups more frequent.
 **Revisit if:** someone needs proof that such a Schedule ran on a given day.
 
 ### A stale Last run is marked on the page, not run again
-**Chose:** the Schedules page does not show `missing_search`'s "no Tracker" once `tracker_list` lists one. It shows a Media path's scan newer than `library_scan`'s last run in that run's place ([#1910]).
+**Chose:** the Schedules page shows a Media path's scan newer than `library_scan`'s last run in that run's place ([#1910]).
 **Over:** recording every Library scan as a `library_scan` run.
-**Because:** a scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan. While `missing_search` is off, no new run would replace its "no Tracker".
+**Because:** a scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
 **Revisit if:** another outcome goes stale before its next run. Then `schedule_list` should mark it.
 
 [#520]: https://github.com/delicatematter/bowerbird/issues/520

@@ -64,10 +64,14 @@ impl Library {
 
     /// As [`Self::new`], with `storage.delete_files_of_removed_titles` as given.
     fn deleting(releases: Vec<Release>, delete_files: bool) -> Self {
+        Self::on(FakeFeed::finding(releases), delete_files)
+    }
+
+    fn on(tracker: Arc<FakeFeed>, delete_files: bool) -> Self {
         let mut world = World::new();
         world.storage.delete_files_of_removed_titles = delete_files;
         Self(Rig::with(world, hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
             plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         }))
@@ -377,30 +381,32 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
     assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
 }
 
-/// Replace with its searches off: the file counts as missing and nothing is searched that day;
-/// the next day's search takes it.
+/// Replace with its searches off: the file counts as missing and nothing is searched for days; a
+/// Feed's Release takes its place.
 #[tokio::test(start_paused = true)]
-async fn replace_with_its_searches_off_waits_for_the_daily_search() {
-    let library = Library::new(vec![release_gb(
-        "Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-AAA",
-        4,
-    )]);
+async fn replace_with_its_searches_off_waits_for_a_feed() {
+    let better = release_gb("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-AAA", 4);
+    let feed = FakeFeed::finding(vec![better.clone()]);
+    let library = Library::on(feed.clone(), true);
     let name = "Nora Quill: Paper Harbor";
     let video = mkv(95 * MINUTE);
     let title_id = library.film(name, 2018, 57, PAPER_HARBOR, video).await;
     library.scan().await;
     let file = library.finding_file(&title_id).await;
+    let start = common::now();
+    library.engine.follow(start).await;
     let changes = json!([{ "kind": "file.replace", "media_file_id": file }]);
     let off = json!({ "changes": changes, "search": false });
     library.call("task_add", off).await;
     library.engine.run_tasks().await;
-    let start = common::now();
-    for at in (0..common::DAY - 60).step_by(common::LOOK) {
+    for at in (0..2 * common::DAY).step_by(common::LOOK) {
         library.pace(start + at).await;
     }
-    assert_eq!(library.taken(), Vec::<String>::new(), "the same day");
-    library.pace(start + common::DAY + 60).await;
-    assert_eq!(library.taken().len(), 1, "a day later");
+    assert_eq!(feed.searches(), 0, "two days");
+    feed.publish([better]);
+    library.run(start + 2 * common::DAY).await;
+    library.tick().await;
+    assert_eq!(library.taken().len(), 1, "from the Feed");
 }
 
 const TIDE: &str = "Tide and Timber (2003)/Tide and Timber (2003).mkv";

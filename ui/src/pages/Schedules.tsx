@@ -8,39 +8,29 @@ import { useRefusal } from "../form-hold";
 import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
 import { STATES } from "../states";
-import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, WantListOutput } from "../types";
+import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun } from "../types";
 import {
-  BACKLOG_WORDS,
-  FED_OUTCOME,
   NOT_READ_LABEL,
   NO_FEED_OUTCOME,
-  NO_TRACKER_OUTCOME,
   RUN_CAUSE_LABEL,
   RUN_FAILED_LABEL,
   RUNNING_LABEL,
-  countOf,
   everyError,
   feedError,
   pillClass,
 } from "../words";
 import { Link } from "../router";
 import { trackerPage, useFeeds } from "./Trackers";
-import { addressOf } from "../wants-filter";
 import { Help } from "../help";
 import { Checkbox } from "../checkbox";
 import { TableRow } from "../table-row";
-import { TrackerName, useTrackerList } from "../tracker-names";
+import { TrackerName } from "../tracker-names";
 
 export const schedulesChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
   (change.kind === "nudge" && change.nudge.name === "schedule");
 
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
-
-/** A narrow Last run breaks the key at its dot. */
-const BACKLOG_KEY = "schedules.search_every".split(/(?<=\.)/);
-
-const MISSING_WANTS = addressOf({ name: "", shown: "missing", sort: "state" });
 
 /** Fixed, so a Run now's new times move no column (rule 34); each as narrow as its content, as Last run holds the most. */
 const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["9.5rem", "3.5rem", "10.25rem", null, "7.5rem", "6.75rem"] };
@@ -133,8 +123,6 @@ function Row({ schedule }: { schedule: Schedule }) {
           RUNNING_LABEL
         ) : name === "library_scan" ? (
           <LastScan last={last} />
-        ) : name === "missing_search" ? (
-          <LastSearch last={last} />
         ) : name === "new_releases" ? (
           <LastPoll last={last} />
         ) : (
@@ -170,33 +158,6 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [said] : [])]} />;
-}
-
-/**
- * The first Tracker runs `missing_search` (#2216), but not while it is off. A "no Tracker" from before the first Tracker says nothing now.
- * Skipped as no Feed failed, it names the Missing Wants the backlog search takes instead (BEHAVIORS.md 3.1, #3110).
- */
-function LastSearch({ last }: { last: ScheduleRun | undefined }) {
-  const trackers = useTrackerList();
-  const listed = trackers.status === "ready" && trackers.value.trackers.length > 0;
-  const before = listed && !last?.failed && last?.outcome === NO_TRACKER_OUTCOME;
-  const fed = !last?.failed && last?.outcome === FED_OUTCOME;
-  const missing = useLoad(
-    `want_list:missing:count:${fed}`,
-    () => (fed ? call<WantListOutput>("want_list", { states: ["missing"], limit: 1 }) : Promise.resolve(undefined)),
-    false,
-  );
-  const count = fed && missing.status === "ready" ? missing.value?.total : undefined;
-  return (
-    <>
-      <LastRun last={last} outcome={before ? "" : undefined} />
-      {!!count && (
-        <span className="cell-note">
-          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>{BACKLOG_KEY[0]}<wbr />{BACKLOG_KEY[1]}</code>
-        </span>
-      )}
-    </>
-  );
 }
 
 /** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) its quota's reset (#3145) or its pause's end. */
@@ -244,7 +205,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
 /** Each Schedule's unit: the unit of its default `when` (bowerbird_engine::schedules `SCHEDULE_DEFAULTS`). */
 const EVERY_UNIT: Record<ScheduleName, Unit> = {
   new_releases: spanUnit("m"),
-  missing_search: spanUnit("d"),
+  missing_search: spanUnit("d"), // Only in older stores.
   needs_upgrading: spanUnit("d"),
   library_scan: spanUnit("h"),
   title_refresh: spanUnit("d"),

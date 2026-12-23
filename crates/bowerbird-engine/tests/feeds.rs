@@ -1,4 +1,4 @@
-//! Following Feeds, searching and the backlog search, on a clock the tests move.
+//! Following Feeds and searching, on a clock the tests move.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -14,16 +14,14 @@ use bowerbird_core::fake::{FakeFeed, FakePlacer};
 use bowerbird_core::id::{IndexerId, JobId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState,
-    IndexerProtocol, Placed, PlacementMethod, Placer, Retire, ShowStatus, SourcePath, StorageProbe,
+    IndexerProtocol, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::feed_reject;
 use bowerbird_core::{
-    ErrorKind, Event, OperationError, PartState, Release, RemoveWhen, Span, WantDetail,
+    ErrorKind, Event, OperationError, PartState, Release, RemoveWhen, WantDetail,
 };
-use bowerbird_engine::{
-    Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, ScheduleSettings,
-};
+use bowerbird_engine::{Engine, EngineSettings, Feed, Indexers, Plugins, ScheduleSettings};
 use bowerbird_wants::want;
 use common::{DAY, Rig, World, levels, now};
 use futures::future::BoxFuture;
@@ -66,15 +64,6 @@ fn harness_with(indexer: Arc<FakeFeed>, change: impl FnOnce(&mut Plugins)) -> Ha
         ..ScheduleSettings::default()
     };
     scheduled(indexer, schedules, change)
-}
-
-/// The backlog search off, so only a `missing_search` run searches again.
-fn without_backlog_search(indexer: Arc<FakeFeed>) -> Harness {
-    let schedules = ScheduleSettings {
-        search_every: Span::ZERO,
-        ..ScheduleSettings::default()
-    };
-    scheduled(indexer, schedules, |_| {})
 }
 
 fn scheduled(
@@ -285,63 +274,14 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     };
     assert_eq!((indexer_id.as_str(), pages), ("tracker", 3));
     assert!(since.is_some(), "the last complete poll");
-}
 
-/// #2216: a `missing_search` run over 50 missing episodes in 12 seasons is 12 season
-/// searches, one start a minute.
-#[tokio::test(start_paused = true)]
-async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute_apart() {
-    let h = without_backlog_search(FakeFeed::new(false));
-    let tracker = &h.indexer;
-    let added = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (on, listed) = (Arc::clone(&added), tracker.clone());
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let mut all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> = BTreeMap::new();
-        if on.load(std::sync::atomic::Ordering::SeqCst) {
-            all.insert(IndexerId::new("tracker"), listed.clone());
-        }
-        all
-    });
-    // The default spacing, not the World's one a second.
-    let plugins = Plugins {
-        indexers,
-        ..h.plugins.clone()
-    };
-    let engine = h.engine(EngineSettings::default(), plugins);
-    let episodes: Vec<(u32, u32, &str)> = (1..=12u32)
-        .flat_map(|season| {
-            let count = if season <= 2 { 5 } else { 4 };
-            (1..=count).map(move |number| (season, number, "2020-01-01"))
-        })
-        .collect();
-    assert_eq!(episodes.len(), 50);
-    let metadata = common::show("Slow River", 2216, ShowStatus::Ended, &episodes);
-    h.wanted_show(&metadata, "hd").await;
-    let start = now();
-    run(&engine, start).await;
+    h.publish(&[name(67)]);
+    h.engine.follow(start + 45 * MINUTE).await;
+    let feed = h.feed().await;
     assert_eq!(
-        engine.search_missing(start, false).await.unwrap(),
-        MissingSearch::NoTracker
-    );
-    assert_eq!(tracker.searches(), 0, "no Tracker, no search");
-
-    added.store(true, std::sync::atomic::Ordering::SeqCst);
-    let ran = start + MINUTE;
-    assert_eq!(
-        engine.search_missing(ran, true).await.unwrap(),
-        MissingSearch::Due { missing: 50 }
-    );
-    let mut each_minute = Vec::new();
-    for minute in 0..14 {
-        for half in [0, 30] {
-            run(&engine, ran + minute * MINUTE + half).await;
-        }
-        each_minute.push(tracker.searches());
-    }
-    assert_eq!(
-        each_minute,
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12],
-        "a season each, one a minute"
+        (feed.seen, feed.gap_open),
+        (1, false),
+        "moved on: the next poll reads from there"
     );
 }
 
@@ -349,40 +289,6 @@ async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute
 async fn run(engine: &Engine, at: i64) {
     engine.pace_at(at).await;
     engine.tick_at(at).await.unwrap();
-}
-
-impl Harness {
-    /// The `missing_search` run started at `since`, then ten minutes of the worker.
-    async fn missing_search(&self, since: i64) -> MissingSearch {
-        let searched = self.engine.search_missing(since, false).await.unwrap();
-        for offset in (0..10 * MINUTE).step_by(30) {
-            self.pace(since + offset).await;
-        }
-        searched
-    }
-}
-
-/// An Indexer whose Feed works is followed, not searched: the run does nothing. While its last
-/// poll failed, it searches.
-#[tokio::test(start_paused = true)]
-async fn a_missing_search_run_searches_only_when_the_feed_does_not_work() {
-    let h = without_backlog_search(FakeFeed::new(true));
-    h.wanted("Alien", 1979).await;
-    let start = now();
-    h.engine.follow(start).await;
-    h.pace(start).await;
-    assert_eq!(h.indexer.searches(), 1, "once when wanted");
-    let searched = h.missing_search(start + DAY).await;
-    assert_eq!(searched, MissingSearch::Fed, "a working Feed");
-    assert_eq!(h.indexer.searches(), 1, "a working Feed");
-
-    *h.indexer.down.lock().unwrap() = true;
-    h.engine.follow(start + DAY + HOUR).await;
-    assert!(h.feed().await.error.is_some(), "the poll failed");
-    *h.indexer.down.lock().unwrap() = false;
-    let searched = h.missing_search(start + 2 * DAY).await;
-    assert_eq!(searched, MissingSearch::Due { missing: 1 }, "a failed poll");
-    assert_eq!(h.indexer.searches(), 2, "a failed poll");
 }
 
 /// #1436: a search that failed counts as a failure of its Tracker, and every search as made.
@@ -415,75 +321,8 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     }
 }
 
-#[tokio::test]
-async fn with_a_feed_the_backlog_search_goes_slowly_oldest_first() {
-    let h = harness();
-    for (name, year) in [("Alien", 1979), ("Dune", 2021), ("Up", 2009)] {
-        h.wanted(name, year).await;
-    }
-    let start = now();
-    h.engine.follow(start).await;
-    h.pace(start).await;
-    assert_eq!(h.indexer.searches(), 3, "each once, when wanted");
-
-    // A day on: every Part is due for the backlog search, one per 15 minutes.
-    let day = start + 24 * HOUR + MINUTE;
-    for offset in (0..HOUR).step_by(5 * 60) {
-        h.pace(day + offset).await;
-    }
-    let searched = h.indexer.searches.lock().unwrap().clone();
-    let backlogged: Vec<&str> = searched[3..].iter().map(|q| q.name.as_str()).collect();
-    assert_eq!(
-        backlogged,
-        ["Alien", "Dune", "Up"],
-        "oldest searched first, four an hour"
-    );
-    for offset in (HOUR..2 * HOUR).step_by(5 * 60) {
-        h.pace(day + offset).await;
-    }
-    assert_eq!(h.indexer.searches(), 6, "nothing more within its rest");
-}
-
-#[tokio::test]
-async fn a_restart_after_a_long_gap_searches_everything_missing_soon_but_gradually() {
-    let mut h = harness();
-    let names = ["Alien", "Arrival", "Dune", "Heat", "Up"];
-    for name in names {
-        h.wanted(name, 2000).await;
-    }
-    let start = now();
-    h.pace(start).await;
-    assert_eq!(h.indexer.searches(), 5);
-    h.publish(&["Head.2020.720p-X"]);
-    h.engine.follow(start + MINUTE).await;
-
-    // Down for a few hours while the Feed moved far past one poll's pages.
-    let fillers: Vec<String> = (0..100)
-        .map(|n| format!("Filler.{n}.2020.720p-X"))
-        .collect();
-    let fillers: Vec<&str> = fillers.iter().map(String::as_str).collect();
-    h.publish(&fillers);
-    h.rig.restart();
-    let back = start + 5 * HOUR;
-    h.engine.follow(back).await;
-    let feed = h.feed().await;
-    assert!(feed.gap_open, "{feed:?}");
-
-    for offset in (0..10 * MINUTE).step_by(30) {
-        h.pace(back + offset).await;
-    }
-    assert_eq!(
-        h.indexer.searches(),
-        10,
-        "each again within ten minutes, one per two"
-    );
-    let searched = h.indexer.searches.lock().unwrap().clone();
-    let times: Vec<&str> = searched[5..].iter().map(|q| q.name.as_str()).collect();
-    assert_eq!(times, names, "oldest searched first");
-}
-
 /// #535: with no Indexer the worker starts no Job and marks no Part searched, so the
-/// first Indexer saved searches every waiting Want at the start spacing, not the backlog search's.
+/// first Indexer saved searches every waiting Want at the start spacing.
 #[tokio::test]
 async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
     let h = harness();
@@ -531,16 +370,11 @@ async fn wants_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
         run(&engine, saved_at + offset).await;
         searches.push(h.indexer.searches());
     }
-    // The backlog search takes one never searched beside the first, as it would for new Wants.
-    assert_eq!(
-        searches,
-        [2, 2, 3, 3, 3, 3],
-        "one a minute, and the backlog search's"
-    );
+    assert_eq!(searches, [1, 1, 2, 2, 3, 3], "one a minute");
 }
 
 /// A Part nothing finds, one whose every Release is rejected, and both through a week of
-/// the Indexer down, over thirty days of the backlog search: one Job each that counts its searches,
+/// the Indexer down, asked for every day for thirty days: one Job each that counts its searches,
 /// and the last search's time moves (#314).
 #[tokio::test]
 async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
@@ -555,9 +389,10 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     for day in 1..=30 {
         *h.indexer.down.lock().unwrap() = (10..17).contains(&day);
         let at = start + day * 24 * HOUR + MINUTE;
-        for offset in (0..HOUR).step_by(15 * 60) {
-            h.pace(at + offset).await;
+        for want in [&dune, &alien] {
+            h.engine.search(want.clone()).await.unwrap();
         }
+        h.pace(at).await;
         let searched = h.searched_at(&dune).await;
         assert_ne!(searched, last, "day {day}: the last search moved");
         last = searched;
@@ -582,8 +417,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     );
     let steps = h.count("SELECT count(*) FROM step_result").await;
     assert!(steps <= 6, "only the last search's step results: {steps}");
-    // The backlog search takes Dune, then Alien a spacing (15 minutes) later.
-    let last = start + 30 * 24 * HOUR + MINUTE + 15 * MINUTE;
+    let last = start + 30 * 24 * HOUR + MINUTE;
     assert_eq!(
         h.searched_at(&alien).await,
         Some(bowerbird_core::date::timestamp(last))

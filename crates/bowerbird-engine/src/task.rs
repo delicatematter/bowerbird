@@ -15,7 +15,7 @@ use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
-    Page, date, text_enum,
+    Page, PartState, date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_wants::want;
@@ -28,7 +28,10 @@ use crate::engine::Engine;
 use crate::job;
 use crate::last_search;
 use crate::moving::MoveMethod;
-use crate::task_handlers::{HANDLERS, TITLE_PREVIEW, TITLE_SEARCH, TaskHandler, search_change};
+use crate::task_handlers::{
+    HANDLERS, TITLE_PREVIEW, TITLE_SEARCH, TITLE_SEARCH_MISSING, TaskHandler, missing_change,
+    search_change,
+};
 
 /// Titles marked by [`Engine::queuing`], until dropped.
 pub(crate) struct Queuing {
@@ -189,8 +192,12 @@ pub(crate) struct TaskRecord {
     /// sooner. Read again as their limits end ([`Engine::wake_searches`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<TaskWait>,
-    /// What a `title.search` searches, held back by its Trackers' limits; empty, its whole
-    /// Title once.
+    /// RFC 3339, UTC: the worker takes it no sooner. None, as in a row stored before the field:
+    /// at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    /// The searches it makes: a `title.search_missing`'s one, or what a `title.search`'s
+    /// Trackers' limits held back; empty, its whole Title once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owed: Vec<OwedSearch>,
 }
@@ -225,7 +232,10 @@ pub(crate) struct OwedSearch {
     /// As `JobRecord::followed_only`, of the Job held back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed_only: bool,
-    /// When it was held back, Unix seconds: a later search answers for it.
+    /// A staggered search: a Part no longer missing is left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing_only: bool,
+    /// When it was queued or held back, Unix seconds: a later search answers for it.
     pub since: i64,
 }
 
@@ -236,6 +246,7 @@ impl OwedSearch {
             trackers: Vec::new(),
             job_id: None,
             followed_only: false,
+            missing_only: false,
             since: date::now_seconds(),
         }
     }
@@ -243,8 +254,19 @@ impl OwedSearch {
     /// What of it no other search answered since, such as a Schedule's at the same reset.
     pub(crate) fn left(&self, connection: &Connection) -> Result<Option<Self>, StoreError> {
         let mut left = self.clone();
+        if self.missing_only {
+            left.part_ids.clear();
+            for id in &self.part_ids {
+                if want::part(connection, id)?.state == PartState::Missing {
+                    left.part_ids.push(id.clone());
+                }
+            }
+            if left.part_ids.is_empty() {
+                return Ok(None);
+            }
+        }
         let mut answered = Vec::new();
-        for part_id in &self.part_ids {
+        for part_id in &left.part_ids {
             answered.push(job::answered_since(connection, part_id, self.since)?);
         }
         if self.trackers.is_empty() {
@@ -281,6 +303,7 @@ impl TaskRecord {
             hit_and_run: Vec::new(),
             unsearched: false,
             waits: None,
+            not_before: None,
             owed: Vec::new(),
         }
     }
@@ -306,6 +329,8 @@ pub struct Task {
     pub searching: bool,
     /// Queued until its Trackers take a search again.
     pub waits: Option<TaskWait>,
+    /// RFC 3339, UTC: it starts no sooner.
+    pub not_before: Option<String>,
 }
 
 /// One change of a `task_add`, in the order given.
@@ -656,7 +681,8 @@ pub(crate) fn decoded(
 /// no search first, then those that wait on one, then bulk kinds ([`Kinds::group`]); each
 /// group in the order queued, an index walk per kind. A file kind is not walked while a Task
 /// on files runs. While every searching place is taken, a searching kind's walk reads only Tasks
-/// planned with no search (index `task_searches`). A Task passed over holds its Title, and
+/// planned with no search (index `task_searches`). A Task whose `not_before` is after `now` is
+/// not read, and holds nothing. A Task passed over holds its Title, and
 /// so does an earlier Task of the Title left unread, so a Title's Tasks start in the order
 /// taken.
 fn next_queued(
@@ -664,7 +690,9 @@ fn next_queued(
     kinds: &Kinds,
     run: &TaskId,
     busy: &mut Busy,
+    now: i64,
 ) -> Result<Option<TaskRecord>, StoreError> {
+    let now = date::timestamp(now);
     let (held, walking): (Vec<&str>, Vec<&str>) = (kinds.ahead.iter().chain(&kinds.bulk))
         .partition(|kind| busy.files && kinds.files.contains(kind));
     let unsearched = |kind: &str| busy.searching && kinds.searching.contains(&kind);
@@ -682,17 +710,19 @@ fn next_queued(
                      AND json_extract(body, '$.state') = 'queued'
                      AND json_extract(body, '$.change.kind') = ?2
                      AND json_extract(body, '$.searches') = 0
-                     AND json_extract(body, '$.waits') IS NULL ORDER BY id"
+                     AND json_extract(body, '$.waits') IS NULL
+                     AND coalesce(json_extract(body, '$.not_before'), '') <= ?3 ORDER BY id"
             } else {
                 "SELECT id, body FROM task WHERE run = ?1
                      AND json_extract(body, '$.state') = 'queued'
                      AND json_extract(body, '$.change.kind') = ?2
-                     AND json_extract(body, '$.waits') IS NULL ORDER BY id"
+                     AND json_extract(body, '$.waits') IS NULL
+                     AND coalesce(json_extract(body, '$.not_before'), '') <= ?3 ORDER BY id"
             })?);
         }
         let mut queues = Vec::new();
         for (statement, kind) in statements.iter_mut().zip(&walked) {
-            queues.push(statement.query_map(params![run.as_str(), kind], pair)?);
+            queues.push(statement.query_map(params![run.as_str(), kind, now], pair)?);
         }
         let mut heads = Vec::new();
         for queue in &mut queues {
@@ -710,7 +740,7 @@ fn next_queued(
             let Some(task) = std::mem::replace(&mut heads[at], next) else {
                 break;
             };
-            if busy.lets(&task) && !waits_behind(connection, kinds, &unread, &task)? {
+            if busy.lets(&task) && !waits_behind(connection, kinds, &unread, &task, &now)? {
                 return Ok(Some(task));
             }
             busy.titles.extend(task.change.title_id);
@@ -727,6 +757,7 @@ fn waits_behind(
     kinds: &Kinds,
     unread: &[&str],
     task: &TaskRecord,
+    now: &str,
 ) -> Result<bool, StoreError> {
     let group = kinds.group(&task.change.kind);
     let before: Vec<&str> = (unread.iter().copied())
@@ -739,11 +770,12 @@ fn waits_behind(
         "SELECT id, json_extract(body, '$.change.kind') FROM task
          WHERE json_extract(body, '$.change.title_id') = ?1
              AND json_extract(body, '$.state') = 'queued'
-             AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))",
+             AND json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?2))
+             AND coalesce(json_extract(body, '$.not_before'), '') <= ?3",
     )?;
     let before = Value::from(before).to_string();
     let place = (group, task.id.as_str());
-    for row in statement.query_map(params![title_id.as_str(), before], pair)? {
+    for row in statement.query_map(params![title_id.as_str(), before, now], pair)? {
         let (id, kind) = row?;
         if (kinds.group(&kind), id.as_str()) < place {
             return Ok(true);
@@ -752,13 +784,107 @@ fn waits_behind(
     Ok(false)
 }
 
-/// The run's queued Tasks that wait for their Trackers' limits.
-fn queued_searches(connection: &Connection, run: &TaskId) -> Result<Vec<TaskRecord>, StoreError> {
+/// The run's queued searches that may start by `now`, or wait for their Trackers' limits.
+fn queued_searches(
+    connection: &Connection,
+    run: &TaskId,
+    now: i64,
+) -> Result<Vec<TaskRecord>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
-             AND json_extract(body, '$.change.kind') IN (?2, ?3)",
+             AND json_extract(body, '$.change.kind') IN (?2, ?3, ?4)
+             AND coalesce(json_extract(body, '$.not_before'), '') <= ?5",
     )?;
-    decoded(statement.query_map(params![run.as_str(), TITLE_SEARCH, TITLE_PREVIEW], pair)?)
+    let kinds = (TITLE_SEARCH, TITLE_PREVIEW, TITLE_SEARCH_MISSING);
+    let now = date::timestamp(now);
+    decoded(statement.query_map(params![run.as_str(), kinds.0, kinds.1, kinds.2, now], pair)?)
+}
+
+/// The first `not_before` after `now` of the waiting run's queued Tasks, Unix seconds.
+fn next_start(connection: &Connection, kinds: &Kinds, now: i64) -> Result<Option<i64>, StoreError> {
+    let Some(run) = waiting_run(connection, kinds)? else {
+        return Ok(None);
+    };
+    let first: Option<String> = connection.query_row(
+        &format!(
+            "SELECT min(json_extract(body, '$.not_before')) FROM task
+             WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+                 AND json_extract(body, '$.not_before') > ?2 AND {}",
+            handled(3)
+        ),
+        params![run.as_str(), date::timestamp(now), kinds.handled],
+        |row| row.get(0),
+    )?;
+    Ok(first.as_deref().and_then(date::seconds))
+}
+
+/// Queues a `title.search_missing` of `tracker` for each group of a Title's missing Parts, one
+/// `spacing` seconds after the last queued. A group one queued searches already adds the
+/// Tracker to it. Answers how many it queued.
+pub(crate) fn queue_missing(
+    transaction: &Connection,
+    kinds: &Kinds,
+    tracker: &IndexerId,
+    groups: Vec<(TitleId, Vec<PartId>)>,
+    now: i64,
+    spacing: i64,
+) -> Result<usize, StoreError> {
+    let mut queued = waiting_tasks(transaction, kinds, TITLE_SEARCH_MISSING)?;
+    queued.retain(|task| task.state == TaskState::Queued);
+    let last = (queued.iter())
+        .filter_map(|task| date::seconds(task.not_before.as_deref()?))
+        .max();
+    let mut at = last.map_or(now, |last| last.saturating_add(spacing).max(now));
+    let mut run = waiting_run(transaction, kinds)?;
+    let mut added = 0;
+    for (title_id, part_ids) in groups {
+        let same = queued.iter_mut().find(|task| {
+            task.change.title_id.as_ref() == Some(&title_id)
+                && (task.owed.iter())
+                    .any(|owed| part_ids.iter().all(|id| owed.part_ids.contains(id)))
+        });
+        if let Some(task) = same {
+            for owed in &mut task.owed {
+                if !owed.trackers.contains(tracker) {
+                    owed.trackers.push(tracker.clone());
+                    // What the Tracker answered before now is what this search is for.
+                    owed.since = now;
+                }
+            }
+            write(transaction, task)?;
+            continue;
+        }
+        let mut task = TaskRecord::new(missing_change(title_id), OWN);
+        task.not_before = Some(date::timestamp(at));
+        task.owed = vec![OwedSearch {
+            trackers: vec![tracker.clone()],
+            followed_only: true,
+            missing_only: true,
+            since: now,
+            ..OwedSearch::whole(part_ids)
+        }];
+        let run = run.get_or_insert_with(|| task.id.clone());
+        insert(transaction, run, &task)?;
+        at = at.saturating_add(spacing);
+        added += 1;
+    }
+    Ok(added)
+}
+
+/// When each Title's next `title.search_missing` starts, Unix seconds.
+pub(crate) fn missing_starts(
+    connection: &Connection,
+    kinds: &Kinds,
+) -> Result<HashMap<TitleId, i64>, StoreError> {
+    let mut starts: HashMap<TitleId, i64> = HashMap::new();
+    for task in waiting_tasks(connection, kinds, TITLE_SEARCH_MISSING)? {
+        let at = task.not_before.as_deref().and_then(date::seconds);
+        if let (Some(title_id), Some(at)) = (task.change.title_id, at) {
+            let start = starts.entry(title_id).or_insert(at);
+            *start = (*start).min(at);
+        }
+    }
+    Ok(starts)
 }
 
 /// Whether a stored wait still says what `now` does: a pause read again moves by a second.
@@ -825,7 +951,7 @@ fn take_next(
         return Ok(None);
     }
     let mut busy = Busy::of(kinds, &running);
-    let Some(mut task) = next_queued(&transaction, kinds, &run, &mut busy)? else {
+    let Some(mut task) = next_queued(&transaction, kinds, &run, &mut busy, now)? else {
         transaction.commit()?;
         return Ok(None);
     };
@@ -1282,6 +1408,15 @@ impl Engine {
                     }
                 }
             }
+            let (kinds, now) = (self.kinds(), self.now());
+            match (self.inner.store)
+                .call(move |c| next_start(c, &kinds, now))
+                .await
+            {
+                Ok(Some(at)) => self.wake_at(Some(self.wakes_at().map_or(at, |due| due.min(at)))),
+                Ok(None) => {}
+                Err(error) => tracing::error!(%error, "reading when the next Task starts"),
+            }
             if working.is_empty() {
                 return;
             }
@@ -1388,8 +1523,8 @@ impl Engine {
         }
     }
 
-    /// Reads what each queued `title.search` waits for, once the first wait ends or a minute
-    /// passed: a saved limit or a new Tracker may end one early.
+    /// Reads what each queued search waits for, once the first wait ends, a Task's `not_before`
+    /// comes or a minute passed: a saved limit or a new Tracker may end one early.
     async fn wake_searches(&self) -> Result<(), StoreError> {
         let now = self.now();
         if self.wakes_at().is_none_or(|at| at > now) {
@@ -1400,7 +1535,7 @@ impl Engine {
         let kinds = self.kinds();
         let queued: Vec<TaskRecord> = (self.inner.store)
             .call(move |c| match waiting_run(c, &kinds)? {
-                Some(run) => queued_searches(c, &run),
+                Some(run) => queued_searches(c, &run, now),
                 None => Ok(Vec::new()),
             })
             .await?;
@@ -1525,6 +1660,7 @@ fn list(
             ended_at: task.ended_at,
             reason: task.reason,
             waits: task.waits,
+            not_before: task.not_before,
         })
     };
     // Running, then queued oldest first, then ended last queued first; each part an index walk.

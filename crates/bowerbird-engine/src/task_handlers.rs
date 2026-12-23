@@ -36,7 +36,8 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &FileIgnore,
     &FileKeep,
     &TitleRefreshTask,
-    &TitleSearchTask,
+    &TitleSearchTask(TITLE_SEARCH),
+    &TitleSearchTask(TITLE_SEARCH_MISSING),
     &TitlePreviewTask,
     &MediaPathScanTask,
 ];
@@ -580,7 +581,7 @@ impl TaskHandler for FileReplace {
 
 /// The file's Parts wanted again under the Title's Profile, else the default one, the file
 /// marked as asked to Replace; safe to run again. A Task that searches nothing leaves them to
-/// the daily missing search.
+/// the Feeds.
 async fn replace(
     engine: &Engine,
     media_file_id: MediaFileId,
@@ -832,8 +833,9 @@ pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
 
 /// #2792: searches one Title once, for what is missing and for better files, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
-/// While its Trackers' limits take no search it is queued again and waits (#3179).
-pub(crate) struct TitleSearchTask;
+/// While its Trackers' limits take no search it is queued again and waits (#3179). As
+/// [`TITLE_SEARCH_MISSING`], one search of the staggered search ([`crate::task::queue_missing`]).
+pub(crate) struct TitleSearchTask(&'static str);
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -843,7 +845,7 @@ struct TitleSearchChange {
 
 impl TaskHandler for TitleSearchTask {
     fn kind(&self) -> &'static str {
-        TITLE_SEARCH
+        self.0
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -928,6 +930,15 @@ pub(crate) fn search_change(title_id: TitleId) -> TaskChange {
     }
 }
 
+pub(crate) const TITLE_SEARCH_MISSING: &str = "title.search_missing";
+
+pub(crate) fn missing_change(title_id: TitleId) -> TaskChange {
+    TaskChange {
+        kind: TITLE_SEARCH_MISSING.into(),
+        ..search_change(title_id)
+    }
+}
+
 pub(crate) const MEDIA_PATH_SCAN: &str = "media_path.scan";
 
 /// How long a scan may read no folder entry and no file header before it quits.
@@ -991,7 +1002,7 @@ impl TaskHandler for MediaPathScanTask {
             };
             let by = (task.by != OWN).then(|| task.by.clone());
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
-            // finds missing for the daily missing search (BEHAVIORS 8.8).
+            // finds missing too (BEHAVIORS 8.8).
             let reads = ReadCount::default();
             let scan = engine.library_scan().counting(&reads);
             match unless_quiet(&reads, scan.scan_by(input, by)).await {

@@ -143,8 +143,7 @@ async fn a_change_of_match_drops_the_old_searches_and_searches_again() {
     assert_eq!(missed.as_array().unwrap().len(), 1, "{missed:#}");
     h.list(&title_id).await;
     assert_eq!(h.tracker.searches(), 2);
-    // A minute before the change: not in the same second, and too recent for the backlog
-    // search.
+    // A minute before the change: not in the same second.
     let before = bowerbird_core::date::timestamp(start - MINUTE);
     h.store
         .call(move |c| {

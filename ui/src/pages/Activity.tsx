@@ -833,7 +833,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           Feed gap on <b>
             <TrackerName id={event.indexer_id} />
-          </b>: catching up
+          </b>: {FEED_GAP_LABEL}
         </>
       );
     case "indexer_tested":
@@ -1040,7 +1040,7 @@ function ChangedValues(props: { keys: string[]; values: ChangedValue[] | undefin
   });
 }
 
-/** Each followed Feed: its last poll and a gap being caught up. */
+/** Each followed Feed: its last poll and whether it may have missed Releases. */
 function Feeds() {
   const loaded = useLoad(
     "feed_list",

@@ -19,7 +19,7 @@ The queue itself is simple. It knows the order, the limits and whether a Task is
 | `title.set_profile`, `title.set_locked`, `file.replace` | second, they search | no | an hour |
 | `media_path.scan` | last, bulk | yes | 10 minutes with no folder or file header read |
 | `title.refresh` | last, bulk | no | 30 seconds per call to the source |
-| `title.search`, `title.preview` | last, bulk | no | an hour |
+| `title.search`, `title.search_missing`, `title.preview` | last, bulk | no | an hour |
 
 A minute spent waiting for a Tracker's turn does not count toward the hour ([#3179]).
 
@@ -48,12 +48,13 @@ A copy stuck in the kernel cannot be stopped from user space. The move stops wai
 **Chose:** `take_next` starts a queued Task while these hold ([#2933], [#2940]):
 
 - fewer than 4 run (`PLACES`)
+- its `not_before`, if it has one, is past
 - no Task of its Title runs, and none of its Title comes before it in the order (`waits_behind`)
 - it works on files (`TaskHandler::files`) and no other such Task runs
 - it searches and fewer than 3 such Tasks run (`SEARCHING_PLACES`)
 
 A Task whose stored plan counted no search does not count as searching. One stored with no count does. While three search, `next_queued` reads only Tasks planned with none, through index `task_searches`, so a long list of searching Tasks is never walked.
-**Over:** one at a time; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to the backlog search; searching Tasks in every place.
+**Over:** one at a time; one searching Task at a time; a lane per Tracker; ending a Task at its change and leaving its search to run apart; searching Tasks in every place.
 **Because:** with one at a time, one Title waiting on a Tracker held up every other Title.
 
 - One Task on files keeps two copies off one disk, and a scan off a half-moved folder.
@@ -62,6 +63,12 @@ A Task whose stored plan counted no search does not count as searching. One stor
 - One Title's Tasks in order keep a lock and a Profile change, or a move and a removal, from crossing.
 
 A Job's unpack and placement keep [their own limit of one](engine.md#process-and-place-run-apart-from-the-round-one-job-at-a-time).
+
+### A Task can wait for a time
+**Chose:** `TaskRecord::not_before` is the earliest time a Task may start. The queue skips it until then and wakes for the earliest one (`wake_at`). It holds back no other Task, not even one of its own Title. A Task stored without it starts as soon as there is a place.
+**Over:** a timer per Task, or the list of what comes next, in memory.
+**Because:** staggered searches run over hours, and memory is lost at a restart. After a stop, the ones overdue start as places come free, and each Tracker's limits pace them.
+**Revisit if:** something needs a Task that repeats. That is a [Schedule](schedules.md).
 
 ## Moves
 
@@ -124,6 +131,8 @@ A scan's quit rule counts that scan's own reads (`ReadCount`), as a scan called 
 **Over:** searching at once, outside the queue; a Task per scan.
 **Because:** a large Library would otherwise start one search per Title at once. Behind the work people queue, they keep to each Tracker's pace.
 **Revisit if:** these searches leave a Tracker no calls for its Feed.
+
+`title.search_missing` is the same Task for [what is missing](searching.md#an-added-tracker-or-a-gap-queues-it). Bowerbird alone queues it.
 
 [#2663]: https://github.com/delicatematter/bowerbird/issues/2663
 [#2685]: https://github.com/delicatematter/bowerbird/issues/2685

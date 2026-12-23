@@ -439,7 +439,7 @@ pub enum Event {
         path: String,
     },
     /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
-    /// been missed, so the backlog search runs faster for a while.
+    /// been missed.
     FeedGap {
         indexer_id: IndexerId,
         /// RFC 3339, UTC: the last poll that read the Feed up to its Cursor.

@@ -908,8 +908,7 @@ async fn a_search_by_hand_during_a_wait_chooses_at_once() {
     }
 }
 
-/// The schedule never ends a Feed's wait: the backlog search and the missing search skip a Part a
-/// choosing Job holds (#1386).
+/// No search ends a Feed's wait: the worker skips a Part a choosing Job holds (#1386).
 #[tokio::test]
 async fn a_scheduled_search_during_a_wait_leaves_it() {
     let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
@@ -1293,7 +1292,7 @@ fn held_profiles() -> Value {
 }
 
 /// A held Title's new Profile that wants better searches at once, its Want open or done,
-/// with no backlog search, through the Indexer, where its Rate limit sits, and what it finds
+/// with no timer, through the Indexer, where its Rate limit sits, and what it finds
 /// is taken with no wait (#640, #1365, #1386, BEHAVIORS.md 2.8).
 #[tokio::test]
 async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
@@ -1327,7 +1326,7 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
     }
 }
 
-/// `title_get` judges a held file as the backlog search does (#771), and `title_list`'s
+/// `title_get` judges a held file as a search does (#771), and `title_list`'s
 /// `wants_better` lists the Titles it says so of (#795): at its Profile's top it wants nothing
 /// better; under a Profile with a higher Level it does; without one, never.
 #[tokio::test]
@@ -2542,7 +2541,7 @@ async fn under_prefer_hdr_a_feeds_hdr_copy_replaces_a_file_whose_headers_state_n
     }
 }
 
-/// #2252: a done Want's SDR file on target is `available`, and the backlog search never searches
+/// #2252: a done Want's SDR file on target is `available`, and the worker never searches
 /// it for HDR.
 #[tokio::test]
 async fn held_sdr_on_target_reads_done_and_is_not_searched() {

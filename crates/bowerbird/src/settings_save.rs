@@ -2390,10 +2390,6 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
     assert!(
-        all.iter().any(|key| key == "schedules.search_every"),
-        "{all:?}"
-    );
-    assert!(
         all.iter().any(|key| key == "tracker: rate_limit.daily"),
         "{all:?}"
     );
@@ -2797,7 +2793,6 @@ async fn a_live_key_saved_restarts_nothing() {
         ("matching.refuse_film_under_half_length", json!(false)),
         ("downloads.replace_not_started_after", json!("2d")),
         ("downloads.replace_stalled_after", json!("1d")),
-        ("schedules.search_every", json!("1m")),
         ("schedules.ask_if_still_wanted_after", json!("7d")),
         ("pruning.keep_activity", json!("30d")),
         ("pruning.keep_jobs", json!("30d")),

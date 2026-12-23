@@ -48,7 +48,7 @@ The Media path is chosen first, before any download, so a Title that cannot be p
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made Warnings depend on which pages someone had opened.
 **Because:**
 - A Download that cannot be placed only costs ratio and disk.
-- Filtered after pacing, such a Title would head the backlog search's queue and spend every search.
+- Filtered after pacing, such a Title would stay first in line and spend every search.
 - A stored `keep` lets a Library kept read-only on purpose answer once, though the Probe tries again every ten minutes and at each start. Raising only on the change to read-only lost the Warning to a Probe error between two read-only ones.
 
 **Revisit if:** a narrower Tag the Classifier adds at match often sends an accepted Title to a read-only Media path; the worker leaves it out, but `want_add` said yes.

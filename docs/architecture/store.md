@@ -112,7 +112,7 @@ A key in a Config item or in `settings.yaml` is not a stored record: a removed o
 
 ### What the whole Library is judged from is kept until it changes
 **Chose:** `Store::read_kept` returns its last answer while every table it read is as it was. `Store::call_kept` does the same for a round that writes. SQLite's authorizer names the tables, an update hook on the writer counts changes to each, and a key holds what is not in the store, such as the Profiles.
-- The engine keeps each Want's Parts and judged files this way. The Wants page, one Want and the backlog search share one read.
+- The engine keeps each Want's Parts and judged files this way. The Wants page, one Want and the worker's searches share one read.
 - A Library page takes what is up to date and never waits. When something is out of date it reads its own rows and starts the judging, so the next page finds it.
 - The hook does not see a `DELETE` with no `WHERE`, or a write by another process.
 

@@ -9,7 +9,7 @@ use crate::common;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, date};
-use common::{DAY, Rig, World, levels, release_from};
+use common::{Rig, World, levels, release_from};
 use serde_json::{Value, json};
 
 /// An Engine under `uhd` (2160p) whose Trackers find these Releases.
@@ -24,7 +24,7 @@ fn finding(trackers: &[(&'static str, &[&str])]) -> Rig {
     })
 }
 
-/// The next search is due at once until searched, then after the backlog search's rest. A
+/// The next search is due at once until searched, then none is: its Feeds bring it. A
 /// search that takes nothing leaves the best Release it saw, the Trackers that had it and why
 /// it was passed over.
 #[tokio::test]
@@ -51,11 +51,8 @@ async fn a_missing_film_serves_its_next_search_and_the_best_release_the_last_one
     rig.engine.tick().await.unwrap();
     let after = rig.call("want_get", input).await;
     let searched = at(&after, "searched_at").unwrap();
-    assert_eq!(
-        at(&after, "search_at"),
-        Some(searched + DAY),
-        "the backlog search rests it a day: {after}"
-    );
+    assert!(searched >= now, "{after}");
+    assert_eq!(after["want"]["search_at"], Value::Null, "none to come");
     let got = &after["want"];
     let seen = &got["best_seen"];
     assert_eq!(seen.as_array().map(Vec::len), Some(1), "{got}");
