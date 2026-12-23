@@ -445,14 +445,22 @@ function Board(props: {
       <div className="organizer-card">
         <div className="organizer-tools" data-over={over || undefined} style={over ? { height: bandHeight } : undefined}>
           <div className="organizer-picks" ref={tools} style={over ? { width: room } : undefined}>
-            <span className="organizer-count" role="img" aria-label={countWords} title={countWords}>
-              <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b>/{shown.length}
-            </span>
-            <ButtonSecondary onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>Pick all</ButtonSecondary>
-            <ButtonSecondary disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
-              Pick none
+            <Help
+              about="Keys"
+              label={countWords}
+              head={
+                <span className="organizer-count">
+                  <b style={{ minWidth: `${String(rows.length).length}ch` }}>{pickedCount}</b>/{shown.length}
+                </span>
+              }
+              text={<KeyList />}
+            />
+            <ButtonSecondary label="Pick all" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
+              All
             </ButtonSecondary>
-            <Help about="Keys" text={<KeyList />} />
+            <ButtonSecondary label="Pick none" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
+              None
+            </ButtonSecondary>
             <span className="organizer-picks">
               <RunDoctor onRan={props.onDoctor} found={props.findings} />
               <ButtonSecondary disabled={pickedCount === 0} onClick={() => setSearching(true)}>
