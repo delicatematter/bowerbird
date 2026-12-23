@@ -13,13 +13,40 @@ Nobody writes the full version anywhere. `Cargo.toml` holds `X.Y.0`, and CI coun
 
 `release.yml` cuts a release each day at 07:00 UTC. You can also run it by hand: that is a dry run unless you turn `dry_run` off. `.github/release.sh` does the work:
 
-1. It takes the newest commit on main whose image run passed. With none since the last `v` tag, it does nothing.
+1. It takes the image `main` names, the newest that passed its checks. If its commit is not newer than the last `v` tag, it does nothing.
 2. It takes the version that image is stamped with. So release numbers can skip: `v0.4.3`, then `v0.4.15`.
 3. It takes the `bowerbird` binary and its `THIRD-PARTY-NOTICES` out of the image, for linux amd64 and arm64, and writes `SHA256SUMS`.
 4. It makes the release `v<version>`, with the titles of the pull requests merged since the last one.
-5. It gives the image the tags `<version>` and `latest`.
+5. It gives that same image, by digest, its release tags.
 
 The relay has no releases.
+
+## Image tags
+
+`ghcr.io/delicatematter/bowerbird` has these:
+
+| Tag | Names | Moves | Kept |
+| --- | --- | --- | --- |
+| `latest` | the newest release | each release | always |
+| `v0` | the newest release of a major version | each release of it | always |
+| `v0.4` | the newest release of a minor version | each release of it | always |
+| `v0.4.176` | one release | never | 90 days |
+| `main` | the newest merge that passed its checks, to try before its release | each merge | always |
+
+- Someone who does not use `latest` should stay on `v0` or `v0.4`.
+- The first releases have their patch tag without the `v`, like `0.4.176`.
+
+### How long an image stays
+
+`prune-images.yml` deletes old images each day at 07:30 UTC. You can also run it by hand: that is a dry run unless you turn `dry_run` off. It logs each one. The numbers are at the top of the workflow.
+
+- **A patch release** goes 90 days after its build, unless `latest`, `v0`, `v0.4` or `main` still names it. Pulling it then fails with `manifest unknown`, by digest too. A container that already has the image keeps running. The GitHub release and its binaries stay.
+- **An image `main` has left**, never released, goes 2 days after its build. A deploy that pins `main` by digest has that long to move on.
+- **`bowerbird-ci` and `bowerbird-relay`**, both private, keep their 10 newest tagged images, the pinned CI image and the relay's `main`.
+
+An image is three versions on GitHub: the index and one for each platform. They stay and go together. Its signatures are kept with the repository, not in the package.
+
+The repository needs the Admin role on each package, under "Manage Actions access" in the package's settings. GitHub lets nobody delete a version downloaded more than 5,000 times.
 
 ## Verify an image
 
@@ -54,7 +81,7 @@ To start a new minor or major, edit `version` under `[workspace.package]` in `Ca
 | changed to `1.0.0` | that commit | `1.0.0` |
 
 - The third number in `Cargo.toml` is always 0, and no crate sets its own version. `the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant` refuses anything else.
-- `.github/version.sh` counts. `image.yml` and `relay.yml` give its answer to the compiler as `BOWERBIRD_VERSION`, and the image is labeled and tagged with it. A line rewritten with the same value resets nothing.
+- `.github/version.sh` counts. `image.yml` and `relay.yml` give its answer to the compiler as `BOWERBIRD_VERSION`, and the image is labeled with it. A line rewritten with the same value resets nothing.
 - A plain `cargo build` reads `X.Y.0+unstamped`, and a build of a commit off main `X.Y.0+branch`. Against a relay's `min_version` both count as `X.Y.0`. The hosted relay's count of installs leaves both out.
 - The relay's `/about` `version` is that of its last Relay build, so it is behind main's count until the relay next changes.
 

@@ -48,7 +48,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="440" y="346.5" class="t" text-anchor="middle">out of the image, with sums</text>
 <rect x="600" y="310" width="240" height="50" rx="2" class="b"/>
 <text x="720" y="330.5" class="n" text-anchor="middle">image tags</text>
-<text x="720" y="346.5" class="t" text-anchor="middle">0.4.15 and latest</text>
+<text x="720" y="346.5" class="t" text-anchor="middle">v0.4.15, v0.4, v0, latest</text>
 <path d="M480,252L480,280L160,280L160,307" class="l" marker-end="url(#a)"/>
 <path d="M520,252L520,307" class="l" marker-end="url(#a)"/>
 <path d="M610,252L610,280L720,280L720,307" class="l" marker-end="url(#a)"/>

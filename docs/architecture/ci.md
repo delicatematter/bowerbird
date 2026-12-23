@@ -4,7 +4,7 @@ How GitHub Actions checks, builds and publishes Bowerbird. Read it before you ch
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/ci-dark.svg">
-  <img src="../diagrams/ci-light.svg" alt="An agent's and Renovate's pull requests go through ci.yml; green lets one merge to main, red blocks it. A fork's pull request starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, publishes it, moves :main forward and checks a hardened restart.">
+  <img src="../diagrams/ci-light.svg" alt="An agent's and Renovate's pull requests go through ci.yml; green lets one merge to main, red blocks it. A fork's pull request starts nothing. Main starts image.yml, which builds amd64 and arm64, joins them in one image, signs it, checks a hardened restart and moves :main forward.">
 </picture>
 
 Opening a pull request runs ci.yml, and so does each push to it. An agent merges once it is green. Each push to main then builds and publishes the image. ci.yml also tests main each hour.
@@ -158,7 +158,18 @@ Each job also skips a pull request whose branch is in another repository. `.gith
 **Chose:** `.github/main-tag.sh` moves `:main` to a build whose commit is newer on main than the commit in `:main`'s revision label. A `:main` whose commit is no longer on main moves to any build there.
 **Over:** moving it only when the build's commit is still main's newest; copying on every push, so running an old run again would move `:main` back.
 **Because:** a build takes long enough that main has nearly always moved on. With the first choice `:main` would stay on an old build all day.
-**Revisit if:** main's image runs no longer wait for each other. The read, compare and copy would then race.
+**Revisit if:** main's image runs no longer wait for each other. The read, compare and tag would then race.
+
+### `:main` moves only to a build that passed
+**Chose:** image.yml pushes the image by digest with no tag. Its last job moves `:main` once the image is signed and the hardened restart passed. `release.sh` releases what `:main` names.
+**Over:** a tag per commit, which fills a public package with tags nobody should use; moving `:main` at the push, where a build that then fails its checks could be released.
+**Because:** the release needs no list of finished runs, and what is released is what people could try as `:main`.
+
+### Old images are deleted by a rule of our own
+**Chose:** `.github/prune-images.sh`, each day in prune-images.yml. `image-keep.jq` holds the rule, and `image-keep-test.sh` tests it. [release.md](../release.md#how-long-an-image-stays) says what stays.
+**Over:** `actions/delete-package-versions`, which does not know that an index is made of untagged versions, and would delete the platforms' images of a kept one.
+**Because:** each merge adds three versions. GitHub states no limit on them, but about 80 builds a day would add some 90,000 a year.
+**What it takes:** `packages: write` in that one job, which runs no dependency's code, and the Admin role on each package.
 
 ### Main's newest push waits its turn
 **Chose:** GitHub's default for main's image runs (`cancel-in-progress: false`): one runs and one waits, and a newer push replaces the one that waits.

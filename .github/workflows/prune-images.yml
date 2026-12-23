@@ -1,0 +1,62 @@
+name: prune-images
+
+# Deletes old versions of our container images (docs/release.md, "How long an image stays").
+on:
+  # After the daily release. A scheduled run has no inputs, so dry_run is unset and it deletes.
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print what it would delete, and delete nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: prune-images
+  cancel-in-progress: false
+
+env:
+  # Days a patch tag (v0.4.176) stays. What latest, main, v0 or v0.4 names stays for good.
+  KEEP_PATCHES_DAYS: 90
+  # Days an image stays after :main moved on. A deploy may still pin it by digest.
+  KEEP_LEFTOVERS_DAYS: 2
+  # Tagged images kept in bowerbird-ci and in bowerbird-relay, where a build has two.
+  KEEP_NEWEST: 10
+  MODE: ${{ inputs.dry_run && 'dry-run' || 'delete' }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  prune:
+    name: prune old images
+    # Only main's rule deletes.
+    if: github.ref == 'refs/heads/main' || inputs.dry_run
+    runs-on: catflap-linux
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:ad6cdc23025830b8@sha256:136ad662e39bce9409396f162b228d4f36604d54f88dda2d8fa18ec3eaf13cf4
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: read
+      packages: write # with the Admin role on each package, this deletes its versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: bowerbird
+        run: .github/prune-images.sh "$MODE" bowerbird releases "$KEEP_PATCHES_DAYS" "$KEEP_LEFTOVERS_DAYS"
+
+      - name: bowerbird-ci
+        if: ${{ !cancelled() }}
+        run: |
+          pinned=$(.github/ci-image/tag.sh)
+          .github/prune-images.sh "$MODE" bowerbird-ci newest "$KEEP_NEWEST" "$KEEP_LEFTOVERS_DAYS" "$pinned"
+
+      - name: bowerbird-relay
+        if: ${{ !cancelled() }}
+        run: .github/prune-images.sh "$MODE" bowerbird-relay newest "$KEEP_NEWEST" "$KEEP_LEFTOVERS_DAYS" main
