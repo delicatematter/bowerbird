@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prints site/index.html as it is published: the code blocks colored, and the star count shown
-# unless it is 0. Usage: site-build.sh [stars]
+# Prints site/index.html as it is published: its address filled in, the code blocks colored,
+# and the star count shown unless it is 0. Usage: site-build.sh [address] [stars]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-awk -v stars="${1:-0}" '
+awk -v url="${1:-https://delicatematter.github.io/bowerbird}" -v stars="${2:-0}" '
   function span(class, text) { return "<span class=\"" class "\">" text "</span>" }
   function color(line,  start) {
     if (match(line, /^ *#/)) return substr(line, 1, RLENGTH - 1) span("comment", substr(line, RLENGTH))
@@ -16,6 +16,8 @@ awk -v stars="${1:-0}" '
     gsub(/"[^"]*"/, span("string", "&"), line)
     return start line
   }
+  /<!-- / && /SITE_URL/ { next }
+  { gsub(/SITE_URL/, url) }
   /<!-- stars / {
     if (stars == 0) next
     count = stars < 1000 ? stars : sprintf("%.1fk", stars / 1000)

@@ -10,7 +10,7 @@ const head = readFileSync(new URL("index.html", UI), "utf8");
 const links = [...head.matchAll(/<link rel="(icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)].map((m) => m[2]);
 
 test("the head links the new icon in SVG, PNG, ICO and touch sizes, each a file the build serves", () => {
-  assert.deepEqual(links, ["/bowerbird-icon.svg", "/icon-32.png", "/favicon.ico", "/apple-touch-icon.png"]);
+  assert.deepEqual(links, ["/bowerbird-icon-small.svg", "/icon-32.png", "/favicon.ico", "/apple-touch-icon.png"]);
   for (const href of links) {
     assert.ok(existsSync(new URL(`public${href}`, UI)), `${href} is in ui/public`);
     // A built page also holds the file at the site root, which is where the binary serves it from.
